@@ -25,14 +25,14 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(host).Contains("if (dto.Cap == null)");
         await Assert.That(host).Contains("await actions.CreateAsync(dto.Cap.Value, dto.Code!, dto.CourseId)");
         await Assert.That(host).Contains("if (sectionResult.Error!.Kind == DomainFailureKind.MissingTarget)");
-        await Assert.That(host).Contains("return StatusProblem(404, \"Not Found\", sectionResult.Error!.Message);");
+        await Assert.That(host).Contains("return StatusProblem(404, \"Not Found\", sectionResult.Error!.Message, sectionResult.Error!.Code);");
         await Assert.That(HandlerOf(host, "MapPost", "/api/sections")).DoesNotContain("db.Courses");
         var handlers = HostGenerator(CompileForHost(SectionPoly)).RenderHandlers("Ctx");
         await Assert.That(handlers).Contains("CreateAsync(long cap, string code, string? courseId, CancellationToken ct = default)");
         await Assert.That(handlers).Contains("if (courseId == null)");
-        await Assert.That(handlers).Contains("DomainFailure.Required(\"'course' is required.\", \"Section.course\")");
+        await Assert.That(handlers).Contains("DomainFailure.Required(\"'course' is required.\", \"Section.course\", null, \"Uni.Section.course.Required\")");
         await Assert.That(handlers).Contains("var course = await _db.Courses.SingleOrDefaultAsync(x => x.Code == courseId, ct).ConfigureAwait(false);");
-        await Assert.That(handlers).Contains("DomainFailure.MissingTarget(\"Course not found.\", \"Course.code\")");
+        await Assert.That(handlers).Contains("DomainFailure.MissingTarget(\"Course not found.\", \"Course.code\", null, \"Uni.Course.code.MissingTarget\")");
         await Assert.That(handlers).Contains("Section.Create(cap, code!, course)");
         // Not seeded: the seed passes no link, so the section's create would only fail. Program calls the
         // handler and the handler owns the single Create call.

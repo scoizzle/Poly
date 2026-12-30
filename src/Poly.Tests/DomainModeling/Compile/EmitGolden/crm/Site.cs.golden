@@ -20,11 +20,11 @@ internal class Site
     {
         if (city == null)
         {
-            return DomainResult<Site>.Failure(DomainFailure.Required("'City' is required.", "Site.City"));
+            return DomainResult<Site>.Failure(DomainFailure.Required("'City' is required.", "Site.City", null, "Crm.Site.City.Required"));
         }
         if (region == null)
         {
-            return DomainResult<Site>.Failure(DomainFailure.Required("'Region' is required.", "Site.Region"));
+            return DomainResult<Site>.Failure(DomainFailure.Required("'Region' is required.", "Site.Region", null, "Crm.Site.Region.Required"));
         }
         return DomainResult<Site>.Success(new Site(city, region));
     }

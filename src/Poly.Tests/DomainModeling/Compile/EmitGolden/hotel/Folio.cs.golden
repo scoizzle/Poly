@@ -26,22 +26,22 @@ internal class Folio
     {
         if (this.CurrentStage != FolioStage.Open)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'PostRoomNight' requires stage 'Open' on entity 'Folio'.", "Folio.PostRoomNight", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'PostRoomNight' requires stage 'Open' on entity 'Folio'.", "Folio.PostRoomNight", "Open", "Hotel.Folio.PostRoomNight.Stage.Open"));
         }
         var __arithLeft0 = this.Balance;
         var __arithRight1 = amount;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Folio.PostRoomNight"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Folio.PostRoomNight", null, "Hotel.Folio.PostRoomNight.Arithmetic"));
         }
         var __assignValue2 = __arithLeft0 + __arithRight1;
         if (__assignValue2 < 0m)
         {
-            return DomainResult.Failure(DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance"));
+            return DomainResult.Failure(DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance", null, "Hotel.Folio.Balance.Range"));
         }
         if (__assignValue2 > 1000000m)
         {
-            return DomainResult.Failure(DomainFailure.Range("'Balance' must be <= 1000000.", "Folio.Balance"));
+            return DomainResult.Failure(DomainFailure.Range("'Balance' must be <= 1000000.", "Folio.Balance", null, "Hotel.Folio.Balance.Range"));
         }
         this.Balance = __assignValue2;
         return DomainResult.Success();
@@ -50,22 +50,22 @@ internal class Folio
     {
         if (this.CurrentStage != FolioStage.Open)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'PostCharge' requires stage 'Open' on entity 'Folio'.", "Folio.PostCharge", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'PostCharge' requires stage 'Open' on entity 'Folio'.", "Folio.PostCharge", "Open", "Hotel.Folio.PostCharge.Stage.Open"));
         }
         var __arithLeft0 = this.Balance;
         var __arithRight1 = amount;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Folio.PostCharge"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Folio.PostCharge", null, "Hotel.Folio.PostCharge.Arithmetic"));
         }
         var __assignValue2 = __arithLeft0 + __arithRight1;
         if (__assignValue2 < 0m)
         {
-            return DomainResult.Failure(DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance"));
+            return DomainResult.Failure(DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance", null, "Hotel.Folio.Balance.Range"));
         }
         if (__assignValue2 > 1000000m)
         {
-            return DomainResult.Failure(DomainFailure.Range("'Balance' must be <= 1000000.", "Folio.Balance"));
+            return DomainResult.Failure(DomainFailure.Range("'Balance' must be <= 1000000.", "Folio.Balance", null, "Hotel.Folio.Balance.Range"));
         }
         this.Balance = __assignValue2;
         return DomainResult.Success();
@@ -74,12 +74,12 @@ internal class Folio
     {
         if (this.CurrentStage != FolioStage.Open)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Settle' requires stage 'Open' on entity 'Folio'.", "Folio.Settle", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'Settle' requires stage 'Open' on entity 'Folio'.", "Folio.Settle", "Open", "Hotel.Folio.Settle.Stage.Open"));
         }
         {
             if (!this.HasBalance())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Settle' blocked by policy 'HasBalance'.", "Folio.Settle", "HasBalance"));
+                return DomainResult.Failure(DomainFailure.Policy("'Settle' blocked by policy 'HasBalance'.", "Folio.Settle", "HasBalance", "Hotel.Folio.Settle.HasBalance"));
             }
         }
         this.Balance = 0L;
@@ -90,12 +90,12 @@ internal class Folio
     {
         if (this.CurrentStage != FolioStage.Open)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'CloseEmpty' requires stage 'Open' on entity 'Folio'.", "Folio.CloseEmpty", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'CloseEmpty' requires stage 'Open' on entity 'Folio'.", "Folio.CloseEmpty", "Open", "Hotel.Folio.CloseEmpty.Stage.Open"));
         }
         {
             if (!this.IsSettled())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'CloseEmpty' blocked by policy 'IsSettled'.", "Folio.CloseEmpty", "IsSettled"));
+                return DomainResult.Failure(DomainFailure.Policy("'CloseEmpty' blocked by policy 'IsSettled'.", "Folio.CloseEmpty", "IsSettled", "Hotel.Folio.CloseEmpty.IsSettled"));
             }
         }
         this.CurrentStage = FolioStage.Settled;
@@ -108,15 +108,15 @@ internal class Folio
         var __balance = balance ?? 0m;
         if (__balance < 0m)
         {
-            return DomainResult<Folio>.Failure(DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance"));
+            return DomainResult<Folio>.Failure(DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance", null, "Hotel.Folio.Balance.Range"));
         }
         if (__balance > 1000000m)
         {
-            return DomainResult<Folio>.Failure(DomainFailure.Range("'Balance' must be <= 1000000.", "Folio.Balance"));
+            return DomainResult<Folio>.Failure(DomainFailure.Range("'Balance' must be <= 1000000.", "Folio.Balance", null, "Hotel.Folio.Balance.Range"));
         }
         if (reservation == null)
         {
-            return DomainResult<Folio>.Failure(DomainFailure.Required("'reservation' is required.", "Folio.reservation"));
+            return DomainResult<Folio>.Failure(DomainFailure.Required("'reservation' is required.", "Folio.reservation", null, "Hotel.Folio.reservation.Required"));
         }
         var __created = new Folio(__balance);
         reservation.AttachFolio(__created);

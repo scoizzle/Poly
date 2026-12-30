@@ -28,7 +28,7 @@ internal class Contact
     {
         if (this.CurrentStage != ContactStage.Active)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Retire' requires stage 'Active' on entity 'Contact'.", "Contact.Retire", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'Retire' requires stage 'Active' on entity 'Contact'.", "Contact.Retire", "Active", "Crm.Contact.Retire.Stage.Active"));
         }
         this.CurrentStage = ContactStage.Inactive;
         return DomainResult.Success();
@@ -37,7 +37,7 @@ internal class Contact
     {
         if (this.CurrentStage != ContactStage.Inactive)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Reactivate' requires stage 'Inactive' on entity 'Contact'.", "Contact.Reactivate", "Inactive"));
+            return DomainResult.Failure(DomainFailure.Stage("'Reactivate' requires stage 'Inactive' on entity 'Contact'.", "Contact.Reactivate", "Inactive", "Crm.Contact.Reactivate.Stage.Inactive"));
         }
         this.CurrentStage = ContactStage.Active;
         return DomainResult.Success();
@@ -46,19 +46,19 @@ internal class Contact
     {
         if (name == null)
         {
-            return DomainResult<Contact>.Failure(DomainFailure.Required("'Name' is required.", "Contact.Name"));
+            return DomainResult<Contact>.Failure(DomainFailure.Required("'Name' is required.", "Contact.Name", null, "Crm.Contact.Name.Required"));
         }
         if (email == null)
         {
-            return DomainResult<Contact>.Failure(DomainFailure.Required("'Email' is required.", "Contact.Email"));
+            return DomainResult<Contact>.Failure(DomainFailure.Required("'Email' is required.", "Contact.Email", null, "Crm.Contact.Email.Required"));
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(email, "^[^@]+@[^@]+\\z"))
         {
-            return DomainResult<Contact>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Contact.Email"));
+            return DomainResult<Contact>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Contact.Email", null, "Crm.Contact.Email.Pattern"));
         }
         if (account == null)
         {
-            return DomainResult<Contact>.Failure(DomainFailure.Required("'account' is required.", "Contact.account"));
+            return DomainResult<Contact>.Failure(DomainFailure.Required("'account' is required.", "Contact.account", null, "Crm.Contact.account.Required"));
         }
         var __created = new Contact(name, email);
         account.AttachContacts(__created);

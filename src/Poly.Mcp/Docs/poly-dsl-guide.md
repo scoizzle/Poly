@@ -1500,6 +1500,17 @@ saving so the caller discards its scoped `DbContext` or rolls back the transacti
 parameter-free: referencing an action parameter there is `DMSEM005`. An inline guard that names something both a
 parameter and an entity property (or navigation) is refused as ambiguous (`DMSEM007`); rename one.
 
+An inline guard may be **named** in the DSL's `noun: statement` style: `require StaleDraft: expectedRevision == revision`
+(and `require not StaleDraft: …` for a negated guard). The name is a stable identifier for the guard's failure code and
+is not an entity policy; it prints back verbatim. Every generated failure carries a stable machine-readable `Code`
+(`Poly.Runtime.DomainFailure.Code`) derived from model names, never from expression text: a model failure is
+`{Domain}.{ElementPath}.{Id}` where the id is the named policy or guard (`Authoring.Proposal.Accept.AtHead`,
+`Authoring.Proposal.Save.StaleDraft`), the stage (`{Domain}.{Entity}.{Action}.Stage.{StageName}`), or the constraint kind
+(`{Domain}.{Entity}.{Property}.Length`, `.Range`, `.Required`, `.Unique`, …). An unnamed inline guard falls back to the
+kind id (`{Domain}.{Entity}.{Action}.Policy`), and a failure with no model location uses the kind name alone
+(`Required`, `Constraint`, `NotFound`, `Conflict`, `MissingTarget`, …). Because the id is the authored name, reordering
+guards or editing a guard expression keeps its code; rename a policy or guard only when you intend a new code.
+
 A bare `require Name` / `require not Name` whose name is not a defined policy but is a property declared in the
 entity body or an action parameter is the same inline guard (`Name` or `not Name`): a Boolean property or Boolean
 parameter guards on that value directly, while a non-Boolean one is a type error (`DMSEM003`, action require guard
@@ -2412,19 +2423,25 @@ needed): `ApiContract/operations.json` (versioned operation manifest: `version` 
 `Poly.Generated.Client`, ordered-property types with language-neutral JSON `default` values and
 `constraints` (`minLength`, `maxLength`, `minimum`, `maximum`, `pattern`), and operations with
 stable `operationId`, `domain`, `method`, `path`, `pathParameters`, `request`, `response`,
-`successStatus` (`201` create, `204` bodyless void action, `200` read or valued action), `errors`
-for 400/401/403/404/409/422/500 and `notFoundNull`), `ApiContract/openapi.json` (OpenAPI 3.1.0
-matching the manifest, carrying constraints and defaults, `x-poly-domain` and
-`x-poly-notFoundNull`, with System.Text.Json-style nullability: `type: [T, "null"]` for inline
-schemas and `$ref` + null `anyOf` only for references; when two domains mount the same method and
-path the document is split into per-domain `ApiContract/openapi.<Domain>.json` so keys stay
-unique), and `ApiClient/` (a `net11.0` `PolyApiClient` project with `ApiContracts.g.cs` and
-`ApiClient.g.cs` in namespace `Poly.Generated.Client`, an injected `HttpClient`, a
-`CancellationToken` on every method, `JsonSerializerDefaults.Web` with `JsonStringEnumConverter`
-matching the host's enum wire format, framework types written `global::`-qualified so domain type
-names cannot shadow them, and `PolyApiException(StatusCode, Problem)`; a detail route returns null
-on 404 only for the declared `notFoundNull` stable problem code, which the generated detail
-routes emit as the `Problem` extension `code`). Operation ids are always
+`successStatus` (`201` create, `204` bodyless void action, `200` read or valued action),
+`failureCodes` (the model-declared codes for the operation's action/create prefix, its entity
+constraint codes, and its route/handler not-found/conflict/entity-reference codes; cascaded
+failures propagated from other invoked or subscribed domains are not enumerated), `errors` for
+400/401/403/404/409/422/500 and `notFoundNull`), `ApiContract/openapi.json` (OpenAPI 3.1.0
+matching the manifest, carrying constraints and defaults, `x-poly-domain`,
+`x-poly-failure-codes` from the same route-model array and `x-poly-notFoundNull`, with
+System.Text.Json-style nullability: `type: [T, "null"]` for inline schemas and `$ref` + null
+`anyOf` only for references; when two domains mount the same method and path the document is split
+into per-domain `ApiContract/openapi.<Domain>.json` so keys stay unique), and `ApiClient/` (a
+`net11.0` `PolyApiClient` project with `ApiContracts.g.cs` and `ApiClient.g.cs` in namespace
+`Poly.Generated.Client`, an injected `HttpClient`, a `CancellationToken` on every method,
+`JsonSerializerDefaults.Web` with `JsonStringEnumConverter` matching the host's enum wire format,
+framework types written `global::`-qualified so domain type names cannot shadow them, and
+`PolyApiException(StatusCode, Problem)` with a `Code` property; a detail route returns null on
+404 only for the declared `notFoundNull` stable problem code, which the generated detail routes
+emit as the `Problem` extension `code`). Detail not-found codes keep their established lowercase
+snake form (`<domain>.<entity>_not_found`) while all other model failure codes use the
+dot-separated model-name scheme above. Operation ids are always
 `<DomainStem><Lineage>Async` — domain stem plus the operation's own entity/action lineage
 (`OrdersGetOrderAsync`, `OrdersListOrderLinesAsync`, `OrdersOrderFreezeAsync`) — so unrelated
 domains or colliding actions never rename existing client methods; unavoidable collisions fail the
@@ -2732,11 +2749,16 @@ sections that follow.
 
 The generated host reads a failure's **kind** to pick the status; it never reads the message text. Every error
 response is `application/problem+json` (ProblemDetails): `status`, `title` and `detail`, where `title` is the kind
-name and `detail` is the failure's message, plus `elementPath` (for example `Item.Qty`) and `guard` (the stage or
-policy name) when the failure has them. A client switches on `status` first, and on `title` (the failure kind)
-within a status. `type` is not part of the contract in this release (ASP.NET fills it with a per-status link).
-Success bodies are unchanged. An unknown id is `404` with title `Not Found`; an unexpected exception in an
-action is logged by the host and answers `500` with title `Internal Server Error` and no exception text.
+name and `detail` is the failure's message, plus the stable `code` extension (for example
+`Authoring.Proposal.Accept.AtHead`, `Authoring.Proposal.Title.Length`, or a kind-level `Conflict`/`NotFound`),
+`elementPath` (for example `Item.Qty`) and `guard` (the stage, policy or named guard name) when the failure has them.
+The `code` extension is the model-derived failure code described under *Require Gates* (section 9); map responses
+from `code` rather than from `guard` or message text. A detail route's unknown id uses its entity not-found code
+(`<domain>.<entity>_not_found`, matching the operation's `notFoundNull`). A client switches on `status` first, and on
+`title` (the failure kind) or `code` within a status. `type` is not part of the contract in this release (ASP.NET
+fills it with a per-status link). Success bodies are unchanged. An unknown id is `404` with title `Not Found`; an
+unexpected exception in an action is logged by the host and answers `500` with title `Internal Server Error` and no
+exception text.
 
 | Status | Kinds |
 |--------|-------|
@@ -2969,11 +2991,13 @@ What an author or a client may rely on in this release, what may still change, a
   refusal says the chain is too deep and to shorten it, never aborting the process (a legal 200-link plain chain runs).
 - **The JSON body of an entity**: its declared scalars (camel-cased member names) and, when the entity has stages,
   `currentStage`. A `Binary` member is base64, System.Text.Json's own `byte[]` encoding (#905).
-- **The HTTP failure shape**: a failure the domain raises is ProblemDetails whose `title` is the failure kind (see
-  *HTTP failures*, section 11). The statuses are `400` for `Required`, `Range`, `Length`, `Pattern`, `Enum`,
+- **The HTTP failure shape**: a failure the domain raises is ProblemDetails whose `title` is the failure kind and
+  whose `code` extension is the stable model-derived failure code (see *Require Gates* and *HTTP failures*, sections 9
+  and 11). The statuses are `400` for `Required`, `Range`, `Length`, `Pattern`, `Enum`,
   `Arithmetic`, `Argument` and `Constraint`; `409` for `Stage`, `Link`, `Unique` and `Conflict` (a save that lost a
   concurrent update is `Conflict`; two concurrent creates of one key give one `201` and `409 Unique` for the rest, from
-  the unique index); `422` for `Policy`; `500` for `Cascade`; and `404` with title `Not Found` for an unknown id. A body
+  the unique index); `422` for `Policy`; `500` for `Cascade`; and `404` with title `Not Found` for an unknown id. A `404`
+  from a detail route carries the entity's not-found code; other host `404` responses carry the kind-level `NotFound`. A body
   the host's JSON binder refuses (a wrong JSON type, an unknown enum string, a JSON `null` for an action argument) is
   a `400` with an empty body, not ProblemDetails (see *Known wrong*).
 

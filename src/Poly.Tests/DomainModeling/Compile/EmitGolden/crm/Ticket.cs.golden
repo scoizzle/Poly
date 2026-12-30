@@ -34,7 +34,7 @@ internal class Ticket
     {
         if (this.CurrentStage != TicketStage.New)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Work' requires stage 'New' on entity 'Ticket'.", "Ticket.Work", "New"));
+            return DomainResult.Failure(DomainFailure.Stage("'Work' requires stage 'New' on entity 'Ticket'.", "Ticket.Work", "New", "Crm.Ticket.Work.Stage.New"));
         }
         this.CurrentStage = TicketStage.Working;
         return DomainResult.Success();
@@ -51,14 +51,14 @@ internal class Ticket
             }
             return DomainResult.Success();
         }
-        return DomainResult.Failure(DomainFailure.Stage("'Close' is not valid for the current stage on entity 'Ticket'.", "Ticket.Close"));
+        return DomainResult.Failure(DomainFailure.Stage("'Close' is not valid for the current stage on entity 'Ticket'.", "Ticket.Close", null, "Crm.Ticket.Close.Stage"));
     }
     internal DomainResult NotifyClosedSubscribers()
     {
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Ticket' exceeded max depth (16) while notifying 'Closed'; subscription cycle limit reached.", "Crm/Ticket/Closed"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Ticket' exceeded max depth (16) while notifying 'Closed'; subscription cycle limit reached.", "Crm/Ticket/Closed", null, "Crm.Crm/Ticket/Closed.Cascade"));
         }
         try
         {
@@ -81,11 +81,11 @@ internal class Ticket
     {
         if (subject == null)
         {
-            return DomainResult<Ticket>.Failure(DomainFailure.Required("'Subject' is required.", "Ticket.Subject"));
+            return DomainResult<Ticket>.Failure(DomainFailure.Required("'Subject' is required.", "Ticket.Subject", null, "Crm.Ticket.Subject.Required"));
         }
         if (account == null)
         {
-            return DomainResult<Ticket>.Failure(DomainFailure.Required("'account' is required.", "Ticket.account"));
+            return DomainResult<Ticket>.Failure(DomainFailure.Required("'account' is required.", "Ticket.account", null, "Crm.Ticket.account.Required"));
         }
         var __created = new Ticket(subject, account);
         account.AttachTickets(__created);

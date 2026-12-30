@@ -155,9 +155,9 @@ public sealed class GuardSqlCodegenTests {
 
         var validateAddBefore = MethodSource(ledgerSource, "DomainFailure? __ValidateAddBefore(", "\n    }\n");
         var validateAddAfter = MethodSource(ledgerSource, "DomainFailure? __ValidateAddAfter(", "\n    }\n");
-        await Assert.That(validateAddBefore).Contains("DomainFailure.Required(\"'label' is required.\", \"Ledger.AddBefore\")");
+        await Assert.That(validateAddBefore).Contains("DomainFailure.Required(\"'label' is required.\", \"Ledger.AddBefore\", null, \"GuardClient.Ledger.AddBefore.label.Required\")");
         await Assert.That(validateAddBefore).Contains("if (!(label.Length > 0))");
-        await Assert.That(validateAddAfter).Contains("DomainFailure.Required(\"'label' is required.\", \"Ledger.AddAfter\")");
+        await Assert.That(validateAddAfter).Contains("DomainFailure.Required(\"'label' is required.\", \"Ledger.AddAfter\", null, \"GuardClient.Ledger.AddAfter.label.Required\")");
         await Assert.That(validateAddAfter).DoesNotContain("DomainFailure.Policy");
         await Assert.That(validateAddAfter).DoesNotContain("label.Length");
         await Assert.That(addBefore).Contains("Ledger.__ValidateAddBefore(label)");
@@ -172,13 +172,13 @@ public sealed class GuardSqlCodegenTests {
         // State and collection guards keep their exact typed Policy failure with elementPath/guard
         // from the entity action; the handler returns that result unchanged.
         await Assert.That(ledgerSource).Contains(
-            "DomainFailure.Policy(\"'AddBefore' blocked by guard 'status == \\\"open\\\"'.\", \"Ledger.AddBefore\", \"status == \\\"open\\\"\")");
+            "DomainFailure.Policy(\"'AddBefore' blocked by guard 'status == \\\"open\\\"'.\", \"Ledger.AddBefore\", \"status == \\\"open\\\"\", \"GuardClient.Ledger.AddBefore.Policy\")");
         await Assert.That(ledgerSource).Contains(
-            "DomainFailure.Policy(\"'AddBefore' blocked by guard 'none entries where code == label'.\", \"Ledger.AddBefore\", \"none entries where code == label\")");
+            "DomainFailure.Policy(\"'AddBefore' blocked by guard 'none entries where code == label'.\", \"Ledger.AddBefore\", \"none entries where code == label\", \"GuardClient.Ledger.AddBefore.Policy\")");
         await Assert.That(ledgerSource).Contains(
-            "DomainFailure.Policy(\"'AddAfter' blocked by guard 'status == \\\"open\\\"'.\", \"Ledger.AddAfter\", \"status == \\\"open\\\"\")");
+            "DomainFailure.Policy(\"'AddAfter' blocked by guard 'status == \\\"open\\\"'.\", \"Ledger.AddAfter\", \"status == \\\"open\\\"\", \"GuardClient.Ledger.AddAfter.Policy\")");
         await Assert.That(ledgerSource).Contains(
-            "DomainFailure.Policy(\"'AddAfter' blocked by guard 'none entries where code == label'.\", \"Ledger.AddAfter\", \"none entries where code == label\")");
+            "DomainFailure.Policy(\"'AddAfter' blocked by guard 'none entries where code == label'.\", \"Ledger.AddAfter\", \"none entries where code == label\", \"GuardClient.Ledger.AddAfter.Policy\")");
 
         // The entity action order is the model guard order: a state guard before a parameter guard
         // stays before it, and the collection guard comes last.
@@ -216,9 +216,9 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(modeAt).IsGreaterThanOrEqualTo(0);
         await Assert.That(tagAt).IsGreaterThan(modeAt);
         await Assert.That(validate).Contains(
-            "DomainFailure.Policy(\"'AddEnum' blocked by guard 'mode is Open'.\", \"Ledger.AddEnum\", \"mode is Open\")");
+            "DomainFailure.Policy(\"'AddEnum' blocked by guard 'mode is Open'.\", \"Ledger.AddEnum\", \"mode is Open\", \"GuardEnum.Ledger.AddEnum.Policy\")");
         await Assert.That(validate).Contains(
-            "DomainFailure.Policy(\"'AddEnum' blocked by guard 'tag == \\\"admin\\\"'.\", \"Ledger.AddEnum\", \"tag == \\\"admin\\\"\")");
+            "DomainFailure.Policy(\"'AddEnum' blocked by guard 'tag == \\\"admin\\\"'.\", \"Ledger.AddEnum\", \"tag == \\\"admin\\\"\", \"GuardEnum.Ledger.AddEnum.Policy\")");
         await Assert.That(method).DoesNotContain("guardState");
         await Assert.That(method).DoesNotContain("GuardState");
         await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
@@ -245,7 +245,7 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
         await Assert.That(method).DoesNotContain("guardState");
         await Assert.That(ledgerSource).Contains(
-            "DomainFailure.Policy(\"'Add' blocked by guard 'false'.\", \"Ledger.Add\", \"false\")");
+            "DomainFailure.Policy(\"'Add' blocked by guard 'false'.\", \"Ledger.Add\", \"false\", \"ConstGuard.Ledger.Add.Policy\")");
     }
 
     private const string DateTimeGuardFilter = """

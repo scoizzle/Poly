@@ -37,12 +37,12 @@ internal class Lead
     {
         if (this.CurrentStage != LeadStage.New)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Convert' requires stage 'New' on entity 'Lead'.", "Lead.Convert", "New"));
+            return DomainResult.Failure(DomainFailure.Stage("'Convert' requires stage 'New' on entity 'Lead'.", "Lead.Convert", "New", "Crm.Lead.Convert.Stage.New"));
         }
         {
             if (!this.HasAccount())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Convert' blocked by policy 'HasAccount'.", "Lead.Convert", "HasAccount"));
+                return DomainResult.Failure(DomainFailure.Policy("'Convert' blocked by policy 'HasAccount'.", "Lead.Convert", "HasAccount", "Crm.Lead.Convert.HasAccount"));
             }
         }
         this.CurrentStage = LeadStage.Converted;
@@ -52,7 +52,7 @@ internal class Lead
     {
         if (this.CurrentStage != LeadStage.New)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Disqualify' requires stage 'New' on entity 'Lead'.", "Lead.Disqualify", "New"));
+            return DomainResult.Failure(DomainFailure.Stage("'Disqualify' requires stage 'New' on entity 'Lead'.", "Lead.Disqualify", "New", "Crm.Lead.Disqualify.Stage.New"));
         }
         this.CurrentStage = LeadStage.Dead;
         return DomainResult.Success();
@@ -62,19 +62,19 @@ internal class Lead
     {
         if (name == null)
         {
-            return DomainResult<Lead>.Failure(DomainFailure.Required("'Name' is required.", "Lead.Name"));
+            return DomainResult<Lead>.Failure(DomainFailure.Required("'Name' is required.", "Lead.Name", null, "Crm.Lead.Name.Required"));
         }
         if (email == null)
         {
-            return DomainResult<Lead>.Failure(DomainFailure.Required("'Email' is required.", "Lead.Email"));
+            return DomainResult<Lead>.Failure(DomainFailure.Required("'Email' is required.", "Lead.Email", null, "Crm.Lead.Email.Required"));
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(email, "^[^@]+@[^@]+\\z"))
         {
-            return DomainResult<Lead>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Lead.Email"));
+            return DomainResult<Lead>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Lead.Email", null, "Crm.Lead.Email.Pattern"));
         }
         if (company == null)
         {
-            return DomainResult<Lead>.Failure(DomainFailure.Required("'Company' is required.", "Lead.Company"));
+            return DomainResult<Lead>.Failure(DomainFailure.Required("'Company' is required.", "Lead.Company", null, "Crm.Lead.Company.Required"));
         }
         return DomainResult<Lead>.Success(new Lead(name, email, company, account));
     }

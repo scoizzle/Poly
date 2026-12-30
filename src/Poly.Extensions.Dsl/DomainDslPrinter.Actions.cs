@@ -46,7 +46,9 @@ public sealed partial class DomainDslPrinter {
             foreach (var policy in action.Policies) {
                 string? text;
                 if (policy.IsInlineGuard)
-                    text = "require " + PrintGuardExpression(policy.Expression);
+                    text = policy.HasAuthoredName
+                        ? "require " + policy.Name + ": " + PrintGuardExpression(policy.Expression)
+                        : "require " + PrintGuardExpression(policy.Expression);
                 else if (policy.Name.StartsWith("when_", StringComparison.Ordinal)
                       || PolicyNegation.IsMarker(policy.Name))
                     continue;

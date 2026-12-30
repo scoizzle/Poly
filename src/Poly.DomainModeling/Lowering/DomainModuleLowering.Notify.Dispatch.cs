@@ -324,7 +324,8 @@ public sealed partial class DomainModuleLowering {
                         new LessThan(depth, new Constant(0)),
                         new Block([FailureLowering.Return(
                             new NamedTypeReference("DomainResult"),
-                            new FailureLowering.Spec(FailureKind.Cascade, new Constant(cascadeMessage), notifyPath))])),
+                            new FailureLowering.Spec(FailureKind.Cascade, new Constant(cascadeMessage), notifyPath,
+                                Code: FailureCodes.At(domain.Name, notifyPath, FailureKind.Cascade)))])),
                     new TryCatchFinally(
                         notifyNodes.Count == 1 ? notifyNodes[0] : new Block(notifyNodes),
                         FinallyBlock: new Invoke(

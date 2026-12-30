@@ -55,7 +55,7 @@ app.MapPost("/api/orders", async (TDbCtx db, OrderActions actions) => {
 app.MapGet("/api/orders/{id}/lines", async (int id, TDbCtx db) => {
     if (!await db.Orders.AnyAsync(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found");
+        return StatusProblem(404, "Not Found", null, "t.order_not_found");
     }
     var __children = await db.Orders.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.OrderLines.Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "OrderId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Orders, row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "OrderId"), order => Microsoft.EntityFrameworkCore.EF.Property<int>(order, "Id"), (row, order) => new { Current = row, Order = order }).Select(row => new OrderLineReadDto(row.Current.Qty, new OrderReadDto(row.Order.Lines.Any()))).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
@@ -74,7 +74,7 @@ app.MapPost("/api/orders/{id}/addline", async (int id, AddLineDto dto, TDbCtx db
     var entity = await db.Orders.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Order not found");
+        return StatusProblem(404, "Not Found", "Order not found", "t.order_not_found");
     }
     try
     {
@@ -98,6 +98,7 @@ app.MapPost("/api/orders/{id}/addline", async (int id, AddLineDto dto, TDbCtx db
 static IResult Problem(Poly.Runtime.DomainFailure failure)
 {
     var extensions = new Dictionary<string, object?>();
+    extensions["code"] = failure.Code;
     if (failure.ElementPath != null)
     {
         extensions["elementPath"] = failure.ElementPath;

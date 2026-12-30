@@ -61,13 +61,15 @@ public sealed class BuiltinConstraintCompiler : IConstraintCompiler {
     /// <summary>
     /// Create's flat guard: <c>if (violation) return DomainResult&lt;T&gt;.Failure(...)</c>.
     /// </summary>
-    internal static IfStatement CreateGuard(string entityName, string propertyName, ConstraintCheckWriter.Check check) {
+    internal static IfStatement CreateGuard(
+        string entityName, string propertyName, ConstraintCheckWriter.Check check, string? domainName = null) {
         var resultType = new NamedTypeReference(
             "DomainResult", TypeArguments: [new NamedTypeReference(entityName)]);
         return new IfStatement(
             check.GuardedCondition,
             new Block([
-                FailureLowering.Return(resultType, ConstraintCheckWriter.FailureSpec(check, entityName, propertyName))
+                FailureLowering.Return(resultType,
+                    ConstraintCheckWriter.FailureSpec(check, entityName, propertyName, domainName))
             ]));
     }
 }

@@ -134,10 +134,10 @@ public sealed class WorkspaceCodegenWave11RouteKeyTests {
         await Assert.That(change).Contains("ChangeAsync(string id, string? planId, CancellationToken ct = default)");
         await Assert.That(change).Contains("Acct.__ValidateChange(planId)");
         await Assert.That(change).Contains("SingleOrDefaultAsync(x => x.Id == planId, ct)");
-        await Assert.That(change).Contains("DomainResult.Failure(DomainFailure.MissingTarget(\"Plan not found.\", \"Plan.id\"))");
+        await Assert.That(change).Contains("DomainResult.Failure(DomainFailure.MissingTarget(\"Plan not found.\", \"Plan.id\", null, \"WorkspaceKeys.Plan.id.MissingTarget\"))");
         await Assert.That(change).DoesNotContain("EF.Property<int>");
         var account = files.Single(pair => pair.Key.EndsWith("/Acct.cs", StringComparison.Ordinal)).Value;
         await Assert.That(account).Contains("if (plan == null)");
-        await Assert.That(account).Contains("DomainFailure.Required(\"'plan' is required.\", \"Acct.Change\")");
+        await Assert.That(account).Contains("DomainFailure.Required(\"'plan' is required.\", \"Acct.Change\", null, \"WorkspaceKeys.Acct.Change.plan.Required\")");
     }
 }

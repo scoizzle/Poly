@@ -34,7 +34,7 @@ internal class WaitOffer
     {
         if (this.CurrentStage != WaitOfferStage.Queued)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Seat' requires stage 'Queued' on entity 'WaitOffer'.", "WaitOffer.Seat", "Queued"));
+            return DomainResult.Failure(DomainFailure.Stage("'Seat' requires stage 'Queued' on entity 'WaitOffer'.", "WaitOffer.Seat", "Queued", "University.WaitOffer.Seat.Stage.Queued"));
         }
         this.CurrentStage = WaitOfferStage.Offered;
         var __notify0 = this.NotifyOfferedSubscribers();
@@ -57,14 +57,14 @@ internal class WaitOffer
             }
             return DomainResult.Success();
         }
-        return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'WaitOffer'.", "WaitOffer.Cancel"));
+        return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'WaitOffer'.", "WaitOffer.Cancel", null, "University.WaitOffer.Cancel.Stage"));
     }
     internal DomainResult NotifyOfferedSubscribers()
     {
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'WaitOffer' exceeded max depth (16) while notifying 'Offered'; subscription cycle limit reached.", "University/WaitOffer/Offered"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'WaitOffer' exceeded max depth (16) while notifying 'Offered'; subscription cycle limit reached.", "University/WaitOffer/Offered", null, "University.University/WaitOffer/Offered.Cascade"));
         }
         try
         {
@@ -88,7 +88,7 @@ internal class WaitOffer
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'WaitOffer' exceeded max depth (16) while notifying 'Cancelled'; subscription cycle limit reached.", "University/WaitOffer/Cancelled"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'WaitOffer' exceeded max depth (16) while notifying 'Cancelled'; subscription cycle limit reached.", "University/WaitOffer/Cancelled", null, "University.University/WaitOffer/Cancelled.Cascade"));
         }
         try
         {
@@ -111,11 +111,11 @@ internal class WaitOffer
     {
         if (student == null)
         {
-            return DomainResult<WaitOffer>.Failure(DomainFailure.Required("'student' is required.", "WaitOffer.student"));
+            return DomainResult<WaitOffer>.Failure(DomainFailure.Required("'student' is required.", "WaitOffer.student", null, "University.WaitOffer.student.Required"));
         }
         if (section == null)
         {
-            return DomainResult<WaitOffer>.Failure(DomainFailure.Required("'section' is required.", "WaitOffer.section"));
+            return DomainResult<WaitOffer>.Failure(DomainFailure.Required("'section' is required.", "WaitOffer.section", null, "University.WaitOffer.section.Required"));
         }
         var __created = new WaitOffer(student, section);
         section.AttachWaitlist(__created);

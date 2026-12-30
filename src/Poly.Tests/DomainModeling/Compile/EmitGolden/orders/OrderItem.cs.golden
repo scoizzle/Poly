@@ -22,23 +22,23 @@ internal class OrderItem
     {
         if (sku == null)
         {
-            return DomainResult<OrderItem>.Failure(DomainFailure.Required("'Sku' is required.", "OrderItem.Sku"));
+            return DomainResult<OrderItem>.Failure(DomainFailure.Required("'Sku' is required.", "OrderItem.Sku", null, "Logistics.OrderItem.Sku.Required"));
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(sku, "^[A-Z]{3}-[0-9]{4}\\z"))
         {
-            return DomainResult<OrderItem>.Failure(DomainFailure.Pattern("'Sku' does not match the required pattern.", "OrderItem.Sku"));
+            return DomainResult<OrderItem>.Failure(DomainFailure.Pattern("'Sku' does not match the required pattern.", "OrderItem.Sku", null, "Logistics.OrderItem.Sku.Pattern"));
         }
         if (qty < 1L)
         {
-            return DomainResult<OrderItem>.Failure(DomainFailure.Range("'Qty' must be >= 1.", "OrderItem.Qty"));
+            return DomainResult<OrderItem>.Failure(DomainFailure.Range("'Qty' must be >= 1.", "OrderItem.Qty", null, "Logistics.OrderItem.Qty.Range"));
         }
         if (qty > 1000L)
         {
-            return DomainResult<OrderItem>.Failure(DomainFailure.Range("'Qty' must be <= 1000.", "OrderItem.Qty"));
+            return DomainResult<OrderItem>.Failure(DomainFailure.Range("'Qty' must be <= 1000.", "OrderItem.Qty", null, "Logistics.OrderItem.Qty.Range"));
         }
         if (order == null)
         {
-            return DomainResult<OrderItem>.Failure(DomainFailure.Required("'order' is required.", "OrderItem.order"));
+            return DomainResult<OrderItem>.Failure(DomainFailure.Required("'order' is required.", "OrderItem.order", null, "Logistics.OrderItem.order.Required"));
         }
         return DomainResult<OrderItem>.Success(new OrderItem(sku, qty, order));
     }

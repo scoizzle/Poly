@@ -162,6 +162,7 @@ public sealed partial class ModuleInstanceExecutor {
                 ["failure.kind"] = failure.Kind.ToString(),
                 ["failure.path"] = failure.ElementPath ?? "",
                 ["failure.guard"] = failure.Guard ?? "",
+                ["failure.code"] = failure.Code,
             };
             if (includeValues)
                 tags["failure.message"] = failure.Message;
@@ -517,11 +518,14 @@ public sealed partial class ModuleInstanceExecutor {
                     var text = CanonicalKeyText(raw);
                     if (seen.Add(text))
                         continue;
+                    var uniquePath = $"{entity.Name}.{property.Name}";
                     return new ModuleFailure(
                         FailureKind.Unique,
                         $"Unique constraint violated: '{property.Name}' value is already used on another '{entity.Name}'.",
-                        $"{entity.Name}.{property.Name}",
-                        Guard: null);
+                        uniquePath,
+                        Guard: null) {
+                        Code = FailureCodes.At(_domain.Name, uniquePath, FailureKind.Unique),
+                    };
                 }
             }
             if (entity.KeyProperties.Count == 0
@@ -548,7 +552,9 @@ public sealed partial class ModuleInstanceExecutor {
                     FailureKind.Unique,
                     $"Unique constraint violated: '{names}' value is already used on another '{entity.Name}'.",
                     path,
-                    Guard: null);
+                    Guard: null) {
+                    Code = FailureCodes.At(_domain.Name, path, FailureKind.Unique),
+                };
             }
         }
         return null;
@@ -1096,7 +1102,10 @@ public sealed partial class ModuleInstanceExecutor {
         var message = failure.TryGetValue("Message", out var rawMessage) ? rawMessage as string ?? "" : "";
         var elementPath = failure.TryGetValue("ElementPath", out var rawPath) ? rawPath as string : null;
         var guard = failure.TryGetValue("Guard", out var rawGuard) ? rawGuard as string : null;
-        return new ModuleFailure(kind, message, string.IsNullOrEmpty(elementPath) ? null : elementPath, guard);
+        var code = failure.TryGetValue("Code", out var rawCode) ? rawCode as string : null;
+        return new ModuleFailure(kind, message, string.IsNullOrEmpty(elementPath) ? null : elementPath, guard) {
+            Code = string.IsNullOrEmpty(code) ? kind.ToString() : code,
+        };
     }
 }
 

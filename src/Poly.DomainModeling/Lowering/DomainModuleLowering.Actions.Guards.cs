@@ -66,7 +66,7 @@ public sealed partial class DomainModuleLowering {
                         policy, action, entity, analysis, names, visitedPolicies);
                 }
                 EmitRequiredNavigationGuardsForNames(
-                    names, action, entity, into, guarded, failureReturn);
+                    names, action, entity, into, guarded, failureReturn, domain.Name);
             }
             foreach (var policy in emitted) {
                 var negated = PolicyNegation.TryGetNegated(policy.Name, out var realName);
@@ -80,7 +80,7 @@ public sealed partial class DomainModuleLowering {
                     $"'{name}' blocked by policy '{realName}'." + (messageSuffix?.Invoke(stage) ?? ""),
                     resultType, failureReturn,
                     IsInfalliblePolicy(entity, policyDefinition, domain, analysis),
-                    inlinePolicy?.Invoke(policyDefinition)));
+                    inlinePolicy?.Invoke(policyDefinition), domain.Name));
             }
         }
 
@@ -129,9 +129,10 @@ public sealed partial class DomainModuleLowering {
     private static Node PolicyGuardBlock(
         Node subject, string policyName, bool negated, string elementPath, string refusalMessage,
         Node resultType, Func<FailureLowering.Spec, Node> failureReturn, bool infallible,
-        LoweredExpression? inlined = null) {
+        LoweredExpression? inlined = null, string? domainName = null) {
         var policyFailure = failureReturn(new FailureLowering.Spec(
-            FailureKind.Policy, new Constant(refusalMessage), elementPath, policyName));
+            FailureKind.Policy, new Constant(refusalMessage), elementPath, policyName,
+            Code: FailureCodes.Element(domainName, elementPath, policyName)));
         var body = new List<Node>();
         if (inlined is not null) {
             // The policy reads an aggregate fact: its predicate inline, with the fact parameter in place of the
@@ -265,7 +266,9 @@ public sealed partial class DomainModuleLowering {
                     new Block([FailureReturn(new FailureLowering.Spec(
                         FailureKind.Required,
                         new Constant($"'{parameter.Name}' is required."),
-                        actionPath))])));
+                        actionPath,
+                        Code: FailureCodes.Element(domain.Name, actionPath,
+                            $"{parameter.Name}.{FailureKind.Required}")))])));
             }
         }
         else {
@@ -289,7 +292,8 @@ public sealed partial class DomainModuleLowering {
                     FailureReturn(new FailureLowering.Spec(
                         FailureKind.Stage,
                         new Constant($"'{action.Name}' requires stage '{sourceStageName}' on entity '{entity.Name}'."),
-                        $"{entity.Name}.{action.Name}", sourceStageName))
+                        $"{entity.Name}.{action.Name}", sourceStageName,
+                        Code: FailureCodes.Element(domain.Name, $"{entity.Name}.{action.Name}", $"Stage.{sourceStageName}")))
                 ])));
         }
 
@@ -315,12 +319,13 @@ public sealed partial class DomainModuleLowering {
         }
         foreach (var policy in action.Policies.Where(policy => !skippedPolicyGuards.Contains(policy))) {
             EmitRequiredNavigationGuardsForPolicy(
-                policy, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn, aggregateFacts);
+                policy, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn, aggregateFacts, domain.Name);
             if (policy.IsInlineGuard) {
-                var guardText = StructuralExpressionPrinter.PrintGuardExpression(policy.Expression, analysis);
+                var guardText = InlineGuardLabel(policy, analysis);
+                var guardCodeId = policy.HasAuthoredName ? policy.Name : null;
                 var lowered = LowerInlineGuard(
                     policy.Expression, action, entity, domain, analysis, methodNames, actionResultType, guardText,
-                    quantifierHelpers, aggregateFacts);
+                    quantifierHelpers, aggregateFacts, guardCodeId);
                 lowered = SimplifyEstablishedNullGuards(lowered, establishedNullGuards);
                 if (lowered.Value is Constant { Value: true })
                     continue;
@@ -329,7 +334,9 @@ public sealed partial class DomainModuleLowering {
                 var guardFailure = FailureReturn(new FailureLowering.Spec(
                     FailureKind.Policy,
                     new Constant($"'{action.Name}' blocked by guard '{guardText}'."),
-                    $"{entity.Name}.{action.Name}", guardText));
+                    $"{entity.Name}.{action.Name}", guardText,
+                    Code: FailureCodes.Element(domain.Name, $"{entity.Name}.{action.Name}",
+                        guardCodeId ?? FailureCodes.Kind(FailureKind.Policy))));
                 if (lowered.Value is Constant { Value: false }) {
                     nodes.Add(guardFailure);
                     return new Block(nodes, locals);
@@ -350,7 +357,7 @@ public sealed partial class DomainModuleLowering {
                 $"'{action.Name}' blocked by policy '{realName}'.",
                 actionResultType, FailureReturn,
                 IsInfalliblePolicy(entity, policyDefinition, domain, analysis),
-                InlinePolicy(policyDefinition)));
+                InlinePolicy(policyDefinition), domain.Name));
         }
 
         EmitStagePolicyGuards(action, entity, policyStageName, stageEnumTypeName, nodes, actionResultType, FailureReturn, domain, analysis,
@@ -366,16 +373,17 @@ public sealed partial class DomainModuleLowering {
             if (postcondition.Hoisted is not { } hoisted)
                 continue;
             EmitRequiredNavigationGuardsForPolicy(
-                postcondition.Require, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn, aggregateFacts);
+                postcondition.Require, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn, aggregateFacts, domain.Name);
             var guardName = PostconditionGuardName(postcondition.Require, analysis);
+            var guardCodeId = PostconditionGuardCodeId(postcondition.Require);
             var lowered = LowerInlineGuard(
                 hoisted, action, entity, domain, analysis, methodNames, actionResultType, guardName, quantifierHelpers,
-                aggregateFacts);
+                aggregateFacts, guardCodeId);
             if (lowered.Value is Constant { Value: true })
                 continue;
             nodes.AddRange(lowered.Statements);
             locals.AddRange(lowered.Variables);
-            var failure = FailureReturn(PostconditionFailure(action, entity, guardName));
+            var failure = FailureReturn(PostconditionFailure(action, entity, guardName, domain.Name, guardCodeId));
             if (lowered.Value is Constant { Value: false }) {
                 nodes.Add(failure);
                 return new Block(nodes, locals);
@@ -447,11 +455,12 @@ public sealed partial class DomainModuleLowering {
                     continue;
                 var require = postcondition.Require;
                 var guardName = PostconditionGuardName(require, analysis);
-                var failure = FailureReturn(PostconditionFailure(action, entity, guardName));
+                var guardCodeId = PostconditionGuardCodeId(require);
+                var failure = FailureReturn(PostconditionFailure(action, entity, guardName, domain.Name, guardCodeId));
                 if (require.IsInlineGuard) {
                     var lowered = LowerInlineGuard(
                         require.Expression, action, entity, domain, analysis, methodNames, actionResultType, guardName,
-                        quantifierHelpers, aggregateFacts);
+                        quantifierHelpers, aggregateFacts, guardCodeId);
                     if (lowered.Value is Constant { Value: true })
                         continue;
                     postChecks.AddRange(lowered.Statements);
@@ -468,7 +477,7 @@ public sealed partial class DomainModuleLowering {
                     new ThisReference(), realName, negated, $"{entity.Name}.{action.Name}",
                     PostconditionMessage(action, realName), actionResultType, FailureReturn,
                     IsInfalliblePolicy(entity, policyDefinition, domain, analysis),
-                    InlinePolicy(policyDefinition)));
+                    InlinePolicy(policyDefinition), domain.Name));
             }
             nodes.InsertRange(nodes.Count - 1, postChecks);
             var postStageName = stageEnumTypeName is null
@@ -488,16 +497,30 @@ public sealed partial class DomainModuleLowering {
     /// marker), or an inline guard's source text.</summary>
     private static string PostconditionGuardName(Policy require, INodeMetadataProvider analysis) {
         if (require.IsInlineGuard)
-            return StructuralExpressionPrinter.PrintGuardExpression(require.Expression, analysis);
+            return InlineGuardLabel(require, analysis);
         return PolicyNegation.TryGetNegated(require.Name, out var realName) ? realName : require.Name;
     }
+
+    private static string? PostconditionGuardCodeId(Policy require) =>
+        require.IsInlineGuard
+            ? (require.HasAuthoredName ? require.Name : null)
+            : (PolicyNegation.TryGetNegated(require.Name, out var realName) ? realName : require.Name);
+
+    /// <summary>An inline guard's display label: its authored name when named, else its printed expression.</summary>
+    internal static string InlineGuardLabel(Policy policy, INodeMetadataProvider analysis) =>
+        policy.HasAuthoredName
+            ? policy.Name
+            : StructuralExpressionPrinter.PrintGuardExpression(policy.Expression, analysis);
 
     private static string PostconditionMessage(Action action, string guardName) =>
         $"'{action.Name}' blocked by policy '{guardName}'. Its effects would leave it false.";
 
-    private static FailureLowering.Spec PostconditionFailure(Action action, Entity entity, string guardName) =>
+    private static FailureLowering.Spec PostconditionFailure(
+        Action action, Entity entity, string guardName, string? domainName = null, string? guardCodeId = null) =>
         new(FailureKind.Policy, new Constant(PostconditionMessage(action, guardName)),
-            $"{entity.Name}.{action.Name}", guardName);
+            $"{entity.Name}.{action.Name}", guardName,
+            Code: FailureCodes.Element(domainName, $"{entity.Name}.{action.Name}",
+                guardCodeId ?? FailureCodes.Kind(FailureKind.Policy)));
 
     /// <summary>The last node that can produce the action's return value; trailing <c>collection.Add</c> calls are void
     /// bookkeeping emitted after a create and are skipped so Success wraps the entity, not the Add call.</summary>
@@ -680,9 +703,10 @@ public sealed partial class DomainModuleLowering {
         DomainExpression expression, Action action, Entity entity, Domain domain, INodeMetadataProvider analysis,
         LocalNames names, Node actionResultType, string guardText,
         QuantifierHelperSink? quantifierHelpers = null,
-        IReadOnlyDictionary<DomainExpression, Node>? aggregateFacts = null) {
+        IReadOnlyDictionary<DomainExpression, Node>? aggregateFacts = null,
+        string? guardCodeId = null) {
         var context = InlineGuardContext(action, entity, domain, analysis, names, actionResultType, guardText,
-            quantifierHelpers, aggregateFacts);
+            quantifierHelpers, aggregateFacts, guardCodeId);
         return new DomainExpressionLoweringPass(context).LowerCondition(expression, new ThisReference());
     }
 
@@ -690,7 +714,8 @@ public sealed partial class DomainModuleLowering {
     private static LoweringContext InlineGuardContext(
         Action action, Entity entity, Domain domain, INodeMetadataProvider analysis,
         LocalNames names, Node actionResultType, string guardText,
-        QuantifierHelperSink? quantifierHelpers, IReadOnlyDictionary<DomainExpression, Node>? aggregateFacts) {
+        QuantifierHelperSink? quantifierHelpers, IReadOnlyDictionary<DomainExpression, Node>? aggregateFacts,
+        string? guardCodeId = null) {
         var enumProps = GetEnumPropertyNames(entity, domain, analysis);
         IReadOnlyDictionary<string, Node>? parameterNodes = action.Parameters.Count > 0
             ? action.Parameters.ToDictionary(
@@ -715,6 +740,7 @@ public sealed partial class DomainModuleLowering {
             ActionEntityName = entity.Name,
             ParameterEntityTypes = ActionParameterEntityTypes(action, domain),
             ActiveGuard = guardText,
+            ActiveGuardCodeId = guardCodeId,
             ActionPath = $"{entity.Name}.{action.Name}",
             QuantifierHelpers = quantifierHelpers,
             AggregateFacts = aggregateFacts
@@ -776,6 +802,7 @@ public sealed partial class DomainModuleLowering {
             ParameterGuards = null,
             InlinedPolicies = inlined,
             ActiveGuard = policy.Name,
+            ActiveFailureCodePath = policyPath,
             ActionPath = context.ActiveGuard is not null ? context.ActionPath ?? policyPath : policyPath,
         };
         return new DomainExpressionLoweringPass(scoped).LowerCondition(policy.Expression, new ThisReference());
@@ -800,30 +827,34 @@ public sealed partial class DomainModuleLowering {
 
     internal static Node RequiredNavigationGuardNode(
         string actionName, Entity entity, Relationship navigation,
-        Func<FailureLowering.Spec, Node> failureReturn) =>
-        new IfStatement(
+        Func<FailureLowering.Spec, Node> failureReturn, string? domainName = null) {
+        var path = $"{entity.Name}.{navigation.Name}";
+        return new IfStatement(
             new Equal(new Member(new ThisReference(), ToPascalCase(navigation.Name)), new Constant(null!)),
             new Block([failureReturn(new FailureLowering.Spec(
                 FailureKind.Required,
                 new Constant($"'{actionName}' requires a linked '{navigation.Name}' on entity '{entity.Name}'."),
-                $"{entity.Name}.{navigation.Name}"))]));
+                path,
+                Code: FailureCodes.At(domainName, path, FailureKind.Required)))]));
+    }
 
     private static void EmitRequiredNavigationGuardsForPolicy(
         Policy policy, Action action, Entity entity, INodeMetadataProvider analysis,
         List<Node> nodes, HashSet<string> guarded,
         Func<FailureLowering.Spec, Node> failureReturn,
-        IReadOnlyDictionary<DomainExpression, Node>? aggregateFacts = null) {
+        IReadOnlyDictionary<DomainExpression, Node>? aggregateFacts = null,
+        string? domainName = null) {
         var names = new HashSet<string>(StringComparer.Ordinal);
         var visitedPolicies = new HashSet<string>(StringComparer.Ordinal);
         CollectRequiredNavigationNamesFromPolicy(
             policy, action, entity, analysis, names, visitedPolicies, aggregateFacts);
         EmitRequiredNavigationGuardsForNames(
-            names, action, entity, nodes, guarded, failureReturn);
+            names, action, entity, nodes, guarded, failureReturn, domainName);
     }
 
     private static void EmitRequiredNavigationGuardsForNames(
         IEnumerable<string> names, Action action, Entity entity, List<Node> nodes,
-        HashSet<string> guarded, Func<FailureLowering.Spec, Node> failureReturn) {
+        HashSet<string> guarded, Func<FailureLowering.Spec, Node> failureReturn, string? domainName = null) {
         foreach (var name in names) {
             if (guarded.Contains(name))
                 continue;
@@ -831,7 +862,7 @@ public sealed partial class DomainModuleLowering {
             if (navigation is null)
                 continue;
             guarded.Add(name);
-            nodes.Add(RequiredNavigationGuardNode(action.Name, entity, navigation, failureReturn));
+            nodes.Add(RequiredNavigationGuardNode(action.Name, entity, navigation, failureReturn, domainName));
         }
     }
 

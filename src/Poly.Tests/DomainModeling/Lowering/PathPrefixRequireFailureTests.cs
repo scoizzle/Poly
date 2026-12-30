@@ -74,7 +74,7 @@ public class PathPrefixRequireFailureTests {
         var cs = new CSharpGenerator().Generate(unit);
 
         await Assert.That(cs).Contains(
-            "DomainResult.Failure(Poly.Runtime.DomainFailure.Policy(\"'CheckIn' blocked by policy 'RoomFree'.\", \"Reservation.CheckIn\", \"RoomFree\"))");
+            "DomainResult.Failure(Poly.Runtime.DomainFailure.Policy(\"'CheckIn' blocked by policy 'RoomFree'.\", \"Reservation.CheckIn\", \"RoomFree\", \"HotelSlice.Reservation.CheckIn.RoomFree\"))");
         await Assert.That(cs).DoesNotContain("?? throw new InvalidOperationException");
         await Assert.That(cs).DoesNotContain("this.Room!");
         await Assert.That(cs).Contains("this.Room.Occupied");

@@ -177,6 +177,9 @@ public sealed class HttpContractEmitterTests {
         await Assert.That(program).Contains("StatusProblem(404, \"Not Found\", null, \"orders.line_not_found\")");
         await Assert.That(program).Contains("static IResult StatusProblem(int status, string title, string? detail = null, string? code = null)");
         await Assert.That(program).Contains("extensions[\"code\"] = code;");
+        await Assert.That(program).Contains("extensions[\"code\"] = failure.Code;");
+        var createCodes = model.Operations.Single(operation => operation.OperationId == "OrdersCreateOrderAsync").FailureCodes;
+        await Assert.That(createCodes).Contains("Orders.Order.Label.Required");
     }
 
     [Test]
@@ -214,6 +217,15 @@ public sealed class HttpContractEmitterTests {
             operation.GetProperty("operationId").GetString() == "OrdersGetOrderAsync");
         await Assert.That(detailJson.GetProperty("notFoundNull").GetString()).IsEqualTo("orders.order_not_found");
         await Assert.That(detailJson.GetProperty("errors").GetProperty("404").GetString()).IsEqualTo("Problem");
+        await Assert.That(detailJson.GetProperty("failureCodes").EnumerateArray()
+            .Select(item => item.GetString()!).ToList()).Contains("orders.order_not_found");
+        var recordJson = manifestOperations.Single(operation =>
+            operation.GetProperty("operationId").GetString() == "OrdersOrderRecordAsync");
+        var recordCodes = recordJson.GetProperty("failureCodes").EnumerateArray()
+            .Select(item => item.GetString()!).ToList();
+        await Assert.That(recordCodes).Contains("Conflict");
+        await Assert.That(recordCodes).Contains("Orders.Order.Record.charge.Required");
+        await Assert.That(recordCodes).DoesNotContain("Orders.Order.Record.Policy");
         await Assert.That(detailJson.TryGetProperty("request", out _)).IsFalse();
 
         var openApiText = FileText(first, HttpContractEmitter.OpenApiPath);
@@ -229,6 +241,9 @@ public sealed class HttpContractEmitterTests {
             await Assert.That(pathElement.TryGetProperty(method, out var operationElement)).IsTrue();
             await Assert.That(operationElement.GetProperty("operationId").GetString())
                 .IsEqualTo(operation.GetProperty("operationId").GetString());
+            await Assert.That(operationElement.GetProperty("x-poly-failure-codes").EnumerateArray()
+                .Select(item => item.GetString()!).ToList()).IsEquivalentTo(
+                    operation.GetProperty("failureCodes").EnumerateArray().Select(item => item.GetString()!).ToList());
             var responses = operationElement.GetProperty("responses");
             await Assert.That(responses.TryGetProperty(
                 operation.GetProperty("successStatus").GetInt32().ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -302,6 +317,77 @@ public sealed class HttpContractEmitterTests {
     }
 
     [Test]
+    public async Task OperationManifest_DeclaresModelDerivedFailureCodesForPoliciesAndGuards() {
+        const string audit = """
+            domain Audit
+            uses sqlite
+            uses http
+
+            Draft: entity key(Id) {
+              Id: Text
+              Revision: Number default(0)
+              Ok: Boolean default(false)
+              IsOk: policy { Ok is true }
+              Accept: action (expected: Number)
+                require IsOk
+                require Stale: expected == Revision
+              { assign Revision to expected }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([new WorkspaceDocument("audit.poly", audit)]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(string.Join("; ",
+            compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var model = HttpContractModel.FromCatalog(compiled.Documents.Single().Catalog!, "Audit")!;
+        var accept = model.Operations.Single(operation => operation.OperationId == "AuditDraftAcceptAsync");
+        await Assert.That(accept.FailureCodes).Contains("Audit.Draft.Accept.IsOk");
+        await Assert.That(accept.FailureCodes).Contains("Audit.Draft.Accept.Stale");
+        await Assert.That(accept.FailureCodes).Contains("Audit.Draft.Id.Required");
+
+        var files = HttpContractEmitter.Plan([model]);
+        using var manifest = JsonDocument.Parse(FileText(files, HttpContractEmitter.OperationsPath));
+        var manifestAccept = manifest.RootElement.GetProperty("operations").EnumerateArray()
+            .Single(operation => operation.GetProperty("operationId").GetString() == "AuditDraftAcceptAsync");
+        await Assert.That(manifestAccept.GetProperty("failureCodes").EnumerateArray()
+            .Select(item => item.GetString()!).ToList()).IsEquivalentTo(accept.FailureCodes.ToList());
+
+        using var openApi = JsonDocument.Parse(FileText(files, HttpContractEmitter.OpenApiPath));
+        var openApiAccept = openApi.RootElement.GetProperty("paths").GetProperty("/api/drafts/{id}/accept")
+            .GetProperty("post");
+        await Assert.That(openApiAccept.GetProperty("x-poly-failure-codes").EnumerateArray()
+            .Select(item => item.GetString()!).ToList()).IsEquivalentTo(accept.FailureCodes.ToList());
+    }
+
+    [Test]
+    public async Task OperationFailureCodes_IncludePolicyArithmeticAndEntityConstraints() {
+        const string ledger = """
+            domain Ledger
+            uses sqlite
+            uses http
+
+            Entry: entity key(Id) {
+              Id: Text
+              Value: Number default(0)
+              Safe: policy { Value + 1 > 0 }
+              Check: action (value: Number)
+                require Safe
+              { assign Value to value }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([new WorkspaceDocument("ledger.poly", ledger)]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(string.Join("; ",
+            compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var model = HttpContractModel.FromCatalog(compiled.Documents.Single().Catalog!, "Ledger")!;
+        var check = model.Operations.Single(operation => operation.OperationId == "LedgerEntryCheckAsync");
+        await Assert.That(check.FailureCodes).Contains("Ledger.Entry.Safe.Arithmetic");
+        await Assert.That(check.FailureCodes).Contains("Ledger.Entry.Check.Safe");
+        await Assert.That(check.FailureCodes).Contains("Ledger.Entry.Id.Required");
+        await Assert.That(check.FailureCodes).DoesNotContain("Ledger.Entry.Safe.Safe.Arithmetic");
+        await Assert.That(check.FailureCodes).Contains("Conflict");
+    }
+
+    [Test]
     public async Task EmittedClient_CompilesWithWarningsAsErrors() {
         var compiled = Compile();
         var orders = Document(compiled, "orders.poly");
@@ -319,6 +405,8 @@ public sealed class HttpContractEmitterTests {
         await Assert.That(client).Contains("global::System.Net.HttpStatusCode.NotFound");
         await Assert.That(client).Contains("orders.order_not_found");
         await Assert.That(client).Contains("new global::System.Text.Json.Serialization.JsonStringEnumConverter()");
+        await Assert.That(contracts).Contains("public string? Code { get; }");
+        await Assert.That(contracts).Contains("Code = problem?.Code;");
 
         var diagnostics = ExportedCSharp.CompileWithWarningsAsErrors("GeneratedApiClient", [
             ("ApiContracts.g.cs", contracts),

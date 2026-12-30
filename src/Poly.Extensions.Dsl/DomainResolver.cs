@@ -74,7 +74,8 @@ public sealed partial class DomainResolver : DslCursor {
         bool Negated,
         DslToken At,
         DomainExpression? InlineExpression = null,
-        List<Property>? Parameters = null);
+        List<Property>? Parameters = null,
+        bool HasAuthoredName = false);
 
     private readonly record struct PendingStageRequire(
         string StageName,

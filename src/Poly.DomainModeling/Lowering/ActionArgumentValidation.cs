@@ -137,7 +137,9 @@ public sealed partial class DomainModuleLowering {
                 new Block([new Return(FailureLowering.Call(new FailureLowering.Spec(
                     FailureKind.Required,
                     new Constant($"'{parameter.Name}' is required."),
-                    actionPath)))])));
+                    actionPath,
+                    Code: FailureCodes.Element(domain.Name, actionPath,
+                        $"{parameter.Name}.{FailureKind.Required}"))))])));
         }
         return guards;
     }
@@ -153,24 +155,29 @@ public sealed partial class DomainModuleLowering {
                 ?? throw new InvalidOperationException($"Policy guard '{entryGuard.GuardName}' carries no policy.");
             string message;
             string guard;
+            string? guardCodeId;
             if (policy.IsInlineGuard) {
-                var guardText = StructuralExpressionPrinter.PrintGuardExpression(policy.Expression, analysis);
-                guard = guardText;
-                message = $"'{action.Name}' blocked by guard '{guardText}'.";
+                guard = DomainModuleLowering.InlineGuardLabel(policy, analysis);
+                guardCodeId = policy.HasAuthoredName ? policy.Name : null;
+                message = $"'{action.Name}' blocked by guard '{guard}'.";
             }
             else {
                 guard = PolicyNegation.TryGetNegated(policy.Name, out var realName) ? realName : policy.Name;
+                guardCodeId = guard;
                 message = $"'{action.Name}' blocked by policy '{guard}'.";
             }
             var lowered = LowerInlineGuard(
-                policy.Expression, action, entity, domain, analysis, names, actionResultType, guard);
+                policy.Expression, action, entity, domain, analysis, names, actionResultType, guard,
+                guardCodeId: guardCodeId);
             guards.AddRange(lowered.Statements);
             locals.AddRange(lowered.Variables);
             var failure = new Return(FailureLowering.Call(new FailureLowering.Spec(
                 FailureKind.Policy,
                 new Constant(message),
                 $"{entity.Name}.{action.Name}",
-                guard)));
+                guard,
+                FailureCodes.Element(domain.Name, $"{entity.Name}.{action.Name}",
+                    guardCodeId ?? FailureCodes.Kind(FailureKind.Policy)))));
             if (lowered.Value is Constant { Value: true })
                 continue;
             if (lowered.Value is Constant { Value: false }) {

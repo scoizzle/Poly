@@ -52,7 +52,7 @@ internal sealed class LeadActions
         var account = (accountId == null ? null : await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == accountId, ct).ConfigureAwait(false));
         if (accountId != null && account == null)
         {
-            return DomainResult<Lead>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
+            return DomainResult<Lead>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id", null, "Crm.Account.id.MissingTarget"));
         }
         var result = Lead.Create(name!, email!, company!, account);
         if (!result.IsSuccess)
@@ -72,7 +72,7 @@ internal sealed class LeadActions
         var entity = await _db.Leads.Include(x => x.Account).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email", null, "Crm.Lead.email.MissingTarget"));
         }
         var result = entity.Convert();
         if (!result.IsSuccess)
@@ -92,7 +92,7 @@ internal sealed class LeadActions
         var entity = await _db.Leads.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email", null, "Crm.Lead.email.MissingTarget"));
         }
         var result = entity.Disqualify();
         if (!result.IsSuccess)
@@ -119,7 +119,7 @@ internal sealed class LeadQueries
         var entity = await _db.Leads.Include(x => x.Account).AsNoTracking().SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email"));
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email", null, "Crm.Lead.email.MissingTarget"));
         }
         return DomainResult<bool>.Success(entity.HasAccount());
     }
@@ -142,12 +142,12 @@ internal sealed class AccountActions
         var parent = (parentId == null ? null : await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == parentId, ct).ConfigureAwait(false));
         if (parentId != null && parent == null)
         {
-            return DomainResult<Account>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
+            return DomainResult<Account>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id", null, "Crm.Account.id.MissingTarget"));
         }
         var hq = (hqId == null ? null : await _db.Sites.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == hqId, ct).ConfigureAwait(false));
         if (hqId != null && hq == null)
         {
-            return DomainResult<Account>.Failure(DomainFailure.MissingTarget("Site not found.", "Site.id"));
+            return DomainResult<Account>.Failure(DomainFailure.MissingTarget("Site not found.", "Site.id", null, "Crm.Site.id.MissingTarget"));
         }
         var result = Account.Create(name!, industry, parent, wonCount, openPipeline, hq, closedTickets);
         if (!result.IsSuccess)
@@ -172,7 +172,7 @@ internal sealed class AccountActions
         var entity = await _db.Accounts.Include(x => x.Hq).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult<Site>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
+            return DomainResult<Site>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id", null, "Crm.Account.id.MissingTarget"));
         }
         var result = entity.PlaceHq(city, region);
         if (!result.IsSuccess)
@@ -197,7 +197,7 @@ internal sealed class AccountActions
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
+            return DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id", null, "Crm.Account.id.MissingTarget"));
         }
         var result = entity.AddContact(name, email);
         if (!result.IsSuccess)
@@ -222,12 +222,12 @@ internal sealed class AccountActions
         var lead = await _db.Leads.SingleOrDefaultAsync(x => x.Email == leadId, ct).ConfigureAwait(false);
         if (lead == null)
         {
-            return DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email"));
+            return DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email", null, "Crm.Lead.email.MissingTarget"));
         }
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
+            return DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id", null, "Crm.Account.id.MissingTarget"));
         }
         var result = entity.ConvertLead(lead);
         if (!result.IsSuccess)
@@ -252,7 +252,7 @@ internal sealed class AccountActions
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult<Opportunity>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
+            return DomainResult<Opportunity>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id", null, "Crm.Account.id.MissingTarget"));
         }
         var result = entity.OpenDeal(title, amount);
         if (!result.IsSuccess)
@@ -272,7 +272,7 @@ internal sealed class AccountActions
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id", null, "Crm.Account.id.MissingTarget"));
         }
         var result = entity.Archive();
         if (!result.IsSuccess)
@@ -297,7 +297,7 @@ internal sealed class AccountActions
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult<Ticket>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
+            return DomainResult<Ticket>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id", null, "Crm.Account.id.MissingTarget"));
         }
         var result = entity.OpenTicket(subject);
         if (!result.IsSuccess)
@@ -317,7 +317,7 @@ internal sealed class AccountActions
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id", null, "Crm.Account.id.MissingTarget"));
         }
         var result = entity.Restore();
         if (!result.IsSuccess)
@@ -344,7 +344,7 @@ internal sealed class AccountQueries
         var entity = await _db.Accounts.Include(x => x.Hq).AsNoTracking().SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id", null, "Crm.Account.id.MissingTarget"));
         }
         return DomainResult<bool>.Success(entity.HasHq());
     }
@@ -354,7 +354,7 @@ internal sealed class AccountQueries
         var value = await _db.Accounts.AsNoTracking().Where(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id).Select(x => (bool?)(Microsoft.EntityFrameworkCore.EF.Functions.Collate((x.Hq != null ? x.Hq!.City : default(string?)), "BINARY") == "Metropolis")).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
-            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id", null, "Crm.Account.id.MissingTarget"));
         }
         return DomainResult<bool>.Success(value.Value);
     }
@@ -377,7 +377,7 @@ internal sealed class ContactActions
         var entity = await _db.Contacts.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Contact not found.", "Contact.email"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Contact not found.", "Contact.email", null, "Crm.Contact.email.MissingTarget"));
         }
         var result = entity.Retire();
         if (!result.IsSuccess)
@@ -397,7 +397,7 @@ internal sealed class ContactActions
         var entity = await _db.Contacts.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Contact not found.", "Contact.email"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Contact not found.", "Contact.email", null, "Crm.Contact.email.MissingTarget"));
         }
         var result = entity.Reactivate();
         if (!result.IsSuccess)
@@ -427,7 +427,7 @@ internal sealed class OpportunityActions
         var entity = await _db.Opportunities.Include(x => x.Activities).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id", null, "Crm.Opportunity.id.MissingTarget"));
         }
         var result = entity.CompleteOpenWork();
         if (!result.IsSuccess)
@@ -447,7 +447,7 @@ internal sealed class OpportunityActions
         var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id", null, "Crm.Opportunity.id.MissingTarget"));
         }
         var result = entity.Propose();
         if (!result.IsSuccess)
@@ -467,7 +467,7 @@ internal sealed class OpportunityActions
         var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id", null, "Crm.Opportunity.id.MissingTarget"));
         }
         var result = entity.Lose();
         if (!result.IsSuccess)
@@ -487,7 +487,7 @@ internal sealed class OpportunityActions
         var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult<Activity>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
+            return DomainResult<Activity>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id", null, "Crm.Opportunity.id.MissingTarget"));
         }
         var result = entity.Log(subject);
         if (!result.IsSuccess)
@@ -507,12 +507,12 @@ internal sealed class OpportunityActions
         var sku = await _db.Products.SingleOrDefaultAsync(x => x.Sku == skuId, ct).ConfigureAwait(false);
         if (sku == null)
         {
-            return DomainResult<Line>.Failure(DomainFailure.MissingTarget("Product not found.", "Product.sku"));
+            return DomainResult<Line>.Failure(DomainFailure.MissingTarget("Product not found.", "Product.sku", null, "Crm.Product.sku.MissingTarget"));
         }
         var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult<Line>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
+            return DomainResult<Line>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id", null, "Crm.Opportunity.id.MissingTarget"));
         }
         var result = entity.AddLine(sku, qty);
         if (!result.IsSuccess)
@@ -532,7 +532,7 @@ internal sealed class OpportunityActions
         var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult<Quote>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
+            return DomainResult<Quote>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id", null, "Crm.Opportunity.id.MissingTarget"));
         }
         var result = entity.QuoteDeal();
         if (!result.IsSuccess)
@@ -552,7 +552,7 @@ internal sealed class OpportunityActions
         var loaded = await _db.Opportunities.Where(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id).Select(x => new CommitLoad(x, x.Lines.Any())).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (loaded == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id", null, "Crm.Opportunity.id.MissingTarget"));
         }
         var entity = loaded.Entity;
         var result = entity.__CommitWithFacts(new OpportunityCommitFacts(loaded.AnyLines));
@@ -573,7 +573,7 @@ internal sealed class OpportunityActions
         var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id", null, "Crm.Opportunity.id.MissingTarget"));
         }
         var result = entity.Win();
         if (!result.IsSuccess)
@@ -598,7 +598,7 @@ internal sealed class OpportunityActions
         var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id", null, "Crm.Opportunity.id.MissingTarget"));
         }
         var result = entity.Capture(request);
         if (!result.IsSuccess)
@@ -627,7 +627,7 @@ internal sealed class OpportunityQueries
         var value = await _db.Opportunities.AsNoTracking().Where(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id).Select(x => (bool?)x.Lines.Any()).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
-            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id", null, "Crm.Opportunity.id.MissingTarget"));
         }
         return DomainResult<bool>.Success(value.Value);
     }
@@ -650,7 +650,7 @@ internal sealed class ActivityActions
         var entity = await _db.Activities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Activity not found.", "Activity.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Activity not found.", "Activity.id", null, "Crm.Activity.id.MissingTarget"));
         }
         var result = entity.Snooze();
         if (!result.IsSuccess)
@@ -670,7 +670,7 @@ internal sealed class ActivityActions
         var entity = await _db.Activities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Activity not found.", "Activity.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Activity not found.", "Activity.id", null, "Crm.Activity.id.MissingTarget"));
         }
         var result = entity.Complete();
         if (!result.IsSuccess)
@@ -705,12 +705,12 @@ internal sealed class QuoteActions
         var sku = await _db.Products.SingleOrDefaultAsync(x => x.Sku == skuId, ct).ConfigureAwait(false);
         if (sku == null)
         {
-            return DomainResult<QuoteLine>.Failure(DomainFailure.MissingTarget("Product not found.", "Product.sku"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.MissingTarget("Product not found.", "Product.sku", null, "Crm.Product.sku.MissingTarget"));
         }
         var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult<QuoteLine>.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id", null, "Crm.Quote.id.MissingTarget"));
         }
         var result = entity.AddLine(sku, qty);
         if (!result.IsSuccess)
@@ -730,7 +730,7 @@ internal sealed class QuoteActions
         var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id", null, "Crm.Quote.id.MissingTarget"));
         }
         var result = entity.Present();
         if (!result.IsSuccess)
@@ -750,7 +750,7 @@ internal sealed class QuoteActions
         var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id", null, "Crm.Quote.id.MissingTarget"));
         }
         var result = entity.Accept();
         if (!result.IsSuccess)
@@ -770,7 +770,7 @@ internal sealed class QuoteActions
         var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id", null, "Crm.Quote.id.MissingTarget"));
         }
         var result = entity.Reject();
         if (!result.IsSuccess)
@@ -820,12 +820,12 @@ internal sealed class CampaignActions
         var who = await _db.Contacts.SingleOrDefaultAsync(x => x.Email == whoId, ct).ConfigureAwait(false);
         if (who == null)
         {
-            return DomainResult<CampaignMember>.Failure(DomainFailure.MissingTarget("Contact not found.", "Contact.email"));
+            return DomainResult<CampaignMember>.Failure(DomainFailure.MissingTarget("Contact not found.", "Contact.email", null, "Crm.Contact.email.MissingTarget"));
         }
         var entity = await _db.Campaigns.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult<CampaignMember>.Failure(DomainFailure.MissingTarget("Campaign not found.", "Campaign.id"));
+            return DomainResult<CampaignMember>.Failure(DomainFailure.MissingTarget("Campaign not found.", "Campaign.id", null, "Crm.Campaign.id.MissingTarget"));
         }
         var result = entity.Enroll(who);
         if (!result.IsSuccess)
@@ -845,7 +845,7 @@ internal sealed class CampaignActions
         var entity = await _db.Campaigns.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Campaign not found.", "Campaign.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Campaign not found.", "Campaign.id", null, "Crm.Campaign.id.MissingTarget"));
         }
         var result = entity.End();
         if (!result.IsSuccess)
@@ -875,7 +875,7 @@ internal sealed class TicketActions
         var entity = await _db.Tickets.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Ticket not found.", "Ticket.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Ticket not found.", "Ticket.id", null, "Crm.Ticket.id.MissingTarget"));
         }
         var result = entity.Work();
         if (!result.IsSuccess)
@@ -895,7 +895,7 @@ internal sealed class TicketActions
         var entity = await _db.Tickets.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Ticket not found.", "Ticket.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Ticket not found.", "Ticket.id", null, "Crm.Ticket.id.MissingTarget"));
         }
         var result = entity.Close();
         if (!result.IsSuccess)
@@ -910,7 +910,7 @@ internal sealed class TicketActions
 
 internal static class CrmHandlerSupport
 {
-    private static readonly string[] UniqueColumns = ["Products", "sku", "Sku", "Product.Sku", "Unique constraint violated: 'Sku' value is already used on another 'Product'.", "Leads", "email", "Email", "Lead.Email", "Unique constraint violated: 'Email' value is already used on another 'Lead'.", "Contacts", "email", "Email", "Contact.Email", "Unique constraint violated: 'Email' value is already used on another 'Contact'."];
+    private static readonly string[] UniqueColumns = ["Products", "sku", "Sku", "Product.Sku", "Unique constraint violated: 'Sku' value is already used on another 'Product'.", "Crm.Product.Sku.Unique", "Leads", "email", "Email", "Lead.Email", "Unique constraint violated: 'Email' value is already used on another 'Lead'.", "Crm.Lead.Email.Unique", "Contacts", "email", "Email", "Contact.Email", "Unique constraint violated: 'Email' value is already used on another 'Contact'.", "Crm.Contact.Email.Unique"];
 
     private static readonly string[] UniqueIndexes = [];
 

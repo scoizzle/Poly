@@ -1818,12 +1818,15 @@ public sealed partial class MinimalApiGenerator {
         return query;
     }
 
-    private static Node FailureReturnExpression(string kind, Node message, Node? elementPath = null) =>
-        new Invoke(
+    private Node FailureReturnExpression(string kind, Node message, Node? elementPath = null) {
+        var path = elementPath is Constant { Value: string text } ? text : null;
+        var code = FailureCodes.Element(_domainName, path, kind);
+        return new Invoke(
             new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), kind),
-            elementPath is null ? [message] : [message, elementPath]);
+            [message, elementPath ?? new Constant(null!), new Constant(null!), new Constant(code)]);
+    }
 
-    private static Node FailureReturn(Node returnType, string kind, Node message, Node? elementPath = null) =>
+    private Node FailureReturn(Node returnType, string kind, Node message, Node? elementPath = null) =>
         new Return(new Invoke(new Member(returnType, "Failure"),
             FailureReturnExpression(kind, message, elementPath)));
 
@@ -1955,6 +1958,8 @@ public sealed partial class MinimalApiGenerator {
             columnElements.Add(new CollectionElement(new Constant(column.Column)));
             columnElements.Add(new CollectionElement(new Constant($"{column.Entity}.{column.Column}")));
             columnElements.Add(new CollectionElement(new Constant(column.Violation)));
+            columnElements.Add(new CollectionElement(new Constant(
+                FailureCodes.At(_domain.Name, $"{column.Entity}.{column.Column}", FailureKind.Unique))));
         }
         var uniqueColumnsField = new FieldDefinitionNode(
             "UniqueColumns",
@@ -1970,6 +1975,8 @@ public sealed partial class MinimalApiGenerator {
             indexElements.Add(new CollectionElement(new Constant(string.Join(",", index.KeyColumns))));
             indexElements.Add(new CollectionElement(new Constant(index.ElementPath)));
             indexElements.Add(new CollectionElement(new Constant(index.Violation)));
+            indexElements.Add(new CollectionElement(new Constant(
+                FailureCodes.At(_domain.Name, index.ElementPath, FailureKind.Unique))));
         }
         var uniqueIndexesField = new FieldDefinitionNode(
             "UniqueIndexes",

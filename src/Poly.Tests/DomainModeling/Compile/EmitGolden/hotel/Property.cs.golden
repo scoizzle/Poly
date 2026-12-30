@@ -40,7 +40,7 @@ internal class Property
     {
         if (name == null)
         {
-            return DomainFailure.Required("'name' is required.", "Property.AddHall");
+            return DomainFailure.Required("'name' is required.", "Property.AddHall", null, "Hotel.Property.AddHall.name.Required");
         }
         return null;
     }
@@ -53,7 +53,7 @@ internal class Property
         }
         if (this.CurrentStage != PropertyStage.Open)
         {
-            return DomainResult<Hall>.Failure(DomainFailure.Stage("'AddHall' requires stage 'Open' on entity 'Property'.", "Property.AddHall", "Open"));
+            return DomainResult<Hall>.Failure(DomainFailure.Stage("'AddHall' requires stage 'Open' on entity 'Property'.", "Property.AddHall", "Open", "Hotel.Property.AddHall.Stage.Open"));
         }
         var __create0 = this.CreateHalls(name, seats, rate);
         if (!__create0.IsSuccess)
@@ -66,7 +66,7 @@ internal class Property
     {
         if (this.CurrentStage != PropertyStage.Open)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Property'.", "Property.Close", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Property'.", "Property.Close", "Open", "Hotel.Property.Close.Stage.Open"));
         }
         this.CurrentStage = PropertyStage.Closed;
         return DomainResult.Success();
@@ -75,7 +75,7 @@ internal class Property
     {
         if (this.CurrentStage != PropertyStage.Closed)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Reopen' requires stage 'Closed' on entity 'Property'.", "Property.Reopen", "Closed"));
+            return DomainResult.Failure(DomainFailure.Stage("'Reopen' requires stage 'Closed' on entity 'Property'.", "Property.Reopen", "Closed", "Hotel.Property.Reopen.Stage.Closed"));
         }
         this.CurrentStage = PropertyStage.Open;
         return DomainResult.Success();
@@ -85,27 +85,27 @@ internal class Property
     {
         if (name == null)
         {
-            return DomainResult<Property>.Failure(DomainFailure.Required("'Name' is required.", "Property.Name"));
+            return DomainResult<Property>.Failure(DomainFailure.Required("'Name' is required.", "Property.Name", null, "Hotel.Property.Name.Required"));
         }
         if (name.Length < 1)
         {
-            return DomainResult<Property>.Failure(DomainFailure.Length("'Name' must be at least 1 character.", "Property.Name"));
+            return DomainResult<Property>.Failure(DomainFailure.Length("'Name' must be at least 1 character.", "Property.Name", null, "Hotel.Property.Name.Length"));
         }
         if (name.Length > 80)
         {
-            return DomainResult<Property>.Failure(DomainFailure.Length("'Name' must be at most 80 characters.", "Property.Name"));
+            return DomainResult<Property>.Failure(DomainFailure.Length("'Name' must be at most 80 characters.", "Property.Name", null, "Hotel.Property.Name.Length"));
         }
         if (city == null)
         {
-            return DomainResult<Property>.Failure(DomainFailure.Required("'City' is required.", "Property.City"));
+            return DomainResult<Property>.Failure(DomainFailure.Required("'City' is required.", "Property.City", null, "Hotel.Property.City.Required"));
         }
         if (city.Length < 1)
         {
-            return DomainResult<Property>.Failure(DomainFailure.Length("'City' must be at least 1 character.", "Property.City"));
+            return DomainResult<Property>.Failure(DomainFailure.Length("'City' must be at least 1 character.", "Property.City", null, "Hotel.Property.City.Length"));
         }
         if (city.Length > 60)
         {
-            return DomainResult<Property>.Failure(DomainFailure.Length("'City' must be at most 60 characters.", "Property.City"));
+            return DomainResult<Property>.Failure(DomainFailure.Length("'City' must be at most 60 characters.", "Property.City", null, "Hotel.Property.City.Length"));
         }
         return DomainResult<Property>.Success(new Property(name, city));
     }

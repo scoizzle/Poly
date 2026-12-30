@@ -45,11 +45,11 @@ app.MapGet("/api/pairs/{id}", async (int id, TDbCtx db) => (await db.Pairs.AsNoT
 app.MapPost("/api/pairs", async (PairDto dto, TDbCtx db, PairActions actions) => {
     if (dto.Lo == null)
     {
-        return Problem(Poly.Runtime.DomainFailure.Required("'Lo' is required.", "Pair.Lo"));
+        return Problem(Poly.Runtime.DomainFailure.Required("'Lo' is required.", "Pair.Lo", null, "T.Pair.Lo.Required"));
     }
     if (dto.Hi == null)
     {
-        return Problem(Poly.Runtime.DomainFailure.Required("'Hi' is required.", "Pair.Hi"));
+        return Problem(Poly.Runtime.DomainFailure.Required("'Hi' is required.", "Pair.Hi", null, "T.Pair.Hi.Required"));
     }
     var pairResult = await actions.CreateAsync(dto.Lo, dto.Hi, dto.Code, dto.Tag);
     if (!pairResult.IsSuccess)
@@ -64,7 +64,7 @@ app.MapPost("/api/pairs/{id}/both", async (int id, BothDto dto, TDbCtx db, PairA
     var entity = await db.Pairs.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Pair not found");
+        return StatusProblem(404, "Not Found", "Pair not found", "t.pair_not_found");
     }
     try
     {
@@ -89,7 +89,7 @@ app.MapPost("/api/pairs/{id}/conflict", async (int id, ConflictDto dto, TDbCtx d
     var entity = await db.Pairs.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Pair not found");
+        return StatusProblem(404, "Not Found", "Pair not found", "t.pair_not_found");
     }
     try
     {
@@ -113,6 +113,7 @@ app.MapPost("/api/pairs/{id}/conflict", async (int id, ConflictDto dto, TDbCtx d
 static IResult Problem(Poly.Runtime.DomainFailure failure)
 {
     var extensions = new Dictionary<string, object?>();
+    extensions["code"] = failure.Code;
     if (failure.ElementPath != null)
     {
         extensions["elementPath"] = failure.ElementPath;

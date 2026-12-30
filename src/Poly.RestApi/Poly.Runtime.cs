@@ -41,34 +41,37 @@ public interface IDomainResult
 
 public sealed record DomainFailure
 {
-    private DomainFailure(DomainFailureKind kind, string message, string? elementPath, string? guard)
+    private DomainFailure(DomainFailureKind kind, string message, string? elementPath, string? guard, string code)
     {
         this.Kind = kind;
         ArgumentNullException.ThrowIfNull(message, nameof(message));
         this.Message = message;
         this.ElementPath = (elementPath == null || elementPath.Length == 0 ? null : elementPath);
         this.Guard = guard;
+        ArgumentNullException.ThrowIfNull(code, nameof(code));
+        this.Code = code;
     }
     public DomainFailureKind Kind { get; }
     public string Message { get; }
     public string? ElementPath { get; }
     public string? Guard { get; }
-    public static DomainFailure Required(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Required, message, elementPath, guard);
-    public static DomainFailure Range(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Range, message, elementPath, guard);
-    public static DomainFailure Length(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Length, message, elementPath, guard);
-    public static DomainFailure Pattern(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Pattern, message, elementPath, guard);
-    public static DomainFailure Enum(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Enum, message, elementPath, guard);
-    public static DomainFailure Unique(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Unique, message, elementPath, guard);
-    public static DomainFailure Stage(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Stage, message, elementPath, guard);
-    public static DomainFailure Policy(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Policy, message, elementPath, guard);
-    public static DomainFailure Link(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Link, message, elementPath, guard);
-    public static DomainFailure Arithmetic(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Arithmetic, message, elementPath, guard);
-    public static DomainFailure Argument(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Argument, message, elementPath, guard);
-    public static DomainFailure Cascade(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Cascade, message, elementPath, guard);
-    public static DomainFailure Conflict(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Conflict, message, elementPath, guard);
-    public static DomainFailure Constraint(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Constraint, message, elementPath, guard);
-    public static DomainFailure MissingHandler(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.MissingHandler, message, elementPath, guard);
-    public static DomainFailure MissingTarget(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.MissingTarget, message, elementPath, guard);
+    public string Code { get; }
+    public static DomainFailure Required(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Required, message, elementPath, guard, code ?? "Required");
+    public static DomainFailure Range(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Range, message, elementPath, guard, code ?? "Range");
+    public static DomainFailure Length(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Length, message, elementPath, guard, code ?? "Length");
+    public static DomainFailure Pattern(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Pattern, message, elementPath, guard, code ?? "Pattern");
+    public static DomainFailure Enum(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Enum, message, elementPath, guard, code ?? "Enum");
+    public static DomainFailure Unique(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Unique, message, elementPath, guard, code ?? "Unique");
+    public static DomainFailure Stage(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Stage, message, elementPath, guard, code ?? "Stage");
+    public static DomainFailure Policy(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Policy, message, elementPath, guard, code ?? "Policy");
+    public static DomainFailure Link(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Link, message, elementPath, guard, code ?? "Link");
+    public static DomainFailure Arithmetic(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Arithmetic, message, elementPath, guard, code ?? "Arithmetic");
+    public static DomainFailure Argument(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Argument, message, elementPath, guard, code ?? "Argument");
+    public static DomainFailure Cascade(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Cascade, message, elementPath, guard, code ?? "Cascade");
+    public static DomainFailure Conflict(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Conflict, message, elementPath, guard, code ?? "Conflict");
+    public static DomainFailure Constraint(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Constraint, message, elementPath, guard, code ?? "Constraint");
+    public static DomainFailure MissingHandler(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.MissingHandler, message, elementPath, guard, code ?? "MissingHandler");
+    public static DomainFailure MissingTarget(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.MissingTarget, message, elementPath, guard, code ?? "MissingTarget");
     public DomainFailure At(string elementPath)
     {
         if (elementPath == null || elementPath.Length == 0)
@@ -76,7 +79,7 @@ public sealed record DomainFailure
             throw new System.ArgumentException("An element path segment is required.", "elementPath");
         }
         string path = (this.ElementPath == null || this.ElementPath.Length == 0 ? elementPath : elementPath + "." + this.ElementPath);
-        return new DomainFailure(this.Kind, this.Message, path, this.Guard);
+        return new DomainFailure(this.Kind, this.Message, path, this.Guard, this.Code);
     }
     public DomainFailure WithPath(string elementPath)
     {
@@ -84,7 +87,7 @@ public sealed record DomainFailure
         {
             throw new System.ArgumentException("An element path segment is required.", "elementPath");
         }
-        return new DomainFailure(this.Kind, this.Message, elementPath, this.Guard);
+        return new DomainFailure(this.Kind, this.Message, elementPath, this.Guard, this.Code);
     }
     public string Render() => this.Message;
 }
@@ -959,18 +962,18 @@ public static class PolyRuntimeStorage
             var storeObject = Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier.Create(property.DeclaringType, Microsoft.EntityFrameworkCore.Metadata.StoreObjectType.Table);
             columns[i] = (storeObject is { } store ? property.GetColumnName(store) : null) ?? property.Name;
         }
-        for (var i = 0; i + 4 < uniqueColumns.Length; i += 5) {
+        for (var i = 0; i + 5 < uniqueColumns.Length; i += 6) {
             if (!SameEntity(uniqueColumns[i + 3]))
                 continue;
             if (columns.Length == 1
                 && (string.Equals(uniqueColumns[i + 1], columns[0], System.StringComparison.OrdinalIgnoreCase)
                     || string.Equals(uniqueColumns[i + 2], columns[0], System.StringComparison.OrdinalIgnoreCase)))
-                return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3]);
+                return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3], null, uniqueColumns[i + 5]);
             if (columns.Length > 1
                 && string.Equals(uniqueColumns[i + 2], string.Join(", ", columns), System.StringComparison.OrdinalIgnoreCase))
-                return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3]);
+                return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3], null, uniqueColumns[i + 5]);
         }
-        for (var i = 0; i + 3 < uniqueIndexes.Length; i += 4) {
+        for (var i = 0; i + 4 < uniqueIndexes.Length; i += 5) {
             if (!SameEntity(uniqueIndexes[i + 2]) && !SameTable(uniqueIndexes[i]))
                 continue;
             var keyColumns = uniqueIndexes[i + 1].Split(',');
@@ -984,7 +987,7 @@ public static class PolyRuntimeStorage
                 if (!found) { matched = false; break; }
             }
             if (matched)
-                return DomainFailure.Unique(uniqueIndexes[i + 3], uniqueIndexes[i + 2]);
+                return DomainFailure.Unique(uniqueIndexes[i + 3], uniqueIndexes[i + 2], null, uniqueIndexes[i + 4]);
         }
         var names = string.Join(", ", System.Linq.Enumerable.Select(indexProperties, property => property.Name));
         var path = indexProperties.Length == 1 ? $"{type.ClrType.Name}.{indexProperties[0].Name}" : type.ClrType.Name;
@@ -1288,13 +1291,13 @@ public static class PolyRuntimeStorage
         var inner = ex.InnerException!;
         var message = inner.Message;
         var normalized = UniqueIdentifyingClause(NormalizeIdentifierText(message));
-        for (var i = 0; i < uniqueIndexes.Length; i += 4) {
+        for (var i = 0; i < uniqueIndexes.Length; i += 5) {
             if (MatchesUniqueIndex(normalized, uniqueIndexes[i], uniqueIndexes[i + 1]))
-                return DomainFailure.Unique(uniqueIndexes[i + 3], uniqueIndexes[i + 2]);
+                return DomainFailure.Unique(uniqueIndexes[i + 3], uniqueIndexes[i + 2], null, uniqueIndexes[i + 4]);
         }
-        for (var i = 0; i < uniqueColumns.Length; i += 5) {
+        for (var i = 0; i < uniqueColumns.Length; i += 6) {
             if (MatchesUniqueColumn(normalized, uniqueColumns[i], uniqueColumns[i + 1], uniqueColumns[i + 2]))
-                return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3]);
+                return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3], null, uniqueColumns[i + 5]);
         }
         return null;
     }

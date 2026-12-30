@@ -201,7 +201,7 @@ public sealed class WorkspaceCodegenQualityTests {
         var validateEnd = page.IndexOf("\n    }\n", validateStart, StringComparison.Ordinal);
         var validateRead = page[validateStart..validateEnd];
         await Assert.That(validateRead).Contains("if (query == null)");
-        await Assert.That(validateRead).Contains("DomainFailure.Required(\"'query' is required.\", \"Page.Read\")");
+        await Assert.That(validateRead).Contains("DomainFailure.Required(\"'query' is required.\", \"Page.Read\", null, \"Pages.Page.Read.query.Required\")");
         var rename = page[renameStart..];
         await Assert.That(rename).Contains("public DomainResult Rename(string title)");
 

@@ -30,20 +30,20 @@ internal class PremiumPatron
     {
         if (name == null)
         {
-            return DomainResult<PremiumPatron>.Failure(DomainFailure.Required("'Name' is required.", "PremiumPatron.Name"));
+            return DomainResult<PremiumPatron>.Failure(DomainFailure.Required("'Name' is required.", "PremiumPatron.Name", null, "Library.PremiumPatron.Name.Required"));
         }
         if (email == null)
         {
-            return DomainResult<PremiumPatron>.Failure(DomainFailure.Required("'Email' is required.", "PremiumPatron.Email"));
+            return DomainResult<PremiumPatron>.Failure(DomainFailure.Required("'Email' is required.", "PremiumPatron.Email", null, "Library.PremiumPatron.Email.Required"));
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(email, "^[^@]+@[^@]+\\z"))
         {
-            return DomainResult<PremiumPatron>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "PremiumPatron.Email"));
+            return DomainResult<PremiumPatron>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "PremiumPatron.Email", null, "Library.PremiumPatron.Email.Pattern"));
         }
         var __tier = tier ?? PremiumTier.Silver;
         if (!Enum.IsDefined<PremiumTier>(__tier))
         {
-            return DomainResult<PremiumPatron>.Failure(DomainFailure.Enum(string.Concat("'", __tier, "' is not a valid member of PremiumTier for property 'Tier'."), "PremiumPatron.Tier"));
+            return DomainResult<PremiumPatron>.Failure(DomainFailure.Enum(string.Concat("'", __tier, "' is not a valid member of PremiumTier for property 'Tier'."), "PremiumPatron.Tier", null, "Library.PremiumPatron.Tier.Enum"));
         }
         return DomainResult<PremiumPatron>.Success(new PremiumPatron(name, email, rewardPoints, __tier, priorityAccess));
     }

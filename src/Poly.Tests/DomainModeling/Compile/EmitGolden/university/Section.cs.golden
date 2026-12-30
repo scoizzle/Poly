@@ -67,12 +67,12 @@ internal class Section
     {
         if (this.CurrentStage != SectionStage.Open)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Section'.", "Section.Close", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Section'.", "Section.Close", "Open", "University.Section.Close.Stage.Open"));
         }
         {
             if (!this.HasInstructor())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Close' blocked by policy 'HasInstructor'.", "Section.Close", "HasInstructor"));
+                return DomainResult.Failure(DomainFailure.Policy("'Close' blocked by policy 'HasInstructor'.", "Section.Close", "HasInstructor", "University.Section.Close.HasInstructor"));
             }
         }
         this.CurrentStage = SectionStage.Closed;
@@ -82,7 +82,7 @@ internal class Section
     {
         if (who == null)
         {
-            return DomainFailure.Required("'who' is required.", "Section.Queue");
+            return DomainFailure.Required("'who' is required.", "Section.Queue", null, "University.Section.Queue.who.Required");
         }
         return null;
     }
@@ -95,7 +95,7 @@ internal class Section
         }
         if (this.CurrentStage != SectionStage.Open)
         {
-            return DomainResult<WaitOffer>.Failure(DomainFailure.Stage("'Queue' requires stage 'Open' on entity 'Section'.", "Section.Queue", "Open"));
+            return DomainResult<WaitOffer>.Failure(DomainFailure.Stage("'Queue' requires stage 'Open' on entity 'Section'.", "Section.Queue", "Open", "University.Section.Queue.Stage.Open"));
         }
         var __create0 = this.CreateWaitlist(who);
         if (!__create0.IsSuccess)
@@ -108,17 +108,17 @@ internal class Section
     {
         if (this.CurrentStage != SectionStage.Open)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'StaffLeave' requires stage 'Open' on entity 'Section'.", "Section.StaffLeave", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'StaffLeave' requires stage 'Open' on entity 'Section'.", "Section.StaffLeave", "Open", "University.Section.StaffLeave.Stage.Open"));
         }
         {
             if (!this.HasInstructor())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'StaffLeave' blocked by policy 'HasInstructor'.", "Section.StaffLeave", "HasInstructor"));
+                return DomainResult.Failure(DomainFailure.Policy("'StaffLeave' blocked by policy 'HasInstructor'.", "Section.StaffLeave", "HasInstructor", "University.Section.StaffLeave.HasInstructor"));
             }
         }
         if (this.Instructor == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'StaffLeave' requires a linked 'instructor' on entity 'Section'.", "Section.instructor"));
+            return DomainResult.Failure(DomainFailure.Required("'StaffLeave' requires a linked 'instructor' on entity 'Section'.", "Section.instructor", null, "University.Section.instructor.Required"));
         }
         var __invoke0 = this.Instructor.GoOnLeave();
         if (!__invoke0.IsSuccess)
@@ -131,7 +131,7 @@ internal class Section
     {
         if (this.CurrentStage != SectionStage.Closed)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Reopen' requires stage 'Closed' on entity 'Section'.", "Section.Reopen", "Closed"));
+            return DomainResult.Failure(DomainFailure.Stage("'Reopen' requires stage 'Closed' on entity 'Section'.", "Section.Reopen", "Closed", "University.Section.Reopen.Stage.Closed"));
         }
         this.CurrentStage = SectionStage.Open;
         return DomainResult.Success();
@@ -145,7 +145,7 @@ internal class Section
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Section"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Section", null, "University.Section.Arithmetic"));
         }
         this.SeatsTaken = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
@@ -156,7 +156,7 @@ internal class Section
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Section"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Section", null, "University.Section.Arithmetic"));
         }
         this.SeatsTaken = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
@@ -179,7 +179,7 @@ internal class Section
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Section"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Section", null, "University.Section.Arithmetic"));
         }
         this.OfferedSeats = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
@@ -210,20 +210,20 @@ internal class Section
     {
         if (cap < 1L)
         {
-            return DomainResult<Section>.Failure(DomainFailure.Range("'Cap' must be >= 1.", "Section.Cap"));
+            return DomainResult<Section>.Failure(DomainFailure.Range("'Cap' must be >= 1.", "Section.Cap", null, "University.Section.Cap.Range"));
         }
         if (cap > 200L)
         {
-            return DomainResult<Section>.Failure(DomainFailure.Range("'Cap' must be <= 200.", "Section.Cap"));
+            return DomainResult<Section>.Failure(DomainFailure.Range("'Cap' must be <= 200.", "Section.Cap", null, "University.Section.Cap.Range"));
         }
         var __seatsTaken = seatsTaken ?? 0L;
         if (!Enum.IsDefined<Term>(offeringTerm))
         {
-            return DomainResult<Section>.Failure(DomainFailure.Enum(string.Concat("'", offeringTerm, "' is not a valid member of Term for property 'OfferingTerm'."), "Section.OfferingTerm"));
+            return DomainResult<Section>.Failure(DomainFailure.Enum(string.Concat("'", offeringTerm, "' is not a valid member of Term for property 'OfferingTerm'."), "Section.OfferingTerm", null, "University.Section.OfferingTerm.Enum"));
         }
         if (course == null)
         {
-            return DomainResult<Section>.Failure(DomainFailure.Required("'course' is required.", "Section.course"));
+            return DomainResult<Section>.Failure(DomainFailure.Required("'course' is required.", "Section.course", null, "University.Section.course.Required"));
         }
         var __offeredSeats = offeredSeats ?? 0L;
         var __waitCleared = waitCleared ?? 0L;

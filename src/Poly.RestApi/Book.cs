@@ -27,35 +27,35 @@ internal class Book
     {
         if (title == null)
         {
-            return DomainResult<Book>.Failure(DomainFailure.Required("'Title' is required.", "Book.Title"));
+            return DomainResult<Book>.Failure(DomainFailure.Required("'Title' is required.", "Book.Title", null, "Library.Book.Title.Required"));
         }
         if (author == null)
         {
-            return DomainResult<Book>.Failure(DomainFailure.Required("'Author' is required.", "Book.Author"));
+            return DomainResult<Book>.Failure(DomainFailure.Required("'Author' is required.", "Book.Author", null, "Library.Book.Author.Required"));
         }
         if (isbn == null)
         {
-            return DomainResult<Book>.Failure(DomainFailure.Required("'ISBN' is required.", "Book.ISBN"));
+            return DomainResult<Book>.Failure(DomainFailure.Required("'ISBN' is required.", "Book.ISBN", null, "Library.Book.ISBN.Required"));
         }
         if (isbn.Length < 10)
         {
-            return DomainResult<Book>.Failure(DomainFailure.Length("'ISBN' must be at least 10 characters.", "Book.ISBN"));
+            return DomainResult<Book>.Failure(DomainFailure.Length("'ISBN' must be at least 10 characters.", "Book.ISBN", null, "Library.Book.ISBN.Length"));
         }
         if (isbn.Length > 17)
         {
-            return DomainResult<Book>.Failure(DomainFailure.Length("'ISBN' must be at most 17 characters.", "Book.ISBN"));
+            return DomainResult<Book>.Failure(DomainFailure.Length("'ISBN' must be at most 17 characters.", "Book.ISBN", null, "Library.Book.ISBN.Length"));
         }
         if (pages < 1L)
         {
-            return DomainResult<Book>.Failure(DomainFailure.Range("'Pages' must be >= 1.", "Book.Pages"));
+            return DomainResult<Book>.Failure(DomainFailure.Range("'Pages' must be >= 1.", "Book.Pages", null, "Library.Book.Pages.Range"));
         }
         if (pages > 10000L)
         {
-            return DomainResult<Book>.Failure(DomainFailure.Range("'Pages' must be <= 10000.", "Book.Pages"));
+            return DomainResult<Book>.Failure(DomainFailure.Range("'Pages' must be <= 10000.", "Book.Pages", null, "Library.Book.Pages.Range"));
         }
         if (!Enum.IsDefined<Library.Genre>(genre))
         {
-            return DomainResult<Book>.Failure(DomainFailure.Enum(string.Concat("'", genre, "' is not a valid member of Genre for property 'Genre'."), "Book.Genre"));
+            return DomainResult<Book>.Failure(DomainFailure.Enum(string.Concat("'", genre, "' is not a valid member of Genre for property 'Genre'."), "Book.Genre", null, "Library.Book.Genre.Enum"));
         }
         return DomainResult<Book>.Success(new Book(title, author, isbn, pages, genre));
     }

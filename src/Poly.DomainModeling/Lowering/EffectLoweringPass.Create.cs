@@ -46,7 +46,8 @@ public sealed partial class EffectLoweringPass {
             new Block([AssignConstraintFailure(new FailureLowering.Spec(
                 FailureKind.Link,
                 new Constant(Relationship.LinkViolationMessage(runtimeRel.Name)),
-                $"{_entity.Name}.{runtimeRel.Name}"))]));
+                $"{_entity.Name}.{runtimeRel.Name}",
+                Code: FailureCodes.At(_domain.Name, $"{_entity.Name}.{runtimeRel.Name}", FailureKind.Link)))]));
         if (create is Block block)
             return new Block([guard, .. block.Nodes], block.Variables);
         return new Block([guard, create]);

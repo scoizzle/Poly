@@ -93,7 +93,16 @@ public sealed partial class DomainResolver {
                 negated = true;
                 Advance();
             }
-            if (IsPolicyRequireListStart()) {
+            if (IsNamedInlineGuardStart()) {
+                // Named action-local guard: `require StaleDraft: <expression>` in the DSL's
+                // `noun: statement` style. The name is the stable failure-code id.
+                var guardName = ExpectIdentifier(TokenKind.Identifier, "guard name");
+                Expect(TokenKind.Colon);
+                _pendingRequires.Add(new PendingRequire(
+                    actionName, stageName, guardName, negated, requireToken, ParseExpression(), paramList,
+                    HasAuthoredName: true));
+            }
+            else if (IsPolicyRequireListStart()) {
                 var policies = ParseIdentifierList();
                 foreach (var p in policies) {
                     _pendingRequires.Add(new PendingRequire(actionName, stageName, p, negated, requireToken,
@@ -159,7 +168,11 @@ public sealed partial class DomainResolver {
     /// </summary>
     private bool IsNegatedPolicyRequireStart() =>
         Peek(1).Kind == TokenKind.Identifier
-        && Peek(2).Kind is TokenKind.Comma or TokenKind.LBrace or TokenKind.Require or TokenKind.When or TokenKind.EndOfFile;
+        && Peek(2).Kind is TokenKind.Comma or TokenKind.LBrace or TokenKind.Require or TokenKind.When or TokenKind.EndOfFile or TokenKind.Colon;
+
+    /// <summary>True at a named inline guard: <c>require Name: expression</c>.</summary>
+    private bool IsNamedInlineGuardStart() =>
+        Current.Kind == TokenKind.Identifier && Peek(1).Kind == TokenKind.Colon;
 
     private void ParsePolicy(string name, List<DomainChange> changes) {
         Advance(); // consume 'policy'

@@ -45,7 +45,7 @@ internal class Patient
     {
         if (name == null)
         {
-            return DomainResult<Patient>.Failure(DomainFailure.Required("'Name' is required.", "Patient.Name"));
+            return DomainResult<Patient>.Failure(DomainFailure.Required("'Name' is required.", "Patient.Name", null, "Clinic.Patient.Name.Required"));
         }
         return DomainResult<Patient>.Success(new Patient(name));
     }

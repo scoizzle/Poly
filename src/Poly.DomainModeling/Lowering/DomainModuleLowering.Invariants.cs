@@ -47,7 +47,8 @@ public sealed partial class DomainModuleLowering {
                 new Block([DomainResultSuccess()])));
         }
         nodes.Add(FailureLowering.Return(new NamedTypeReference("DomainResult"), new FailureLowering.Spec(
-            FailureKind.Constraint, new Constant("A unique assign needs the storage port."), entity.Name)));
+            FailureKind.Constraint, new Constant("A unique assign needs the storage port."), entity.Name,
+            Code: FailureCodes.At(domain.Name, entity.Name, FailureKind.Constraint))));
         return new MethodDefinitionNode(
             "EnsureUnique",
             new NamedTypeReference("DomainResult"),

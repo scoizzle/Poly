@@ -4695,8 +4695,8 @@ static Poly.DomainModeling.Analysis.DomainTypeLookupMetadata.operator !=(Poly.Do
 static Poly.DomainModeling.Analysis.DomainTypeLookupMetadata.operator ==(Poly.DomainModeling.Analysis.DomainTypeLookupMetadata? left, Poly.DomainModeling.Analysis.DomainTypeLookupMetadata? right) -> bool
 static Poly.DomainModeling.Analysis.DomainSemanticLookupExtensions.GetTypeLookup(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis, Poly.DomainModeling.Ontology.Domain? domain = null) -> Poly.DomainModeling.Analysis.DomainTypeLookupMetadata?
 Poly.DomainModeling.Lowering.FailureCalls
-static Poly.DomainModeling.Lowering.FailureCalls.Call(Poly.DomainModeling.Lowering.FailureKind kind, Poly.AbstractSyntax.Node! message, string? elementPath = null, string? guard = null) -> Poly.AbstractSyntax.Node!
-static Poly.DomainModeling.Lowering.FailureCalls.Return(Poly.AbstractSyntax.Node! resultType, Poly.DomainModeling.Lowering.FailureKind kind, Poly.AbstractSyntax.Node! message, string? elementPath = null, string? guard = null) -> Poly.AbstractSyntax.Nodes.Return!
+static Poly.DomainModeling.Lowering.FailureCalls.Call(Poly.DomainModeling.Lowering.FailureKind kind, Poly.AbstractSyntax.Node! message, string? elementPath = null, string? guard = null, string? code = null) -> Poly.AbstractSyntax.Node!
+static Poly.DomainModeling.Lowering.FailureCalls.Return(Poly.AbstractSyntax.Node! resultType, Poly.DomainModeling.Lowering.FailureKind kind, Poly.AbstractSyntax.Node! message, string? elementPath = null, string? guard = null, string? code = null) -> Poly.AbstractSyntax.Nodes.Return!
 *REMOVED*Poly.DomainModeling.Analysis.HttpSurfaceMetadata
 *REMOVED*Poly.DomainModeling.Analysis.HttpSurfaceMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.HttpSurfaceMetadata!
 *REMOVED*Poly.DomainModeling.Analysis.HttpSurfaceMetadata.Equals(Poly.DomainModeling.Analysis.HttpSurfaceMetadata? other) -> bool
@@ -4776,6 +4776,8 @@ Poly.DomainModeling.Runtime.ModuleFailure.Kind.init -> void
 Poly.DomainModeling.Runtime.ModuleFailure.Message.get -> string!
 Poly.DomainModeling.Runtime.ModuleFailure.Message.init -> void
 Poly.DomainModeling.Runtime.ModuleFailure.ModuleFailure(Poly.DomainModeling.Lowering.FailureKind Kind, string! Message, string? ElementPath, string? Guard) -> void
+Poly.DomainModeling.Runtime.ModuleFailure.Code.get -> string!
+Poly.DomainModeling.Runtime.ModuleFailure.Code.init -> void
 override Poly.DomainModeling.Runtime.ModuleFailure.ToString() -> string!
 static Poly.DomainModeling.Runtime.ModuleFailure.operator !=(Poly.DomainModeling.Runtime.ModuleFailure? left, Poly.DomainModeling.Runtime.ModuleFailure? right) -> bool
 static Poly.DomainModeling.Runtime.ModuleFailure.operator ==(Poly.DomainModeling.Runtime.ModuleFailure? left, Poly.DomainModeling.Runtime.ModuleFailure? right) -> bool
@@ -5108,6 +5110,8 @@ static Poly.DomainModeling.Queries.DomainDeadReport.operator ==(Poly.DomainModel
 Poly.DomainModeling.Ontology.BuiltinNumericFunction.Length = 6 -> Poly.DomainModeling.Ontology.BuiltinNumericFunction
 Poly.DomainModeling.Ontology.Policy.IsInlineGuard.get -> bool
 Poly.DomainModeling.Ontology.Policy.IsInlineGuard.init -> void
+Poly.DomainModeling.Ontology.Policy.HasAuthoredName.get -> bool
+Poly.DomainModeling.Ontology.Policy.HasAuthoredName.init -> void
 Poly.DomainModeling.Analysis.CreateSlotKind.Generated = 3 -> Poly.DomainModeling.Analysis.CreateSlotKind
 Poly.DomainModeling.Ontology.Constraints.PrefixedConstraint
 Poly.DomainModeling.Ontology.Constraints.PrefixedConstraint.Deconstruct(out string! Prefix) -> void
@@ -6534,3 +6538,8 @@ Poly.DomainModeling.Analysis.ActionEntryPlan.SatisfiedEntryGuards.get -> System.
 Poly.DomainModeling.Analysis.ActionEntryPlan.SatisfiedEntryGuards.init -> void
 Poly.DomainModeling.Analysis.ActionEntryPlan.IsSatisfiedEntryGuard(Poly.DomainModeling.Ontology.Policy! policy) -> bool
 static Poly.DomainModeling.Lowering.ConstraintRules.IsNamedStructMember(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Property! property) -> bool
+Poly.DomainModeling.Lowering.FailureCodes
+static Poly.DomainModeling.Lowering.FailureCodes.At(string? domainName, string? elementPath, Poly.DomainModeling.Lowering.FailureKind kind) -> string!
+static Poly.DomainModeling.Lowering.FailureCodes.Element(string? domainName, string? elementPath, string! id) -> string!
+static Poly.DomainModeling.Lowering.FailureCodes.Kind(Poly.DomainModeling.Lowering.FailureKind kind) -> string!
+static Poly.DomainModeling.Lowering.FailureCodes.IsReservedGuardId(string! id) -> bool

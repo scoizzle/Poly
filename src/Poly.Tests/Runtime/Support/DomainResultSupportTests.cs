@@ -13,18 +13,30 @@ public class DomainResultSupportTests {
     static readonly string[] Factories = Enum.GetNames<FailureKind>();
 
     [Test]
-    public async Task Factory_CarriesKindMessageElementPathAndGuard() {
+    public async Task Factory_CarriesKindMessageElementPathGuardAndCode() {
         var run = SupportSides.Start();
         foreach (var factory in Factories) {
             foreach (var side in new[] { run.A, run.B }) {
-                var failure = side.Failure(factory, "bad value", "Reservation.Qty", "QtyInRange");
+                var failure = side.Failure(factory, "bad value", "Reservation.Qty", "QtyInRange", "Lab.Reservation.Qty.Range");
                 await Assert.That(failure.Threw).IsFalse().Because(side.Name + " " + factory + ": " + (failure.Message ?? ""));
                 var f = failure.Value!;
                 await Assert.That((f.Kind).Value).IsEqualTo(factory);
                 await Assert.That((f.Message).Value).IsEqualTo("bad value");
                 await Assert.That((f.ElementPath).Value).IsEqualTo("Reservation.Qty");
                 await Assert.That((f.Guard).Value).IsEqualTo("QtyInRange");
+                await Assert.That((f.Code).Value).IsEqualTo("Lab.Reservation.Qty.Range");
             }
+        }
+    }
+
+    [Test]
+    public async Task Factory_WithoutCode_UsesTheKindLevelCode_AndAtPreservesIt() {
+        var run = SupportSides.Start();
+        foreach (var side in new[] { run.A, run.B }) {
+            var failure = (side.Failure("Required", "missing name")).Value!;
+            await Assert.That((failure.Code).Value).IsEqualTo("Required").Because(side.Name);
+            var nested = (failure.At("Order.submit")).Value!;
+            await Assert.That((nested.Code).Value).IsEqualTo("Required").Because(side.Name);
         }
     }
 
@@ -293,9 +305,9 @@ public class DomainResultSupportTests {
 
     [Test]
     public async Task RecordToString_FollowsTheRecordSemantics_OnBothSides() {
-        const string failureText = "DomainFailure { Kind = Range, Message = qty out of range, ElementPath = Reservation.Qty, Guard = QtyInRange }";
-        const string resultText = "DomainResult { IsSuccess = False, Error = DomainFailure { Kind = Range, Message = qty out of range, ElementPath = Reservation.Qty, Guard = QtyInRange } }";
-        const string voidText = "DomainResult { IsSuccess = False, Error = DomainFailure { Kind = Constraint, Message = flat, ElementPath = , Guard =  }, ErrorMessage = flat }";
+        const string failureText = "DomainFailure { Kind = Range, Message = qty out of range, ElementPath = Reservation.Qty, Guard = QtyInRange, Code = Range }";
+        const string resultText = "DomainResult { IsSuccess = False, Error = DomainFailure { Kind = Range, Message = qty out of range, ElementPath = Reservation.Qty, Guard = QtyInRange, Code = Range } }";
+        const string voidText = "DomainResult { IsSuccess = False, Error = DomainFailure { Kind = Constraint, Message = flat, ElementPath = , Guard = , Code = Constraint }, ErrorMessage = flat }";
         const string successText = "DomainResult { IsSuccess = True, Value = ok }";
         var run = SupportSides.Start();
         foreach (var side in new[] { run.A, run.B }) {

@@ -31,8 +31,11 @@ public class FailureTypingTests {
             }
             """);
 
+        var name = property[..property.IndexOf(':')];
+        var kind = expected[..expected.IndexOf('(')];
+        var withCode = expected[..^1] + $", null, \"Lab.Widget.{name}.{kind}\")";
         await Assert.That(cs).Contains(
-            $"return DomainResult<Widget>.Failure(Poly.Runtime.DomainFailure.{expected});");
+            $"return DomainResult<Widget>.Failure(Poly.Runtime.DomainFailure.{withCode});");
     }
 
     [Test]
@@ -57,7 +60,9 @@ public class FailureTypingTests {
             }
             """);
 
-        await Assert.That(cs).Contains($"return DomainResult.Failure(Poly.Runtime.DomainFailure.{expected});");
+        var kind = expected[..expected.IndexOf('(')];
+        var withCode = expected[..^1] + $", null, \"Lab.Widget.{name}.{kind}\")";
+        await Assert.That(cs).Contains($"return DomainResult.Failure(Poly.Runtime.DomainFailure.{withCode});");
     }
 
     [Test]
@@ -72,7 +77,7 @@ public class FailureTypingTests {
             """);
 
         await Assert.That(System.Text.RegularExpressions.Regex.IsMatch(
-            cs, "Poly\\.Runtime\\.DomainFailure\\.Enum\\([^;]*, \"Widget\\.Status\"\\)\\)")).IsTrue();
+            cs, "Poly\\.Runtime\\.DomainFailure\\.Enum\\([^;]*, \"Widget\\.Status\", null, \"Lab\\.Widget\\.Status\\.Enum\"\\)\\)")).IsTrue();
         await Assert.That(cs).DoesNotContain("if (status == null)");
     }
 
@@ -88,7 +93,7 @@ public class FailureTypingTests {
             }
             """);
 
-        const string call = "Poly.Runtime.DomainFailure.Unique(\"Unique constraint violated: 'Sku' value is already used on another 'Widget'.\", \"Widget.Sku\")";
+        const string call = "Poly.Runtime.DomainFailure.Unique(\"Unique constraint violated: 'Sku' value is already used on another 'Widget'.\", \"Widget.Sku\", null, \"Lab.Widget.Sku.Unique\")";
         // Assign keeps the typed Unique guard; create leaves uniqueness to the database unique index at save.
         await Assert.That(cs).Contains($"return DomainResult.Failure({call});");
         await Assert.That(cs).DoesNotContain($"return DomainResult<Widget>.Failure({call});");
@@ -109,11 +114,12 @@ public class FailureTypingTests {
         var kind = Enum.Parse<ConstraintCheckWriter.Kind>(kindName);
         var check = new ConstraintCheckWriter.Check(kind, new Constant(true), null, new Constant("m"));
 
-        var spec = ConstraintCheckWriter.FailureSpec(check, "Widget", "Score");
+        var spec = ConstraintCheckWriter.FailureSpec(check, "Widget", "Score", "Lab");
 
         await Assert.That(spec.Kind).IsEqualTo(expected);
         await Assert.That(spec.ElementPath).IsEqualTo("Widget.Score");
         await Assert.That(spec.Guard).IsNull();
+        await Assert.That(spec.Code).IsEqualTo($"Lab.Widget.Score.{expected}");
     }
 
     [Test]
@@ -480,15 +486,15 @@ public class FailureTypingTests {
         """;
 
     [Test]
-    [Arguments(StageGateDsl, "Stage(\"'CheckIn' requires stage 'Scheduled' on entity 'Visit'.\", \"Visit.CheckIn\", \"Scheduled\")")]
-    [Arguments(StageFallthroughDsl, "Stage(\"'Cancel' is not valid for the current stage on entity 'Ticket'.\", \"Ticket.Cancel\")")]
-    [Arguments(PolicyDsl, "Policy(\"'Go' blocked by policy 'IsOk'.\", \"Item.Go\", \"IsOk\")")]
-    [Arguments(PolicyDsl, "Policy(\"'Skip' blocked by policy 'IsOk'.\", \"Item.Skip\", \"IsOk\")")]
-    [Arguments(StageRequireDsl, "Policy(\"'Go' blocked by policy 'RoomFree'.\", \"Item.Go\", \"RoomFree\")")]
-    [Arguments(LinkDsl, "Link(\"Cannot add a second link on 'kid': the source already has a target.\", \"Parent.kid\")")]
-    [Arguments(InvokeUnlinkedDsl, "Required(\"'Go' requires a linked 'kid' on entity 'Parent'.\", \"Parent.kid\")")]
-    [Arguments(PathPrefixDsl, "Policy(\"'CheckIn' blocked by policy 'RoomFree'.\", \"Reservation.CheckIn\", \"RoomFree\")")]
-    [Arguments(EnsureUniqueDsl, "Constraint(\"A unique assign needs the storage port.\", \"Widget\")")]
+    [Arguments(StageGateDsl, "Stage(\"'CheckIn' requires stage 'Scheduled' on entity 'Visit'.\", \"Visit.CheckIn\", \"Scheduled\", \"Lab.Visit.CheckIn.Stage.Scheduled\")")]
+    [Arguments(StageFallthroughDsl, "Stage(\"'Cancel' is not valid for the current stage on entity 'Ticket'.\", \"Ticket.Cancel\", null, \"Lab.Ticket.Cancel.Stage\")")]
+    [Arguments(PolicyDsl, "Policy(\"'Go' blocked by policy 'IsOk'.\", \"Item.Go\", \"IsOk\", \"Lab.Item.Go.IsOk\")")]
+    [Arguments(PolicyDsl, "Policy(\"'Skip' blocked by policy 'IsOk'.\", \"Item.Skip\", \"IsOk\", \"Lab.Item.Skip.IsOk\")")]
+    [Arguments(StageRequireDsl, "Policy(\"'Go' blocked by policy 'RoomFree'.\", \"Item.Go\", \"RoomFree\", \"Lab.Item.Go.RoomFree\")")]
+    [Arguments(LinkDsl, "Link(\"Cannot add a second link on 'kid': the source already has a target.\", \"Parent.kid\", null, \"Lab.Parent.kid.Link\")")]
+    [Arguments(InvokeUnlinkedDsl, "Required(\"'Go' requires a linked 'kid' on entity 'Parent'.\", \"Parent.kid\", null, \"Lab.Parent.kid.Required\")")]
+    [Arguments(PathPrefixDsl, "Policy(\"'CheckIn' blocked by policy 'RoomFree'.\", \"Reservation.CheckIn\", \"RoomFree\", \"Lab.Reservation.CheckIn.RoomFree\")")]
+    [Arguments(EnsureUniqueDsl, "Constraint(\"A unique assign needs the storage port.\", \"Widget\", null, \"Lab.Widget.Constraint\")")]
     public async Task ActionKinds_PrintTheirKindPathAndGuard(string dsl, string call) {
         var cs = Print(dsl);
 
@@ -573,7 +579,7 @@ public class FailureTypingTests {
         var cs = Print(NestedCreateDsl);
 
         await Assert.That(cs).Contains("Error!.At(\"Product.Hold\")");
-        await Assert.That(cs).Contains("Poly.Runtime.DomainFailure.Range(\"'Qty' must be >= 1.\", \"Reservation.Qty\")");
+        await Assert.That(cs).Contains("Poly.Runtime.DomainFailure.Range(\"'Qty' must be >= 1.\", \"Reservation.Qty\", null, \"Lab.Reservation.Qty.Range\")");
     }
 
     [Test]
@@ -644,9 +650,9 @@ public class FailureTypingTests {
             """);
         // The action's required-parameter entry guard names Widget.Rename; the Unique failure
         // itself stays at Widget.Sku with no caller prefix.
-        await Assert.That(cs).Contains("Poly.Runtime.DomainFailure.Required(\"'v' is required.\", \"Widget.Rename\")");
+        await Assert.That(cs).Contains("Poly.Runtime.DomainFailure.Required(\"'v' is required.\", \"Widget.Rename\", null, \"Lab.Widget.Rename.v.Required\")");
         await Assert.That(cs).Contains("Poly.Runtime.DomainFailure.Unique(");
-        await Assert.That(cs).Contains("\"Widget.Sku\")");
+        await Assert.That(cs).Contains("\"Widget.Sku\", null, \"Lab.Widget.Sku.Unique\")");
         await Assert.That(cs).DoesNotContain(".At(\"Widget.Rename\")");
         await Assert.That(cs).DoesNotContain("Widget.Rename.Sku");
     }

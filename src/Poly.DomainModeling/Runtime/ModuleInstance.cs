@@ -38,8 +38,12 @@ internal enum ModuleDepthStop {
 }
 
 /// <summary>The plain-data failure of a failed <see cref="ModuleOutcome"/>: the support scaffold's
-/// <c>Poly.Runtime.DomainFailure</c> read back as host data.</summary>
-public sealed record ModuleFailure(FailureKind Kind, string Message, string? ElementPath, string? Guard);
+/// <c>Poly.Runtime.DomainFailure</c> read back as host data. <see cref="Code"/> is the stable
+/// model-derived failure code, defaulting to the kind name for host-raised failures.</summary>
+public sealed record ModuleFailure(FailureKind Kind, string Message, string? ElementPath, string? Guard) {
+    /// <summary>The stable machine-readable code (<see cref="Lowering.FailureCodes"/>).</summary>
+    public string Code { get; init; } = Kind.ToString();
+}
 
 /// <summary>
 /// Result of a <see cref="ModuleInstanceExecutor"/> operation. A failed outcome has
@@ -77,8 +81,8 @@ public sealed record ModuleOutcome(
         new(false, failure, null, [], guards ?? []);
 
     internal static ModuleOutcome Fail(FailureKind kind, string message, string? elementPath = null,
-        string? guard = null) =>
-        Fail(new ModuleFailure(kind, message, elementPath, guard));
+        string? guard = null, string? code = null) =>
+        Fail(new ModuleFailure(kind, message, elementPath, guard) { Code = code ?? kind.ToString() });
 
     // Text shim, the mirror of DomainResult.Failure(string): host-raised text is a Constraint
     // failure until typed host kinds replace it and the text overloads are dropped.

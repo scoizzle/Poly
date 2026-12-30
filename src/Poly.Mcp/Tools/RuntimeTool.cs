@@ -200,13 +200,14 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
         [property: JsonPropertyName("kind")] string Kind,
         [property: JsonPropertyName("elementPath")] string? ElementPath,
         [property: JsonPropertyName("guard")] string? Guard,
-        [property: JsonPropertyName("message")] string Message
+        [property: JsonPropertyName("message")] string Message,
+        [property: JsonPropertyName("code")] string Code = ""
     ) {
         public static FailureData From(ModuleFailure failure) =>
-            new(failure.Kind.ToString(), failure.ElementPath, failure.Guard, failure.Message);
+            new(failure.Kind.ToString(), failure.ElementPath, failure.Guard, failure.Message, failure.Code);
 
         public static FailureData Argument(string? elementPath, string message) =>
-            new(nameof(FailureKind.Argument), elementPath, null, message);
+            new(nameof(FailureKind.Argument), elementPath, null, message, nameof(FailureKind.Argument));
     }
 
     internal sealed record InvokeActionResultData(

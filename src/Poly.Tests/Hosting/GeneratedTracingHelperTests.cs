@@ -131,7 +131,7 @@ public sealed class GeneratedTracingHelperTests {
 
             var success = resultType.GetMethod("Success", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
             var failure = failureType.GetMethod("Constraint", BindingFlags.Public | BindingFlags.Static)!
-                .Invoke(null, ["secret user text", null, null]);
+                .Invoke(null, ["secret user text", null, null, null]);
             var failureResult = resultType.GetMethod("Failure", BindingFlags.Public | BindingFlags.Static,
                 [failureType])!.Invoke(null, [failure]);
 

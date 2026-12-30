@@ -37,34 +37,37 @@ public interface IDomainResult
 
 public sealed record DomainFailure
 {
-    private DomainFailure(DomainFailureKind kind, string message, string? elementPath, string? guard)
+    private DomainFailure(DomainFailureKind kind, string message, string? elementPath, string? guard, string code)
     {
         this.Kind = kind;
         ArgumentNullException.ThrowIfNull(message, nameof(message));
         this.Message = message;
         this.ElementPath = (elementPath == null || elementPath.Length == 0 ? null : elementPath);
         this.Guard = guard;
+        ArgumentNullException.ThrowIfNull(code, nameof(code));
+        this.Code = code;
     }
     public DomainFailureKind Kind { get; }
     public string Message { get; }
     public string? ElementPath { get; }
     public string? Guard { get; }
-    public static DomainFailure Required(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Required, message, elementPath, guard);
-    public static DomainFailure Range(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Range, message, elementPath, guard);
-    public static DomainFailure Length(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Length, message, elementPath, guard);
-    public static DomainFailure Pattern(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Pattern, message, elementPath, guard);
-    public static DomainFailure Enum(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Enum, message, elementPath, guard);
-    public static DomainFailure Unique(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Unique, message, elementPath, guard);
-    public static DomainFailure Stage(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Stage, message, elementPath, guard);
-    public static DomainFailure Policy(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Policy, message, elementPath, guard);
-    public static DomainFailure Link(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Link, message, elementPath, guard);
-    public static DomainFailure Arithmetic(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Arithmetic, message, elementPath, guard);
-    public static DomainFailure Argument(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Argument, message, elementPath, guard);
-    public static DomainFailure Cascade(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Cascade, message, elementPath, guard);
-    public static DomainFailure Conflict(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Conflict, message, elementPath, guard);
-    public static DomainFailure Constraint(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Constraint, message, elementPath, guard);
-    public static DomainFailure MissingHandler(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.MissingHandler, message, elementPath, guard);
-    public static DomainFailure MissingTarget(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.MissingTarget, message, elementPath, guard);
+    public string Code { get; }
+    public static DomainFailure Required(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Required, message, elementPath, guard, code ?? "Required");
+    public static DomainFailure Range(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Range, message, elementPath, guard, code ?? "Range");
+    public static DomainFailure Length(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Length, message, elementPath, guard, code ?? "Length");
+    public static DomainFailure Pattern(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Pattern, message, elementPath, guard, code ?? "Pattern");
+    public static DomainFailure Enum(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Enum, message, elementPath, guard, code ?? "Enum");
+    public static DomainFailure Unique(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Unique, message, elementPath, guard, code ?? "Unique");
+    public static DomainFailure Stage(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Stage, message, elementPath, guard, code ?? "Stage");
+    public static DomainFailure Policy(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Policy, message, elementPath, guard, code ?? "Policy");
+    public static DomainFailure Link(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Link, message, elementPath, guard, code ?? "Link");
+    public static DomainFailure Arithmetic(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Arithmetic, message, elementPath, guard, code ?? "Arithmetic");
+    public static DomainFailure Argument(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Argument, message, elementPath, guard, code ?? "Argument");
+    public static DomainFailure Cascade(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Cascade, message, elementPath, guard, code ?? "Cascade");
+    public static DomainFailure Conflict(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Conflict, message, elementPath, guard, code ?? "Conflict");
+    public static DomainFailure Constraint(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Constraint, message, elementPath, guard, code ?? "Constraint");
+    public static DomainFailure MissingHandler(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.MissingHandler, message, elementPath, guard, code ?? "MissingHandler");
+    public static DomainFailure MissingTarget(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.MissingTarget, message, elementPath, guard, code ?? "MissingTarget");
     public DomainFailure At(string elementPath)
     {
         if (elementPath == null || elementPath.Length == 0)
@@ -72,7 +75,7 @@ public sealed record DomainFailure
             throw new System.ArgumentException("An element path segment is required.", "elementPath");
         }
         string path = (this.ElementPath == null || this.ElementPath.Length == 0 ? elementPath : elementPath + "." + this.ElementPath);
-        return new DomainFailure(this.Kind, this.Message, path, this.Guard);
+        return new DomainFailure(this.Kind, this.Message, path, this.Guard, this.Code);
     }
     public DomainFailure WithPath(string elementPath)
     {
@@ -80,7 +83,7 @@ public sealed record DomainFailure
         {
             throw new System.ArgumentException("An element path segment is required.", "elementPath");
         }
-        return new DomainFailure(this.Kind, this.Message, elementPath, this.Guard);
+        return new DomainFailure(this.Kind, this.Message, elementPath, this.Guard, this.Code);
     }
     public string Render() => this.Message;
 }

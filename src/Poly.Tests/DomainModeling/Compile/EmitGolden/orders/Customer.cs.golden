@@ -65,19 +65,19 @@ internal class Customer
     {
         if (email == null)
         {
-            return DomainResult<Customer>.Failure(DomainFailure.Required("'Email' is required.", "Customer.Email"));
+            return DomainResult<Customer>.Failure(DomainFailure.Required("'Email' is required.", "Customer.Email", null, "Logistics.Customer.Email.Required"));
         }
         if (name == null)
         {
-            return DomainResult<Customer>.Failure(DomainFailure.Required("'Name' is required.", "Customer.Name"));
+            return DomainResult<Customer>.Failure(DomainFailure.Required("'Name' is required.", "Customer.Name", null, "Logistics.Customer.Name.Required"));
         }
         if (name.Length < 2)
         {
-            return DomainResult<Customer>.Failure(DomainFailure.Length("'Name' must be at least 2 characters.", "Customer.Name"));
+            return DomainResult<Customer>.Failure(DomainFailure.Length("'Name' must be at least 2 characters.", "Customer.Name", null, "Logistics.Customer.Name.Length"));
         }
         if (name.Length > 100)
         {
-            return DomainResult<Customer>.Failure(DomainFailure.Length("'Name' must be at most 100 characters.", "Customer.Name"));
+            return DomainResult<Customer>.Failure(DomainFailure.Length("'Name' must be at most 100 characters.", "Customer.Name", null, "Logistics.Customer.Name.Length"));
         }
         var __tier = tier ?? "standard";
         return DomainResult<Customer>.Success(new Customer(email, name, __tier));

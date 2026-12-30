@@ -52,14 +52,14 @@ public sealed partial class MinimalApiGenerator {
                 preActionNodes.Add(Init("parentEntity",
                     LoadByRouteKey(Pluralizer.Pluralize(pEntity.Name), pStore, new Variable(pKeyName))));
                 preActionNodes.Add(new IfStatement(new Equal(new Variable("parentEntity"), new Constant(null!)),
-                    new Block(new Return(ProblemResponse(404, "Not Found", $"{pEntity.Name} not found")))));
+                    new Block(new Return(ProblemResponse(404, "Not Found", $"{pEntity.Name} not found", ApiRouteTable.NotFoundCode(_domainName, pEntity.Name))))));
                 foreach (var nav in pStore.ReferenceNavigations.Where(n => n.PropertyName != pascalRel && n.IsEmitted && n.IsPublic))
                     preActionNodes.Add(LoadReference("parentEntity", nav.PropertyName));
                 if (isCollection) {
                     preActionNodes.Add(Init("entity",
                         LoadByRouteKey(pluralName, store, new Variable(childKeyParam))));
                     preActionNodes.Add(new IfStatement(new Equal(new Variable("entity"), new Constant(null!)),
-                        new Block(new Return(ProblemResponse(404, "Not Found", $"{entity.Name} not found")))));
+                        new Block(new Return(ProblemResponse(404, "Not Found", $"{entity.Name} not found", ApiRouteTable.NotFoundCode(_domainName, entity.Name))))));
                     var parentRelationship = FindRelationship(pEntity, relNameRaw)
                         ?? throw new InvalidOperationException(
                             $"Action endpoint for '{entity.Name}' could not find relationship '{relNameRaw}' on '{pEntity.Name}'.");
@@ -67,7 +67,7 @@ public sealed partial class MinimalApiGenerator {
                         new Poly.AbstractSyntax.Nodes.Not(ChildMembershipExists(pEntity, entity,
                             parentRelationship, pKeyName, childKeyParam)),
                         new Block(new Return(ProblemResponse(404, "Not Found",
-                            $"{entity.Name} not found for this {pEntity.Name}")))));
+                            $"{entity.Name} not found for this {pEntity.Name}", ApiRouteTable.NotFoundCode(_domainName, entity.Name))))));
                 }
                 else {
                     var parentReferenceEmitted = pStore.ReferenceNavigations
@@ -99,7 +99,7 @@ public sealed partial class MinimalApiGenerator {
                             ConfiguredAwait(new Invoke(new Member(childQuery, "FirstOrDefaultAsync")))));
                     }
                     preActionNodes.Add(new IfStatement(new Equal(new Variable("entity"), new Constant(null!)),
-                        new Block(new Return(ProblemResponse(404, "Not Found", $"{entity.Name} not found")))));
+                        new Block(new Return(ProblemResponse(404, "Not Found", $"{entity.Name} not found", ApiRouteTable.NotFoundCode(_domainName, entity.Name))))));
                     handlerKeyExpression = key.Property is { } childKeyProperty
                         ? PropertyValueRead(childKeyProperty, new Variable("entity"))
                         : new Invoke(
@@ -120,7 +120,7 @@ public sealed partial class MinimalApiGenerator {
                 preActionNodes.Add(Init("entity",
                     LoadByRouteKey(pluralName, store, new Variable(keyName))));
                 preActionNodes.Add(new IfStatement(new Equal(new Variable("entity"), new Constant(null!)),
-                    new Block(new Return(ProblemResponse(404, "Not Found", $"{entity.Name} not found")))));
+                    new Block(new Return(ProblemResponse(404, "Not Found", $"{entity.Name} not found", ApiRouteTable.NotFoundCode(_domainName, entity.Name))))));
             }
 
             var handlerParamName = "actions";
@@ -145,7 +145,7 @@ public sealed partial class MinimalApiGenerator {
                     // own null-key answer is the action's typed Required failure.
                     if (param.IsRequired) {
                         tryBody.Add(new IfStatement(new Equal(given, new Constant(null!)),
-                            new Block(new Return(ProblemResponse(404, "Not Found", $"{param.DomainType} not found")))));
+                            new Block(new Return(ProblemResponse(404, "Not Found", $"{param.DomainType} not found", ApiRouteTable.NotFoundCode(_domainName, param.DomainType))))));
                     }
                     invokeArgs.Add(given);
                 }
@@ -176,7 +176,8 @@ public sealed partial class MinimalApiGenerator {
                         new Variable("StatusProblem"),
                         new Constant(404),
                         new Constant("Not Found"),
-                        new Member(new NullForgiving(new Member(new Variable("result"), "Error")), "Message")))])));
+                        new Member(new NullForgiving(new Member(new Variable("result"), "Error")), "Message"),
+                        new Member(new NullForgiving(new Member(new Variable("result"), "Error")), "Code")))])));
             }
             failureNodes.Add(DomainFailureReturn(new Variable("result")));
             var failure = new Block(failureNodes);

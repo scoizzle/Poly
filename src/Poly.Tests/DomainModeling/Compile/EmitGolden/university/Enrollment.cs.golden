@@ -46,16 +46,16 @@ internal class Enrollment
     {
         if (this.CurrentStage != EnrollmentStage.Pending)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Pending' on entity 'Enrollment'.", "Enrollment.Confirm", "Pending"));
+            return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Pending' on entity 'Enrollment'.", "Enrollment.Confirm", "Pending", "University.Enrollment.Confirm.Stage.Pending"));
         }
         if (this.Section == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'Confirm' requires a linked 'section' on entity 'Enrollment'.", "Enrollment.section"));
+            return DomainResult.Failure(DomainFailure.Required("'Confirm' requires a linked 'section' on entity 'Enrollment'.", "Enrollment.section", null, "University.Enrollment.section.Required"));
         }
         {
             if (this.SectionFull())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'SectionFull'.", "Enrollment.Confirm", "SectionFull"));
+                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'SectionFull'.", "Enrollment.Confirm", "SectionFull", "University.Enrollment.Confirm.SectionFull"));
             }
         }
         this.DueDate = this.EnrolledOn.AddDays((int)14L);
@@ -71,7 +71,7 @@ internal class Enrollment
     {
         if (this.CurrentStage != EnrollmentStage.Pending)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Pending' on entity 'Enrollment'.", "Enrollment.Withdraw", "Pending"));
+            return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Pending' on entity 'Enrollment'.", "Enrollment.Withdraw", "Pending", "University.Enrollment.Withdraw.Stage.Pending"));
         }
         this.CurrentStage = EnrollmentStage.Dropped;
         var __notify0 = this.NotifyDroppedSubscribers();
@@ -85,18 +85,18 @@ internal class Enrollment
     {
         if (this.CurrentStage != EnrollmentStage.Registered)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'RecordGrade' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.RecordGrade", "Registered"));
+            return DomainResult.Failure(DomainFailure.Stage("'RecordGrade' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.RecordGrade", "Registered", "University.Enrollment.RecordGrade.Stage.Registered"));
         }
         if (score >= 70L)
         {
             var __assignValue0 = score;
             if (__assignValue0 < 0L)
             {
-                return DomainResult.Failure(DomainFailure.Range("'Grade' must be >= 0.", "Enrollment.Grade"));
+                return DomainResult.Failure(DomainFailure.Range("'Grade' must be >= 0.", "Enrollment.Grade", null, "University.Enrollment.Grade.Range"));
             }
             if (__assignValue0 > 100L)
             {
-                return DomainResult.Failure(DomainFailure.Range("'Grade' must be <= 100.", "Enrollment.Grade"));
+                return DomainResult.Failure(DomainFailure.Range("'Grade' must be <= 100.", "Enrollment.Grade", null, "University.Enrollment.Grade.Range"));
             }
             this.Grade = __assignValue0;
         }
@@ -110,7 +110,7 @@ internal class Enrollment
     {
         if (this.CurrentStage != EnrollmentStage.Registered)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Complete' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.Complete", "Registered"));
+            return DomainResult.Failure(DomainFailure.Stage("'Complete' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.Complete", "Registered", "University.Enrollment.Complete.Stage.Registered"));
         }
         this.CurrentStage = EnrollmentStage.Completed;
         var __notify0 = this.NotifyCompletedSubscribers();
@@ -124,7 +124,7 @@ internal class Enrollment
     {
         if (this.CurrentStage != EnrollmentStage.Registered)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Drop' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.Drop", "Registered"));
+            return DomainResult.Failure(DomainFailure.Stage("'Drop' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.Drop", "Registered", "University.Enrollment.Drop.Stage.Registered"));
         }
         this.CurrentStage = EnrollmentStage.Dropped;
         var __notify0 = this.NotifyDroppedSubscribers();
@@ -141,7 +141,7 @@ internal class Enrollment
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Enrollment' exceeded max depth (16) while notifying 'Dropped'; subscription cycle limit reached.", "University/Enrollment/Dropped"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Enrollment' exceeded max depth (16) while notifying 'Dropped'; subscription cycle limit reached.", "University/Enrollment/Dropped", null, "University.University/Enrollment/Dropped.Cascade"));
         }
         try
         {
@@ -173,7 +173,7 @@ internal class Enrollment
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Enrollment' exceeded max depth (16) while notifying 'Completed'; subscription cycle limit reached.", "University/Enrollment/Completed"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Enrollment' exceeded max depth (16) while notifying 'Completed'; subscription cycle limit reached.", "University/Enrollment/Completed", null, "University.University/Enrollment/Completed.Cascade"));
         }
         try
         {
@@ -202,7 +202,7 @@ internal class Enrollment
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Enrollment' exceeded max depth (16) while notifying 'Registered'; subscription cycle limit reached.", "University/Enrollment/Registered"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Enrollment' exceeded max depth (16) while notifying 'Registered'; subscription cycle limit reached.", "University/Enrollment/Registered", null, "University.University/Enrollment/Registered.Cascade"));
         }
         try
         {
@@ -228,19 +228,19 @@ internal class Enrollment
         var __grade = grade ?? 0L;
         if (__grade < 0L)
         {
-            return DomainResult<Enrollment>.Failure(DomainFailure.Range("'Grade' must be >= 0.", "Enrollment.Grade"));
+            return DomainResult<Enrollment>.Failure(DomainFailure.Range("'Grade' must be >= 0.", "Enrollment.Grade", null, "University.Enrollment.Grade.Range"));
         }
         if (__grade > 100L)
         {
-            return DomainResult<Enrollment>.Failure(DomainFailure.Range("'Grade' must be <= 100.", "Enrollment.Grade"));
+            return DomainResult<Enrollment>.Failure(DomainFailure.Range("'Grade' must be <= 100.", "Enrollment.Grade", null, "University.Enrollment.Grade.Range"));
         }
         if (section == null)
         {
-            return DomainResult<Enrollment>.Failure(DomainFailure.Required("'section' is required.", "Enrollment.section"));
+            return DomainResult<Enrollment>.Failure(DomainFailure.Required("'section' is required.", "Enrollment.section", null, "University.Enrollment.section.Required"));
         }
         if (student == null)
         {
-            return DomainResult<Enrollment>.Failure(DomainFailure.Required("'student' is required.", "Enrollment.student"));
+            return DomainResult<Enrollment>.Failure(DomainFailure.Required("'student' is required.", "Enrollment.student", null, "University.Enrollment.student.Required"));
         }
         var __created = new Enrollment(__enrolledOn, __dueDate, __grade, section, student);
         section.AttachEnrollments(__created);

@@ -43,16 +43,16 @@ internal class Warehouse
         var __arithRight1 = delta;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Warehouse.AdjustCapacity"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Warehouse.AdjustCapacity", null, "Fleet.Warehouse.AdjustCapacity.Arithmetic"));
         }
         var __assignValue2 = __arithLeft0 + __arithRight1;
         if (__assignValue2 < 1L)
         {
-            return DomainResult.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "Warehouse.Capacity"));
+            return DomainResult.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "Warehouse.Capacity", null, "Fleet.Warehouse.Capacity.Range"));
         }
         if (__assignValue2 > 10000L)
         {
-            return DomainResult.Failure(DomainFailure.Range("'Capacity' must be <= 10000.", "Warehouse.Capacity"));
+            return DomainResult.Failure(DomainFailure.Range("'Capacity' must be <= 10000.", "Warehouse.Capacity", null, "Fleet.Warehouse.Capacity.Range"));
         }
         this.Capacity = __assignValue2;
         return DomainResult.Success();
@@ -62,7 +62,7 @@ internal class Warehouse
         var __assignValue0 = status;
         if (!Enum.IsDefined<TruckStatus>(__assignValue0))
         {
-            return DomainResult.Failure(DomainFailure.Enum("'Status' is not a valid member of TruckStatus.", "Warehouse.Status"));
+            return DomainResult.Failure(DomainFailure.Enum("'Status' is not a valid member of TruckStatus.", "Warehouse.Status", null, "Fleet.Warehouse.Status.Enum"));
         }
         this.Status = __assignValue0;
         return DomainResult.Success();
@@ -71,7 +71,7 @@ internal class Warehouse
     {
         if (vin == null)
         {
-            return DomainFailure.Required("'vin' is required.", "Warehouse.RegisterTruck");
+            return DomainFailure.Required("'vin' is required.", "Warehouse.RegisterTruck", null, "Fleet.Warehouse.RegisterTruck.vin.Required");
         }
         return null;
     }
@@ -95,61 +95,61 @@ internal class Warehouse
     {
         if (code == null)
         {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Required("'Code' is required.", "Warehouse.Code"));
+            return DomainResult<Warehouse>.Failure(DomainFailure.Required("'Code' is required.", "Warehouse.Code", null, "Fleet.Warehouse.Code.Required"));
         }
         if (code.Length < 2)
         {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Length("'Code' must be at least 2 characters.", "Warehouse.Code"));
+            return DomainResult<Warehouse>.Failure(DomainFailure.Length("'Code' must be at least 2 characters.", "Warehouse.Code", null, "Fleet.Warehouse.Code.Length"));
         }
         if (code.Length > 10)
         {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Length("'Code' must be at most 10 characters.", "Warehouse.Code"));
+            return DomainResult<Warehouse>.Failure(DomainFailure.Length("'Code' must be at most 10 characters.", "Warehouse.Code", null, "Fleet.Warehouse.Code.Length"));
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(code, "^WH-[0-9]{3}\\z"))
         {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Pattern("'Code' does not match the required pattern.", "Warehouse.Code"));
+            return DomainResult<Warehouse>.Failure(DomainFailure.Pattern("'Code' does not match the required pattern.", "Warehouse.Code", null, "Fleet.Warehouse.Code.Pattern"));
         }
         if (name == null)
         {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Required("'Name' is required.", "Warehouse.Name"));
+            return DomainResult<Warehouse>.Failure(DomainFailure.Required("'Name' is required.", "Warehouse.Name", null, "Fleet.Warehouse.Name.Required"));
         }
         if (name.Length < 3)
         {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Length("'Name' must be at least 3 characters.", "Warehouse.Name"));
+            return DomainResult<Warehouse>.Failure(DomainFailure.Length("'Name' must be at least 3 characters.", "Warehouse.Name", null, "Fleet.Warehouse.Name.Length"));
         }
         if (name.Length > 50)
         {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Length("'Name' must be at most 50 characters.", "Warehouse.Name"));
+            return DomainResult<Warehouse>.Failure(DomainFailure.Length("'Name' must be at most 50 characters.", "Warehouse.Name", null, "Fleet.Warehouse.Name.Length"));
         }
         if (zip == null)
         {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Required("'Zip' is required.", "Warehouse.Zip"));
+            return DomainResult<Warehouse>.Failure(DomainFailure.Required("'Zip' is required.", "Warehouse.Zip", null, "Fleet.Warehouse.Zip.Required"));
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(zip, "^\\d{5}\\z"))
         {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Pattern("'Zip' does not match the required pattern.", "Warehouse.Zip"));
+            return DomainResult<Warehouse>.Failure(DomainFailure.Pattern("'Zip' does not match the required pattern.", "Warehouse.Zip", null, "Fleet.Warehouse.Zip.Pattern"));
         }
         if (capacity < 1L)
         {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "Warehouse.Capacity"));
+            return DomainResult<Warehouse>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "Warehouse.Capacity", null, "Fleet.Warehouse.Capacity.Range"));
         }
         if (capacity > 10000L)
         {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Range("'Capacity' must be <= 10000.", "Warehouse.Capacity"));
+            return DomainResult<Warehouse>.Failure(DomainFailure.Range("'Capacity' must be <= 10000.", "Warehouse.Capacity", null, "Fleet.Warehouse.Capacity.Range"));
         }
         var __safetyStock = safetyStock ?? 100L;
         if (__safetyStock < 0L)
         {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Range("'SafetyStock' must be >= 0.", "Warehouse.SafetyStock"));
+            return DomainResult<Warehouse>.Failure(DomainFailure.Range("'SafetyStock' must be >= 0.", "Warehouse.SafetyStock", null, "Fleet.Warehouse.SafetyStock.Range"));
         }
         if (__safetyStock > 5000L)
         {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Range("'SafetyStock' must be <= 5000.", "Warehouse.SafetyStock"));
+            return DomainResult<Warehouse>.Failure(DomainFailure.Range("'SafetyStock' must be <= 5000.", "Warehouse.SafetyStock", null, "Fleet.Warehouse.SafetyStock.Range"));
         }
         var __status = status ?? TruckStatus.Idle;
         if (!Enum.IsDefined<TruckStatus>(__status))
         {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of TruckStatus for property 'Status'."), "Warehouse.Status"));
+            return DomainResult<Warehouse>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of TruckStatus for property 'Status'."), "Warehouse.Status", null, "Fleet.Warehouse.Status.Enum"));
         }
         return DomainResult<Warehouse>.Success(new Warehouse(code, name, zip, capacity, __safetyStock, __status));
     }

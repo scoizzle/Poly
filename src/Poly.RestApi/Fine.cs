@@ -39,7 +39,7 @@ internal class Fine
     {
         if (this.CurrentStage != FineStage.Unpaid)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Pay", "Unpaid"));
+            return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Pay", "Unpaid", "Library.Fine.Pay.Stage.Unpaid"));
         }
         if (this.Amount <= 0L)
         {
@@ -62,7 +62,7 @@ internal class Fine
     {
         if (this.CurrentStage != FineStage.Unpaid)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Waive' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Waive", "Unpaid"));
+            return DomainResult.Failure(DomainFailure.Stage("'Waive' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Waive", "Unpaid", "Library.Fine.Waive.Stage.Unpaid"));
         }
         this.Amount = 0L;
         this.Paid = true;
@@ -80,7 +80,7 @@ internal class Fine
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Fine' exceeded max depth (16) while notifying 'Resolved'; subscription cycle limit reached.", "Library/Fine/Resolved"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Fine' exceeded max depth (16) while notifying 'Resolved'; subscription cycle limit reached.", "Library/Fine/Resolved", null, "Library.Library/Fine/Resolved.Cascade"));
         }
         try
         {
@@ -103,12 +103,12 @@ internal class Fine
     {
         if (reason == null)
         {
-            return DomainResult<Fine>.Failure(DomainFailure.Required("'Reason' is required.", "Fine.Reason"));
+            return DomainResult<Fine>.Failure(DomainFailure.Required("'Reason' is required.", "Fine.Reason", null, "Library.Fine.Reason.Required"));
         }
         var __dateIssued = dateIssued ?? DateTime.UtcNow;
         if (patron == null)
         {
-            return DomainResult<Fine>.Failure(DomainFailure.Required("'patron' is required.", "Fine.patron"));
+            return DomainResult<Fine>.Failure(DomainFailure.Required("'patron' is required.", "Fine.patron", null, "Library.Fine.patron.Required"));
         }
         var __created = new Fine(amount, reason, __dateIssued, patron);
         patron.AttachFines(__created);

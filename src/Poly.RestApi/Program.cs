@@ -83,11 +83,11 @@ app.MapPost("/api/books", async (BookDto dto, LibraryDbContext db, BookActions a
     }
     if (dto.Pages == null)
     {
-        return Problem(DomainFailure.Required("'Pages' is required.", "Book.Pages"));
+        return Problem(DomainFailure.Required("'Pages' is required.", "Book.Pages", null, "Library.Book.Pages.Required"));
     }
     if (dto.Genre == null)
     {
-        return Problem(DomainFailure.Required("'Genre' is required.", "Book.Genre"));
+        return Problem(DomainFailure.Required("'Genre' is required.", "Book.Genre", null, "Library.Book.Genre.Required"));
     }
     var bookResult = await actions.CreateAsync(dto.Title!, dto.Author!, dto.ISBN!, dto.Pages.Value, dto.Genre.Value);
     if (!bookResult.IsSuccess)
@@ -108,7 +108,7 @@ app.MapPost("/api/patrons", async (PatronDto dto, LibraryDbContext db, PatronAct
     }
     if (dto.MaxItems == null)
     {
-        return Problem(DomainFailure.Required("'MaxItems' is required.", "Patron.MaxItems"));
+        return Problem(DomainFailure.Required("'MaxItems' is required.", "Patron.MaxItems", null, "Library.Patron.MaxItems.Required"));
     }
     var patronResult = await actions.CreateAsync(dto.Name!, dto.Email!, dto.MaxItems.Value, dto.MemberSince, dto.Status, dto.CurrentBorrowCount, dto.OutstandingFines);
     if (!patronResult.IsSuccess)
@@ -129,11 +129,11 @@ app.MapPost("/api/premiumpatrons", async (PremiumPatronDto dto, LibraryDbContext
     }
     if (dto.RewardPoints == null)
     {
-        return Problem(DomainFailure.Required("'RewardPoints' is required.", "PremiumPatron.RewardPoints"));
+        return Problem(DomainFailure.Required("'RewardPoints' is required.", "PremiumPatron.RewardPoints", null, "Library.PremiumPatron.RewardPoints.Required"));
     }
     if (dto.PriorityAccess == null)
     {
-        return Problem(DomainFailure.Required("'PriorityAccess' is required.", "PremiumPatron.PriorityAccess"));
+        return Problem(DomainFailure.Required("'PriorityAccess' is required.", "PremiumPatron.PriorityAccess", null, "Library.PremiumPatron.PriorityAccess.Required"));
     }
     var premiumPatronResult = await actions.CreateAsync(dto.Name!, dto.Email!, dto.RewardPoints.Value, dto.PriorityAccess.Value, dto.Tier);
     if (!premiumPatronResult.IsSuccess)
@@ -146,7 +146,7 @@ app.MapPost("/api/premiumpatrons", async (PremiumPatronDto dto, LibraryDbContext
 app.MapGet("/api/patrons/{email}/loans", async (string email, LibraryDbContext db) => {
     if (!await db.Patrons.AnyAsync(__parent => __parent.Email == email).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found");
+        return StatusProblem(404, "Not Found", null, "library.patron_not_found");
     }
     var __children = await db.Patrons.Where(__parent => __parent.Email == email).SelectMany(__parent => __parent.Loans).AsNoTracking().Join(db.Books, row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "BookId"), book => Microsoft.EntityFrameworkCore.EF.Property<int>(book, "Id"), (row, book) => new { Current = row, Book = book }).Select(row => new LoanReadDto(row.Current.Status, row.Current.CheckedOutAt, row.Current.DueDate, row.Current.ReturnedAt, row.Current.TimesRenewed, new BookReadDto(row.Book.Title, row.Book.Author, row.Book.ISBN, row.Book.Pages, row.Book.Genre), new PatronReadDto(row.Current.Borrower.Name, row.Current.Borrower.Email, row.Current.Borrower.MemberSince, row.Current.Borrower.Status, row.Current.Borrower.MaxItems, row.Current.Borrower.CurrentBorrowCount, row.Current.Borrower.OutstandingFines, row.Current.Borrower.Loans.Any(), false, row.Current.Borrower.CurrentStage), row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
@@ -164,7 +164,7 @@ app.MapGet("/api/patrons/{email}/loans/{id}", async (string email, int id, Libra
 app.MapGet("/api/patrons/{email}/fines", async (string email, LibraryDbContext db) => {
     if (!await db.Patrons.AnyAsync(__parent => __parent.Email == email).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found");
+        return StatusProblem(404, "Not Found", null, "library.patron_not_found");
     }
     var __children = await db.Patrons.Where(__parent => __parent.Email == email).SelectMany(__parent => __parent.Fines).AsNoTracking().Select(row => new FineReadDto(row.Amount, row.Reason, row.DateIssued, row.Paid, new PatronReadDto(row.Patron.Name, row.Patron.Email, row.Patron.MemberSince, row.Patron.Status, row.Patron.MaxItems, row.Patron.CurrentBorrowCount, row.Patron.OutstandingFines, false, row.Patron.Fines.Any(), row.Patron.CurrentStage), row.CurrentStage)).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
@@ -183,13 +183,13 @@ app.MapPost("/api/patrons/{email}/checkout", async (string email, CheckOutDto dt
     var entity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Patron not found");
+        return StatusProblem(404, "Not Found", "Patron not found", "library.patron_not_found");
     }
     try
     {
         if (dto.BookId == null)
         {
-            return StatusProblem(404, "Not Found", "Book not found");
+            return StatusProblem(404, "Not Found", "Book not found", "library.book_not_found");
         }
         var result = await actions.CheckOutAsync(email, dto.BookId).ConfigureAwait(false);
         if (result.IsSuccess)
@@ -199,7 +199,7 @@ app.MapPost("/api/patrons/{email}/checkout", async (string email, CheckOutDto dt
         {
             if (result.Error!.Kind == DomainFailureKind.MissingTarget)
             {
-                return StatusProblem(404, "Not Found", result.Error!.Message);
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
             }
             return Problem(result.Error!);
         }
@@ -215,7 +215,7 @@ app.MapPost("/api/patrons/{email}/suspend", async (string email, LibraryDbContex
     var entity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Patron not found");
+        return StatusProblem(404, "Not Found", "Patron not found", "library.patron_not_found");
     }
     try
     {
@@ -239,7 +239,7 @@ app.MapPost("/api/patrons/{email}/closeaccount", async (string email, LibraryDbC
     var entity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Patron not found");
+        return StatusProblem(404, "Not Found", "Patron not found", "library.patron_not_found");
     }
     try
     {
@@ -263,7 +263,7 @@ app.MapPost("/api/patrons/{email}/reinstate", async (string email, LibraryDbCont
     var entity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Patron not found");
+        return StatusProblem(404, "Not Found", "Patron not found", "library.patron_not_found");
     }
     try
     {
@@ -287,16 +287,16 @@ app.MapPost("/api/patrons/{email}/loans/{id}/renew", async (string email, int id
     var parentEntity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Patron not found");
+        return StatusProblem(404, "Not Found", "Patron not found", "library.patron_not_found");
     }
     var entity = await db.Loans.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Loan not found");
+        return StatusProblem(404, "Not Found", "Loan not found", "library.loan_not_found");
     }
     if (!await db.Loans.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == id && db.Patrons.Any(parent => parent.Email == email && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "BorrowerId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Loan not found for this Patron");
+        return StatusProblem(404, "Not Found", "Loan not found for this Patron", "library.loan_not_found");
     }
     try
     {
@@ -320,16 +320,16 @@ app.MapPost("/api/patrons/{email}/loans/{id}/markoverdue", async (string email, 
     var parentEntity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Patron not found");
+        return StatusProblem(404, "Not Found", "Patron not found", "library.patron_not_found");
     }
     var entity = await db.Loans.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Loan not found");
+        return StatusProblem(404, "Not Found", "Loan not found", "library.loan_not_found");
     }
     if (!await db.Loans.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == id && db.Patrons.Any(parent => parent.Email == email && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "BorrowerId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Loan not found for this Patron");
+        return StatusProblem(404, "Not Found", "Loan not found for this Patron", "library.loan_not_found");
     }
     try
     {
@@ -353,16 +353,16 @@ app.MapPost("/api/patrons/{email}/loans/{id}/return", async (string email, int i
     var parentEntity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Patron not found");
+        return StatusProblem(404, "Not Found", "Patron not found", "library.patron_not_found");
     }
     var entity = await db.Loans.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Loan not found");
+        return StatusProblem(404, "Not Found", "Loan not found", "library.loan_not_found");
     }
     if (!await db.Loans.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == id && db.Patrons.Any(parent => parent.Email == email && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "BorrowerId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Loan not found for this Patron");
+        return StatusProblem(404, "Not Found", "Loan not found for this Patron", "library.loan_not_found");
     }
     try
     {
@@ -386,16 +386,16 @@ app.MapPost("/api/patrons/{email}/fines/{id}/pay", async (string email, int id, 
     var parentEntity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Patron not found");
+        return StatusProblem(404, "Not Found", "Patron not found", "library.patron_not_found");
     }
     var entity = await db.Fines.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Fine not found");
+        return StatusProblem(404, "Not Found", "Fine not found", "library.fine_not_found");
     }
     if (!await db.Fines.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == id && db.Patrons.Any(parent => parent.Email == email && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "PatronId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Fine not found for this Patron");
+        return StatusProblem(404, "Not Found", "Fine not found for this Patron", "library.fine_not_found");
     }
     try
     {
@@ -419,16 +419,16 @@ app.MapPost("/api/patrons/{email}/fines/{id}/waive", async (string email, int id
     var parentEntity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Patron not found");
+        return StatusProblem(404, "Not Found", "Patron not found", "library.patron_not_found");
     }
     var entity = await db.Fines.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Fine not found");
+        return StatusProblem(404, "Not Found", "Fine not found", "library.fine_not_found");
     }
     if (!await db.Fines.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == id && db.Patrons.Any(parent => parent.Email == email && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "PatronId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Fine not found for this Patron");
+        return StatusProblem(404, "Not Found", "Fine not found for this Patron", "library.fine_not_found");
     }
     try
     {
@@ -451,6 +451,7 @@ app.MapPost("/api/patrons/{email}/fines/{id}/waive", async (string email, int id
 static IResult Problem(DomainFailure failure)
 {
     var extensions = new Dictionary<string, object?>();
+    extensions["code"] = failure.Code;
     if (failure.ElementPath != null)
     {
         extensions["elementPath"] = failure.ElementPath;

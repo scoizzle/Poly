@@ -49,14 +49,17 @@ internal static class DomainResultSupport {
         var message = new Parameter("message", StrType);
         var elementPath = new Parameter("elementPath", Optional(StrType));
         var guard = new Parameter("guard", Optional(StrType));
+        var code = new Parameter("code", StrType);
         var ctor = new ConstructorDefinitionNode(
-            [kind, message, elementPath, guard],
+            [kind, message, elementPath, guard, code],
             B(
                 Set(ThisMember("Kind"), kind),
                 RequireNotNull(message, "message"),
                 Set(ThisMember("Message"), message),
                 Set(ThisMember("ElementPath"), Cond(StrIsNullOrEmpty(elementPath), Null, elementPath)),
-                Set(ThisMember("Guard"), guard)),
+                Set(ThisMember("Guard"), guard),
+                RequireNotNull(code, "code"),
+                Set(ThisMember("Code"), code)),
             AccessModifier: AccessModifier.Private);
 
         var factories = Enum.GetValues<FailureKind>()
@@ -73,6 +76,7 @@ internal static class DomainResultSupport {
                 AutoProperty("Message", StrType),
                 AutoProperty("ElementPath", Optional(StrType)),
                 AutoProperty("Guard", Optional(StrType)),
+                AutoProperty("Code", StrType),
             ],
             Methods: [
                 .. factories,
@@ -89,12 +93,14 @@ internal static class DomainResultSupport {
         var message = new Parameter("message", StrType);
         var elementPath = new Parameter("elementPath", Optional(StrType), Null);
         var guard = new Parameter("guard", Optional(StrType), Null);
-        return Method(name, N("DomainFailure"), [message, elementPath, guard], B(
+        var code = new Parameter("code", Optional(StrType), Null);
+        return Method(name, N("DomainFailure"), [message, elementPath, guard, code], B(
             Ret(new New(N("DomainFailure"),
                 TypeMemberOf("DomainFailureKind", kindName),
                 message,
                 elementPath,
-                guard))), isStatic: true);
+                guard,
+                new Coalesce(code, new Constant(kindName))))), isStatic: true);
     }
 
 
@@ -113,7 +119,8 @@ internal static class DomainResultSupport {
                 ThisMember("Kind"),
                 ThisMember("Message"),
                 path,
-                ThisMember("Guard")))
+                ThisMember("Guard"),
+                ThisMember("Code")))
         ], [path]));
     }
 
@@ -127,7 +134,8 @@ internal static class DomainResultSupport {
                 ThisMember("Kind"),
                 ThisMember("Message"),
                 elementPath,
-                ThisMember("Guard")))
+                ThisMember("Guard"),
+                ThisMember("Code")))
         ]));
     }
 

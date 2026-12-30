@@ -264,7 +264,8 @@ public sealed partial class MinimalApiGenerator {
                     ApiRouteKind.Action when response is null => 204,
                     _ => 200,
                 },
-                notFoundNullCode));
+                notFoundNullCode,
+                route.FailureCodes ?? []));
         }
         return operations;
     }

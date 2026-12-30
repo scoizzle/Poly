@@ -1261,18 +1261,18 @@ public static class CSharpEmit {
                     var storeObject = Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier.Create(property.DeclaringType, Microsoft.EntityFrameworkCore.Metadata.StoreObjectType.Table);
                     columns[i] = (storeObject is { } store ? property.GetColumnName(store) : null) ?? property.Name;
                 }
-                for (var i = 0; i + 4 < uniqueColumns.Length; i += 5) {
+                for (var i = 0; i + 5 < uniqueColumns.Length; i += 6) {
                     if (!SameEntity(uniqueColumns[i + 3]))
                         continue;
                     if (columns.Length == 1
                         && (string.Equals(uniqueColumns[i + 1], columns[0], System.StringComparison.OrdinalIgnoreCase)
                             || string.Equals(uniqueColumns[i + 2], columns[0], System.StringComparison.OrdinalIgnoreCase)))
-                        return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3]);
+                        return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3], null, uniqueColumns[i + 5]);
                     if (columns.Length > 1
                         && string.Equals(uniqueColumns[i + 2], string.Join(", ", columns), System.StringComparison.OrdinalIgnoreCase))
-                        return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3]);
+                        return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3], null, uniqueColumns[i + 5]);
                 }
-                for (var i = 0; i + 3 < uniqueIndexes.Length; i += 4) {
+                for (var i = 0; i + 4 < uniqueIndexes.Length; i += 5) {
                     if (!SameEntity(uniqueIndexes[i + 2]) && !SameTable(uniqueIndexes[i]))
                         continue;
                     var keyColumns = uniqueIndexes[i + 1].Split(',');
@@ -1286,7 +1286,7 @@ public static class CSharpEmit {
                         if (!found) { matched = false; break; }
                     }
                     if (matched)
-                        return DomainFailure.Unique(uniqueIndexes[i + 3], uniqueIndexes[i + 2]);
+                        return DomainFailure.Unique(uniqueIndexes[i + 3], uniqueIndexes[i + 2], null, uniqueIndexes[i + 4]);
                 }
                 var names = string.Join(", ", System.Linq.Enumerable.Select(indexProperties, property => property.Name));
                 var path = indexProperties.Length == 1 ? $"{type.ClrType.Name}.{indexProperties[0].Name}" : type.ClrType.Name;
@@ -1598,13 +1598,13 @@ public static class CSharpEmit {
                 var inner = ex.InnerException!;
                 var message = inner.Message;
                 var normalized = UniqueIdentifyingClause(NormalizeIdentifierText(message));
-                for (var i = 0; i < uniqueIndexes.Length; i += 4) {
+                for (var i = 0; i < uniqueIndexes.Length; i += 5) {
                     if (MatchesUniqueIndex(normalized, uniqueIndexes[i], uniqueIndexes[i + 1]))
-                        return DomainFailure.Unique(uniqueIndexes[i + 3], uniqueIndexes[i + 2]);
+                        return DomainFailure.Unique(uniqueIndexes[i + 3], uniqueIndexes[i + 2], null, uniqueIndexes[i + 4]);
                 }
-                for (var i = 0; i < uniqueColumns.Length; i += 5) {
+                for (var i = 0; i < uniqueColumns.Length; i += 6) {
                     if (MatchesUniqueColumn(normalized, uniqueColumns[i], uniqueColumns[i + 1], uniqueColumns[i + 2]))
-                        return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3]);
+                        return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3], null, uniqueColumns[i + 5]);
                 }
                 return null;
             }

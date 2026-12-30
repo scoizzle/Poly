@@ -36,12 +36,12 @@ internal class Hall
     {
         if (this.CurrentStage != HallStage.InService)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Occupy' requires stage 'InService' on entity 'Hall'.", "Hall.Occupy", "InService"));
+            return DomainResult.Failure(DomainFailure.Stage("'Occupy' requires stage 'InService' on entity 'Hall'.", "Hall.Occupy", "InService", "Hotel.Hall.Occupy.Stage.InService"));
         }
         {
             if (!this.CanBook())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Hall.Occupy", "CanBook"));
+                return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Hall.Occupy", "CanBook", "Hotel.Hall.Occupy.CanBook"));
             }
         }
         this.Occupied = true;
@@ -51,12 +51,12 @@ internal class Hall
     {
         if (this.CurrentStage != HallStage.InService)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Vacate' requires stage 'InService' on entity 'Hall'.", "Hall.Vacate", "InService"));
+            return DomainResult.Failure(DomainFailure.Stage("'Vacate' requires stage 'InService' on entity 'Hall'.", "Hall.Vacate", "InService", "Hotel.Hall.Vacate.Stage.InService"));
         }
         {
             if (!this.IsOccupied())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Hall.Vacate", "IsOccupied"));
+                return DomainResult.Failure(DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Hall.Vacate", "IsOccupied", "Hotel.Hall.Vacate.IsOccupied"));
             }
         }
         this.Occupied = false;
@@ -66,13 +66,13 @@ internal class Hall
     {
         if (this.CurrentStage != HallStage.InService)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'MarkChildBusy' requires stage 'InService' on entity 'Hall'.", "Hall.MarkChildBusy", "InService"));
+            return DomainResult.Failure(DomainFailure.Stage("'MarkChildBusy' requires stage 'InService' on entity 'Hall'.", "Hall.MarkChildBusy", "InService", "Hotel.Hall.MarkChildBusy.Stage.InService"));
         }
         var __arithLeft0 = this.BusySections;
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Hall.MarkChildBusy"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Hall.MarkChildBusy", null, "Hotel.Hall.MarkChildBusy.Arithmetic"));
         }
         this.BusySections = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
@@ -81,13 +81,13 @@ internal class Hall
     {
         if (this.CurrentStage != HallStage.InService)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'ClearChildBusy' requires stage 'InService' on entity 'Hall'.", "Hall.ClearChildBusy", "InService"));
+            return DomainResult.Failure(DomainFailure.Stage("'ClearChildBusy' requires stage 'InService' on entity 'Hall'.", "Hall.ClearChildBusy", "InService", "Hotel.Hall.ClearChildBusy.Stage.InService"));
         }
         var __arithLeft0 = this.BusySections;
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Hall.ClearChildBusy"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Hall.ClearChildBusy", null, "Hotel.Hall.ClearChildBusy.Arithmetic"));
         }
         this.BusySections = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
@@ -96,18 +96,18 @@ internal class Hall
     {
         if (this.CurrentStage != HallStage.InService)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'TakeOffline' requires stage 'InService' on entity 'Hall'.", "Hall.TakeOffline", "InService"));
+            return DomainResult.Failure(DomainFailure.Stage("'TakeOffline' requires stage 'InService' on entity 'Hall'.", "Hall.TakeOffline", "InService", "Hotel.Hall.TakeOffline.Stage.InService"));
         }
         {
             if (!this.IsVacant())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'TakeOffline' blocked by policy 'IsVacant'.", "Hall.TakeOffline", "IsVacant"));
+                return DomainResult.Failure(DomainFailure.Policy("'TakeOffline' blocked by policy 'IsVacant'.", "Hall.TakeOffline", "IsVacant", "Hotel.Hall.TakeOffline.IsVacant"));
             }
         }
         {
             if (!this.ChildrenFree())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'TakeOffline' blocked by policy 'ChildrenFree'.", "Hall.TakeOffline", "ChildrenFree"));
+                return DomainResult.Failure(DomainFailure.Policy("'TakeOffline' blocked by policy 'ChildrenFree'.", "Hall.TakeOffline", "ChildrenFree", "Hotel.Hall.TakeOffline.ChildrenFree"));
             }
         }
         this.Offline = true;
@@ -118,7 +118,7 @@ internal class Hall
     {
         if (this.CurrentStage != HallStage.OutOfService)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Hall'.", "Hall.ReturnToService", "OutOfService"));
+            return DomainResult.Failure(DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Hall'.", "Hall.ReturnToService", "OutOfService", "Hotel.Hall.ReturnToService.Stage.OutOfService"));
         }
         this.Offline = false;
         this.CurrentStage = HallStage.InService;
@@ -132,38 +132,38 @@ internal class Hall
     {
         if (name == null)
         {
-            return DomainResult<Hall>.Failure(DomainFailure.Required("'Name' is required.", "Hall.Name"));
+            return DomainResult<Hall>.Failure(DomainFailure.Required("'Name' is required.", "Hall.Name", null, "Hotel.Hall.Name.Required"));
         }
         if (name.Length < 1)
         {
-            return DomainResult<Hall>.Failure(DomainFailure.Length("'Name' must be at least 1 character.", "Hall.Name"));
+            return DomainResult<Hall>.Failure(DomainFailure.Length("'Name' must be at least 1 character.", "Hall.Name", null, "Hotel.Hall.Name.Length"));
         }
         if (name.Length > 80)
         {
-            return DomainResult<Hall>.Failure(DomainFailure.Length("'Name' must be at most 80 characters.", "Hall.Name"));
+            return DomainResult<Hall>.Failure(DomainFailure.Length("'Name' must be at most 80 characters.", "Hall.Name", null, "Hotel.Hall.Name.Length"));
         }
         if (capacity < 1L)
         {
-            return DomainResult<Hall>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "Hall.Capacity"));
+            return DomainResult<Hall>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "Hall.Capacity", null, "Hotel.Hall.Capacity.Range"));
         }
         if (capacity > 5000L)
         {
-            return DomainResult<Hall>.Failure(DomainFailure.Range("'Capacity' must be <= 5000.", "Hall.Capacity"));
+            return DomainResult<Hall>.Failure(DomainFailure.Range("'Capacity' must be <= 5000.", "Hall.Capacity", null, "Hotel.Hall.Capacity.Range"));
         }
         if (dayRate < 0m)
         {
-            return DomainResult<Hall>.Failure(DomainFailure.Range("'DayRate' must be >= 0.", "Hall.DayRate"));
+            return DomainResult<Hall>.Failure(DomainFailure.Range("'DayRate' must be >= 0.", "Hall.DayRate", null, "Hotel.Hall.DayRate.Range"));
         }
         if (dayRate > 100000m)
         {
-            return DomainResult<Hall>.Failure(DomainFailure.Range("'DayRate' must be <= 100000.", "Hall.DayRate"));
+            return DomainResult<Hall>.Failure(DomainFailure.Range("'DayRate' must be <= 100000.", "Hall.DayRate", null, "Hotel.Hall.DayRate.Range"));
         }
         var __occupied = occupied ?? false;
         var __offline = offline ?? false;
         var __busySections = busySections ?? 0L;
         if (property == null)
         {
-            return DomainResult<Hall>.Failure(DomainFailure.Required("'property' is required.", "Hall.property"));
+            return DomainResult<Hall>.Failure(DomainFailure.Required("'property' is required.", "Hall.property", null, "Hotel.Hall.property.Required"));
         }
         var __created = new Hall(name, capacity, dayRate, __occupied, __offline, __busySections);
         property.AttachHalls(__created);

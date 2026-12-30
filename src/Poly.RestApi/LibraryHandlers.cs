@@ -73,12 +73,12 @@ internal sealed class PatronActions
         var book = await _db.Books.SingleOrDefaultAsync(x => x.ISBN == bookId, ct).ConfigureAwait(false);
         if (book == null)
         {
-            return DomainResult<Loan>.Failure(DomainFailure.MissingTarget("Book not found.", "Book.isbn"));
+            return DomainResult<Loan>.Failure(DomainFailure.MissingTarget("Book not found.", "Book.isbn", null, "Library.Book.isbn.MissingTarget"));
         }
         var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult<Loan>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            return DomainResult<Loan>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email", null, "Library.Patron.email.MissingTarget"));
         }
         var result = entity.CheckOut(book);
         if (!result.IsSuccess)
@@ -98,7 +98,7 @@ internal sealed class PatronActions
         var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email", null, "Library.Patron.email.MissingTarget"));
         }
         var result = entity.Suspend();
         if (!result.IsSuccess)
@@ -118,7 +118,7 @@ internal sealed class PatronActions
         var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email", null, "Library.Patron.email.MissingTarget"));
         }
         var result = entity.CloseAccount();
         if (!result.IsSuccess)
@@ -138,7 +138,7 @@ internal sealed class PatronActions
         var loaded = await _db.Patrons.Where(x => x.Email == email).Select(x => new ReinstateLoad(x, x.Loans.Any(item0 => Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, "BINARY") == "Overdue"))).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (loaded == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email", null, "Library.Patron.email.MissingTarget"));
         }
         var entity = loaded.Entity;
         var result = entity.__ReinstateWithFacts(new PatronReinstateFacts(loaded.AnyLoansStatus));
@@ -168,7 +168,7 @@ internal sealed class PatronQueries
         var value = await _db.Patrons.AsNoTracking().Where(x => x.Email == email).Select(x => (bool?)(x.Status == PatronStatus.Active && x.OutstandingFines == 0L)).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
-            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email", null, "Library.Patron.email.MissingTarget"));
         }
         return DomainResult<bool>.Success(value.Value);
     }
@@ -178,7 +178,7 @@ internal sealed class PatronQueries
         var value = await _db.Patrons.AsNoTracking().Where(x => x.Email == email).Select(x => (bool?)(x.CurrentBorrowCount >= x.MaxItems)).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
-            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email", null, "Library.Patron.email.MissingTarget"));
         }
         return DomainResult<bool>.Success(value.Value);
     }
@@ -188,7 +188,7 @@ internal sealed class PatronQueries
         var value = await _db.Patrons.AsNoTracking().Where(x => x.Email == email).Select(x => (bool?)(x.Status == PatronStatus.Active)).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
-            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email", null, "Library.Patron.email.MissingTarget"));
         }
         return DomainResult<bool>.Success(value.Value);
     }
@@ -198,7 +198,7 @@ internal sealed class PatronQueries
         var value = await _db.Patrons.AsNoTracking().Where(x => x.Email == email).Select(x => (bool?)(x.OutstandingFines > 0L)).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
-            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email", null, "Library.Patron.email.MissingTarget"));
         }
         return DomainResult<bool>.Success(value.Value);
     }
@@ -208,7 +208,7 @@ internal sealed class PatronQueries
         var value = await _db.Patrons.AsNoTracking().Where(x => x.Email == email).Select(x => (bool?)x.Loans.Any(item0 => Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, "BINARY") == "Overdue")).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
-            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email", null, "Library.Patron.email.MissingTarget"));
         }
         return DomainResult<bool>.Success(value.Value);
     }
@@ -231,7 +231,7 @@ internal sealed class LoanActions
         var entity = await _db.Loans.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id", null, "Library.Loan.id.MissingTarget"));
         }
         var result = entity.Renew();
         if (!result.IsSuccess)
@@ -251,7 +251,7 @@ internal sealed class LoanActions
         var entity = await _db.Loans.Include(x => x.Borrower).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id", null, "Library.Loan.id.MissingTarget"));
         }
         var result = entity.MarkOverdue();
         if (!result.IsSuccess)
@@ -271,7 +271,7 @@ internal sealed class LoanActions
         var entity = await _db.Loans.Include(x => x.Borrower).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id", null, "Library.Loan.id.MissingTarget"));
         }
         var result = entity.Return();
         if (!result.IsSuccess)
@@ -301,7 +301,7 @@ internal sealed class FineActions
         var entity = await _db.Fines.Include(x => x.Patron).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id", null, "Library.Fine.id.MissingTarget"));
         }
         var result = entity.Pay();
         if (!result.IsSuccess)
@@ -321,7 +321,7 @@ internal sealed class FineActions
         var entity = await _db.Fines.Include(x => x.Patron).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id"));
+            return DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id", null, "Library.Fine.id.MissingTarget"));
         }
         var result = entity.Waive();
         if (!result.IsSuccess)
@@ -373,7 +373,7 @@ internal sealed class PremiumPatronQueries
         var value = await _db.PremiumPatrons.AsNoTracking().Where(x => x.Email == email).Select(x => (bool?)x.PriorityAccess).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
-            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("PremiumPatron not found.", "PremiumPatron.email"));
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("PremiumPatron not found.", "PremiumPatron.email", null, "Library.PremiumPatron.email.MissingTarget"));
         }
         return DomainResult<bool>.Success(value.Value);
     }
@@ -383,7 +383,7 @@ internal sealed class PremiumPatronQueries
         var value = await _db.PremiumPatrons.AsNoTracking().Where(x => x.Email == email).Select(x => (bool?)(x.RewardPoints >= 100L)).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
-            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("PremiumPatron not found.", "PremiumPatron.email"));
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("PremiumPatron not found.", "PremiumPatron.email", null, "Library.PremiumPatron.email.MissingTarget"));
         }
         return DomainResult<bool>.Success(value.Value);
     }
@@ -393,7 +393,7 @@ internal sealed class PremiumPatronQueries
         var value = await _db.PremiumPatrons.AsNoTracking().Where(x => x.Email == email).Select(x => (bool?)(x.Tier == PremiumTier.Platinum || x.PriorityAccess)).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
-            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("PremiumPatron not found.", "PremiumPatron.email"));
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("PremiumPatron not found.", "PremiumPatron.email", null, "Library.PremiumPatron.email.MissingTarget"));
         }
         return DomainResult<bool>.Success(value.Value);
     }
@@ -401,7 +401,7 @@ internal sealed class PremiumPatronQueries
 
 internal static class LibraryHandlerSupport
 {
-    private static readonly string[] UniqueColumns = ["Books", "isbn", "ISBN", "Book.ISBN", "Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Patrons", "email", "Email", "Patron.Email", "Unique constraint violated: 'Email' value is already used on another 'Patron'.", "PremiumPatrons", "email", "Email", "PremiumPatron.Email", "Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'."];
+    private static readonly string[] UniqueColumns = ["Books", "isbn", "ISBN", "Book.ISBN", "Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Library.Book.ISBN.Unique", "Patrons", "email", "Email", "Patron.Email", "Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Library.Patron.Email.Unique", "PremiumPatrons", "email", "Email", "PremiumPatron.Email", "Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.", "Library.PremiumPatron.Email.Unique"];
 
     private static readonly string[] UniqueIndexes = [];
 

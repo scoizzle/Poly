@@ -524,7 +524,7 @@ public class PackOracleTests {
         static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
 
         static async Task ExpectProblem(HttpResponseMessage response, int status, string title,
-            string? detail, string? elementPath, string? guard) {
+            string? detail, string? elementPath, string? guard, string expectedCode) {
             await Assert.That((int)response.StatusCode).IsEqualTo(status);
             await Assert.That(response.Content.Headers.ContentType?.MediaType).IsEqualTo("application/problem+json");
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -535,25 +535,29 @@ public class PackOracleTests {
             await Assert.That(Text("detail")).IsEqualTo(detail);
             await Assert.That(Text("elementPath")).IsEqualTo(elementPath);
             await Assert.That(Text("guard")).IsEqualTo(guard);
+            await Assert.That(Text("code")).IsEqualTo(expectedCode);
             await Assert.That(root.TryGetProperty("kind", out _)).IsFalse();
         }
 
         // Range: 400.
         using var range = await oracle.Client.PostAsync("/api/children", Json("""{"Code":"A1","Qty":500}"""));
-        await ExpectProblem(range, 400, "Range", "'Qty' must be <= 100.", "Child.Qty", null);
+        await ExpectProblem(range, 400, "Range", "'Qty' must be <= 100.", "Child.Qty", null,
+            "Failures.Child.Qty.Range");
 
         // Unique: 409.
         using var first = await oracle.Client.PostAsync("/api/children", Json("""{"Code":"A1","Qty":5}"""));
         await Assert.That((int)first.StatusCode).IsEqualTo(201);
         using var duplicate = await oracle.Client.PostAsync("/api/children", Json("""{"Code":"A1","Qty":5}"""));
         await ExpectProblem(duplicate, 409, "Unique",
-            "Unique constraint violated: 'Code' value is already used on another 'Child'.", "Child.Code", null);
+            "Unique constraint violated: 'Code' value is already used on another 'Child'.", "Child.Code", null,
+            "Failures.Child.Code.Unique");
 
         // Link: the action's second create into the now-occupied to-one is 409. Node has no natural
         // key, so its opt-in seed row (#595) is routed by the shadow id.
         using var relinked = await oracle.Client.PostAsync("/api/nodes/1/extend", Json("{}"));
         await ExpectProblem(relinked, 409, "Link",
-            "Cannot add a second link on 'next': the source already has a target.", "Node.next", null);
+            "Cannot add a second link on 'next': the source already has a target.", "Node.next", null,
+            "Failures.Node.next.Link");
 
         // Stage: an action the current stage does not offer is 409 and names the stage.
         using var ticket = await oracle.Client.PostAsync("/api/tickets", Json("""{"Code":"T1","Ok":false}"""));
@@ -562,17 +566,19 @@ public class PackOracleTests {
         await Assert.That((int)cancelled.StatusCode).IsEqualTo(204);
         using var cancelledAgain = await oracle.Client.PostAsync("/api/tickets/T1/cancel", Json("{}"));
         await ExpectProblem(cancelledAgain, 409, "Stage",
-            "'Cancel' requires stage 'Draft' on entity 'Ticket'.", "Ticket.Cancel", "Draft");
+            "'Cancel' requires stage 'Draft' on entity 'Ticket'.", "Ticket.Cancel", "Draft",
+            "Failures.Ticket.Cancel.Stage.Draft");
 
         // Policy: a require guard that does not hold is 422 and names the policy.
         using var open = await oracle.Client.PostAsync("/api/tickets", Json("""{"Code":"T2","Ok":false}"""));
         await Assert.That((int)open.StatusCode).IsEqualTo(201);
         using var blocked = await oracle.Client.PostAsync("/api/tickets/T2/go", Json("{}"));
-        await ExpectProblem(blocked, 422, "Policy", "'Go' blocked by policy 'IsOk'.", "Ticket.Go", "IsOk");
+        await ExpectProblem(blocked, 422, "Policy", "'Go' blocked by policy 'IsOk'.", "Ticket.Go", "IsOk",
+            "Failures.Ticket.Go.IsOk");
 
         // Unknown id: 404, no detail.
         using var missing = await oracle.Client.GetAsync("/api/children/ZZZ");
-        await ExpectProblem(missing, 404, "Not Found", null, null, null);
+        await ExpectProblem(missing, 404, "Not Found", null, null, null, "failures.child_not_found");
     }
 
     /// <summary>

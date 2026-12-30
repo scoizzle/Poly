@@ -62,7 +62,7 @@ internal class Guest
     {
         if (room == null)
         {
-            return DomainFailure.Required("'room' is required.", "Guest.BookStay");
+            return DomainFailure.Required("'room' is required.", "Guest.BookStay", null, "Hotel.Guest.BookStay.room.Required");
         }
         return null;
     }
@@ -75,7 +75,7 @@ internal class Guest
         }
         if (this.CurrentStage != GuestStage.Active)
         {
-            return DomainResult<Reservation>.Failure(DomainFailure.Stage("'BookStay' requires stage 'Active' on entity 'Guest'.", "Guest.BookStay", "Active"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Stage("'BookStay' requires stage 'Active' on entity 'Guest'.", "Guest.BookStay", "Active", "Hotel.Guest.BookStay.Stage.Active"));
         }
         var __create0 = this.CreateReservations(party, nights, room.NightlyRate, room.MaxOccupancy, arrive, depart, room);
         if (!__create0.IsSuccess)
@@ -88,7 +88,7 @@ internal class Guest
     {
         if (hall == null)
         {
-            return DomainFailure.Required("'hall' is required.", "Guest.BookHall");
+            return DomainFailure.Required("'hall' is required.", "Guest.BookHall", null, "Hotel.Guest.BookHall.hall.Required");
         }
         return null;
     }
@@ -101,7 +101,7 @@ internal class Guest
         }
         if (this.CurrentStage != GuestStage.Active)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Stage("'BookHall' requires stage 'Active' on entity 'Guest'.", "Guest.BookHall", "Active"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Stage("'BookHall' requires stage 'Active' on entity 'Guest'.", "Guest.BookHall", "Active", "Hotel.Guest.BookHall.Stage.Active"));
         }
         var __create0 = this.CreateEvents(party, hall.Capacity, hall.DayRate, arrive, depart, hall);
         if (!__create0.IsSuccess)
@@ -114,11 +114,11 @@ internal class Guest
     {
         if (section == null)
         {
-            return DomainFailure.Required("'section' is required.", "Guest.BookSection");
+            return DomainFailure.Required("'section' is required.", "Guest.BookSection", null, "Hotel.Guest.BookSection.section.Required");
         }
         if (hall == null)
         {
-            return DomainFailure.Required("'hall' is required.", "Guest.BookSection");
+            return DomainFailure.Required("'hall' is required.", "Guest.BookSection", null, "Hotel.Guest.BookSection.hall.Required");
         }
         return null;
     }
@@ -131,7 +131,7 @@ internal class Guest
         }
         if (this.CurrentStage != GuestStage.Active)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Stage("'BookSection' requires stage 'Active' on entity 'Guest'.", "Guest.BookSection", "Active"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Stage("'BookSection' requires stage 'Active' on entity 'Guest'.", "Guest.BookSection", "Active", "Hotel.Guest.BookSection.Stage.Active"));
         }
         var __create0 = this.CreateEvents(party, section.Capacity, section.DayRate, arrive, depart, hall, section);
         if (!__create0.IsSuccess)
@@ -144,7 +144,7 @@ internal class Guest
     {
         if (this.CurrentStage != GuestStage.Active)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Block' requires stage 'Active' on entity 'Guest'.", "Guest.Block", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'Block' requires stage 'Active' on entity 'Guest'.", "Guest.Block", "Active", "Hotel.Guest.Block.Stage.Active"));
         }
         this.CurrentStage = GuestStage.Blocked;
         return DomainResult.Success();
@@ -153,7 +153,7 @@ internal class Guest
     {
         if (this.CurrentStage != GuestStage.Blocked)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Blocked' on entity 'Guest'.", "Guest.Reinstate", "Blocked"));
+            return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Blocked' on entity 'Guest'.", "Guest.Reinstate", "Blocked", "Hotel.Guest.Reinstate.Stage.Blocked"));
         }
         this.CurrentStage = GuestStage.Active;
         return DomainResult.Success();
@@ -166,14 +166,14 @@ internal class Guest
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Guest"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Guest", null, "Hotel.Guest.Arithmetic"));
         }
         this.StayCount = __arithLeft0 + __arithRight1;
         var __arithLeft2 = this.NightCount;
         var __arithRight3 = stay.Nights;
         if (ArithmeticOverflow.AddOverflows(__arithLeft2, __arithRight3))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Guest"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Guest", null, "Hotel.Guest.Arithmetic"));
         }
         this.NightCount = __arithLeft2 + __arithRight3;
         return DomainResult.Success();
@@ -184,7 +184,7 @@ internal class Guest
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Guest"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Guest", null, "Hotel.Guest.Arithmetic"));
         }
         this.EventCount = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
@@ -193,27 +193,27 @@ internal class Guest
     {
         if (name == null)
         {
-            return DomainResult<Guest>.Failure(DomainFailure.Required("'Name' is required.", "Guest.Name"));
+            return DomainResult<Guest>.Failure(DomainFailure.Required("'Name' is required.", "Guest.Name", null, "Hotel.Guest.Name.Required"));
         }
         if (email == null)
         {
-            return DomainResult<Guest>.Failure(DomainFailure.Required("'Email' is required.", "Guest.Email"));
+            return DomainResult<Guest>.Failure(DomainFailure.Required("'Email' is required.", "Guest.Email", null, "Hotel.Guest.Email.Required"));
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(email, "^[^@]+@[^@]+\\z"))
         {
-            return DomainResult<Guest>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Guest.Email"));
+            return DomainResult<Guest>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Guest.Email", null, "Hotel.Guest.Email.Pattern"));
         }
         if (phone == null)
         {
-            return DomainResult<Guest>.Failure(DomainFailure.Required("'Phone' is required.", "Guest.Phone"));
+            return DomainResult<Guest>.Failure(DomainFailure.Required("'Phone' is required.", "Guest.Phone", null, "Hotel.Guest.Phone.Required"));
         }
         if (phone.Length < 7)
         {
-            return DomainResult<Guest>.Failure(DomainFailure.Length("'Phone' must be at least 7 characters.", "Guest.Phone"));
+            return DomainResult<Guest>.Failure(DomainFailure.Length("'Phone' must be at least 7 characters.", "Guest.Phone", null, "Hotel.Guest.Phone.Length"));
         }
         if (phone.Length > 20)
         {
-            return DomainResult<Guest>.Failure(DomainFailure.Length("'Phone' must be at most 20 characters.", "Guest.Phone"));
+            return DomainResult<Guest>.Failure(DomainFailure.Length("'Phone' must be at most 20 characters.", "Guest.Phone", null, "Hotel.Guest.Phone.Length"));
         }
         var __stayCount = stayCount ?? 0L;
         var __nightCount = nightCount ?? 0L;

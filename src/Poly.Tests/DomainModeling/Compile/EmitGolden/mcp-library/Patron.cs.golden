@@ -50,7 +50,7 @@ internal class Patron
     {
         if (book == null)
         {
-            return DomainFailure.Required("'book' is required.", "Patron.CheckOut");
+            return DomainFailure.Required("'book' is required.", "Patron.CheckOut", null, "Library.Patron.CheckOut.book.Required");
         }
         return null;
     }
@@ -64,7 +64,7 @@ internal class Patron
         {
             if (!this.GoodStanding())
             {
-                return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
+                return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding", "Library.Patron.CheckOut.GoodStanding"));
             }
         }
         var __create0 = this.CreateLoans(book);
@@ -88,7 +88,7 @@ internal class Patron
     {
         if (name == null)
         {
-            return DomainResult<Patron>.Failure(DomainFailure.Required("'Name' is required.", "Patron.Name"));
+            return DomainResult<Patron>.Failure(DomainFailure.Required("'Name' is required.", "Patron.Name", null, "Library.Patron.Name.Required"));
         }
         var __status = status ?? "Active";
         return DomainResult<Patron>.Success(new Patron(name, __status));

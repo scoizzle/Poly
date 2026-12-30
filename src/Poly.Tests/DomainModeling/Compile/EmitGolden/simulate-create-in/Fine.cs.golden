@@ -19,19 +19,19 @@ internal class Fine
     {
         if (amount < 0L)
         {
-            return DomainResult<Fine>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Fine.Amount"));
+            return DomainResult<Fine>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Fine.Amount", null, "SimulateCreateIn.Fine.Amount.Range"));
         }
         if (amount > 500L)
         {
-            return DomainResult<Fine>.Failure(DomainFailure.Range("'Amount' must be <= 500.", "Fine.Amount"));
+            return DomainResult<Fine>.Failure(DomainFailure.Range("'Amount' must be <= 500.", "Fine.Amount", null, "SimulateCreateIn.Fine.Amount.Range"));
         }
         if (reason == null)
         {
-            return DomainResult<Fine>.Failure(DomainFailure.Required("'Reason' is required.", "Fine.Reason"));
+            return DomainResult<Fine>.Failure(DomainFailure.Required("'Reason' is required.", "Fine.Reason", null, "SimulateCreateIn.Fine.Reason.Required"));
         }
         if (patron == null)
         {
-            return DomainResult<Fine>.Failure(DomainFailure.Required("'patron' is required.", "Fine.patron"));
+            return DomainResult<Fine>.Failure(DomainFailure.Required("'patron' is required.", "Fine.patron", null, "SimulateCreateIn.Fine.patron.Required"));
         }
         var __created = new Fine(amount, reason);
         patron.AttachFines(__created);

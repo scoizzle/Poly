@@ -45,7 +45,7 @@ app.MapGet("/api/meters/{id}", async (int id, TDbCtx db) => (await db.Meters.AsN
 app.MapPost("/api/meters", async (MeterDto dto, TDbCtx db, MeterActions actions) => {
     if (dto.Qty == null)
     {
-        return Problem(Poly.Runtime.DomainFailure.Required("'Qty' is required.", "Meter.Qty"));
+        return Problem(Poly.Runtime.DomainFailure.Required("'Qty' is required.", "Meter.Qty", null, "T.Meter.Qty.Required"));
     }
     var meterResult = await actions.CreateAsync(dto.Qty);
     if (!meterResult.IsSuccess)
@@ -60,7 +60,7 @@ app.MapPost("/api/meters/{id}/bump", async (int id, BumpDto dto, TDbCtx db, Mete
     var entity = await db.Meters.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Meter not found");
+        return StatusProblem(404, "Not Found", "Meter not found", "t.meter_not_found");
     }
     try
     {
@@ -85,7 +85,7 @@ app.MapPost("/api/meters/{id}/ship", async (int id, ShipDto dto, TDbCtx db, Mete
     var entity = await db.Meters.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Meter not found");
+        return StatusProblem(404, "Not Found", "Meter not found", "t.meter_not_found");
     }
     try
     {
@@ -109,6 +109,7 @@ app.MapPost("/api/meters/{id}/ship", async (int id, ShipDto dto, TDbCtx db, Mete
 static IResult Problem(Poly.Runtime.DomainFailure failure)
 {
     var extensions = new Dictionary<string, object?>();
+    extensions["code"] = failure.Code;
     if (failure.ElementPath != null)
     {
         extensions["elementPath"] = failure.ElementPath;

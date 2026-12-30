@@ -284,7 +284,7 @@ internal static class InspectService {
             .ToList();
         var commitGroups = QueryTool.BuildCommitGroups(analysis, state.Domain)
             .Where(g => (string.Equals(g.ProducerEntityName, element.Entity, StringComparison.Ordinal)
-                    && string.Equals(g.ObservableKind, "Stage", StringComparison.Ordinal)
+                    && string.Equals(g.ObservableKind, nameof(SubscriptionObservableKind.Stage), StringComparison.Ordinal)
                     && transitionTargets.Contains(g.ObservableName, StringComparer.Ordinal))
                 || (element.Stage is not null
                     && g.SubscriberSteps.Any(s => string.Equals(s.ConsumerEntityName, element.Entity, StringComparison.Ordinal)

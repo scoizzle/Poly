@@ -178,7 +178,7 @@ public sealed class HttpContractEmitterTests {
         await Assert.That(program).Contains("static IResult StatusProblem(int status, string title, string? detail = null, string? code = null)");
         await Assert.That(program).Contains("extensions[\"code\"] = code;");
         await Assert.That(program).Contains("extensions[\"code\"] = failure.Code;");
-        var createCodes = model.Operations.Single(operation => operation.OperationId == "CreateOrderAsync").FailureCodes;
+        var createCodes = model.Operations.Single(operation => operation.OperationId == "OrdersCreateOrderAsync").FailureCodes;
         await Assert.That(createCodes).Contains("Orders.Order.Label.Required");
     }
 
@@ -220,7 +220,7 @@ public sealed class HttpContractEmitterTests {
         await Assert.That(detailJson.GetProperty("failureCodes").EnumerateArray()
             .Select(item => item.GetString()!).ToList()).Contains("orders.order_not_found");
         var recordJson = manifestOperations.Single(operation =>
-            operation.GetProperty("operationId").GetString() == "RecordAsync");
+            operation.GetProperty("operationId").GetString() == "OrdersOrderRecordAsync");
         var recordCodes = recordJson.GetProperty("failureCodes").EnumerateArray()
             .Select(item => item.GetString()!).ToList();
         await Assert.That(recordCodes).Contains("Conflict");
@@ -339,7 +339,7 @@ public sealed class HttpContractEmitterTests {
         await Assert.That(compiled.Succeeded).IsTrue().Because(string.Join("; ",
             compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
         var model = HttpContractModel.FromCatalog(compiled.Documents.Single().Catalog!, "Audit")!;
-        var accept = model.Operations.Single(operation => operation.OperationId == "AcceptAsync");
+        var accept = model.Operations.Single(operation => operation.OperationId == "AuditDraftAcceptAsync");
         await Assert.That(accept.FailureCodes).Contains("Audit.Draft.Accept.IsOk");
         await Assert.That(accept.FailureCodes).Contains("Audit.Draft.Accept.Stale");
         await Assert.That(accept.FailureCodes).Contains("Audit.Draft.Id.Required");
@@ -347,7 +347,7 @@ public sealed class HttpContractEmitterTests {
         var files = HttpContractEmitter.Plan([model]);
         using var manifest = JsonDocument.Parse(FileText(files, HttpContractEmitter.OperationsPath));
         var manifestAccept = manifest.RootElement.GetProperty("operations").EnumerateArray()
-            .Single(operation => operation.GetProperty("operationId").GetString() == "AcceptAsync");
+            .Single(operation => operation.GetProperty("operationId").GetString() == "AuditDraftAcceptAsync");
         await Assert.That(manifestAccept.GetProperty("failureCodes").EnumerateArray()
             .Select(item => item.GetString()!).ToList()).IsEquivalentTo(accept.FailureCodes.ToList());
 
@@ -379,7 +379,7 @@ public sealed class HttpContractEmitterTests {
         await Assert.That(compiled.Succeeded).IsTrue().Because(string.Join("; ",
             compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
         var model = HttpContractModel.FromCatalog(compiled.Documents.Single().Catalog!, "Ledger")!;
-        var check = model.Operations.Single(operation => operation.OperationId == "CheckAsync");
+        var check = model.Operations.Single(operation => operation.OperationId == "LedgerEntryCheckAsync");
         await Assert.That(check.FailureCodes).Contains("Ledger.Entry.Safe.Arithmetic");
         await Assert.That(check.FailureCodes).Contains("Ledger.Entry.Check.Safe");
         await Assert.That(check.FailureCodes).Contains("Ledger.Entry.Id.Required");

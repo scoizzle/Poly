@@ -243,6 +243,13 @@ public class FailurePathAnalyzerTests {
                         Log(e is ArgumentException ? "a" : "b");
                     }
                 }
+                public static bool Parse(out string error) {
+                    error = "";
+                    try { return true; } catch (Exception e) {
+                        error = e is ArgumentException ? e.Message : $"failed: {e.Message}";
+                        return false;
+                    }
+                }
             }
             """;
         var (result, _, _) = Analyze(source);

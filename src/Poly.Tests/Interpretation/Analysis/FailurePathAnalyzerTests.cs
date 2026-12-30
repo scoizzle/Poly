@@ -212,9 +212,15 @@ public class FailurePathAnalyzerTests {
             using System;
             public static class CondCatch {
                 static void Handle(Exception e) { }
+                static void Log(string s) { }
                 public static void A(bool flag) {
                     try { } catch (Exception e) {
                         Handle(e is ArgumentException ? new Exception("x", e) : new Exception("x", e));
+                    }
+                }
+                public static void Alias() {
+                    try { } catch (Exception e) {
+                        Handle(e is ArgumentException a ? a : new Exception("x", e));
                     }
                 }
                 public static void B(bool flag) {
@@ -232,11 +238,16 @@ public class FailurePathAnalyzerTests {
                         var message = e.Message;
                     }
                 }
+                public static void E() {
+                    try { } catch (Exception e) {
+                        Log(e is ArgumentException ? "a" : "b");
+                    }
+                }
             }
             """;
         var (result, _, _) = Analyze(source);
         await Assert.That(result.Failures.Select(static failure => failure.Member ?? "").Order(StringComparer.Ordinal).ToArray())
-            .IsEquivalentTo(["CondCatch.C(bool)", "CondCatch.D()"]);
+            .IsEquivalentTo(["CondCatch.B(bool)", "CondCatch.C(bool)", "CondCatch.D()", "CondCatch.E()"]);
     }
 
     [Test]

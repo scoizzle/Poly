@@ -79,6 +79,7 @@ internal sealed partial class RoslynLowering {
     private readonly RoslynTypeSystem _types;
     private readonly CancellationToken _cancellationToken;
     private readonly List<(Node Node, ITypeDefinition Type)> _typeFacts = [];
+    private readonly Dictionary<NodeId, ITypeSymbol> _stampedTypes = [];
     private readonly List<(Node Node, ITypeMember Member)> _memberFacts = [];
     private readonly List<(Node Node, object? Value)> _constantFacts = [];
     private readonly Dictionary<(NodeId Node, bool IsImplicit), ConversionSite> _sites = [];
@@ -1104,11 +1105,12 @@ internal sealed partial class RoslynLowering {
     private static string SpellType(INamedTypeSymbol? type) =>
         type?.ToDisplayString(CSharpSpelling.Type) ?? "";
 
-    private ITypeSymbol? StampedTypeOf(Node node) {
-        for (var i = _typeFacts.Count - 1; i >= 0; i--)
-            if (ReferenceEquals(_typeFacts[i].Node, node))
-                return _typeFacts[i].Type is RoslynTypeDefinition roslyn ? roslyn.Symbol : null;
-        return null;
+    private ITypeSymbol? StampedTypeOf(Node node) =>
+        _stampedTypes.TryGetValue(node.Id, out var type) ? type : null;
+
+    private void RetypeNode(Node node, ITypeSymbol type) {
+        _typeFacts.Add((node, _types.Define(type)!));
+        _stampedTypes[node.Id] = type;
     }
 
     private ITypeSymbol ArrayIndexOperandType(ExpressionSyntax expression) {
@@ -1135,7 +1137,8 @@ internal sealed partial class RoslynLowering {
         ITypeMember? resolved = indexer is not null
             ? new RoslynProperty(indexer, _types)
             : _model.GetTypeInfo(access.Expression, _cancellationToken).Type is IArrayTypeSymbol array
-                ? new RoslynArrayIndexer(array, ArrayIndexOperandTypes(access.ArgumentList.Arguments), _types)
+                ? new RoslynArrayIndexer(array, ArrayIndexOperandTypes(access.ArgumentList.Arguments),
+                    _model.GetTypeInfo(access, _cancellationToken).Type ?? array.ElementType, _types)
                 : null;
         return Stamp(new IndexAccess(value, [.. arguments]), access, site, type: type, resolvedMember: resolved);
     }
@@ -1573,6 +1576,8 @@ internal sealed partial class RoslynLowering {
             _typeFacts.Add((stamped, typeDefinition));
         else if (type is not null && _types.Define(type) is { } definition)
             _typeFacts.Add((stamped, definition));
+        if (type is not null)
+            _stampedTypes[stamped.Id] = type;
         if (resolvedMember is not null)
             _memberFacts.Add((stamped, resolvedMember));
         var reported = new ConversionSite(site, conversionSpan, member);

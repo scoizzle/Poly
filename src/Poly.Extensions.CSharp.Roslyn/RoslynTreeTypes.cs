@@ -1055,10 +1055,10 @@ internal sealed class RoslynField(IFieldSymbol symbol, RoslynTypeSystem system) 
 /// <summary>The compiler-chosen operand type of an array element access index. C# accepts an index implicitly
 /// convertible to int, uint, long or ulong and does not narrow it to int, so each parameter carries the converted
 /// type Roslyn stated for that index.</summary>
-internal sealed class RoslynArrayIndexer(IArrayTypeSymbol array, IReadOnlyList<ITypeSymbol> indexTypes, RoslynTypeSystem system) : ITypeProperty {
+internal sealed class RoslynArrayIndexer(IArrayTypeSymbol array, IReadOnlyList<ITypeSymbol> indexTypes, ITypeSymbol resultType, RoslynTypeSystem system) : ITypeProperty {
     public MemberKind Kind => MemberKind.Indexer;
     public string Name => "Item";
-    public ITypeDefinition MemberTypeDefinition => system.Define(array.ElementType) ?? system.ObjectDefinition;
+    public ITypeDefinition MemberTypeDefinition => system.Define(resultType) ?? system.ObjectDefinition;
     public ITypeDefinition DeclaringTypeDefinition => system.Define(array) ?? system.ObjectDefinition;
     public IEnumerable<IParameter> Parameters =>
         [.. indexTypes.Select((type, position) => new RoslynArrayIndexParameter(position, system.Define(type) ?? system.ObjectDefinition))];

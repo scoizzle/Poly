@@ -379,7 +379,8 @@ internal sealed partial class RoslynLowering {
         ITypeMember? resolved = indexer is not null
             ? new RoslynProperty(indexer, _types)
             : StampedTypeOf(receiver) is IArrayTypeSymbol array
-                ? new RoslynArrayIndexer(array, ArrayIndexOperandTypes(elementBinding.ArgumentList.Arguments), _types)
+                ? new RoslynArrayIndexer(array, ArrayIndexOperandTypes(elementBinding.ArgumentList.Arguments),
+                    type ?? array.ElementType, _types)
                 : null;
         return Stamp(new IndexAccess(receiver, [.. arguments]), elementBinding, site, type: type, resolvedMember: resolved);
     }
@@ -872,6 +873,11 @@ internal sealed partial class RoslynLowering {
                     LowerAttributes(member.AttributeLists);
                     Node? value = member.EqualsValue is { } equals
                         ? LowerExpression(equals.Value, ConversionSites.Initializer) : null;
+                    // An enum member initializer is a constant converted to the underlying integer type; the
+                    // compiler's enum type does not carry that conversion into ordinary C# contexts.
+                    if (value is not null && StampedTypeOf(value) is INamedTypeSymbol { TypeKind: TypeKind.Enum } enumType
+                        && enumType.EnumUnderlyingType is { } enumUnderlying)
+                        RetypeNode(value, enumUnderlying);
                     var fieldType = Stamp(TypeNodeFor(underlying), member, ConversionSites.Operand, type: underlying);
                     var field = new FieldDefinitionNode(member.Identifier.ValueText, fieldType, value,
                         IsStatic: true, IsConst: true, AccessModifier: AccessModifier.Public);

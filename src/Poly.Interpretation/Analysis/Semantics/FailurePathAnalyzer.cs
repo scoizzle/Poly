@@ -468,58 +468,96 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     /// <summary>
     /// A C# handler that passes the caught exception to a call, stores it, returns it, or rethrows it is handling the
     /// failure, not silently swallowing it. A conditional or read-only use (for example a message inside an
-    /// <c>if (verbose)</c> log, or <c>e.Message</c> discarded into a local) does not handle every path.
+    /// <c>if (verbose)</c> log, or <c>e.Message</c> discarded into a local) does not handle every path. A conditional
+    /// or switch expression handles the failure only when every arm uses the exception or a pattern variable bound
+    /// from it; a use in its condition alone does not.
     /// </summary>
     private static bool HandlesCSharpFailure(AnalysisContext context, CatchClause clause) {
         if (clause.Body is not { } body || string.IsNullOrEmpty(clause.VariableName))
             return false;
-        return Visit(body, conditional: false, argument: false, returned: false, assignedValue: false, underMember: false);
+        return Visit(body, conditional: false, argument: false, returned: false, assignedValue: false, underMember: false,
+            new HashSet<string>(StringComparer.Ordinal) { clause.VariableName });
 
         bool Visit(
-            Node node, bool conditional, bool argument, bool returned, bool assignedValue, bool underMember) {
-            if (node is Variable named && string.Equals(named.Name, clause.VariableName, StringComparison.Ordinal))
+            Node node, bool conditional, bool argument, bool returned, bool assignedValue, bool underMember,
+            HashSet<string> aliases) {
+            if (node is Variable named && aliases.Contains(named.Name))
                 return !conditional && (argument || returned || (assignedValue && !underMember));
-            // A conditional or switch expression produces one value on every path; its arms are not control-flow
-            // branches hiding the use, so an exception flowing through its result to an argument still handles it.
             var nextConditional = conditional || node is IfStatement or SwitchStatement
                 or WhileLoop or DoWhileLoop or ForLoop or ForEachLoop or Lambda;
             var nextReturned = returned || node is Return or ThrowStatement or ThrowExpression;
             switch (node) {
+                case Conditional conditionalExpression: {
+                        var armAliases = new HashSet<string>(aliases, StringComparer.Ordinal);
+                        CollectIsPatternAliases(conditionalExpression.Condition, armAliases);
+                        if (Visit(conditionalExpression.Condition, nextConditional, false, false, false, underMember, armAliases))
+                            return true;
+                        return Visit(conditionalExpression.IfTrue, nextConditional, argument, nextReturned, assignedValue, underMember, armAliases)
+                            && Visit(conditionalExpression.IfFalse, nextConditional, argument, nextReturned, assignedValue, underMember, armAliases);
+                    }
+                case SwitchExpression switchExpression: {
+                        var subjectAliases = new HashSet<string>(aliases, StringComparer.Ordinal);
+                        CollectIsPatternAliases(switchExpression.Subject, subjectAliases);
+                        if (Visit(switchExpression.Subject, nextConditional, false, false, false, underMember, subjectAliases))
+                            return true;
+                        if (switchExpression.Arms.Count == 0)
+                            return false;
+                        foreach (var arm in switchExpression.Arms) {
+                            var armAliases = new HashSet<string>(subjectAliases, StringComparer.Ordinal);
+                            if (IsExceptionReference(switchExpression.Subject, subjectAliases))
+                                CollectDeclarationNames(arm.Pattern, armAliases);
+                            if (arm.Guard is { } guard)
+                                _ = Visit(guard, conditional: true, argument, nextReturned, assignedValue, underMember, armAliases);
+                            if (!Visit(arm.Value, nextConditional, argument, nextReturned, assignedValue, underMember, armAliases))
+                                return false;
+                        }
+                        return true;
+                    }
                 case Invoke invoke:
-                    if (Visit(invoke.Delegate, nextConditional, argument, nextReturned, assignedValue, underMember))
+                    if (Visit(invoke.Delegate, nextConditional, argument, nextReturned, assignedValue, underMember, aliases))
                         return true;
                     foreach (var typeArgument in invoke.TypeArguments)
-                        if (Visit(typeArgument, nextConditional, argument, nextReturned, assignedValue, underMember))
+                        if (Visit(typeArgument, nextConditional, argument, nextReturned, assignedValue, underMember, aliases))
                             return true;
                     foreach (var item in invoke.Arguments)
-                        if (Visit(item, nextConditional, true, nextReturned, assignedValue, underMember))
+                        if (Visit(item, nextConditional, true, nextReturned, assignedValue, underMember, aliases))
                             return true;
                     return false;
                 case New created:
-                    if (Visit(created.Type, nextConditional, argument, nextReturned, assignedValue, underMember))
+                    if (Visit(created.Type, nextConditional, argument, nextReturned, assignedValue, underMember, aliases))
                         return true;
                     foreach (var item in created.Arguments)
-                        if (Visit(item, nextConditional, true, nextReturned, assignedValue, underMember))
+                        if (Visit(item, nextConditional, true, nextReturned, assignedValue, underMember, aliases))
                             return true;
                     return false;
                 case TargetTypedNew target:
                     foreach (var item in target.Arguments)
-                        if (Visit(item, nextConditional, true, nextReturned, assignedValue, underMember))
+                        if (Visit(item, nextConditional, true, nextReturned, assignedValue, underMember, aliases))
                             return true;
                     return false;
                 case Assignment assignment:
-                    if (Visit(assignment.Destination, nextConditional, argument, nextReturned, false, underMember))
+                    if (Visit(assignment.Destination, nextConditional, argument, nextReturned, false, underMember, aliases))
                         return true;
-                    return Visit(assignment.Value, nextConditional, argument, nextReturned, true, false);
+                    return Visit(assignment.Value, nextConditional, argument, nextReturned, true, false, aliases);
                 case Member member:
-                    return Visit(member.Value, nextConditional, argument, nextReturned, assignedValue, true);
+                    return Visit(member.Value, nextConditional, argument, nextReturned, assignedValue, true, aliases);
                 default:
                     foreach (var child in node.Children)
-                        if (Visit(child, nextConditional, argument, nextReturned, assignedValue, underMember))
+                        if (Visit(child, nextConditional, argument, nextReturned, assignedValue, underMember, aliases))
                             return true;
                     return false;
             }
         }
+    }
+
+    private static bool IsExceptionReference(Node node, HashSet<string> aliases) =>
+        node is Variable variable && aliases.Contains(variable.Name);
+
+    private static void CollectIsPatternAliases(Node node, HashSet<string> aliases) {
+        if (node is IsPattern isPattern && IsExceptionReference(isPattern.Operand, aliases))
+            CollectDeclarationNames(isPattern.Pattern, aliases);
+        foreach (var child in node.Children)
+            CollectIsPatternAliases(child, aliases);
     }
 
     private static FailurePathObservation NormalObservation(FailurePathFlow flow) {

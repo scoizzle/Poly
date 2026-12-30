@@ -198,6 +198,45 @@ public sealed class QueryLoadPlanPassTests {
     }
 
     [Test]
+    public async Task RefusedGuard_WithPartialConjunctionKeepsSafeFilteredInclude_WithoutFullHydration() {
+        var (domain, analysis) = Analyze("""
+            domain QueryLoadPartial
+            uses persistence
+            Entry: entity {
+              Code: Text default("")
+              score: Number default(0)
+            }
+            Ledger: entity key(Id) {
+              Id: Text unique
+              entries: many Entry
+              Partial(codeText: Text, minScore: Number): action
+                require none entries where Code == codeText and score >= minScore
+              { }
+              NoPartial(codeText: Text): action
+                require none entries where Code == codeText
+              { }
+            }
+            """);
+        var ledger = EntityNamed(domain, "Ledger");
+        var plan = analysis.RequireQueryLoadPlan(domain);
+        var partial = plan.FindActionPlan(ledger, "Partial")!;
+        await Assert.That(partial.ProjectsAggregateFacts).IsFalse();
+        await Assert.That(partial.HydrationNavigationPaths).Contains("entries");
+        await Assert.That(partial.FactHydrationNavigationPaths).Contains("entries");
+        var safeInclude = partial.CollectionIncludes.Single(include => include.Navigation == "Entries");
+        await Assert.That(safeInclude.Predicate).IsNotNull();
+        await Assert.That(partial.FullHydrationNavigationPaths).IsEmpty();
+        await Assert.That(partial.Reads.Roots.First(root => root.Name == "this").Children
+            .Any(node => node.Navigation == "Entries")).IsFalse();
+
+        var noPartial = plan.FindActionPlan(ledger, "NoPartial")!;
+        await Assert.That(noPartial.CollectionIncludes).IsEmpty();
+        await Assert.That(noPartial.FullHydrationNavigationPaths).Contains("entries");
+        await Assert.That(noPartial.Reads.Roots.First(root => root.Name == "this").Children
+            .Any(node => node.Navigation == "Entries")).IsTrue();
+    }
+
+    [Test]
     public async Task ModelOnlySessionWithoutStorage_DoesNotRunQueryLoadPlanPass() {
         var domain = DomainFactory.Create("NoQueryStorage");
         var analysis = DomainSession.Open(domain, TestCatalogs.Blank).Analyze(domain);

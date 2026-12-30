@@ -842,3 +842,9 @@ static Poly.Extensions.Storage.QueryLoadShapePlanner.ShouldSplit(int collectionB
 static Poly.Extensions.Storage.QueryLoadShapePlanner.ShouldSplit(int collectionBranchCount, System.Collections.Generic.IReadOnlyList<int?>! branchBounds, int joinDepth, int columnWidth, Poly.Extensions.Storage.QueryShapeCalibration! calibration) -> bool
 Poly.Extensions.Storage.QueryLoadPlan.FindActionPlan(Poly.DomainModeling.Ontology.Entity! entity, string! actionName) -> Poly.Extensions.Storage.QueryLoadActionPlan?
 Poly.Extensions.Storage.QueryLoadPlan.FindPolicyPlan(Poly.DomainModeling.Ontology.Entity! entity, string! policyName) -> Poly.Extensions.Storage.QueryLoadPolicyPlan?
+Poly.Extensions.Storage.QueryLoadActionPlan.FactHydrationNavigationPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.FactHydrationNavigationPaths.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.FullHydrationNavigationPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.FullHydrationNavigationPaths.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.GuardHydrationNavigationPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.GuardHydrationNavigationPaths.init -> void

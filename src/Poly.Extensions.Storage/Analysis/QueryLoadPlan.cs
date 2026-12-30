@@ -212,6 +212,15 @@ public sealed record QueryLoadActionPlan(
     /// <summary>When facts are projected, the rows-loaded variant used if projection is unavailable.</summary>
     public QueryLoadActionPlan? LoadedRowsFallback { get; init; }
 
+    /// <summary>Navigation paths whose rows are forced by a refused aggregate fact.</summary>
+    public IReadOnlyList<string> FactHydrationNavigationPaths { get; init; } = [];
+
+    /// <summary>Navigation paths whose rows are forced by a refused guard without a safe filtered include.</summary>
+    public IReadOnlyList<string> GuardHydrationNavigationPaths { get; init; } = [];
+
+    /// <summary>Navigation paths this load variant hydrates with an unfiltered full include.</summary>
+    public IReadOnlyList<string> FullHydrationNavigationPaths { get; init; } = [];
+
     public bool Split => Shape == QueryLoadShape.Split;
 
     public IReadOnlyList<string> ProjectedFactParameters =>

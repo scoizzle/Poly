@@ -155,16 +155,21 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
                 .Where(fact => fact.Projectable)
                 .SelectMany(fact => fact.NavigationPaths)
                 .ToList();
-            var forcedHydrationPaths = preliminaryFacts
+            var factHydrationPaths = preliminaryFacts
                 .Where(fact => !fact.Projectable)
                 .SelectMany(fact => fact.NavigationPaths)
-                .Concat(hydrationRequirements
-                    .Where(requirement => requirement.SiteKind != SqlGuardSiteKind.AggregateFact)
-                    .SelectMany(requirement => requirement.NavigationPaths)
-                    .Where(path => !projectedFactPaths.Any(factPath => PathsOverlap(path, factPath))))
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
-            var hydrationPaths = forcedHydrationPaths;
+            var guardHydrationPaths = hydrationRequirements
+                .Where(requirement => requirement.SiteKind != SqlGuardSiteKind.AggregateFact)
+                .SelectMany(requirement => requirement.NavigationPaths)
+                .Where(path => !projectedFactPaths.Any(factPath => PathsOverlap(path, factPath)))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            var hydrationPaths = factHydrationPaths
+                .Concat(guardHydrationPaths)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
             var factDecisions = preliminaryFacts
                 .Select(fact =>
                 {
@@ -198,9 +203,18 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
                     derived.IgnoredGuardNodes,
                     derived.IgnoredEffectConditionNodes,
                     decided);
-                filteredReads = EnsureHydrationPaths(readPlan, filteredReads, hydrationPaths);
+                // A refused guard/fact needs row hydration for its navigation. A derived filtered
+                // include from a partial-conjunction translation is already a safe superset of the
+                // rows the guard can match, so it satisfies that obligation without an unfiltered
+                // full include; only paths with no surviving safe filtered include force full rows.
+                var fullHydrationPaths = hydrationPaths
+                    .Where(path => !derived.CollectionIncludes.Any(include => PathsOverlap(include.Navigation, path))
+                        || TopLevelReadOverlaps(filteredReads, path))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+                filteredReads = EnsureHydrationPaths(readPlan, filteredReads, fullHydrationPaths);
                 var includes = derived.CollectionIncludes
-                    .Where(include => !HydrationOverlaps(include.Navigation, hydrationPaths))
+                    .Where(include => !HydrationOverlaps(include.Navigation, fullHydrationPaths))
                     .Where(include => !TopLevelReadIntersects(filteredReads, include.Navigation))
                     .ToList();
                 var rootPlans = BuildRootPlans(filteredReads, includes);
@@ -229,7 +243,11 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
                     thisRoot.SplitReason,
                     thisRoot.SplitExplanation,
                     thisRoot.HasInversePair,
-                    derived.HasGuardCollectionPlan);
+                    derived.HasGuardCollectionPlan) {
+                    FactHydrationNavigationPaths = factHydrationPaths,
+                    GuardHydrationNavigationPaths = guardHydrationPaths,
+                    FullHydrationNavigationPaths = fullHydrationPaths,
+                };
             }
 
             QueryLoadActionPlan primary;
@@ -495,6 +513,12 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
         private static QueryLoadEstimates EmptyEstimates() =>
             new(0, 1, 1, 1, 1, 1, [], []);
 
+        private static bool TopLevelReadOverlaps(ActionReadPlan reads, string path) {
+            var thisRoot = reads.Roots.FirstOrDefault(root =>
+                string.Equals(root.Name, "this", StringComparison.Ordinal));
+            return thisRoot is not null && thisRoot.Children.Any(node => PathsOverlap(node.Navigation, path));
+        }
+
         private static bool TopLevelReadIntersects(ActionReadPlan reads, string navigation) {
             var thisRoot = reads.Roots.FirstOrDefault(root =>
                 string.Equals(root.Name, "this", StringComparison.Ordinal));
@@ -715,7 +739,7 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
                 }
             }
             if (ignored.Count == 0 && effectIgnored.Count == 0)
-                return new DerivedCollectionPlan(true, ignored, effectIgnored, []);
+                return DerivedCollectionPlan.Empty;
             var collectionIncludes = collectionLoads
                 .Select(pair => MergedInclude(pair.Key, pair.Value))
                 .Select(include => new QueryLoadCollectionInclude(

@@ -62,12 +62,13 @@ internal interface ISessionStore {
     /// <c>uses</c> change does not re-open against Core.
     /// <paramref name="sourceText"/> is the authored document; <paramref name="expectedRevision"/>, when set
     /// and no longer current, writes nothing and returns false. <paramref name="diagnostics"/> are the compile's
-    /// placed findings for that document.
+    /// placed findings for that document. <paramref name="gateBuild"/> is the host wired gate compile
+    /// that accepted <paramref name="sourceText"/>, so project exports reuse it instead of compiling again.
     /// </summary>
     bool Replace(
         string sessionId, Domain domain, AnalysisResult? analysis, DomainSession modeling,
         string? sourceText = null, long? expectedRevision = null,
-        IReadOnlyList<CompileDiagnostic>? diagnostics = null);
+        IReadOnlyList<CompileDiagnostic>? diagnostics = null, CompileResult? gateBuild = null);
 
     /// <summary>Locked access to a session's state for runtime instance operations.</summary>
     bool TryModifyInstances(string sessionId, Action<McpSessionState> action);

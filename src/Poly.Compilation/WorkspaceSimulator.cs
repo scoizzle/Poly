@@ -199,6 +199,10 @@ public sealed class WorkspaceSimulator {
     /// <summary>Domain ids in dependency (topological) order, deterministic ordinal tie-break.</summary>
     public IReadOnlyList<string> DomainIds => [.. _domains.Select(domain => domain.Id)];
 
+    /// <summary>The domain's executor when one has been created, for tests that hold reset reuse to its identity.</summary>
+    internal ModuleInstanceExecutor? ExecutorIfCreated(string domain) =>
+        TryDomain(domain, out var state) ? state.ExecutorIfCreated : null;
+
     /// <summary>Creates an instance in one domain. Returns the created stable host instance id.</summary>
     public WorkspaceSimStep Create(string domain, string entityName, IReadOnlyDictionary<string, object?>? properties = null) {
         if (!TryDomain(domain, out var state))
@@ -704,6 +708,9 @@ public sealed class WorkspaceSimulator {
         _deadLetteredFacts.Clear();
         _subscriptionFactAttempts.Clear();
         _pendingCrossDomainFacts.Clear();
+        _activeFactKeys = null;
+        _activeSubscriptionGroup = null;
+        _relayDeliveredKeys = null;
         _factSequence = 0;
     }
 
@@ -1787,6 +1794,7 @@ public sealed class WorkspaceSimulator {
         }
         public ModuleInstanceExecutor Executor => _executor ??= new ModuleInstanceExecutor(Domain);
         public bool HasExecutor => _executor is not null;
+        public ModuleInstanceExecutor? ExecutorIfCreated => _executor;
         public long Revision { get; set; }
         public Dictionary<string, long> CreatedInstances { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, long> InstanceVersions { get; } = new(StringComparer.Ordinal);
@@ -1818,7 +1826,7 @@ public sealed class WorkspaceSimulator {
             CreatedInstances.Clear();
             InstanceVersions.Clear();
             CreatedCount = 0;
-            _executor = null;
+            _executor?.Reset();
         }
 
         public long VersionOf(string instanceId) =>

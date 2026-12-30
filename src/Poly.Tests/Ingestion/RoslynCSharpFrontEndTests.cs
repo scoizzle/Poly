@@ -66,7 +66,7 @@ public class RoslynCSharpFrontEndTests {
     [Arguments("long M(int x) => (long)x;", "int -> long: Numeric csharp.numeric.widening cast explicit")]
     [Arguments("nint M(int x) => x;", "int -> nint: NativeInteger csharp.numeric.widening return implicit")]
     [Arguments("decimal M(int x) => x;", "int -> decimal: Declared csharp.numeric.widening return implicit")]
-    [Arguments("E M() => 0;", "int -> E: EnumNumeric csharp.enum return implicit")]
+    [Arguments("E M() => 0;", "int -> E: Numeric csharp.numeric.constant return implicit")]
     [Arguments("E M(int x) => (E)x;", "int -> E: EnumNumeric csharp.enum [Lossy] cast explicit")]
     [Arguments("object M(string x) => x;", "string -> object: ReferenceOrBoxing csharp.reference return implicit")]
     [Arguments("string M(object x) => (string)x;", "object -> string: ExplicitReference csharp.reference.explicit [MayFail] cast explicit")]
@@ -692,6 +692,98 @@ public class RoslynCSharpFrontEndTests {
         await Assert.That(OperationCoverage.Walked.Intersect(OperationCoverage.Excluded.Keys)).IsEmpty();
         await Assert.That(OperationCoverage.Walked.Concat(OperationCoverage.Excluded.Keys).Order().SequenceEqual(kinds.Order())).IsTrue()
             .Because("missing: " + string.Join(", ", kinds.Except(OperationCoverage.Walked).Except(OperationCoverage.Excluded.Keys)));
+    }
+
+    [Test]
+    public async Task ArrayIndexAndLength_LongAndUint_AreNotLossy_WhileWrittenNarrowingStillIs() {
+        const string source = """
+            class C {
+                static int[] a = new int[2];
+                static uint U() => 1;
+                static long L() => 2;
+                static int Get() => a[U()] + a[L()];
+                static byte[] Make(long n) => new byte[n];
+                static byte[] MakeUint(uint n) => new byte[n];
+                static byte[] Narrow(long n) => new byte[(int)n];
+                static float Lossy(int x) => x;
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+        await Assert.That(result.Conversions.Any(static conversion => conversion.IsImplicit
+            && conversion.Traits.HasFlag(ConversionTraits.Lossy)
+            && ((conversion.SourceType == "uint" && conversion.TargetType == "int")
+                || (conversion.SourceType == "long" && conversion.TargetType == "int")))).IsFalse();
+        await Assert.That(result.Conversions.Any(static conversion => !conversion.IsImplicit
+            && conversion.SourceType == "long" && conversion.TargetType == "int"
+            && conversion.Traits.HasFlag(ConversionTraits.Lossy))).IsTrue();
+        await Assert.That(result.Conversions.Any(static conversion => conversion.IsImplicit
+            && conversion.SourceType == "int" && conversion.TargetType == "float"
+            && conversion.Traits.HasFlag(ConversionTraits.Lossy))).IsTrue();
+    }
+
+    [Test]
+    public async Task EnumFlagsPatternsAndMemberInitializers_AreConstant_WhileExplicitEnumCastStillFires() {
+        const string source = """
+            using System;
+            using System.Reflection;
+            [Flags] enum F : byte { None = 0, A = 1, B = 2, AB = A | B, All = A | B | None }
+            enum R { One = 1, Two = 2 }
+            enum K : byte { One = R.One, Two = R.Two }
+            static class P {
+                static bool IsZero(F f) => f is 0;
+                static bool IsField(F f) => f is F.A;
+                static F OrBit(F a, F b) => a | b;
+                static void Assign(F f) { f = 0; }
+                static bool MemberIsZero(MemberTypes m) => m is 0 or MemberTypes.Field;
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+        await Assert.That(result.Conversions.Any(static conversion => conversion.IsImplicit
+            && (conversion.Kind is ConversionKind.EnumNumeric
+                || conversion.Traits.HasFlag(ConversionTraits.Lossy)))).IsFalse();
+        await Assert.That(result.Conversions.Any(static conversion => conversion.IsImplicit
+            && conversion.Category == "csharp.numeric.constant")).IsTrue();
+
+        const string truePositive = "enum F : byte { A = 1 } class C { static F Explicit(int x) => (F)x; }";
+        var positive = RoslynPackage.Read(truePositive);
+        await Assert.That(positive.Conversions.Any(static conversion => !conversion.IsImplicit
+            && conversion.Kind is ConversionKind.EnumNumeric
+            && conversion.Traits.HasFlag(ConversionTraits.Lossy))).IsTrue();
+    }
+
+    [Test]
+    public async Task InRangeConstantExpressions_AreConstant_WhileRuntimeLossyNarrowingStillFires() {
+        const string source = """
+            static class C {
+                const short S = -100;
+                const uint H = (5381 << 16) + 5381;
+                const short Ok = 100;
+                const int Hi = 0xD800;
+                static bool InRange(uint v) => v >= Hi;
+                static bool Pattern(uint v) => v is >= Hi and < 100000;
+                static void Take(uint v) { }
+                static void Call() => Take(Hi);
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+        var implicitFacts = result.Conversions.Where(static conversion => conversion.IsImplicit).ToArray();
+        await Assert.That(implicitFacts.Any(static conversion => conversion.Traits.HasFlag(ConversionTraits.Lossy))).IsFalse();
+        await Assert.That(implicitFacts.Any(static conversion => conversion.SourceType == "int"
+            && conversion.TargetType == "short" && conversion.Category == "csharp.numeric.constant")).IsTrue();
+        await Assert.That(implicitFacts.Any(static conversion => conversion.SourceType == "int"
+            && conversion.TargetType == "uint" && conversion.Category == "csharp.numeric.constant")).IsTrue();
+
+        const string truePositive = "class D { static float Lossy(int x) => x; static double LossLong(long x) => x; }";
+        var positive = RoslynPackage.Read(truePositive);
+        await Assert.That(positive.Conversions.Any(static conversion => conversion.IsImplicit
+            && conversion.SourceType == "int" && conversion.TargetType == "float"
+            && conversion.Traits.HasFlag(ConversionTraits.Lossy))).IsTrue();
+        await Assert.That(positive.Conversions.Any(static conversion => conversion.IsImplicit
+            && conversion.SourceType == "long" && conversion.TargetType == "double"
+            && conversion.Traits.HasFlag(ConversionTraits.Lossy))).IsTrue();
     }
 
     [Test]

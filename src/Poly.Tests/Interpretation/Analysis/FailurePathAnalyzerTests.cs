@@ -183,6 +183,81 @@ public class FailurePathAnalyzerTests {
     }
 
     [Test]
+    public async Task NamedParamsExpandedCall_HandlesCaughtException_ButUnusedExceptionStillFires() {
+        const string source = """
+            using System;
+            public static class ParamsLog {
+                static void LogP(object? exception, object? message, params object?[] args) { }
+                public static void A() {
+                    try { } catch (Exception ex) {
+                        LogP(exception: ex, message: "m", "corr", ex.Message);
+                    }
+                }
+                public static void B() {
+                    try { } catch (Exception ex) {
+                        var message = ex.Message;
+                        LogP(exception: null, message: "m", "corr", "x");
+                    }
+                }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+        await Assert.That(result.Failures.Select(static failure => failure.Member ?? "").ToArray()).IsEquivalentTo(["ParamsLog.B()"]);
+    }
+
+    [Test]
+    public async Task ConditionalExpressionArgument_HandlesCaughtException_ButConditionalBranchStillFires() {
+        const string source = """
+            using System;
+            public static class CondCatch {
+                static void Handle(Exception e) { }
+                static void Log(string s) { }
+                public static void A(bool flag) {
+                    try { } catch (Exception e) {
+                        Handle(e is ArgumentException ? new Exception("x", e) : new Exception("x", e));
+                    }
+                }
+                public static void Alias() {
+                    try { } catch (Exception e) {
+                        Handle(e is ArgumentException a ? a : new Exception("x", e));
+                    }
+                }
+                public static void B(bool flag) {
+                    try { } catch (Exception e) {
+                        Handle(flag ? new Exception("x", e) : new Exception("y"));
+                    }
+                }
+                public static void C(bool flag) {
+                    try { } catch (Exception e) {
+                        if (flag) Handle(e);
+                    }
+                }
+                public static void D() {
+                    try { } catch (Exception e) {
+                        var message = e.Message;
+                    }
+                }
+                public static void E() {
+                    try { } catch (Exception e) {
+                        Log(e is ArgumentException ? "a" : "b");
+                    }
+                }
+                public static bool Parse(out string error) {
+                    error = "";
+                    try { return true; } catch (Exception e) {
+                        error = e is ArgumentException ? e.Message : $"failed: {e.Message}";
+                        return false;
+                    }
+                }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        await Assert.That(result.Failures.Select(static failure => failure.Member ?? "").Order(StringComparer.Ordinal).ToArray())
+            .IsEquivalentTo(["CondCatch.B(bool)", "CondCatch.C(bool)", "CondCatch.D()", "CondCatch.E()"]);
+    }
+
+    [Test]
     public async Task EmptyStatementAndNestedEmptyBlock_AreBodyEmpty() {
         const string source = "class C { void A() { try { } catch { ; } } void B() { try { } catch { { } } } }";
         var (result, _, _) = Analyze(source);

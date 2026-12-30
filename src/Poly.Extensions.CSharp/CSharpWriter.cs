@@ -110,6 +110,23 @@ public sealed class CSharpWriter {
         });
     }
 
+    /// <summary>Prints a single expression node as a C# expression without a
+    /// statement wrapper or terminator.</summary>
+    internal string WriteExpression(Node node) {
+        ArgumentNullException.ThrowIfNull(node);
+        _shortenCollections = false;
+        return WithDeclScope(() => {
+            var previousNamespace = _currentNamespace;
+            _currentNamespace = _defaultTypeNamespace;
+            try {
+                return Expr(node);
+            }
+            finally {
+                _currentNamespace = previousNamespace;
+            }
+        });
+    }
+
     /// <summary>Prints a complete compilation unit: a generated-file banner, one
     /// nullable directive, usings (explicit plus inferred from the printed body,
     /// System-first), file-scoped namespace, top-level statements, and types. The

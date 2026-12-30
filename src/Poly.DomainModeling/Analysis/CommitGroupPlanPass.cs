@@ -23,6 +23,7 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
         typeof(OwnershipAggregateMetadata),
         typeof(EffectTopologyMetadata),
         typeof(DomainSubscriptionPlanMetadata),
+        typeof(CrossDomainInvokeMetadata),
     ];
     public IReadOnlyList<Type> Produces => [typeof(CommitGroupPlanMetadata)];
 
@@ -38,8 +39,8 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
         var entities = domain.Types.OfType<Entity>()
             .GroupBy(static entity => entity.Name, StringComparer.Ordinal)
             .ToDictionary(static group => group.Key, static group => group.Last(), StringComparer.Ordinal);
-        var groups = BuildCommitGroups(domain, topology.Topology, subscriptionPlan, roots, entities);
-        var actionWrites = BuildActionWrites(domain, roots, entities, topology.Topology);
+        var groups = BuildCommitGroups(context, domain, topology.Topology, subscriptionPlan, roots, entities);
+        var actionWrites = BuildActionWrites(context, domain, roots, entities, topology.Topology);
         context.SetMetadata(domain, new CommitGroupPlanMetadata(groups, actionWrites));
     }
 
@@ -47,6 +48,7 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
         roots.TryGetValue(entityName, out var root) ? root : entityName;
 
     private static List<CommitGroupPlanEntry> BuildCommitGroups(
+        AnalysisContext context,
         Domain domain,
         EffectTopology topology,
         DomainSubscriptionPlanMetadata subscriptionPlan,
@@ -90,6 +92,7 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
                 var originDomain = entry.ProducerDomainName;
                 var originRoot = producerRoot;
                 CollectWrites(
+                    context,
                     domain,
                     entities,
                     roots,
@@ -136,6 +139,7 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
     }
 
     private static List<ActionWriteFact> BuildActionWrites(
+        AnalysisContext context,
         Domain domain,
         IReadOnlyDictionary<string, string> roots,
         Dictionary<string, Entity> entities,
@@ -143,16 +147,17 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
         var writes = new List<ActionWriteFact>();
         foreach (var entity in domain.Types.OfType<Entity>()) {
             foreach (var action in entity.Actions)
-                AddActionWrite(domain, roots, entities, topology, entity, action, stageName: null, writes);
+                AddActionWrite(context, domain, roots, entities, topology, entity, action, stageName: null, writes);
             foreach (var stage in entity.Stages) {
                 foreach (var action in stage.Actions)
-                    AddActionWrite(domain, roots, entities, topology, entity, action, stage.Name, writes);
+                    AddActionWrite(context, domain, roots, entities, topology, entity, action, stage.Name, writes);
             }
         }
         return writes;
     }
 
     private static void AddActionWrite(
+        AnalysisContext context,
         Domain domain,
         IReadOnlyDictionary<string, string> roots,
         Dictionary<string, Entity> entities,
@@ -162,7 +167,17 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
         string? stageName,
         List<ActionWriteFact> writes) {
         var root = RootOf(entity.Name, roots);
-        CollectWrites(domain, entities, roots, topology, entity, action.Effects, domain.Name, root, out var targets);
+        CollectWrites(
+            context,
+            domain,
+            entities,
+            roots,
+            topology,
+            entity,
+            action.Effects,
+            domain.Name,
+            root,
+            out var targets);
         if (targets.Count == 0)
             return;
         writes.Add(new ActionWriteFact(
@@ -174,7 +189,13 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
             targets));
     }
 
+    private static string ContractDomainName(ImportedContract contract) =>
+        string.IsNullOrWhiteSpace(contract.SourceIdentifier)
+            ? contract.UsesId ?? contract.Name
+            : contract.SourceIdentifier;
+
     private static void CollectWrites(
+        AnalysisContext context,
         Domain domain,
         Dictionary<string, Entity> entities,
         IReadOnlyDictionary<string, string> roots,
@@ -223,6 +244,16 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
                                 AddTarget(currentSubject.Name, "invoke");
                                 break;
                             }
+                            if (context.GetMetadata<CrossDomainInvokeMetadata>(invoke) is { } crossDomain) {
+                                if (crossDomain.Action.IsReadOnly)
+                                    break;
+                                AddExplicitTarget(
+                                    ContractDomainName(crossDomain.Target.Contract),
+                                    crossDomain.Target.Entity,
+                                    crossDomain.Target.Entity,
+                                    "invoke");
+                                break;
+                            }
                             var relationship = FindRelationship(currentSubject, invoke.TargetRelationship);
                             if (relationship is not null)
                                 AddRelationshipTarget(relationship, "invoke");
@@ -264,10 +295,7 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
 
         void AddRelationshipTarget(Relationship relationship, string effectKind) {
             if (DirectRelationshipFacts.TryResolveTarget(domain, relationship, out var contract, out var key)) {
-                var targetDomain = string.IsNullOrWhiteSpace(contract.SourceIdentifier)
-                    ? contract.UsesId ?? contract.Name
-                    : contract.SourceIdentifier;
-                AddExplicitTarget(targetDomain, key.Entity, key.Entity, effectKind);
+                AddExplicitTarget(ContractDomainName(contract), key.Entity, key.Entity, effectKind);
                 return;
             }
             AddTarget(relationship.Target.TypeName, effectKind);

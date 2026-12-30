@@ -22,27 +22,27 @@ internal class Line
     {
         if (qty < 1L)
         {
-            return DomainResult<Line>.Failure(DomainFailure.Range("'Qty' must be >= 1.", "Line.Qty"));
+            return DomainResult<Line>.Failure(DomainFailure.Range("'Qty' must be >= 1.", "Line.Qty", null, "Crm.Line.Qty.Range"));
         }
         if (qty > 10000L)
         {
-            return DomainResult<Line>.Failure(DomainFailure.Range("'Qty' must be <= 10000.", "Line.Qty"));
+            return DomainResult<Line>.Failure(DomainFailure.Range("'Qty' must be <= 10000.", "Line.Qty", null, "Crm.Line.Qty.Range"));
         }
         if (unitPrice < 0m)
         {
-            return DomainResult<Line>.Failure(DomainFailure.Range("'UnitPrice' must be >= 0.", "Line.UnitPrice"));
+            return DomainResult<Line>.Failure(DomainFailure.Range("'UnitPrice' must be >= 0.", "Line.UnitPrice", null, "Crm.Line.UnitPrice.Range"));
         }
         if (unitPrice > 100000000m)
         {
-            return DomainResult<Line>.Failure(DomainFailure.Range("'UnitPrice' must be <= 100000000.", "Line.UnitPrice"));
+            return DomainResult<Line>.Failure(DomainFailure.Range("'UnitPrice' must be <= 100000000.", "Line.UnitPrice", null, "Crm.Line.UnitPrice.Range"));
         }
         if (product == null)
         {
-            return DomainResult<Line>.Failure(DomainFailure.Required("'product' is required.", "Line.product"));
+            return DomainResult<Line>.Failure(DomainFailure.Required("'product' is required.", "Line.product", null, "Crm.Line.product.Required"));
         }
         if (opportunity == null)
         {
-            return DomainResult<Line>.Failure(DomainFailure.Required("'opportunity' is required.", "Line.opportunity"));
+            return DomainResult<Line>.Failure(DomainFailure.Required("'opportunity' is required.", "Line.opportunity", null, "Crm.Line.opportunity.Required"));
         }
         var __created = new Line(qty, unitPrice, product);
         opportunity.AttachLines(__created);

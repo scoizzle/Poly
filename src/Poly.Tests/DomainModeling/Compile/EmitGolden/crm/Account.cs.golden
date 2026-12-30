@@ -104,11 +104,11 @@ internal class Account
     {
         if (city == null)
         {
-            return DomainFailure.Required("'city' is required.", "Account.PlaceHq");
+            return DomainFailure.Required("'city' is required.", "Account.PlaceHq", null, "Crm.Account.PlaceHq.city.Required");
         }
         if (region == null)
         {
-            return DomainFailure.Required("'region' is required.", "Account.PlaceHq");
+            return DomainFailure.Required("'region' is required.", "Account.PlaceHq", null, "Crm.Account.PlaceHq.region.Required");
         }
         return null;
     }
@@ -121,11 +121,11 @@ internal class Account
         }
         if (this.CurrentStage != AccountStage.Open)
         {
-            return DomainResult<Site>.Failure(DomainFailure.Stage("'PlaceHq' requires stage 'Open' on entity 'Account'.", "Account.PlaceHq", "Open"));
+            return DomainResult<Site>.Failure(DomainFailure.Stage("'PlaceHq' requires stage 'Open' on entity 'Account'.", "Account.PlaceHq", "Open", "Crm.Account.PlaceHq.Stage.Open"));
         }
         if (this.Hq != null)
         {
-            return DomainResult<Site>.Failure(DomainFailure.Link("Cannot add a second link on 'hq': the source already has a target.", "Account.hq"));
+            return DomainResult<Site>.Failure(DomainFailure.Link("Cannot add a second link on 'hq': the source already has a target.", "Account.hq", null, "Crm.Account.hq.Link"));
         }
         var __create0 = this.CreateHq(city, region);
         if (!__create0.IsSuccess)
@@ -138,11 +138,11 @@ internal class Account
     {
         if (name == null)
         {
-            return DomainFailure.Required("'name' is required.", "Account.AddContact");
+            return DomainFailure.Required("'name' is required.", "Account.AddContact", null, "Crm.Account.AddContact.name.Required");
         }
         if (email == null)
         {
-            return DomainFailure.Required("'email' is required.", "Account.AddContact");
+            return DomainFailure.Required("'email' is required.", "Account.AddContact", null, "Crm.Account.AddContact.email.Required");
         }
         return null;
     }
@@ -155,7 +155,7 @@ internal class Account
         }
         if (this.CurrentStage != AccountStage.Open)
         {
-            return DomainResult<Contact>.Failure(DomainFailure.Stage("'AddContact' requires stage 'Open' on entity 'Account'.", "Account.AddContact", "Open"));
+            return DomainResult<Contact>.Failure(DomainFailure.Stage("'AddContact' requires stage 'Open' on entity 'Account'.", "Account.AddContact", "Open", "Crm.Account.AddContact.Stage.Open"));
         }
         var __create0 = this.CreateContacts(name, email);
         if (!__create0.IsSuccess)
@@ -168,7 +168,7 @@ internal class Account
     {
         if (lead == null)
         {
-            return DomainFailure.Required("'lead' is required.", "Account.ConvertLead");
+            return DomainFailure.Required("'lead' is required.", "Account.ConvertLead", null, "Crm.Account.ConvertLead.lead.Required");
         }
         return null;
     }
@@ -181,7 +181,7 @@ internal class Account
         }
         if (this.CurrentStage != AccountStage.Open)
         {
-            return DomainResult<Contact>.Failure(DomainFailure.Stage("'ConvertLead' requires stage 'Open' on entity 'Account'.", "Account.ConvertLead", "Open"));
+            return DomainResult<Contact>.Failure(DomainFailure.Stage("'ConvertLead' requires stage 'Open' on entity 'Account'.", "Account.ConvertLead", "Open", "Crm.Account.ConvertLead.Stage.Open"));
         }
         var __create0 = this.CreateContacts(lead.Name, lead.Email);
         if (!__create0.IsSuccess)
@@ -194,7 +194,7 @@ internal class Account
     {
         if (title == null)
         {
-            return DomainFailure.Required("'title' is required.", "Account.OpenDeal");
+            return DomainFailure.Required("'title' is required.", "Account.OpenDeal", null, "Crm.Account.OpenDeal.title.Required");
         }
         return null;
     }
@@ -207,7 +207,7 @@ internal class Account
         }
         if (this.CurrentStage != AccountStage.Open)
         {
-            return DomainResult<Opportunity>.Failure(DomainFailure.Stage("'OpenDeal' requires stage 'Open' on entity 'Account'.", "Account.OpenDeal", "Open"));
+            return DomainResult<Opportunity>.Failure(DomainFailure.Stage("'OpenDeal' requires stage 'Open' on entity 'Account'.", "Account.OpenDeal", "Open", "Crm.Account.OpenDeal.Stage.Open"));
         }
         var __create0 = this.CreateOpportunities(title, amount);
         if (!__create0.IsSuccess)
@@ -220,7 +220,7 @@ internal class Account
     {
         if (this.CurrentStage != AccountStage.Open)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Archive' requires stage 'Open' on entity 'Account'.", "Account.Archive", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'Archive' requires stage 'Open' on entity 'Account'.", "Account.Archive", "Open", "Crm.Account.Archive.Stage.Open"));
         }
         this.CurrentStage = AccountStage.Archived;
         return DomainResult.Success();
@@ -229,7 +229,7 @@ internal class Account
     {
         if (subject == null)
         {
-            return DomainFailure.Required("'subject' is required.", "Account.OpenTicket");
+            return DomainFailure.Required("'subject' is required.", "Account.OpenTicket", null, "Crm.Account.OpenTicket.subject.Required");
         }
         return null;
     }
@@ -242,7 +242,7 @@ internal class Account
         }
         if (this.CurrentStage != AccountStage.Open)
         {
-            return DomainResult<Ticket>.Failure(DomainFailure.Stage("'OpenTicket' requires stage 'Open' on entity 'Account'.", "Account.OpenTicket", "Open"));
+            return DomainResult<Ticket>.Failure(DomainFailure.Stage("'OpenTicket' requires stage 'Open' on entity 'Account'.", "Account.OpenTicket", "Open", "Crm.Account.OpenTicket.Stage.Open"));
         }
         var __create0 = this.CreateTickets(subject);
         if (!__create0.IsSuccess)
@@ -255,7 +255,7 @@ internal class Account
     {
         if (this.CurrentStage != AccountStage.Archived)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Restore' requires stage 'Archived' on entity 'Account'.", "Account.Restore", "Archived"));
+            return DomainResult.Failure(DomainFailure.Stage("'Restore' requires stage 'Archived' on entity 'Account'.", "Account.Restore", "Archived", "Crm.Account.Restore.Stage.Archived"));
         }
         this.CurrentStage = AccountStage.Open;
         return DomainResult.Success();
@@ -268,7 +268,7 @@ internal class Account
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Account"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Account", null, "Crm.Account.Arithmetic"));
         }
         this.WonCount = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
@@ -279,7 +279,7 @@ internal class Account
         var __arithRight1 = deal.Amount;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Account"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Account", null, "Crm.Account.Arithmetic"));
         }
         this.OpenPipeline = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
@@ -290,7 +290,7 @@ internal class Account
         var __arithRight1 = deal.Amount;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in subtraction", "Account"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in subtraction", "Account", null, "Crm.Account.Arithmetic"));
         }
         this.OpenPipeline = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
@@ -301,7 +301,7 @@ internal class Account
         var __arithRight1 = deal.Amount;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in subtraction", "Account"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in subtraction", "Account", null, "Crm.Account.Arithmetic"));
         }
         this.OpenPipeline = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
@@ -312,7 +312,7 @@ internal class Account
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Account"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Account", null, "Crm.Account.Arithmetic"));
         }
         this.ClosedTickets = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
@@ -321,11 +321,11 @@ internal class Account
     {
         if (name == null)
         {
-            return DomainResult<Account>.Failure(DomainFailure.Required("'Name' is required.", "Account.Name"));
+            return DomainResult<Account>.Failure(DomainFailure.Required("'Name' is required.", "Account.Name", null, "Crm.Account.Name.Required"));
         }
         if (!Enum.IsDefined<Crm.Industry>(industry))
         {
-            return DomainResult<Account>.Failure(DomainFailure.Enum(string.Concat("'", industry, "' is not a valid member of Industry for property 'Industry'."), "Account.Industry"));
+            return DomainResult<Account>.Failure(DomainFailure.Enum(string.Concat("'", industry, "' is not a valid member of Industry for property 'Industry'."), "Account.Industry", null, "Crm.Account.Industry.Enum"));
         }
         var __wonCount = wonCount ?? 0L;
         var __openPipeline = openPipeline ?? 0m;

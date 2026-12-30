@@ -137,7 +137,7 @@ public sealed class DerivedStoredKeyGenerationTests {
 
         await Assert.That(entity).Contains("public string RunId { get; private set; } = default!;");
         await Assert.That(entity).Contains("Create(string runId, bool? fired = default)");
-        await Assert.That(entity).Contains("DomainFailure.Required(\"'runId' is required.\", \"Projection.runId\")");
+        await Assert.That(entity).Contains("DomainFailure.Required(\"'runId' is required.\", \"Projection.runId\", null, \"Consumer.Projection.runId.Required\")");
         await Assert.That(entity).DoesNotContain("Producer.Run");
         await Assert.That(entity).DoesNotContain("public Run ");
         await Assert.That(entity).DoesNotContain("Run? Run");

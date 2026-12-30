@@ -52,7 +52,7 @@ internal class Student
     {
         if (offering == null)
         {
-            return DomainFailure.Required("'offering' is required.", "Student.Enroll");
+            return DomainFailure.Required("'offering' is required.", "Student.Enroll", null, "University.Student.Enroll.offering.Required");
         }
         return null;
     }
@@ -65,19 +65,19 @@ internal class Student
         }
         if (this.CurrentStage != StudentStage.Active)
         {
-            return DomainResult<Enrollment>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Student'.", "Student.Enroll", "Active"));
+            return DomainResult<Enrollment>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Student'.", "Student.Enroll", "Active", "University.Student.Enroll.Stage.Active"));
         }
         {
             if (this.AtLimit())
             {
-                return DomainResult<Enrollment>.Failure(DomainFailure.Policy("'Enroll' blocked by policy 'AtLimit'.", "Student.Enroll", "AtLimit"));
+                return DomainResult<Enrollment>.Failure(DomainFailure.Policy("'Enroll' blocked by policy 'AtLimit'.", "Student.Enroll", "AtLimit", "University.Student.Enroll.AtLimit"));
             }
         }
         var __arithLeft0 = this.OpenCredits;
         var __arithRight1 = 3L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult<Enrollment>.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Student.Enroll"));
+            return DomainResult<Enrollment>.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Student.Enroll", null, "University.Student.Enroll.Arithmetic"));
         }
         this.OpenCredits = __arithLeft0 + __arithRight1;
         var __create2 = this.CreateEnrollments(offering);
@@ -91,7 +91,7 @@ internal class Student
     {
         if (this.CurrentStage != StudentStage.Active)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'DropRegistered' requires stage 'Active' on entity 'Student'.", "Student.DropRegistered", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'DropRegistered' requires stage 'Active' on entity 'Student'.", "Student.DropRegistered", "Active", "University.Student.DropRegistered.Stage.Active"));
         }
         foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
@@ -111,7 +111,7 @@ internal class Student
     {
         if (this.CurrentStage != StudentStage.Active)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'DropAllRegistered' requires stage 'Active' on entity 'Student'.", "Student.DropAllRegistered", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'DropAllRegistered' requires stage 'Active' on entity 'Student'.", "Student.DropAllRegistered", "Active", "University.Student.DropAllRegistered.Stage.Active"));
         }
         var __invoke0 = this.DropRegistered();
         if (!__invoke0.IsSuccess)
@@ -124,7 +124,7 @@ internal class Student
     {
         if (this.CurrentStage != StudentStage.Active)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'CompleteRegistered' requires stage 'Active' on entity 'Student'.", "Student.CompleteRegistered", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'CompleteRegistered' requires stage 'Active' on entity 'Student'.", "Student.CompleteRegistered", "Active", "University.Student.CompleteRegistered.Stage.Active"));
         }
         foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
@@ -144,7 +144,7 @@ internal class Student
     {
         if (this.CurrentStage != StudentStage.Active)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'CompletePassing' requires stage 'Active' on entity 'Student'.", "Student.CompletePassing", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'CompletePassing' requires stage 'Active' on entity 'Student'.", "Student.CompletePassing", "Active", "University.Student.CompletePassing.Stage.Active"));
         }
         foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
@@ -164,14 +164,14 @@ internal class Student
     {
         if (this.CurrentStage != StudentStage.Active)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Suspend' requires stage 'Active' on entity 'Student'.", "Student.Suspend", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'Suspend' requires stage 'Active' on entity 'Student'.", "Student.Suspend", "Active", "University.Student.Suspend.Stage.Active"));
         }
         this.CurrentStage = StudentStage.Suspended;
         var __arithLeft0 = this.Holds;
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Student.Suspend"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Student.Suspend", null, "University.Student.Suspend.Arithmetic"));
         }
         this.Holds = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
@@ -180,7 +180,7 @@ internal class Student
     {
         if (this.CurrentStage != StudentStage.Suspended)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Student'.", "Student.Reinstate", "Suspended"));
+            return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Student'.", "Student.Reinstate", "Suspended", "University.Student.Reinstate.Stage.Suspended"));
         }
         this.CurrentStage = StudentStage.Active;
         return DomainResult.Success();
@@ -193,7 +193,7 @@ internal class Student
         var __arithRight1 = 3L;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Student"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Student", null, "University.Student.Arithmetic"));
         }
         this.OpenCredits = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
@@ -204,7 +204,7 @@ internal class Student
         var __arithRight1 = 3L;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Student"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Student", null, "University.Student.Arithmetic"));
         }
         this.OpenCredits = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
@@ -215,7 +215,7 @@ internal class Student
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Student"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Student", null, "University.Student.Arithmetic"));
         }
         this.Completions = __arithLeft0 + __arithRight1;
         this.LastGrade = done.Grade;
@@ -225,24 +225,24 @@ internal class Student
     {
         if (name == null)
         {
-            return DomainResult<Student>.Failure(DomainFailure.Required("'Name' is required.", "Student.Name"));
+            return DomainResult<Student>.Failure(DomainFailure.Required("'Name' is required.", "Student.Name", null, "University.Student.Name.Required"));
         }
         if (email == null)
         {
-            return DomainResult<Student>.Failure(DomainFailure.Required("'Email' is required.", "Student.Email"));
+            return DomainResult<Student>.Failure(DomainFailure.Required("'Email' is required.", "Student.Email", null, "University.Student.Email.Required"));
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(email, "^[^@]+@[^@]+\\z"))
         {
-            return DomainResult<Student>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Student.Email"));
+            return DomainResult<Student>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Student.Email", null, "University.Student.Email.Pattern"));
         }
         var __maxCredits = maxCredits ?? 18L;
         if (__maxCredits < 1L)
         {
-            return DomainResult<Student>.Failure(DomainFailure.Range("'MaxCredits' must be >= 1.", "Student.MaxCredits"));
+            return DomainResult<Student>.Failure(DomainFailure.Range("'MaxCredits' must be >= 1.", "Student.MaxCredits", null, "University.Student.MaxCredits.Range"));
         }
         if (__maxCredits > 24L)
         {
-            return DomainResult<Student>.Failure(DomainFailure.Range("'MaxCredits' must be <= 24.", "Student.MaxCredits"));
+            return DomainResult<Student>.Failure(DomainFailure.Range("'MaxCredits' must be <= 24.", "Student.MaxCredits", null, "University.Student.MaxCredits.Range"));
         }
         var __openCredits = openCredits ?? 0L;
         var __holds = holds ?? 0L;

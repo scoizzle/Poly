@@ -38,7 +38,7 @@ internal class Campaign
     {
         if (who == null)
         {
-            return DomainFailure.Required("'who' is required.", "Campaign.Enroll");
+            return DomainFailure.Required("'who' is required.", "Campaign.Enroll", null, "Crm.Campaign.Enroll.who.Required");
         }
         return null;
     }
@@ -51,7 +51,7 @@ internal class Campaign
         }
         if (this.CurrentStage != CampaignStage.Active)
         {
-            return DomainResult<CampaignMember>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Campaign'.", "Campaign.Enroll", "Active"));
+            return DomainResult<CampaignMember>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Campaign'.", "Campaign.Enroll", "Active", "Crm.Campaign.Enroll.Stage.Active"));
         }
         var __create0 = this.CreateMembers(who);
         if (!__create0.IsSuccess)
@@ -64,7 +64,7 @@ internal class Campaign
     {
         if (this.CurrentStage != CampaignStage.Active)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'End' requires stage 'Active' on entity 'Campaign'.", "Campaign.End", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'End' requires stage 'Active' on entity 'Campaign'.", "Campaign.End", "Active", "Crm.Campaign.End.Stage.Active"));
         }
         this.CurrentStage = CampaignStage.Ended;
         return DomainResult.Success();
@@ -73,7 +73,7 @@ internal class Campaign
     {
         if (name == null)
         {
-            return DomainResult<Campaign>.Failure(DomainFailure.Required("'Name' is required.", "Campaign.Name"));
+            return DomainResult<Campaign>.Failure(DomainFailure.Required("'Name' is required.", "Campaign.Name", null, "Crm.Campaign.Name.Required"));
         }
         return DomainResult<Campaign>.Success(new Campaign(name));
     }

@@ -97,7 +97,7 @@ public sealed partial class EffectLoweringPass {
             Node absent = requiredTarget
                 ? AssignConstraintFailure(ConstraintCheckWriter.FailureSpec(
                     ConstraintCheckWriter.RequiredCheck(assignProp!.Name, new Constant(null)),
-                    _entity.Name, assignProp.Name))
+                    _entity.Name, assignProp.Name, _domain.Name))
                 // The absent value is the slot's own null, never the word 0 a bare null constant is in a
                 // value-type slot: an optional Number target stores absent, as the printed C# does.
                 : new Assignment(target.Value, assignProp is null
@@ -449,10 +449,12 @@ public sealed partial class EffectLoweringPass {
             _domain, _entity, keyNames, canonicalValues, db, _names);
         nodes.AddRange(probe.Prelude);
         locals.AddRange(probe.Variables);
+        var keyPath = DomainModuleLowering.DeclaredKeyPath(_entity.Name, keyNames);
         var failure = AssignConstraintFailure(new FailureLowering.Spec(
             FailureKind.Unique,
             new Constant(DomainModuleLowering.DeclaredKeyViolation(_entity.Name, keyNames)),
-            DomainModuleLowering.DeclaredKeyPath(_entity.Name, keyNames)));
+            keyPath,
+            Code: FailureCodes.At(_domain.Name, keyPath, FailureKind.Unique)));
         Node check = new IfStatement(probe.Call, new Block([failure]));
         var unchanged = new Invoke(
             new Member(TypeReference.To(typeof(object)), "Equals"),
@@ -483,7 +485,7 @@ public sealed partial class EffectLoweringPass {
         Node sourceValue, ParameterGuardFacts? guardFacts = null) {
 
         Node Fail(ConstraintCheckWriter.Check check) =>
-            AssignConstraintFailure(ConstraintCheckWriter.FailureSpec(check, _entity.Name, prop.Name));
+            AssignConstraintFailure(ConstraintCheckWriter.FailureSpec(check, _entity.Name, prop.Name, _domain.Name));
 
         // Optional length checks share one outer !IsNullOrEmpty guard; the writer owns
         // the predicate (check.Presence), the call site owns the grouping Block.

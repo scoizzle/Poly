@@ -22,31 +22,31 @@ internal class RoomType
     {
         if (name == null)
         {
-            return DomainResult<RoomType>.Failure(DomainFailure.Required("'Name' is required.", "RoomType.Name"));
+            return DomainResult<RoomType>.Failure(DomainFailure.Required("'Name' is required.", "RoomType.Name", null, "Hotel.RoomType.Name.Required"));
         }
         if (name.Length < 1)
         {
-            return DomainResult<RoomType>.Failure(DomainFailure.Length("'Name' must be at least 1 character.", "RoomType.Name"));
+            return DomainResult<RoomType>.Failure(DomainFailure.Length("'Name' must be at least 1 character.", "RoomType.Name", null, "Hotel.RoomType.Name.Length"));
         }
         if (name.Length > 40)
         {
-            return DomainResult<RoomType>.Failure(DomainFailure.Length("'Name' must be at most 40 characters.", "RoomType.Name"));
+            return DomainResult<RoomType>.Failure(DomainFailure.Length("'Name' must be at most 40 characters.", "RoomType.Name", null, "Hotel.RoomType.Name.Length"));
         }
         if (nightlyRate < 0m)
         {
-            return DomainResult<RoomType>.Failure(DomainFailure.Range("'NightlyRate' must be >= 0.", "RoomType.NightlyRate"));
+            return DomainResult<RoomType>.Failure(DomainFailure.Range("'NightlyRate' must be >= 0.", "RoomType.NightlyRate", null, "Hotel.RoomType.NightlyRate.Range"));
         }
         if (nightlyRate > 10000m)
         {
-            return DomainResult<RoomType>.Failure(DomainFailure.Range("'NightlyRate' must be <= 10000.", "RoomType.NightlyRate"));
+            return DomainResult<RoomType>.Failure(DomainFailure.Range("'NightlyRate' must be <= 10000.", "RoomType.NightlyRate", null, "Hotel.RoomType.NightlyRate.Range"));
         }
         if (maxOccupancy < 1L)
         {
-            return DomainResult<RoomType>.Failure(DomainFailure.Range("'MaxOccupancy' must be >= 1.", "RoomType.MaxOccupancy"));
+            return DomainResult<RoomType>.Failure(DomainFailure.Range("'MaxOccupancy' must be >= 1.", "RoomType.MaxOccupancy", null, "Hotel.RoomType.MaxOccupancy.Range"));
         }
         if (maxOccupancy > 8L)
         {
-            return DomainResult<RoomType>.Failure(DomainFailure.Range("'MaxOccupancy' must be <= 8.", "RoomType.MaxOccupancy"));
+            return DomainResult<RoomType>.Failure(DomainFailure.Range("'MaxOccupancy' must be <= 8.", "RoomType.MaxOccupancy", null, "Hotel.RoomType.MaxOccupancy.Range"));
         }
         return DomainResult<RoomType>.Success(new RoomType(name, nightlyRate, maxOccupancy));
     }

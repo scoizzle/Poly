@@ -45,14 +45,14 @@ internal class Loan
     {
         if (this.CurrentStage != LoanStage.Active)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Renew' requires stage 'Active' on entity 'Loan'.", "Loan.Renew", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'Renew' requires stage 'Active' on entity 'Loan'.", "Loan.Renew", "Active", "Library.Loan.Renew.Stage.Active"));
         }
         this.DueDate = DateTimeInstant.ToUtc(this.DueDate.AddDays(14L));
         var __arithLeft0 = this.TimesRenewed;
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Loan.Renew"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Loan.Renew", null, "Library.Loan.Renew.Arithmetic"));
         }
         this.TimesRenewed = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
@@ -61,7 +61,7 @@ internal class Loan
     {
         if (this.CurrentStage != LoanStage.Active)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active", "Library.Loan.MarkOverdue.Stage.Active"));
         }
         this.CurrentStage = LoanStage.Overdue;
         this.Status = "Overdue";
@@ -86,14 +86,14 @@ internal class Loan
             }
             return DomainResult.Success();
         }
-        return DomainResult.Failure(DomainFailure.Stage("'Return' is not valid for the current stage on entity 'Loan'.", "Loan.Return"));
+        return DomainResult.Failure(DomainFailure.Stage("'Return' is not valid for the current stage on entity 'Loan'.", "Loan.Return", null, "Library.Loan.Return.Stage"));
     }
     internal DomainResult NotifyOverdueSubscribers()
     {
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Loan' exceeded max depth (16) while notifying 'Overdue'; subscription cycle limit reached.", "Library/Loan/Overdue"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Loan' exceeded max depth (16) while notifying 'Overdue'; subscription cycle limit reached.", "Library/Loan/Overdue", null, "Library.Library/Loan/Overdue.Cascade"));
         }
         try
         {
@@ -122,7 +122,7 @@ internal class Loan
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Loan' exceeded max depth (16) while notifying 'Returned'; subscription cycle limit reached.", "Library/Loan/Returned"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Loan' exceeded max depth (16) while notifying 'Returned'; subscription cycle limit reached.", "Library/Loan/Returned", null, "Library.Library/Loan/Returned.Cascade"));
         }
         try
         {
@@ -203,11 +203,11 @@ internal class Loan
         var __timesRenewed = timesRenewed ?? 0L;
         if (book == null)
         {
-            return DomainResult<Loan>.Failure(DomainFailure.Required("'book' is required.", "Loan.book"));
+            return DomainResult<Loan>.Failure(DomainFailure.Required("'book' is required.", "Loan.book", null, "Library.Loan.book.Required"));
         }
         if (borrower == null)
         {
-            return DomainResult<Loan>.Failure(DomainFailure.Required("'borrower' is required.", "Loan.borrower"));
+            return DomainResult<Loan>.Failure(DomainFailure.Required("'borrower' is required.", "Loan.borrower", null, "Library.Loan.borrower.Required"));
         }
         var __created = new Loan(__dueDate, __timesRenewed, book, borrower);
         var __entry = __created.__EnterInitialStage();

@@ -54,12 +54,12 @@ internal class Room
     {
         if (this.CurrentStage != RoomStage.InService)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'TakeOutOfService' requires stage 'InService' on entity 'Room'.", "Room.TakeOutOfService", "InService"));
+            return DomainResult.Failure(DomainFailure.Stage("'TakeOutOfService' requires stage 'InService' on entity 'Room'.", "Room.TakeOutOfService", "InService", "Hotel.Room.TakeOutOfService.Stage.InService"));
         }
         {
             if (!this.IsVacant())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'TakeOutOfService' blocked by policy 'IsVacant'.", "Room.TakeOutOfService", "IsVacant"));
+                return DomainResult.Failure(DomainFailure.Policy("'TakeOutOfService' blocked by policy 'IsVacant'.", "Room.TakeOutOfService", "IsVacant", "Hotel.Room.TakeOutOfService.IsVacant"));
             }
         }
         this.Offline = true;
@@ -70,7 +70,7 @@ internal class Room
     {
         if (this.CurrentStage != RoomStage.InService)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Inspect' requires stage 'InService' on entity 'Room'.", "Room.Inspect", "InService"));
+            return DomainResult.Failure(DomainFailure.Stage("'Inspect' requires stage 'InService' on entity 'Room'.", "Room.Inspect", "InService", "Hotel.Room.Inspect.Stage.InService"));
         }
         this.Dirty = false;
         return DomainResult.Success();
@@ -79,7 +79,7 @@ internal class Room
     {
         if (this.CurrentStage != RoomStage.OutOfService)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Room'.", "Room.ReturnToService", "OutOfService"));
+            return DomainResult.Failure(DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Room'.", "Room.ReturnToService", "OutOfService", "Hotel.Room.ReturnToService.Stage.OutOfService"));
         }
         this.Offline = false;
         this.CurrentStage = RoomStage.InService;
@@ -116,50 +116,50 @@ internal class Room
     {
         if (number == null)
         {
-            return DomainResult<Room>.Failure(DomainFailure.Required("'Number' is required.", "Room.Number"));
+            return DomainResult<Room>.Failure(DomainFailure.Required("'Number' is required.", "Room.Number", null, "Hotel.Room.Number.Required"));
         }
         if (number.Length < 1)
         {
-            return DomainResult<Room>.Failure(DomainFailure.Length("'Number' must be at least 1 character.", "Room.Number"));
+            return DomainResult<Room>.Failure(DomainFailure.Length("'Number' must be at least 1 character.", "Room.Number", null, "Hotel.Room.Number.Length"));
         }
         if (number.Length > 8)
         {
-            return DomainResult<Room>.Failure(DomainFailure.Length("'Number' must be at most 8 characters.", "Room.Number"));
+            return DomainResult<Room>.Failure(DomainFailure.Length("'Number' must be at most 8 characters.", "Room.Number", null, "Hotel.Room.Number.Length"));
         }
         if (floor < 0L)
         {
-            return DomainResult<Room>.Failure(DomainFailure.Range("'Floor' must be >= 0.", "Room.Floor"));
+            return DomainResult<Room>.Failure(DomainFailure.Range("'Floor' must be >= 0.", "Room.Floor", null, "Hotel.Room.Floor.Range"));
         }
         if (floor > 50L)
         {
-            return DomainResult<Room>.Failure(DomainFailure.Range("'Floor' must be <= 50.", "Room.Floor"));
+            return DomainResult<Room>.Failure(DomainFailure.Range("'Floor' must be <= 50.", "Room.Floor", null, "Hotel.Room.Floor.Range"));
         }
         if (nightlyRate < 0m)
         {
-            return DomainResult<Room>.Failure(DomainFailure.Range("'NightlyRate' must be >= 0.", "Room.NightlyRate"));
+            return DomainResult<Room>.Failure(DomainFailure.Range("'NightlyRate' must be >= 0.", "Room.NightlyRate", null, "Hotel.Room.NightlyRate.Range"));
         }
         if (nightlyRate > 10000m)
         {
-            return DomainResult<Room>.Failure(DomainFailure.Range("'NightlyRate' must be <= 10000.", "Room.NightlyRate"));
+            return DomainResult<Room>.Failure(DomainFailure.Range("'NightlyRate' must be <= 10000.", "Room.NightlyRate", null, "Hotel.Room.NightlyRate.Range"));
         }
         if (maxOccupancy < 1L)
         {
-            return DomainResult<Room>.Failure(DomainFailure.Range("'MaxOccupancy' must be >= 1.", "Room.MaxOccupancy"));
+            return DomainResult<Room>.Failure(DomainFailure.Range("'MaxOccupancy' must be >= 1.", "Room.MaxOccupancy", null, "Hotel.Room.MaxOccupancy.Range"));
         }
         if (maxOccupancy > 8L)
         {
-            return DomainResult<Room>.Failure(DomainFailure.Range("'MaxOccupancy' must be <= 8.", "Room.MaxOccupancy"));
+            return DomainResult<Room>.Failure(DomainFailure.Range("'MaxOccupancy' must be <= 8.", "Room.MaxOccupancy", null, "Hotel.Room.MaxOccupancy.Range"));
         }
         var __occupied = occupied ?? false;
         var __dirty = dirty ?? false;
         var __offline = offline ?? false;
         if (property == null)
         {
-            return DomainResult<Room>.Failure(DomainFailure.Required("'property' is required.", "Room.property"));
+            return DomainResult<Room>.Failure(DomainFailure.Required("'property' is required.", "Room.property", null, "Hotel.Room.property.Required"));
         }
         if (roomType == null)
         {
-            return DomainResult<Room>.Failure(DomainFailure.Required("'roomType' is required.", "Room.roomType"));
+            return DomainResult<Room>.Failure(DomainFailure.Required("'roomType' is required.", "Room.roomType", null, "Hotel.Room.roomType.Required"));
         }
         return DomainResult<Room>.Success(new Room(number, floor, nightlyRate, maxOccupancy, __occupied, __dirty, __offline, property, roomType));
     }

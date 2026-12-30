@@ -532,7 +532,8 @@ public sealed partial class DomainModuleLowering {
             nodes.Add(FailureLowering.Return(actionResultType, new FailureLowering.Spec(
                 FailureKind.Stage,
                 new Constant($"'{representative.Name}' is not valid for the current stage on entity '{entity.Name}'."),
-                $"{entity.Name}.{representative.Name}")));
+                $"{entity.Name}.{representative.Name}",
+                Code: FailureCodes.At(domain.Name, $"{entity.Name}.{representative.Name}", FailureKind.Stage))));
         }
 
         Node returnType = isVoid
@@ -688,6 +689,7 @@ public sealed partial class DomainModuleLowering {
             QuantifierHelpers = quantifierHelpers,
             ActionPath = policyName is null ? null : $"{entity.Name}.{policyName}",
             ActiveGuard = policyName,
+            ActiveGuardCodeId = policyName,
         };
         var pass = new DomainExpressionLoweringPass(context);
         var lowered = pass.LowerCondition(expr, new ThisReference());
@@ -717,6 +719,7 @@ public sealed partial class DomainModuleLowering {
             ActionResultType: resultType,
             SourceEntityName: entity.Name) {
             ActiveGuard = policyName,
+            ActiveGuardCodeId = policyName,
             ActionPath = $"{entity.Name}.{policyName}",
             QuantifierHelpers = quantifierHelpers
         };

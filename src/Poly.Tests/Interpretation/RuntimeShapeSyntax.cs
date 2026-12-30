@@ -52,13 +52,15 @@ internal static class RuntimeShapeSyntax {
         var message = P("message", Str);
         var elementPath = P("elementPath", Opt(Str));
         var guard = P("guard", Opt(Str));
+        var code = P("code", Opt(Str));
         var ctor = new ConstructorDefinitionNode(
-            [kind, message, elementPath, guard],
+            [kind, message, elementPath, guard, code],
             new Block([
                 new Assignment(ThisM("Kind"), kind),
                 new Assignment(ThisM("Message"), message),
-                new Assignment(ThisM("ElementPath"), elementPath),
+                new Assignment(ThisM("ElementPath"), new Conditional(new Equal(elementPath, new Constant(null)), new Constant(null), elementPath)),
                 new Assignment(ThisM("Guard"), guard),
+                new Assignment(ThisM("Code"), new Conditional(new Equal(code, new Constant(null)), new Invoke(new Member(kind, "ToString")), code)),
             ]),
             AccessModifier: AccessModifier.Private);
 
@@ -73,17 +75,18 @@ internal static class RuntimeShapeSyntax {
                 P("message", Str),
                 P("elementPath", Opt(Str), new Constant(null)),
                 P("guard", Opt(Str), new Constant(null)),
+                P("code", Opt(Str), new Constant(null)),
             };
             factories.Add(new MethodDefinitionNode(name, T("DomainFailure"),
                 factoryParams,
                 ExprBody(new New(T("DomainFailure"), TypeM("DomainFailureKind", kindName),
-                    factoryParams[0], factoryParams[1], factoryParams[2])),
+                    factoryParams[0], factoryParams[1], factoryParams[2], factoryParams[3])),
                 IsStatic: true));
         }
 
         var atParam = P("elementPath", Str);
         var at = new MethodDefinitionNode("At", T("DomainFailure"), [atParam],
-            ExprBody(new New(T("DomainFailure"), ThisM("Kind"), ThisM("Message"), atParam, ThisM("Guard"))));
+            ExprBody(new New(T("DomainFailure"), ThisM("Kind"), ThisM("Message"), atParam, ThisM("Guard"), ThisM("Code"))));
         var render = new MethodDefinitionNode("Render", Str, [], new Block([new Return(ThisM("Message"))]));
 
         return new TypeDefinitionNode(
@@ -98,6 +101,7 @@ internal static class RuntimeShapeSyntax {
                 new PropertyDefinitionNode("Message", Str, Getter: new PropertyGetterDefinitionNode()),
                 new PropertyDefinitionNode("ElementPath", Opt(Str), Getter: new PropertyGetterDefinitionNode()),
                 new PropertyDefinitionNode("Guard", Opt(Str), Getter: new PropertyGetterDefinitionNode()),
+                new PropertyDefinitionNode("Code", Str, Getter: new PropertyGetterDefinitionNode()),
             ],
             Constructors = [ctor],
             Methods = [.. factories, at, render],

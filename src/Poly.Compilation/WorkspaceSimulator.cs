@@ -909,7 +909,7 @@ public sealed class WorkspaceSimulator {
                 outcome.Error ?? "Cross-domain action failed.",
                 path,
                 null);
-            return CrossDomainFailure(failure.Kind, failure.Message, failure.ElementPath ?? path, failure.Guard);
+            return CrossDomainFailure(failure.Kind, failure.Message, failure.ElementPath ?? path, failure.Guard, failure.Code);
         }
         producer.Revision++;
         var stageAfter = StageOf(producer.Domain, instance);
@@ -918,7 +918,7 @@ public sealed class WorkspaceSimulator {
             producer, instance, stageBefore, stageAfter, nextVersion, hop: 0);
         if (factFailure is not null)
             return CrossDomainFailure(factFailure.Kind, factFailure.Message,
-                factFailure.ElementPath ?? path, factFailure.Guard);
+                factFailure.ElementPath ?? path, factFailure.Guard, factFailure.Code);
         if (facts.Count > 0)
             producer.AdvanceVersion(instance.Id);
         foreach (var fact in facts)
@@ -1042,13 +1042,14 @@ public sealed class WorkspaceSimulator {
     }
 
     private static Dictionary<string, object?> CrossDomainFailure(
-        FailureKind kind, string message, string? elementPath, string? guard) =>
+        FailureKind kind, string message, string? elementPath, string? guard, string? code = null) =>
         new(StringComparer.Ordinal) {
             ["Error"] = new Dictionary<string, object?>(StringComparer.Ordinal) {
                 ["Kind"] = kind.ToString(),
                 ["Message"] = message,
                 ["ElementPath"] = elementPath,
                 ["Guard"] = guard,
+                ["Code"] = code ?? kind.ToString(),
             },
         };
 

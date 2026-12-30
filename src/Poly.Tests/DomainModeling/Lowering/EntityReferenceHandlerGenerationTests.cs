@@ -95,10 +95,10 @@ public sealed class EntityReferenceHandlerGenerationTests {
         await Assert.That(open).Contains("Tenant.__ValidateOpen(entitlementRefId)");
         await Assert.That(open).Contains(
             "var entitlementRef = await _db.Entitlements.Include(x => x.Tenant).SingleOrDefaultAsync(x => x.Id == entitlementRefId, ct).ConfigureAwait(false);");
-        await Assert.That(open).Contains("DomainResult<Ledger>.Failure(DomainFailure.MissingTarget(\"Entitlement not found.\", \"Entitlement.id\"))");
+        await Assert.That(open).Contains("DomainResult<Ledger>.Failure(DomainFailure.MissingTarget(\"Entitlement not found.\", \"Entitlement.id\", null, \"EntityRefGen.Entitlement.id.MissingTarget\"))");
         await Assert.That(open).Contains("var result = entity.Open(entitlementRef);");
         var tenant = HandlerSource(Fixture, "Tenant.cs");
-        await Assert.That(tenant).Contains("DomainFailure.Required(\"'entitlementRef' is required.\", \"Tenant.Open\")");
+        await Assert.That(tenant).Contains("DomainFailure.Required(\"'entitlementRef' is required.\", \"Tenant.Open\", null, \"EntityRefGen.Tenant.Open.entitlementRef.Required\")");
     }
 
     [Test]
@@ -106,10 +106,10 @@ public sealed class EntityReferenceHandlerGenerationTests {
         var program = ProgramSource();
         var route = MethodSource(program, "app.MapPost(\"/api/tenants/{id}/open\"", "\n});");
         await Assert.That(route).Contains("if (dto.EntitlementRefId == null)");
-        await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", \"Entitlement not found\");");
+        await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", \"Entitlement not found\", \"entityrefgen.entitlement_not_found\");");
         await Assert.That(route).Contains("var result = await actions.OpenAsync(id, dto.EntitlementRefId).ConfigureAwait(false);");
         await Assert.That(route).Contains("result.Error!.Kind == DomainFailureKind.MissingTarget");
-        await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", result.Error!.Message);");
+        await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", result.Error!.Message, \"NotFound\");");
         await Assert.That(route).DoesNotContain("await db.Entitlements");
         await Assert.That(route).DoesNotContain("var entitlementRef");
     }
@@ -121,9 +121,9 @@ public sealed class EntityReferenceHandlerGenerationTests {
         await Assert.That(create).Contains("CreateAsync(string proposalKey, string procedureName, string? seedId, CancellationToken ct = default)");
         await Assert.That(create).DoesNotContain("ProcedureSeed seed");
         await Assert.That(create).Contains("if (seedId == null)");
-        await Assert.That(create).Contains("DomainFailure.Required(\"'seed' is required.\", \"ExtractedAction.seed\")");
+        await Assert.That(create).Contains("DomainFailure.Required(\"'seed' is required.\", \"ExtractedAction.seed\", null, \"RootCreateRef.ExtractedAction.seed.Required\")");
         await Assert.That(create).Contains("var seed = await _db.ProcedureSeeds.Include(x => x.Owner).SingleOrDefaultAsync(x => x.Id == seedId, ct).ConfigureAwait(false);");
-        await Assert.That(create).Contains("DomainFailure.MissingTarget(\"ProcedureSeed not found.\", \"ProcedureSeed.id\")");
+        await Assert.That(create).Contains("DomainFailure.MissingTarget(\"ProcedureSeed not found.\", \"ProcedureSeed.id\", null, \"RootCreateRef.ProcedureSeed.id.MissingTarget\")");
         await Assert.That(create).Contains("ExtractedAction.Create(proposalKey!, procedureName!, seed)");
     }
 
@@ -133,7 +133,7 @@ public sealed class EntityReferenceHandlerGenerationTests {
         var route = MethodSource(program, "app.MapPost(\"/api/extractedactions\"", "\n});");
         await Assert.That(route).Contains("var extractedActionResult = await actions.CreateAsync(dto.ProposalKey!, dto.ProcedureName!, dto.SeedId);");
         await Assert.That(route).Contains("extractedActionResult.Error!.Kind == DomainFailureKind.MissingTarget");
-        await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", extractedActionResult.Error!.Message);");
+        await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", extractedActionResult.Error!.Message, \"NotFound\");");
         await Assert.That(route).DoesNotContain("db.ProcedureSeeds");
         await Assert.That(route).DoesNotContain("var seed");
     }

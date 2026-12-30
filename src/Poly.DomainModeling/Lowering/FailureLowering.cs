@@ -15,13 +15,17 @@ namespace Poly.DomainModeling.Lowering;
 /// null arguments are omitted: the VM and printed C# both fill the optional parameters.
 /// </summary>
 internal static class FailureLowering {
-    /// <summary>One failure before it is placed in a body. <see cref="Kind"/> is the closed failure-kind vocabulary.</summary>
+    /// <summary>One failure before it is placed in a body. <see cref="Kind"/> is the closed failure-kind vocabulary;
+    /// <see cref="Code"/> is the model-derived stable code (<see cref="FailureCodes"/>).</summary>
     internal readonly record struct Spec(
-        FailureKind Kind, Node Message, string? ElementPath = null, string? Guard = null);
+        FailureKind Kind, Node Message, string? ElementPath = null, string? Guard = null, string? Code = null);
 
-    /// <summary><c>Poly.Runtime.DomainFailure.&lt;Kind&gt;(message[, path[, guard]])</c>.</summary>
+    /// <summary><c>Poly.Runtime.DomainFailure.&lt;Kind&gt;(message[, path[, guard[, code]]])</c>.</summary>
     internal static Node Call(Spec spec) {
         var factory = new Member(new TypeReference("Poly.Runtime.DomainFailure"), spec.Kind.ToString());
+        if (spec.Code is not null)
+            return new Invoke(factory, spec.Message, new Constant(spec.ElementPath),
+                new Constant(spec.Guard), new Constant(spec.Code));
         if (spec.Guard is not null)
             return new Invoke(factory, spec.Message, new Constant(spec.ElementPath), new Constant(spec.Guard));
         if (spec.ElementPath is not null)

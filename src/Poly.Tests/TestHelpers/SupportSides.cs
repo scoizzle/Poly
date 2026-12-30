@@ -45,6 +45,7 @@ public interface ISupportFailure {
     SupportOutcome<string> Message { get; }
     SupportOutcome<string?> ElementPath { get; }
     SupportOutcome<string?> Guard { get; }
+    SupportOutcome<string> Code { get; }
     SupportOutcome<ISupportFailure> At(string? segment);
     SupportOutcome<string> Render();
     SupportOutcome<string> Text { get; }
@@ -104,7 +105,7 @@ public interface ISupportSide {
     SupportOutcome<string> EnumMemberName(string typeName, string member);
     SupportOutcome<string> EnumMembers(string typeName);
 
-    SupportOutcome<ISupportFailure> Failure(string factory, string? message, string? elementPath = null, string? guard = null);
+    SupportOutcome<ISupportFailure> Failure(string factory, string? message, string? elementPath = null, string? guard = null, string? code = null);
     SupportOutcome<ISupportResult> ResultVoid(string factory, string? message = null, ISupportFailure? failure = null);
     SupportOutcome<ISupportResult> ResultString(string factory, string? value = null, string? message = null, ISupportFailure? failure = null);
     SupportOutcome<ISupportResult> ResultInt(string factory, int value = 0, string? message = null, ISupportFailure? failure = null);
@@ -337,13 +338,14 @@ public static class SupportSides {
             return Capture(() => string.Join(",", Enum.GetNames(type)));
         }
 
-        public SupportOutcome<ISupportFailure> Failure(string factory, string? message, string? elementPath = null, string? guard = null) {
+        public SupportOutcome<ISupportFailure> Failure(string factory, string? message, string? elementPath = null, string? guard = null, string? code = null) {
             var method = Get("DomainFailure").GetMethods(AnyStatic)
-                .Single(candidate => candidate.Name == factory && candidate.GetParameters().Length == 3);
+                .Single(candidate => candidate.Name == factory && candidate.GetParameters().Length == 4);
             var args = new object?[] {
                 message,
                 elementPath is null ? Type.Missing : elementPath,
                 guard is null ? Type.Missing : guard,
+                code is null ? Type.Missing : code,
             };
             return Capture(() => (ISupportFailure)new PrintedFailure(method.Invoke(null, args)!));
         }
@@ -541,6 +543,8 @@ public static class SupportSides {
                 Capture(() => (string?)_instance.GetType().GetProperty("ElementPath")!.GetValue(_instance));
             public SupportOutcome<string?> Guard =>
                 Capture(() => (string?)_instance.GetType().GetProperty("Guard")!.GetValue(_instance));
+            public SupportOutcome<string> Code =>
+                Capture(() => (string)_instance.GetType().GetProperty("Code")!.GetValue(_instance)!);
 
             public SupportOutcome<ISupportFailure> At(string? segment) =>
                 Capture(() => {
@@ -779,10 +783,15 @@ public static class SupportSides {
             return SupportOutcome<string>.Ok(string.Join(",", (type.Fields ?? []).Select(static field => field.Name)));
         }
 
-        public SupportOutcome<ISupportFailure> Failure(string factory, string? message, string? elementPath = null, string? guard = null) {
+        public SupportOutcome<ISupportFailure> Failure(string factory, string? message, string? elementPath = null, string? guard = null, string? code = null) {
             var slot = _nextFailure++;
             var args = new List<Node> { new Constant(message) };
-            if (guard is not null) {
+            if (code is not null) {
+                args.Add(elementPath is null ? Null : new Constant(elementPath));
+                args.Add(guard is null ? Null : new Constant(guard));
+                args.Add(new Constant(code));
+            }
+            else if (guard is not null) {
                 args.Add(elementPath is null ? Null : new Constant(elementPath));
                 args.Add(new Constant(guard));
             }
@@ -809,6 +818,7 @@ public static class SupportSides {
             public SupportOutcome<string> Message => side.Eval<string>(Prop(Field, "Message"));
             public SupportOutcome<string?> ElementPath => side.Eval<string?>(Prop(Field, "ElementPath"));
             public SupportOutcome<string?> Guard => side.Eval<string?>(Prop(Field, "Guard"));
+            public SupportOutcome<string> Code => side.Eval<string>(Prop(Field, "Code"));
 
             public SupportOutcome<ISupportFailure> At(string? segment) {
                 var next = side._nextFailure++;

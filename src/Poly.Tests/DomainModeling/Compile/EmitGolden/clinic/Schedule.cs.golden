@@ -25,11 +25,11 @@ internal class Schedule
     {
         if (day == null)
         {
-            return DomainResult<Schedule>.Failure(DomainFailure.Required("'Day' is required.", "Schedule.Day"));
+            return DomainResult<Schedule>.Failure(DomainFailure.Required("'Day' is required.", "Schedule.Day", null, "Clinic.Schedule.Day.Required"));
         }
         if (state == null)
         {
-            return DomainResult<Schedule>.Failure(DomainFailure.Required("'State' is required.", "Schedule.State"));
+            return DomainResult<Schedule>.Failure(DomainFailure.Required("'State' is required.", "Schedule.State", null, "Clinic.Schedule.State.Required"));
         }
         return DomainResult<Schedule>.Success(new Schedule(day, state));
     }

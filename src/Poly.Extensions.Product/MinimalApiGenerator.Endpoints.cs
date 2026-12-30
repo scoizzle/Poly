@@ -141,7 +141,8 @@ public sealed partial class MinimalApiGenerator {
                     new Block([DomainFailureProblem(
                         "Required",
                         $"'{slot.Name}' is required.",
-                        $"{entity.Name}.{slot.Name}")])));
+                        $"{entity.Name}.{slot.Name}",
+                        FailureCodes.At(_domainName, $"{entity.Name}.{slot.Name}", FailureKind.Required))])));
             }
         }
         var createArgs = BuildCreateCallArgs(entity,
@@ -185,7 +186,8 @@ public sealed partial class MinimalApiGenerator {
                     new Variable("StatusProblem"),
                     new Constant(404),
                     new Constant("Not Found"),
-                    new Member(new NullForgiving(new Member(new Variable(resultVarName), "Error")), "Message")))])));
+                    new Member(new NullForgiving(new Member(new Variable(resultVarName), "Error")), "Message"),
+                    new Constant("NotFound")))])));
         }
         failureNodes.Add(DomainFailureReturn(new Variable(resultVarName)));
         bodyNodes.Add(new IfStatement(
@@ -258,9 +260,13 @@ public sealed partial class MinimalApiGenerator {
     }
 
     /// <summary><c>return Problem(Poly.Runtime.DomainFailure.&lt;kind&gt;(…));</c> for a failure with no module behind it.</summary>
-    private static Node DomainFailureProblem(string kind, string message, string? elementPath) {
+    private static Node DomainFailureProblem(string kind, string message, string? elementPath, string? code = null) {
         var failure = new Invoke(new Member(new NamedTypeReference("Poly.Runtime.DomainFailure"), kind),
-            [new Constant(message), .. elementPath is null ? Array.Empty<Node>() : [new Constant(elementPath)]]);
+            code is not null
+                ? [new Constant(message), new Constant(elementPath), new Constant(null!), new Constant(code)]
+                : elementPath is null
+                    ? [new Constant(message)]
+                    : [new Constant(message), new Constant(elementPath)]);
         return new Return(new Invoke(new Variable("Problem"), failure));
     }
 
@@ -299,7 +305,8 @@ public sealed partial class MinimalApiGenerator {
                 new Poly.AbstractSyntax.Nodes.Not(ConfiguredAwait(new Invoke(
                     new Member(new Member(new Variable("db"), pluralParent), "AnyAsync"),
                     new Lambda([new Parameter("__parent")], parentPredicate)))),
-                new Block(new Return(ProblemResponse(404, "Not Found")))),
+                new Block(new Return(ProblemResponse(404, "Not Found",
+                    code: ApiRouteTable.NotFoundCode(_domainName, parentEntity.Name))))),
         };
         var parentRelationship = FindRelationship(parentEntity, relNameRaw)
             ?? FindRelationship(parentEntity, pascalRel)

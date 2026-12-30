@@ -443,8 +443,12 @@ internal static class ConstraintCheckWriter {
     };
 
     /// <summary>The failure <paramref name="check"/> reports, on <c>Entity.Property</c>; no guard (a constraint check carries none).</summary>
-    internal static FailureLowering.Spec FailureSpec(Check check, string entityName, string propertyName) =>
-        new(FailureKindOf(check.Kind), check.Message, $"{entityName}.{propertyName}");
+    internal static FailureLowering.Spec FailureSpec(
+        Check check, string entityName, string propertyName, string? domainName = null) {
+        var kind = FailureKindOf(check.Kind);
+        return new(kind, check.Message, $"{entityName}.{propertyName}",
+            Code: FailureCodes.At(domainName, $"{entityName}.{propertyName}", kind));
+    }
 
     /// <summary>Assign's historical pass order: required, range, length, pattern, equality, enum.</summary>
     private static int CategoryRank(Kind kind) => kind switch {

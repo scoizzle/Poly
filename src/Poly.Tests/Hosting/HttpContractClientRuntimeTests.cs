@@ -269,6 +269,7 @@ public sealed class HttpContractClientRuntimeTests {
         await Assert.That(problem).IsNotNull();
         await Assert.That(harness.Property(problem, "Detail")).IsEqualTo("counter must be positive");
         await Assert.That(harness.Property(problem, "Code")).IsEqualTo("orders.invalid");
+        await Assert.That(harness.Property(exception, "Code")).IsEqualTo("orders.invalid");
     }
 
     [Test]

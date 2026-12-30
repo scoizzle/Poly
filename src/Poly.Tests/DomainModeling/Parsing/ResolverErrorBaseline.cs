@@ -66,7 +66,9 @@ internal static class ResolverErrorBaseline {
 
     /// <summary>A scanned site that no input can reach, with a closed reason code and why. A reached site in this list fails.</summary>
     public static readonly (string Site, string Code, string Why)[] Unreachable = [
-        ("Actions:ParseActionBody#3", "LoopExit", "the effect loop exits only on `}`"),
+        ("Actions:ParseActionBody#2", "CallerGuard", "IsNamedInlineGuardStart tests Identifier and Peek(Colon) first"),
+        ("Actions:ParseActionBody#3", "CallerGuard", "IsNamedInlineGuardStart already matched the colon before Expect consumes it"),
+        ("Actions:ParseActionBody#5", "LoopExit", "the effect loop exits only on `}`"),
         ("Constraints:ParseConstraint#10", "CallerGuard", "ParsePropertyTail tests `prefixed (` before calling ParseConstraint"),
         ("Effects:ParseEffect#7", "DefaultArm", "every `effect` row has a case above; the default arm names a row no grammar defines"),
         ("Effects:ParseIfEffectCore#3", "LoopExit", "the then-body loop exits only on `}`"),

@@ -405,7 +405,7 @@ public sealed class WorkspaceCodegenWave10Tests {
         await Assert.That(handlerGuard).IsLessThan(handlerQuery);
         var deploymentSource = files.Single(pair => pair.Key.EndsWith("/DeploymentProfile.cs", StringComparison.Ordinal)).Value;
         await Assert.That(deploymentSource).Contains(
-            "DomainFailure.Required(\"'request' is required.\", \"DeploymentProfile.AskCutover\")");
+            "DomainFailure.Required(\"'request' is required.\", \"DeploymentProfile.AskCutover\", null, \"Deployment.DeploymentProfile.AskCutover.request.Required\")");
 
         var parentHandlers = files.Single(pair => pair.Key.EndsWith("Handlers.cs", StringComparison.Ordinal)
             && pair.Value.Contains("Parent.__ValidateFlow")).Value;
@@ -417,9 +417,9 @@ public sealed class WorkspaceCodegenWave10Tests {
 
         var parentSource = files.Single(pair => pair.Key.EndsWith("/Parent.cs", StringComparison.Ordinal)).Value;
         await Assert.That(parentSource).Contains(
-            "DomainFailure.Required(\"'detail' is required.\", \"Parent.Flow\")");
+            "DomainFailure.Required(\"'detail' is required.\", \"Parent.Flow\", null, \"TextFlow.Parent.Flow.detail.Required\")");
         await Assert.That(parentSource).Contains(
-            "DomainFailure.Required(\"'label' is required.\", \"Parent.AddChild\")");
+            "DomainFailure.Required(\"'label' is required.\", \"Parent.AddChild\", null, \"TextFlow.Parent.AddChild.label.Required\")");
 
         // The lowered module answers the same entry guard for the contract-bound action.
         var deploymentDomain = compiled.Documents.Single(document => document.DomainName == "Deployment").Domain!;

@@ -26,7 +26,7 @@ internal class Doctor
     {
         if (this.Schedule == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'StartShift' requires a linked 'schedule' on entity 'Doctor'.", "Doctor.schedule"));
+            return DomainResult.Failure(DomainFailure.Required("'StartShift' requires a linked 'schedule' on entity 'Doctor'.", "Doctor.schedule", null, "Clinic.Doctor.schedule.Required"));
         }
         var __invoke0 = this.Schedule.Open();
         if (!__invoke0.IsSuccess)
@@ -39,27 +39,27 @@ internal class Doctor
     {
         if (name == null)
         {
-            return DomainResult<Doctor>.Failure(DomainFailure.Required("'Name' is required.", "Doctor.Name"));
+            return DomainResult<Doctor>.Failure(DomainFailure.Required("'Name' is required.", "Doctor.Name", null, "Clinic.Doctor.Name.Required"));
         }
         if (name.Length < 3)
         {
-            return DomainResult<Doctor>.Failure(DomainFailure.Length("'Name' must be at least 3 characters.", "Doctor.Name"));
+            return DomainResult<Doctor>.Failure(DomainFailure.Length("'Name' must be at least 3 characters.", "Doctor.Name", null, "Clinic.Doctor.Name.Length"));
         }
         if (name.Length > 60)
         {
-            return DomainResult<Doctor>.Failure(DomainFailure.Length("'Name' must be at most 60 characters.", "Doctor.Name"));
+            return DomainResult<Doctor>.Failure(DomainFailure.Length("'Name' must be at most 60 characters.", "Doctor.Name", null, "Clinic.Doctor.Name.Length"));
         }
         if (licenseNo == null)
         {
-            return DomainResult<Doctor>.Failure(DomainFailure.Required("'LicenseNo' is required.", "Doctor.LicenseNo"));
+            return DomainResult<Doctor>.Failure(DomainFailure.Required("'LicenseNo' is required.", "Doctor.LicenseNo", null, "Clinic.Doctor.LicenseNo.Required"));
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(licenseNo, "^MD-[0-9]{6}\\z"))
         {
-            return DomainResult<Doctor>.Failure(DomainFailure.Pattern("'LicenseNo' does not match the required pattern.", "Doctor.LicenseNo"));
+            return DomainResult<Doctor>.Failure(DomainFailure.Pattern("'LicenseNo' does not match the required pattern.", "Doctor.LicenseNo", null, "Clinic.Doctor.LicenseNo.Pattern"));
         }
         if (schedule == null)
         {
-            return DomainResult<Doctor>.Failure(DomainFailure.Required("'schedule' is required.", "Doctor.schedule"));
+            return DomainResult<Doctor>.Failure(DomainFailure.Required("'schedule' is required.", "Doctor.schedule", null, "Clinic.Doctor.schedule.Required"));
         }
         return DomainResult<Doctor>.Success(new Doctor(name, licenseNo, schedule));
     }

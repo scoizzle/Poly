@@ -31,17 +31,17 @@ internal class Section
         {
             if (!this.CanBook())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Section.Occupy", "CanBook"));
+                return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Section.Occupy", "CanBook", "Hotel.Section.Occupy.CanBook"));
             }
         }
         if (this.Hall == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'Occupy' requires a linked 'hall' on entity 'Section'.", "Section.hall"));
+            return DomainResult.Failure(DomainFailure.Required("'Occupy' requires a linked 'hall' on entity 'Section'.", "Section.hall", null, "Hotel.Section.hall.Required"));
         }
         {
             if (!this.ParentFree())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'ParentFree'.", "Section.Occupy", "ParentFree"));
+                return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'ParentFree'.", "Section.Occupy", "ParentFree", "Hotel.Section.Occupy.ParentFree"));
             }
         }
         this.Occupied = true;
@@ -57,13 +57,13 @@ internal class Section
         {
             if (!this.IsOccupied())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Section.Vacate", "IsOccupied"));
+                return DomainResult.Failure(DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Section.Vacate", "IsOccupied", "Hotel.Section.Vacate.IsOccupied"));
             }
         }
         this.Occupied = false;
         if (this.Hall == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'Vacate' requires a linked 'hall' on entity 'Section'.", "Section.hall"));
+            return DomainResult.Failure(DomainFailure.Required("'Vacate' requires a linked 'hall' on entity 'Section'.", "Section.hall", null, "Hotel.Section.hall.Required"));
         }
         var __invoke0 = this.Hall.ClearChildBusy();
         if (!__invoke0.IsSuccess)
@@ -80,36 +80,36 @@ internal class Section
     {
         if (name == null)
         {
-            return DomainResult<Section>.Failure(DomainFailure.Required("'Name' is required.", "Section.Name"));
+            return DomainResult<Section>.Failure(DomainFailure.Required("'Name' is required.", "Section.Name", null, "Hotel.Section.Name.Required"));
         }
         if (name.Length < 1)
         {
-            return DomainResult<Section>.Failure(DomainFailure.Length("'Name' must be at least 1 character.", "Section.Name"));
+            return DomainResult<Section>.Failure(DomainFailure.Length("'Name' must be at least 1 character.", "Section.Name", null, "Hotel.Section.Name.Length"));
         }
         if (name.Length > 80)
         {
-            return DomainResult<Section>.Failure(DomainFailure.Length("'Name' must be at most 80 characters.", "Section.Name"));
+            return DomainResult<Section>.Failure(DomainFailure.Length("'Name' must be at most 80 characters.", "Section.Name", null, "Hotel.Section.Name.Length"));
         }
         if (capacity < 1L)
         {
-            return DomainResult<Section>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "Section.Capacity"));
+            return DomainResult<Section>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "Section.Capacity", null, "Hotel.Section.Capacity.Range"));
         }
         if (capacity > 2000L)
         {
-            return DomainResult<Section>.Failure(DomainFailure.Range("'Capacity' must be <= 2000.", "Section.Capacity"));
+            return DomainResult<Section>.Failure(DomainFailure.Range("'Capacity' must be <= 2000.", "Section.Capacity", null, "Hotel.Section.Capacity.Range"));
         }
         if (dayRate < 0m)
         {
-            return DomainResult<Section>.Failure(DomainFailure.Range("'DayRate' must be >= 0.", "Section.DayRate"));
+            return DomainResult<Section>.Failure(DomainFailure.Range("'DayRate' must be >= 0.", "Section.DayRate", null, "Hotel.Section.DayRate.Range"));
         }
         if (dayRate > 100000m)
         {
-            return DomainResult<Section>.Failure(DomainFailure.Range("'DayRate' must be <= 100000.", "Section.DayRate"));
+            return DomainResult<Section>.Failure(DomainFailure.Range("'DayRate' must be <= 100000.", "Section.DayRate", null, "Hotel.Section.DayRate.Range"));
         }
         var __occupied = occupied ?? false;
         if (hall == null)
         {
-            return DomainResult<Section>.Failure(DomainFailure.Required("'hall' is required.", "Section.hall"));
+            return DomainResult<Section>.Failure(DomainFailure.Required("'hall' is required.", "Section.hall", null, "Hotel.Section.hall.Required"));
         }
         return DomainResult<Section>.Success(new Section(name, capacity, dayRate, __occupied, hall));
     }

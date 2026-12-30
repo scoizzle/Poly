@@ -45,7 +45,7 @@ app.MapGet("/api/books/{id}", async (int id, TDbCtx db) => (await db.Books.AsNoT
 app.MapPost("/api/books", async (BookDto dto, TDbCtx db, BookActions actions) => {
     if (dto.Stock == null)
     {
-        return Problem(Poly.Runtime.DomainFailure.Required("'Stock' is required.", "Book.Stock"));
+        return Problem(Poly.Runtime.DomainFailure.Required("'Stock' is required.", "Book.Stock", null, "T.Book.Stock.Required"));
     }
     var bookResult = await actions.CreateAsync(dto.Stock, dto.Title, dto.Code);
     if (!bookResult.IsSuccess)
@@ -60,7 +60,7 @@ app.MapPost("/api/books/{id}/restock", async (int id, RestockDto dto, TDbCtx db,
     var entity = await db.Books.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Book not found");
+        return StatusProblem(404, "Not Found", "Book not found", "t.book_not_found");
     }
     try
     {
@@ -85,7 +85,7 @@ app.MapPost("/api/books/{id}/rename", async (int id, RenameDto dto, TDbCtx db, B
     var entity = await db.Books.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Book not found");
+        return StatusProblem(404, "Not Found", "Book not found", "t.book_not_found");
     }
     try
     {
@@ -110,7 +110,7 @@ app.MapPost("/api/books/{id}/setcode", async (int id, SetCodeDto dto, TDbCtx db,
     var entity = await db.Books.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Book not found");
+        return StatusProblem(404, "Not Found", "Book not found", "t.book_not_found");
     }
     try
     {
@@ -134,6 +134,7 @@ app.MapPost("/api/books/{id}/setcode", async (int id, SetCodeDto dto, TDbCtx db,
 static IResult Problem(Poly.Runtime.DomainFailure failure)
 {
     var extensions = new Dictionary<string, object?>();
+    extensions["code"] = failure.Code;
     if (failure.ElementPath != null)
     {
         extensions["elementPath"] = failure.ElementPath;

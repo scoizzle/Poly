@@ -28,7 +28,7 @@ internal class Instructor
     {
         if (this.CurrentStage != InstructorStage.Ready)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'GoOnLeave' requires stage 'Ready' on entity 'Instructor'.", "Instructor.GoOnLeave", "Ready"));
+            return DomainResult.Failure(DomainFailure.Stage("'GoOnLeave' requires stage 'Ready' on entity 'Instructor'.", "Instructor.GoOnLeave", "Ready", "University.Instructor.GoOnLeave.Stage.Ready"));
         }
         this.CurrentStage = InstructorStage.Leave;
         return DomainResult.Success();
@@ -37,7 +37,7 @@ internal class Instructor
     {
         if (this.CurrentStage != InstructorStage.Leave)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Return' requires stage 'Leave' on entity 'Instructor'.", "Instructor.Return", "Leave"));
+            return DomainResult.Failure(DomainFailure.Stage("'Return' requires stage 'Leave' on entity 'Instructor'.", "Instructor.Return", "Leave", "University.Instructor.Return.Stage.Leave"));
         }
         this.CurrentStage = InstructorStage.Ready;
         return DomainResult.Success();
@@ -46,15 +46,15 @@ internal class Instructor
     {
         if (name == null)
         {
-            return DomainResult<Instructor>.Failure(DomainFailure.Required("'Name' is required.", "Instructor.Name"));
+            return DomainResult<Instructor>.Failure(DomainFailure.Required("'Name' is required.", "Instructor.Name", null, "University.Instructor.Name.Required"));
         }
         if (email == null)
         {
-            return DomainResult<Instructor>.Failure(DomainFailure.Required("'Email' is required.", "Instructor.Email"));
+            return DomainResult<Instructor>.Failure(DomainFailure.Required("'Email' is required.", "Instructor.Email", null, "University.Instructor.Email.Required"));
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(email, "^[^@]+@[^@]+\\z"))
         {
-            return DomainResult<Instructor>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Instructor.Email"));
+            return DomainResult<Instructor>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Instructor.Email", null, "University.Instructor.Email.Pattern"));
         }
         return DomainResult<Instructor>.Success(new Instructor(name, email));
     }

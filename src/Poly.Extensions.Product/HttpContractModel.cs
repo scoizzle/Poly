@@ -31,7 +31,8 @@ public sealed record HttpContractOperation(
     string? Request,
     string? Response,
     int SuccessStatus,
-    string? NotFoundNullCode);
+    string? NotFoundNullCode,
+    IReadOnlyList<string> FailureCodes);
 
 /// <summary>The machine-readable HTTP contract of one domain.</summary>
 public sealed record HttpContractModel(

@@ -162,6 +162,7 @@ public sealed partial class ModuleInstanceExecutor {
                 ["failure.kind"] = failure.Kind.ToString(),
                 ["failure.path"] = failure.ElementPath ?? "",
                 ["failure.guard"] = failure.Guard ?? "",
+                ["failure.code"] = failure.Code,
             };
             if (includeValues)
                 tags["failure.message"] = failure.Message;
@@ -1096,7 +1097,10 @@ public sealed partial class ModuleInstanceExecutor {
         var message = failure.TryGetValue("Message", out var rawMessage) ? rawMessage as string ?? "" : "";
         var elementPath = failure.TryGetValue("ElementPath", out var rawPath) ? rawPath as string : null;
         var guard = failure.TryGetValue("Guard", out var rawGuard) ? rawGuard as string : null;
-        return new ModuleFailure(kind, message, string.IsNullOrEmpty(elementPath) ? null : elementPath, guard);
+        var code = failure.TryGetValue("Code", out var rawCode) ? rawCode as string : null;
+        return new ModuleFailure(kind, message, string.IsNullOrEmpty(elementPath) ? null : elementPath, guard) {
+            Code = string.IsNullOrEmpty(code) ? kind.ToString() : code,
+        };
     }
 }
 

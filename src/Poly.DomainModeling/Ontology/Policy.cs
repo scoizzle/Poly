@@ -19,5 +19,9 @@ public sealed record Policy(
     /// </summary>
     public bool IsInlineGuard { get; init; }
 
+    /// <summary>True for a named inline guard (<c>require StaleDraft: expectedRevision == revision</c>):
+    /// <see cref="Name"/> is the authored guard name, used for its failure code and stable across edits.</summary>
+    public bool HasAuthoredName { get; init; }
+
     public sealed override IEnumerable<Node> Children => [Expression];
 }

@@ -65,7 +65,8 @@ public sealed partial class DomainModuleLowering {
                     FailureKind.Link,
                     new Constant(Relationship.OwnerViolationMessage(
                         rel.Name, rel.Target.TypeName, entity.Name)),
-                    $"{entity.Name}.{rel.Name}"))])));
+                    $"{entity.Name}.{rel.Name}",
+                    Code: FailureCodes.At(domain.Name, $"{entity.Name}.{rel.Name}", FailureKind.Link)))])));
         }
         body.Add(new Invoke(
             new Member(new Member(new ThisReference(), fieldName), "Add"),

@@ -29,7 +29,7 @@ internal class Activity
     {
         if (this.CurrentStage != ActivityStage.Open)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Snooze' requires stage 'Open' on entity 'Activity'.", "Activity.Snooze", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'Snooze' requires stage 'Open' on entity 'Activity'.", "Activity.Snooze", "Open", "Crm.Activity.Snooze.Stage.Open"));
         }
         this.DueOn = this.DueOn.AddDays((int)7L);
         return DomainResult.Success();
@@ -38,7 +38,7 @@ internal class Activity
     {
         if (this.CurrentStage != ActivityStage.Open)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Complete' requires stage 'Open' on entity 'Activity'.", "Activity.Complete", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'Complete' requires stage 'Open' on entity 'Activity'.", "Activity.Complete", "Open", "Crm.Activity.Complete.Stage.Open"));
         }
         this.CurrentStage = ActivityStage.Done;
         return DomainResult.Success();
@@ -47,12 +47,12 @@ internal class Activity
     {
         if (subject == null)
         {
-            return DomainResult<Activity>.Failure(DomainFailure.Required("'Subject' is required.", "Activity.Subject"));
+            return DomainResult<Activity>.Failure(DomainFailure.Required("'Subject' is required.", "Activity.Subject", null, "Crm.Activity.Subject.Required"));
         }
         var __dueOn = dueOn ?? DateOnly.FromDateTime(DateTime.UtcNow);
         if (opportunity == null)
         {
-            return DomainResult<Activity>.Failure(DomainFailure.Required("'opportunity' is required.", "Activity.opportunity"));
+            return DomainResult<Activity>.Failure(DomainFailure.Required("'opportunity' is required.", "Activity.opportunity", null, "Crm.Activity.opportunity.Required"));
         }
         var __created = new Activity(subject, __dueOn);
         opportunity.AttachActivities(__created);

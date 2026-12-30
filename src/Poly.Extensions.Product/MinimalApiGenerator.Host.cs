@@ -33,7 +33,7 @@ public sealed partial class MinimalApiGenerator {
 
     /// <summary>
     /// The two functions every failure response goes through. <c>Problem(DomainFailure)</c> takes the status
-    /// from the typed kind and carries the path and guard as extensions when present;
+    /// from the typed kind and carries the stable failure code plus the path and guard as extensions when present;
     /// <c>StatusProblem(int, string, string?)</c> is the same body for a response with no domain failure behind it
     /// (404, 400, 500). Neither reads failure text.
     /// </summary>
@@ -51,6 +51,7 @@ public sealed partial class MinimalApiGenerator {
             Parameters: [new Parameter("failure", new TypeReference($"{runtime}.DomainFailure"))],
             Body: new Block(
                 Init("extensions", new New(new TypeReference("Dictionary<string, object?>"))),
+                new Assignment(new IndexAccess(extensions, new Constant("code")), new Member(failure, "Code")),
                 Extension("elementPath", "ElementPath"),
                 Extension("guard", "Guard"),
                 new Return(new Invoke(

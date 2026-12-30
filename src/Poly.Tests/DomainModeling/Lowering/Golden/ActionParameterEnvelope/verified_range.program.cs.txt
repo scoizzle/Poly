@@ -45,11 +45,11 @@ app.MapGet("/api/gauges/{id}", async (int id, TDbCtx db) => (await db.Gauges.AsN
 app.MapPost("/api/gauges", async (GaugeDto dto, TDbCtx db, GaugeActions actions) => {
     if (dto.Level == null)
     {
-        return Problem(Poly.Runtime.DomainFailure.Required("'Level' is required.", "Gauge.Level"));
+        return Problem(Poly.Runtime.DomainFailure.Required("'Level' is required.", "Gauge.Level", null, "T.Gauge.Level.Required"));
     }
     if (dto.Peak == null)
     {
-        return Problem(Poly.Runtime.DomainFailure.Required("'Peak' is required.", "Gauge.Peak"));
+        return Problem(Poly.Runtime.DomainFailure.Required("'Peak' is required.", "Gauge.Peak", null, "T.Gauge.Peak.Required"));
     }
     var gaugeResult = await actions.CreateAsync(dto.Level, dto.Peak);
     if (!gaugeResult.IsSuccess)
@@ -64,7 +64,7 @@ app.MapPost("/api/gauges/{id}/setlevel", async (int id, SetLevelDto dto, TDbCtx 
     var entity = await db.Gauges.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Gauge not found");
+        return StatusProblem(404, "Not Found", "Gauge not found", "t.gauge_not_found");
     }
     try
     {
@@ -89,7 +89,7 @@ app.MapPost("/api/gauges/{id}/setpeak", async (int id, SetPeakDto dto, TDbCtx db
     var entity = await db.Gauges.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Gauge not found");
+        return StatusProblem(404, "Not Found", "Gauge not found", "t.gauge_not_found");
     }
     try
     {
@@ -114,7 +114,7 @@ app.MapPost("/api/gauges/{id}/surge", async (int id, TDbCtx db, GaugeActions act
     var entity = await db.Gauges.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Gauge not found");
+        return StatusProblem(404, "Not Found", "Gauge not found", "t.gauge_not_found");
     }
     try
     {
@@ -138,6 +138,7 @@ app.MapPost("/api/gauges/{id}/surge", async (int id, TDbCtx db, GaugeActions act
 static IResult Problem(Poly.Runtime.DomainFailure failure)
 {
     var extensions = new Dictionary<string, object?>();
+    extensions["code"] = failure.Code;
     if (failure.ElementPath != null)
     {
         extensions["elementPath"] = failure.ElementPath;

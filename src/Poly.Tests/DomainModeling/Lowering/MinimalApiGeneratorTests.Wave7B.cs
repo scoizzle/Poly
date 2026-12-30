@@ -18,7 +18,7 @@ public partial class MinimalApiGeneratorTests {
 
         await Assert.That(host).Contains("if (dto.Qty == null)");
         await Assert.That(host).Contains(
-            "return Problem(DomainFailure.Required(\"'Qty' is required.\", \"Note.Qty\"));");
+            "return Problem(DomainFailure.Required(\"'Qty' is required.\", \"Note.Qty\", null, \"Lab.Note.Qty.Required\"));");
         await Assert.That(host).Contains("await actions.CreateAsync(dto.Title!, dto.Qty.Value)");
     }
 }

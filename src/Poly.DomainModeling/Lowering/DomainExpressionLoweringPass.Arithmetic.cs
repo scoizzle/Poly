@@ -513,7 +513,11 @@ public sealed partial class DomainExpressionLoweringPass {
     private Node Failure(string message, string exceptionTypeName) {
         if (_context.ActionResultType is { } resultType)
             return FailureLowering.Return(resultType, new FailureLowering.Spec(
-                FailureKind.Arithmetic, new Constant(message), ElementPath, _context.ActiveGuard));
+                FailureKind.Arithmetic, new Constant(message), ElementPath, _context.ActiveGuard,
+                Code: FailureCodes.Element(_domain.Name, ElementPath,
+                    _context.ActiveGuardCodeId is { } guardId
+                        ? $"{guardId}.{FailureKind.Arithmetic}"
+                        : FailureCodes.Kind(FailureKind.Arithmetic))));
         if (_context.BoolPredicateFailsClosed)
             return new Return(new Constant(false));
         var exceptionType = exceptionTypeName == nameof(OverflowException)

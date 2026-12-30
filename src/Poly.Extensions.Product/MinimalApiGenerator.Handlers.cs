@@ -1818,12 +1818,15 @@ public sealed partial class MinimalApiGenerator {
         return query;
     }
 
-    private static Node FailureReturnExpression(string kind, Node message, Node? elementPath = null) =>
-        new Invoke(
+    private Node FailureReturnExpression(string kind, Node message, Node? elementPath = null) {
+        var path = elementPath is Constant { Value: string text } ? text : null;
+        var code = FailureCodes.Element(_domainName, path, kind);
+        return new Invoke(
             new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), kind),
-            elementPath is null ? [message] : [message, elementPath]);
+            [message, elementPath ?? new Constant(null!), new Constant(null!), new Constant(code)]);
+    }
 
-    private static Node FailureReturn(Node returnType, string kind, Node message, Node? elementPath = null) =>
+    private Node FailureReturn(Node returnType, string kind, Node message, Node? elementPath = null) =>
         new Return(new Invoke(new Member(returnType, "Failure"),
             FailureReturnExpression(kind, message, elementPath)));
 

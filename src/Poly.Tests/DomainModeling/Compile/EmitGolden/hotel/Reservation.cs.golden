@@ -71,18 +71,18 @@ internal class Reservation
     {
         if (this.CurrentStage != ReservationStage.Requested)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'Reservation'.", "Reservation.Confirm", "Requested"));
+            return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'Reservation'.", "Reservation.Confirm", "Requested", "Hotel.Reservation.Confirm.Stage.Requested"));
         }
         {
             if (!this.DatesValid())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "Reservation.Confirm", "DatesValid"));
+                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "Reservation.Confirm", "DatesValid", "Hotel.Reservation.Confirm.DatesValid"));
             }
         }
         {
             if (!this.PartyFits())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "Reservation.Confirm", "PartyFits"));
+                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "Reservation.Confirm", "PartyFits", "Hotel.Reservation.Confirm.PartyFits"));
             }
         }
         this.CurrentStage = ReservationStage.Confirmed;
@@ -100,27 +100,27 @@ internal class Reservation
             }
             return DomainResult.Success();
         }
-        return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'Reservation'.", "Reservation.Cancel"));
+        return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'Reservation'.", "Reservation.Cancel", null, "Hotel.Reservation.Cancel.Stage"));
     }
     internal DomainResult CheckIn()
     {
         if (this.CurrentStage != ReservationStage.Confirmed)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'CheckIn' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.CheckIn", "Confirmed"));
+            return DomainResult.Failure(DomainFailure.Stage("'CheckIn' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.CheckIn", "Confirmed", "Hotel.Reservation.CheckIn.Stage.Confirmed"));
         }
         if (this.Room == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'CheckIn' requires a linked 'room' on entity 'Reservation'.", "Reservation.room"));
+            return DomainResult.Failure(DomainFailure.Required("'CheckIn' requires a linked 'room' on entity 'Reservation'.", "Reservation.room", null, "Hotel.Reservation.room.Required"));
         }
         {
             if (!this.RoomReady())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'CheckIn' blocked by policy 'RoomReady'.", "Reservation.CheckIn", "RoomReady"));
+                return DomainResult.Failure(DomainFailure.Policy("'CheckIn' blocked by policy 'RoomReady'.", "Reservation.CheckIn", "RoomReady", "Hotel.Reservation.CheckIn.RoomReady"));
             }
         }
         if (this.Folio != null)
         {
-            return DomainResult.Failure(DomainFailure.Link("Cannot add a second link on 'folio': the source already has a target.", "Reservation.folio"));
+            return DomainResult.Failure(DomainFailure.Link("Cannot add a second link on 'folio': the source already has a target.", "Reservation.folio", null, "Hotel.Reservation.folio.Link"));
         }
         var __create0 = this.CreateFolio(0L);
         if (!__create0.IsSuccess)
@@ -139,7 +139,7 @@ internal class Reservation
     {
         if (this.CurrentStage != ReservationStage.Confirmed)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'MarkNoShow' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.MarkNoShow", "Confirmed"));
+            return DomainResult.Failure(DomainFailure.Stage("'MarkNoShow' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.MarkNoShow", "Confirmed", "Hotel.Reservation.MarkNoShow.Stage.Confirmed"));
         }
         this.CurrentStage = ReservationStage.NoShow;
         var __notify0 = this.NotifyNoShowSubscribers();
@@ -153,17 +153,17 @@ internal class Reservation
     {
         if (this.CurrentStage != ReservationStage.InHouse)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'PostStayCharge' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.PostStayCharge", "InHouse"));
+            return DomainResult.Failure(DomainFailure.Stage("'PostStayCharge' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.PostStayCharge", "InHouse", "Hotel.Reservation.PostStayCharge.Stage.InHouse"));
         }
         {
             if (!this.HasFolio())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'PostStayCharge' blocked by policy 'HasFolio'.", "Reservation.PostStayCharge", "HasFolio"));
+                return DomainResult.Failure(DomainFailure.Policy("'PostStayCharge' blocked by policy 'HasFolio'.", "Reservation.PostStayCharge", "HasFolio", "Hotel.Reservation.PostStayCharge.HasFolio"));
             }
         }
         if (this.Folio == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'PostStayCharge' requires a linked 'folio' on entity 'Reservation'.", "Reservation.folio"));
+            return DomainResult.Failure(DomainFailure.Required("'PostStayCharge' requires a linked 'folio' on entity 'Reservation'.", "Reservation.folio", null, "Hotel.Reservation.folio.Required"));
         }
         var __invoke0 = this.Folio.PostRoomNight(this.NightlyRate);
         if (!__invoke0.IsSuccess)
@@ -176,18 +176,18 @@ internal class Reservation
     {
         if (this.CurrentStage != ReservationStage.InHouse)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'CheckOut' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.CheckOut", "InHouse"));
+            return DomainResult.Failure(DomainFailure.Stage("'CheckOut' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.CheckOut", "InHouse", "Hotel.Reservation.CheckOut.Stage.InHouse"));
         }
         {
             if (!this.HasFolio())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'HasFolio'.", "Reservation.CheckOut", "HasFolio"));
+                return DomainResult.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'HasFolio'.", "Reservation.CheckOut", "HasFolio", "Hotel.Reservation.CheckOut.HasFolio"));
             }
         }
         {
             if (!this.BillSettled())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'BillSettled'.", "Reservation.CheckOut", "BillSettled"));
+                return DomainResult.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'BillSettled'.", "Reservation.CheckOut", "BillSettled", "Hotel.Reservation.CheckOut.BillSettled"));
             }
         }
         this.CurrentStage = ReservationStage.Departed;
@@ -208,7 +208,7 @@ internal class Reservation
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Reservation' exceeded max depth (16) while notifying 'InHouse'; subscription cycle limit reached.", "Hotel/Reservation/InHouse"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Reservation' exceeded max depth (16) while notifying 'InHouse'; subscription cycle limit reached.", "Hotel/Reservation/InHouse", null, "Hotel.Hotel/Reservation/InHouse.Cascade"));
         }
         try
         {
@@ -232,7 +232,7 @@ internal class Reservation
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Reservation' exceeded max depth (16) while notifying 'Departed'; subscription cycle limit reached.", "Hotel/Reservation/Departed"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Reservation' exceeded max depth (16) while notifying 'Departed'; subscription cycle limit reached.", "Hotel/Reservation/Departed", null, "Hotel.Hotel/Reservation/Departed.Cascade"));
         }
         try
         {
@@ -269,7 +269,7 @@ internal class Reservation
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Reservation' exceeded max depth (16) while notifying 'Cancelled'; subscription cycle limit reached.", "Hotel/Reservation/Cancelled"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Reservation' exceeded max depth (16) while notifying 'Cancelled'; subscription cycle limit reached.", "Hotel/Reservation/Cancelled", null, "Hotel.Hotel/Reservation/Cancelled.Cascade"));
         }
         try
         {
@@ -293,7 +293,7 @@ internal class Reservation
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Reservation' exceeded max depth (16) while notifying 'NoShow'; subscription cycle limit reached.", "Hotel/Reservation/NoShow"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Reservation' exceeded max depth (16) while notifying 'NoShow'; subscription cycle limit reached.", "Hotel/Reservation/NoShow", null, "Hotel.Hotel/Reservation/NoShow.Cascade"));
         }
         try
         {
@@ -316,43 +316,43 @@ internal class Reservation
     {
         if (partySize < 1L)
         {
-            return DomainResult<Reservation>.Failure(DomainFailure.Range("'PartySize' must be >= 1.", "Reservation.PartySize"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'PartySize' must be >= 1.", "Reservation.PartySize", null, "Hotel.Reservation.PartySize.Range"));
         }
         if (partySize > 8L)
         {
-            return DomainResult<Reservation>.Failure(DomainFailure.Range("'PartySize' must be <= 8.", "Reservation.PartySize"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'PartySize' must be <= 8.", "Reservation.PartySize", null, "Hotel.Reservation.PartySize.Range"));
         }
         if (nights < 1L)
         {
-            return DomainResult<Reservation>.Failure(DomainFailure.Range("'Nights' must be >= 1.", "Reservation.Nights"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'Nights' must be >= 1.", "Reservation.Nights", null, "Hotel.Reservation.Nights.Range"));
         }
         if (nights > 60L)
         {
-            return DomainResult<Reservation>.Failure(DomainFailure.Range("'Nights' must be <= 60.", "Reservation.Nights"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'Nights' must be <= 60.", "Reservation.Nights", null, "Hotel.Reservation.Nights.Range"));
         }
         if (nightlyRate < 0m)
         {
-            return DomainResult<Reservation>.Failure(DomainFailure.Range("'NightlyRate' must be >= 0.", "Reservation.NightlyRate"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'NightlyRate' must be >= 0.", "Reservation.NightlyRate", null, "Hotel.Reservation.NightlyRate.Range"));
         }
         if (nightlyRate > 10000m)
         {
-            return DomainResult<Reservation>.Failure(DomainFailure.Range("'NightlyRate' must be <= 10000.", "Reservation.NightlyRate"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'NightlyRate' must be <= 10000.", "Reservation.NightlyRate", null, "Hotel.Reservation.NightlyRate.Range"));
         }
         if (maxOccupancy < 1L)
         {
-            return DomainResult<Reservation>.Failure(DomainFailure.Range("'MaxOccupancy' must be >= 1.", "Reservation.MaxOccupancy"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'MaxOccupancy' must be >= 1.", "Reservation.MaxOccupancy", null, "Hotel.Reservation.MaxOccupancy.Range"));
         }
         if (maxOccupancy > 8L)
         {
-            return DomainResult<Reservation>.Failure(DomainFailure.Range("'MaxOccupancy' must be <= 8.", "Reservation.MaxOccupancy"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'MaxOccupancy' must be <= 8.", "Reservation.MaxOccupancy", null, "Hotel.Reservation.MaxOccupancy.Range"));
         }
         if (guest == null)
         {
-            return DomainResult<Reservation>.Failure(DomainFailure.Required("'guest' is required.", "Reservation.guest"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Required("'guest' is required.", "Reservation.guest", null, "Hotel.Reservation.guest.Required"));
         }
         if (room == null)
         {
-            return DomainResult<Reservation>.Failure(DomainFailure.Required("'room' is required.", "Reservation.room"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Required("'room' is required.", "Reservation.room", null, "Hotel.Reservation.room.Required"));
         }
         var __created = new Reservation(partySize, nights, nightlyRate, maxOccupancy, checkInDate, checkOutDate, folio, guest, room);
         guest.AttachReservations(__created);

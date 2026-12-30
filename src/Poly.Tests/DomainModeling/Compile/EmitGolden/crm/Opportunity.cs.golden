@@ -96,7 +96,7 @@ internal class Opportunity
     {
         if (this.CurrentStage != OpportunityStage.Qualify)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Propose' requires stage 'Qualify' on entity 'Opportunity'.", "Opportunity.Propose", "Qualify"));
+            return DomainResult.Failure(DomainFailure.Stage("'Propose' requires stage 'Qualify' on entity 'Opportunity'.", "Opportunity.Propose", "Qualify", "Crm.Opportunity.Propose.Stage.Qualify"));
         }
         this.CurrentStage = OpportunityStage.Propose;
         this.Probability = 40L;
@@ -120,7 +120,7 @@ internal class Opportunity
             }
             return DomainResult.Success();
         }
-        return DomainResult.Failure(DomainFailure.Stage("'Lose' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.Lose"));
+        return DomainResult.Failure(DomainFailure.Stage("'Lose' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.Lose", null, "Crm.Opportunity.Lose.Stage"));
     }
     internal DomainResult<Activity> Log(string subject)
     {
@@ -128,7 +128,7 @@ internal class Opportunity
         {
             if (subject == null)
             {
-                return DomainResult<Activity>.Failure(DomainFailure.Required("'subject' is required.", "Opportunity.Log"));
+                return DomainResult<Activity>.Failure(DomainFailure.Required("'subject' is required.", "Opportunity.Log", null, "Crm.Opportunity.Log.subject.Required"));
             }
             var __create0 = this.CreateActivities(subject);
             if (!__create0.IsSuccess)
@@ -137,7 +137,7 @@ internal class Opportunity
             }
             return __create0;
         }
-        return DomainResult<Activity>.Failure(DomainFailure.Stage("'Log' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.Log"));
+        return DomainResult<Activity>.Failure(DomainFailure.Stage("'Log' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.Log", null, "Crm.Opportunity.Log.Stage"));
     }
     internal DomainResult<Line> AddLine(Product sku, long qty)
     {
@@ -145,28 +145,28 @@ internal class Opportunity
         {
             if (sku == null)
             {
-                return DomainResult<Line>.Failure(DomainFailure.Required("'sku' is required.", "Opportunity.AddLine"));
+                return DomainResult<Line>.Failure(DomainFailure.Required("'sku' is required.", "Opportunity.AddLine", null, "Crm.Opportunity.AddLine.sku.Required"));
             }
             var __arithLeft2 = this.Amount;
             var __arithLeft0 = qty;
             var __arithRight1 = sku.ListPrice;
             if (ArithmeticOverflow.MultiplyOverflows(__arithLeft0, __arithRight1))
             {
-                return DomainResult<Line>.Failure(DomainFailure.Arithmetic("decimal overflow in multiplication", "Opportunity.AddLine"));
+                return DomainResult<Line>.Failure(DomainFailure.Arithmetic("decimal overflow in multiplication", "Opportunity.AddLine", null, "Crm.Opportunity.AddLine.Arithmetic"));
             }
             var __arithRight3 = __arithLeft0 * __arithRight1;
             if (ArithmeticOverflow.AddOverflows(__arithLeft2, __arithRight3))
             {
-                return DomainResult<Line>.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Opportunity.AddLine"));
+                return DomainResult<Line>.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Opportunity.AddLine", null, "Crm.Opportunity.AddLine.Arithmetic"));
             }
             var __assignValue4 = __arithLeft2 + __arithRight3;
             if (__assignValue4 < 0m)
             {
-                return DomainResult<Line>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Opportunity.Amount"));
+                return DomainResult<Line>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Opportunity.Amount", null, "Crm.Opportunity.Amount.Range"));
             }
             if (__assignValue4 > 100000000m)
             {
-                return DomainResult<Line>.Failure(DomainFailure.Range("'Amount' must be <= 100000000.", "Opportunity.Amount"));
+                return DomainResult<Line>.Failure(DomainFailure.Range("'Amount' must be <= 100000000.", "Opportunity.Amount", null, "Crm.Opportunity.Amount.Range"));
             }
             this.Amount = __assignValue4;
             var __create5 = this.CreateLines(qty, sku.ListPrice, sku);
@@ -176,13 +176,13 @@ internal class Opportunity
             }
             return __create5;
         }
-        return DomainResult<Line>.Failure(DomainFailure.Stage("'AddLine' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.AddLine"));
+        return DomainResult<Line>.Failure(DomainFailure.Stage("'AddLine' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.AddLine", null, "Crm.Opportunity.AddLine.Stage"));
     }
     internal DomainResult<Quote> QuoteDeal()
     {
         if (this.CurrentStage != OpportunityStage.Qualify)
         {
-            return DomainResult<Quote>.Failure(DomainFailure.Stage("'QuoteDeal' requires stage 'Qualify' on entity 'Opportunity'.", "Opportunity.QuoteDeal", "Qualify"));
+            return DomainResult<Quote>.Failure(DomainFailure.Stage("'QuoteDeal' requires stage 'Qualify' on entity 'Opportunity'.", "Opportunity.QuoteDeal", "Qualify", "Crm.Opportunity.QuoteDeal.Stage.Qualify"));
         }
         var __create0 = this.CreateQuotes(this.Title, 0L);
         if (!__create0.IsSuccess)
@@ -196,12 +196,12 @@ internal class Opportunity
     {
         if (this.CurrentStage != OpportunityStage.Propose)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Commit' requires stage 'Propose' on entity 'Opportunity'.", "Opportunity.Commit", "Propose"));
+            return DomainResult.Failure(DomainFailure.Stage("'Commit' requires stage 'Propose' on entity 'Opportunity'.", "Opportunity.Commit", "Propose", "Crm.Opportunity.Commit.Stage.Propose"));
         }
         {
             if (!facts.AnyLines)
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Commit' blocked by policy 'HasLines'.", "Opportunity.Commit", "HasLines"));
+                return DomainResult.Failure(DomainFailure.Policy("'Commit' blocked by policy 'HasLines'.", "Opportunity.Commit", "HasLines", "Crm.Opportunity.Commit.HasLines"));
             }
         }
         this.CurrentStage = OpportunityStage.Commit;
@@ -212,7 +212,7 @@ internal class Opportunity
     {
         if (this.CurrentStage != OpportunityStage.Commit)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Win' requires stage 'Commit' on entity 'Opportunity'.", "Opportunity.Win", "Commit"));
+            return DomainResult.Failure(DomainFailure.Stage("'Win' requires stage 'Commit' on entity 'Opportunity'.", "Opportunity.Win", "Commit", "Crm.Opportunity.Win.Stage.Commit"));
         }
         this.CurrentStage = OpportunityStage.Won;
         this.Probability = 100L;
@@ -227,11 +227,11 @@ internal class Opportunity
     {
         if (request == null)
         {
-            return DomainFailure.Required("'request' is required.", "Opportunity.Capture");
+            return DomainFailure.Required("'request' is required.", "Opportunity.Capture", null, "Crm.Opportunity.Capture.Required");
         }
         if (request.Currency == null)
         {
-            return DomainFailure.Required("'Currency' is required.", "request.Currency");
+            return DomainFailure.Required("'Currency' is required.", "request.Currency", null, "Crm.request.Currency.Required");
         }
         return null;
     }
@@ -244,16 +244,16 @@ internal class Opportunity
         }
         if (this.CurrentStage != OpportunityStage.Commit)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Capture' requires stage 'Commit' on entity 'Opportunity'.", "Opportunity.Capture", "Commit"));
+            return DomainResult.Failure(DomainFailure.Stage("'Capture' requires stage 'Commit' on entity 'Opportunity'.", "Opportunity.Capture", "Commit", "Crm.Opportunity.Capture.Stage.Commit"));
         }
         var __assignValue0 = this.Amount;
         if (__assignValue0 < 0m)
         {
-            return DomainResult.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Opportunity.Amount"));
+            return DomainResult.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Opportunity.Amount", null, "Crm.Opportunity.Amount.Range"));
         }
         if (__assignValue0 > 100000000m)
         {
-            return DomainResult.Failure(DomainFailure.Range("'Amount' must be <= 100000000.", "Opportunity.Amount"));
+            return DomainResult.Failure(DomainFailure.Range("'Amount' must be <= 100000000.", "Opportunity.Amount", null, "Crm.Opportunity.Amount.Range"));
         }
         this.Amount = __assignValue0;
         return DomainResult.Success();
@@ -264,7 +264,7 @@ internal class Opportunity
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Opportunity' exceeded max depth (16) while notifying 'Won'; subscription cycle limit reached.", "Crm/Opportunity/Won"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Opportunity' exceeded max depth (16) while notifying 'Won'; subscription cycle limit reached.", "Crm/Opportunity/Won", null, "Crm.Crm/Opportunity/Won.Cascade"));
         }
         try
         {
@@ -298,7 +298,7 @@ internal class Opportunity
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Opportunity' exceeded max depth (16) while notifying 'Propose'; subscription cycle limit reached.", "Crm/Opportunity/Propose"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Opportunity' exceeded max depth (16) while notifying 'Propose'; subscription cycle limit reached.", "Crm/Opportunity/Propose", null, "Crm.Crm/Opportunity/Propose.Cascade"));
         }
         try
         {
@@ -327,7 +327,7 @@ internal class Opportunity
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Opportunity' exceeded max depth (16) while notifying 'Lost'; subscription cycle limit reached.", "Crm/Opportunity/Lost"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Opportunity' exceeded max depth (16) while notifying 'Lost'; subscription cycle limit reached.", "Crm/Opportunity/Lost", null, "Crm.Crm/Opportunity/Lost.Cascade"));
         }
         try
         {
@@ -413,20 +413,20 @@ internal class Opportunity
     {
         if (title == null)
         {
-            return DomainResult<Opportunity>.Failure(DomainFailure.Required("'Title' is required.", "Opportunity.Title"));
+            return DomainResult<Opportunity>.Failure(DomainFailure.Required("'Title' is required.", "Opportunity.Title", null, "Crm.Opportunity.Title.Required"));
         }
         if (amount < 0m)
         {
-            return DomainResult<Opportunity>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Opportunity.Amount"));
+            return DomainResult<Opportunity>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Opportunity.Amount", null, "Crm.Opportunity.Amount.Range"));
         }
         if (amount > 100000000m)
         {
-            return DomainResult<Opportunity>.Failure(DomainFailure.Range("'Amount' must be <= 100000000.", "Opportunity.Amount"));
+            return DomainResult<Opportunity>.Failure(DomainFailure.Range("'Amount' must be <= 100000000.", "Opportunity.Amount", null, "Crm.Opportunity.Amount.Range"));
         }
         var __closeBy = closeBy ?? DateOnly.FromDateTime(DateTime.UtcNow);
         if (account == null)
         {
-            return DomainResult<Opportunity>.Failure(DomainFailure.Required("'account' is required.", "Opportunity.account"));
+            return DomainResult<Opportunity>.Failure(DomainFailure.Required("'account' is required.", "Opportunity.account", null, "Crm.Opportunity.account.Required"));
         }
         var __created = new Opportunity(title, amount, __closeBy, account, contact);
         var __entry = __created.__EnterInitialStage();

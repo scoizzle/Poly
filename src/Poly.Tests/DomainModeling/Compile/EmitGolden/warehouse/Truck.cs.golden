@@ -36,16 +36,16 @@ internal class Truck
         var __arithRight1 = weight;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Truck.Load"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Truck.Load", null, "Fleet.Truck.Load.Arithmetic"));
         }
         var __assignValue2 = __arithLeft0 + __arithRight1;
         if (__assignValue2 < 0L)
         {
-            return DomainResult.Failure(DomainFailure.Range("'CurrentLoad' must be >= 0.", "Truck.CurrentLoad"));
+            return DomainResult.Failure(DomainFailure.Range("'CurrentLoad' must be >= 0.", "Truck.CurrentLoad", null, "Fleet.Truck.CurrentLoad.Range"));
         }
         if (__assignValue2 > 40000L)
         {
-            return DomainResult.Failure(DomainFailure.Range("'CurrentLoad' must be <= 40000.", "Truck.CurrentLoad"));
+            return DomainResult.Failure(DomainFailure.Range("'CurrentLoad' must be <= 40000.", "Truck.CurrentLoad", null, "Fleet.Truck.CurrentLoad.Range"));
         }
         this.CurrentLoad = __assignValue2;
         return DomainResult.Success();
@@ -61,45 +61,45 @@ internal class Truck
     {
         if (vin == null)
         {
-            return DomainResult<Truck>.Failure(DomainFailure.Required("'Vin' is required.", "Truck.Vin"));
+            return DomainResult<Truck>.Failure(DomainFailure.Required("'Vin' is required.", "Truck.Vin", null, "Fleet.Truck.Vin.Required"));
         }
         if (vin.Length < 17)
         {
-            return DomainResult<Truck>.Failure(DomainFailure.Length("'Vin' must be at least 17 characters.", "Truck.Vin"));
+            return DomainResult<Truck>.Failure(DomainFailure.Length("'Vin' must be at least 17 characters.", "Truck.Vin", null, "Fleet.Truck.Vin.Length"));
         }
         if (vin.Length > 17)
         {
-            return DomainResult<Truck>.Failure(DomainFailure.Length("'Vin' must be at most 17 characters.", "Truck.Vin"));
+            return DomainResult<Truck>.Failure(DomainFailure.Length("'Vin' must be at most 17 characters.", "Truck.Vin", null, "Fleet.Truck.Vin.Length"));
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(vin, "^[A-HJ-NPR-Z0-9]{17}\\z"))
         {
-            return DomainResult<Truck>.Failure(DomainFailure.Pattern("'Vin' does not match the required pattern.", "Truck.Vin"));
+            return DomainResult<Truck>.Failure(DomainFailure.Pattern("'Vin' does not match the required pattern.", "Truck.Vin", null, "Fleet.Truck.Vin.Pattern"));
         }
         if (maxLoad < 1L)
         {
-            return DomainResult<Truck>.Failure(DomainFailure.Range("'MaxLoad' must be >= 1.", "Truck.MaxLoad"));
+            return DomainResult<Truck>.Failure(DomainFailure.Range("'MaxLoad' must be >= 1.", "Truck.MaxLoad", null, "Fleet.Truck.MaxLoad.Range"));
         }
         if (maxLoad > 40000L)
         {
-            return DomainResult<Truck>.Failure(DomainFailure.Range("'MaxLoad' must be <= 40000.", "Truck.MaxLoad"));
+            return DomainResult<Truck>.Failure(DomainFailure.Range("'MaxLoad' must be <= 40000.", "Truck.MaxLoad", null, "Fleet.Truck.MaxLoad.Range"));
         }
         var __currentLoad = currentLoad ?? 0L;
         if (__currentLoad < 0L)
         {
-            return DomainResult<Truck>.Failure(DomainFailure.Range("'CurrentLoad' must be >= 0.", "Truck.CurrentLoad"));
+            return DomainResult<Truck>.Failure(DomainFailure.Range("'CurrentLoad' must be >= 0.", "Truck.CurrentLoad", null, "Fleet.Truck.CurrentLoad.Range"));
         }
         if (__currentLoad > 40000L)
         {
-            return DomainResult<Truck>.Failure(DomainFailure.Range("'CurrentLoad' must be <= 40000.", "Truck.CurrentLoad"));
+            return DomainResult<Truck>.Failure(DomainFailure.Range("'CurrentLoad' must be <= 40000.", "Truck.CurrentLoad", null, "Fleet.Truck.CurrentLoad.Range"));
         }
         var __status = status ?? TruckStatus.Idle;
         if (!Enum.IsDefined<TruckStatus>(__status))
         {
-            return DomainResult<Truck>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of TruckStatus for property 'Status'."), "Truck.Status"));
+            return DomainResult<Truck>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of TruckStatus for property 'Status'."), "Truck.Status", null, "Fleet.Truck.Status.Enum"));
         }
         if (warehouse == null)
         {
-            return DomainResult<Truck>.Failure(DomainFailure.Required("'warehouse' is required.", "Truck.warehouse"));
+            return DomainResult<Truck>.Failure(DomainFailure.Required("'warehouse' is required.", "Truck.warehouse", null, "Fleet.Truck.warehouse.Required"));
         }
         var __created = new Truck(vin, maxLoad, __currentLoad, __status);
         warehouse.AttachTrucks(__created);

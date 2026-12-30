@@ -93,7 +93,7 @@ app.MapPost("/api/products", async (ProductDto dto, CrmDbContext db, ProductActi
     }
     if (dto.ListPrice == null)
     {
-        return Problem(DomainFailure.Required("'ListPrice' is required.", "Product.ListPrice"));
+        return Problem(DomainFailure.Required("'ListPrice' is required.", "Product.ListPrice", null, "Crm.Product.ListPrice.Required"));
     }
     var productResult = await actions.CreateAsync(dto.Sku!, dto.Name!, dto.ListPrice.Value);
     if (!productResult.IsSuccess)
@@ -127,7 +127,7 @@ app.MapGet("/api/accounts/{id}", async (int id, CrmDbContext db) => (await db.Ac
 app.MapPost("/api/accounts", async (AccountDto dto, CrmDbContext db, AccountActions actions) => {
     if (dto.Industry == null)
     {
-        return Problem(DomainFailure.Required("'Industry' is required.", "Account.Industry"));
+        return Problem(DomainFailure.Required("'Industry' is required.", "Account.Industry", null, "Crm.Account.Industry.Required"));
     }
     var accountResult = await actions.CreateAsync(dto.Name!, dto.Industry.Value, null, dto.WonCount, dto.OpenPipeline, null, dto.ClosedTickets);
     if (!accountResult.IsSuccess)
@@ -155,7 +155,7 @@ app.MapPost("/api/campaigns", async (CampaignDto dto, CrmDbContext db, CampaignA
 app.MapGet("/api/accounts/{id}/hq", async (int id, CrmDbContext db) => {
     if (!await db.Accounts.AnyAsync(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found");
+        return StatusProblem(404, "Not Found", null, "crm.account_not_found");
     }
     var __child = await db.Accounts.AsNoTracking().Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).Select(__parent => (__parent.Hq == null ? null : new SiteReadDto(__parent.Hq.City, __parent.Hq.Region))).FirstOrDefaultAsync().ConfigureAwait(false);
     return Results.Ok(__child);
@@ -164,7 +164,7 @@ app.MapGet("/api/accounts/{id}/hq", async (int id, CrmDbContext db) => {
 app.MapGet("/api/accounts/{id}/contacts", async (int id, CrmDbContext db) => {
     if (!await db.Accounts.AnyAsync(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found");
+        return StatusProblem(404, "Not Found", null, "crm.account_not_found");
     }
     var __children = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.Contacts.Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Accounts, row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "AccountId"), account => Microsoft.EntityFrameworkCore.EF.Property<int>(account, "Id"), (row, account) => new { Current = row, Account = account }).Select(row => new ContactReadDto(row.Current.Name, row.Current.Email, new AccountReadDto(row.Account.Name, row.Account.Industry, row.Account.WonCount, row.Account.OpenPipeline, row.Account.ClosedTickets, null, null, row.Account.Contacts.Any(), false, false, row.Account.CurrentStage), row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
@@ -182,7 +182,7 @@ app.MapGet("/api/accounts/{id}/contacts/{email}", async (int id, string email, C
 app.MapGet("/api/accounts/{id}/opportunities", async (int id, CrmDbContext db) => {
     if (!await db.Accounts.AnyAsync(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found");
+        return StatusProblem(404, "Not Found", null, "crm.account_not_found");
     }
     var __children = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Opportunities).AsNoTracking().GroupJoin(db.Contacts, row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "ContactId"), contact => Microsoft.EntityFrameworkCore.EF.Property<int>(contact, "Id"), (row, contacts) => new { Current = row, Contact = contacts }).SelectMany(pair => pair.Contact.DefaultIfEmpty(), (row, contact) => new { Current = row.Current, Contact = contact }).Select(row => new OpportunityReadDto(row.Current.Title, row.Current.Amount, row.Current.CloseBy, row.Current.Probability, new AccountReadDto(row.Current.Account.Name, row.Current.Account.Industry, row.Current.Account.WonCount, row.Current.Account.OpenPipeline, row.Current.Account.ClosedTickets, null, null, false, row.Current.Account.Opportunities.Any(), false, row.Current.Account.CurrentStage), (row.Contact == null ? null : new ContactReadDto(row.Contact.Name, row.Contact.Email, null!, row.Contact.CurrentStage)), row.Current.Activities.Select(activity => new ActivityReadDto(activity.Subject, activity.DueOn, null!, activity.CurrentStage)).ToList(), row.Current.Lines.Select(line => new LineReadDto(line.Qty, line.UnitPrice, null!, null!)).ToList(), db.Quotes.Where(quote => Microsoft.EntityFrameworkCore.EF.Property<int>(quote, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(row.Current, "Id")).Select(quote => new QuoteReadDto(quote.Title, quote.Amount, null!, false, quote.CurrentStage)).ToList(), row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
@@ -200,7 +200,7 @@ app.MapGet("/api/accounts/{id}/opportunities/{opportunityId}", async (int id, in
 app.MapGet("/api/opportunities/{id}/activities", async (int id, CrmDbContext db) => {
     if (!await db.Opportunities.AnyAsync(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found");
+        return StatusProblem(404, "Not Found", null, "crm.opportunity_not_found");
     }
     var __children = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Activities).AsNoTracking().Join(db.Opportunities, row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "OpportunityId"), opportunity => Microsoft.EntityFrameworkCore.EF.Property<int>(opportunity, "Id"), (row, opportunity) => new { Current = row, Opportunity = opportunity }).Select(row => new ActivityReadDto(row.Current.Subject, row.Current.DueOn, new OpportunityReadDto(row.Opportunity.Title, row.Opportunity.Amount, row.Opportunity.CloseBy, row.Opportunity.Probability, null!, null, row.Opportunity.Activities.Any(), false, false, row.Opportunity.CurrentStage), row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
@@ -218,7 +218,7 @@ app.MapGet("/api/opportunities/{id}/activities/{activityId}", async (int id, int
 app.MapGet("/api/opportunities/{id}/quotes", async (int id, CrmDbContext db) => {
     if (!await db.Opportunities.AnyAsync(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found");
+        return StatusProblem(404, "Not Found", null, "crm.opportunity_not_found");
     }
     var __children = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.Quotes.Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Opportunities, row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "OpportunityId"), opportunity => Microsoft.EntityFrameworkCore.EF.Property<int>(opportunity, "Id"), (row, opportunity) => new { Current = row, Opportunity = opportunity }).Select(row => new QuoteReadDto(row.Current.Title, row.Current.Amount, new OpportunityReadDto(row.Opportunity.Title, row.Opportunity.Amount, row.Opportunity.CloseBy, row.Opportunity.Probability, null!, null, false, false, row.Opportunity.Quotes.Any(), row.Opportunity.CurrentStage), db.QuoteLines.Where(quoteLine => Microsoft.EntityFrameworkCore.EF.Property<int>(quoteLine, "QuoteId") == Microsoft.EntityFrameworkCore.EF.Property<int>(row.Current, "Id")).Select(quoteLine => new QuoteLineReadDto(quoteLine.Qty, quoteLine.UnitPrice, null!, null!)).ToList(), row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
@@ -236,7 +236,7 @@ app.MapGet("/api/opportunities/{id}/quotes/{quoteId}", async (int id, int quoteI
 app.MapGet("/api/campaigns/{id}/members", async (int id, CrmDbContext db) => {
     if (!await db.Campaigns.AnyAsync(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found");
+        return StatusProblem(404, "Not Found", null, "crm.campaign_not_found");
     }
     var __children = await db.Campaigns.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.CampaignMembers.Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "CampaignId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Contacts, row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "ContactId"), contact => Microsoft.EntityFrameworkCore.EF.Property<int>(contact, "Id"), (row, contact) => new { Current = row, Contact = contact }).Join(db.Campaigns, row => Microsoft.EntityFrameworkCore.EF.Property<int>(row.Current, "CampaignId"), campaign => Microsoft.EntityFrameworkCore.EF.Property<int>(campaign, "Id"), (row, campaign) => new { Current = row, Campaign = campaign }).Select(row => new CampaignMemberReadDto(new ContactReadDto(row.Current.Contact.Name, row.Current.Contact.Email, null!, row.Current.Contact.CurrentStage), new CampaignReadDto(row.Campaign.Name, row.Campaign.Members.Any(), row.Campaign.CurrentStage))).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
@@ -254,7 +254,7 @@ app.MapGet("/api/campaigns/{id}/members/{campaignMemberId}", async (int id, int 
 app.MapGet("/api/accounts/{id}/tickets", async (int id, CrmDbContext db) => {
     if (!await db.Accounts.AnyAsync(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found");
+        return StatusProblem(404, "Not Found", null, "crm.account_not_found");
     }
     var __children = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Tickets).AsNoTracking().Select(row => new TicketReadDto(row.Subject, new AccountReadDto(row.Account.Name, row.Account.Industry, row.Account.WonCount, row.Account.OpenPipeline, row.Account.ClosedTickets, null, null, false, false, row.Account.Tickets.Any(), row.Account.CurrentStage), row.CurrentStage)).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
@@ -272,7 +272,7 @@ app.MapGet("/api/accounts/{id}/tickets/{ticketId}", async (int id, int ticketId,
 app.MapGet("/api/opportunities/{id}/lines", async (int id, CrmDbContext db) => {
     if (!await db.Opportunities.AnyAsync(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found");
+        return StatusProblem(404, "Not Found", null, "crm.opportunity_not_found");
     }
     var __children = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Lines).AsNoTracking().Join(db.Products, row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "ProductId"), product => Microsoft.EntityFrameworkCore.EF.Property<int>(product, "Id"), (row, product) => new { Current = row, Product = product }).Join(db.Opportunities, row => Microsoft.EntityFrameworkCore.EF.Property<int>(row.Current, "OpportunityId"), opportunity => Microsoft.EntityFrameworkCore.EF.Property<int>(opportunity, "Id"), (row, opportunity) => new { Current = row, Opportunity = opportunity }).Select(row => new LineReadDto(row.Current.Current.Qty, row.Current.Current.UnitPrice, new ProductReadDto(row.Current.Product.Sku, row.Current.Product.Name, row.Current.Product.ListPrice), new OpportunityReadDto(row.Opportunity.Title, row.Opportunity.Amount, row.Opportunity.CloseBy, row.Opportunity.Probability, null!, null, false, row.Opportunity.Lines.Any(), false, row.Opportunity.CurrentStage))).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
@@ -290,7 +290,7 @@ app.MapGet("/api/opportunities/{id}/lines/{lineId}", async (int id, int lineId, 
 app.MapGet("/api/quotes/{id}/lines", async (int id, CrmDbContext db) => {
     if (!await db.Quotes.AnyAsync(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found");
+        return StatusProblem(404, "Not Found", null, "crm.quote_not_found");
     }
     var __children = await db.Quotes.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.QuoteLines.Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "QuoteId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Products, row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "ProductId"), product => Microsoft.EntityFrameworkCore.EF.Property<int>(product, "Id"), (row, product) => new { Current = row, Product = product }).Join(db.Quotes, row => Microsoft.EntityFrameworkCore.EF.Property<int>(row.Current, "QuoteId"), quote => Microsoft.EntityFrameworkCore.EF.Property<int>(quote, "Id"), (row, quote) => new { Current = row, Quote = quote }).Select(row => new QuoteLineReadDto(row.Current.Current.Qty, row.Current.Current.UnitPrice, new ProductReadDto(row.Current.Product.Sku, row.Current.Product.Name, row.Current.Product.ListPrice), new QuoteReadDto(row.Quote.Title, row.Quote.Amount, null!, row.Quote.Lines.Any(), row.Quote.CurrentStage))).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
@@ -309,7 +309,7 @@ app.MapPost("/api/leads/{email}/convert", async (string email, CrmDbContext db, 
     var entity = await db.Leads.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Lead not found");
+        return StatusProblem(404, "Not Found", "Lead not found", "crm.lead_not_found");
     }
     try
     {
@@ -333,7 +333,7 @@ app.MapPost("/api/leads/{email}/disqualify", async (string email, CrmDbContext d
     var entity = await db.Leads.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Lead not found");
+        return StatusProblem(404, "Not Found", "Lead not found", "crm.lead_not_found");
     }
     try
     {
@@ -357,7 +357,7 @@ app.MapPost("/api/accounts/{id}/placehq", async (int id, PlaceHqDto dto, CrmDbCo
     var entity = await db.Accounts.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     try
     {
@@ -381,7 +381,7 @@ app.MapPost("/api/accounts/{id}/addcontact", async (int id, AddContactDto dto, C
     var entity = await db.Accounts.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     try
     {
@@ -405,13 +405,13 @@ app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto,
     var entity = await db.Accounts.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     try
     {
         if (dto.LeadId == null)
         {
-            return StatusProblem(404, "Not Found", "Lead not found");
+            return StatusProblem(404, "Not Found", "Lead not found", "crm.lead_not_found");
         }
         var result = await actions.ConvertLeadAsync(id, dto.LeadId).ConfigureAwait(false);
         if (result.IsSuccess)
@@ -421,7 +421,7 @@ app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto,
         {
             if (result.Error!.Kind == DomainFailureKind.MissingTarget)
             {
-                return StatusProblem(404, "Not Found", result.Error!.Message);
+                return StatusProblem(404, "Not Found", result.Error!.Message, "NotFound");
             }
             return Problem(result.Error!);
         }
@@ -437,7 +437,7 @@ app.MapPost("/api/accounts/{id}/opendeal", async (int id, OpenDealDto dto, CrmDb
     var entity = await db.Accounts.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     try
     {
@@ -461,7 +461,7 @@ app.MapPost("/api/accounts/{id}/archive", async (int id, CrmDbContext db, Accoun
     var entity = await db.Accounts.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     try
     {
@@ -485,7 +485,7 @@ app.MapPost("/api/accounts/{id}/openticket", async (int id, OpenTicketDto dto, C
     var entity = await db.Accounts.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     try
     {
@@ -509,7 +509,7 @@ app.MapPost("/api/accounts/{id}/restore", async (int id, CrmDbContext db, Accoun
     var entity = await db.Accounts.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     try
     {
@@ -533,17 +533,17 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/retire", async (int id, string 
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Contacts.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Contact not found");
+        return StatusProblem(404, "Not Found", "Contact not found", "crm.contact_not_found");
     }
     if (!await db.Contacts.AnyAsync(child => child.Email == email && db.Accounts.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Contact not found for this Account");
+        return StatusProblem(404, "Not Found", "Contact not found for this Account", "crm.contact_not_found");
     }
     try
     {
@@ -567,17 +567,17 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/reactivate", async (int id, str
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Contacts.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Contact not found");
+        return StatusProblem(404, "Not Found", "Contact not found", "crm.contact_not_found");
     }
     if (!await db.Contacts.AnyAsync(child => child.Email == email && db.Accounts.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Contact not found for this Account");
+        return StatusProblem(404, "Not Found", "Contact not found for this Account", "crm.contact_not_found");
     }
     try
     {
@@ -601,17 +601,17 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/completeopenwork",
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     if (!await db.Opportunities.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == opportunityId && db.Accounts.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
+        return StatusProblem(404, "Not Found", "Opportunity not found for this Account", "crm.opportunity_not_found");
     }
     try
     {
@@ -635,17 +635,17 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/propose", async (i
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     if (!await db.Opportunities.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == opportunityId && db.Accounts.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
+        return StatusProblem(404, "Not Found", "Opportunity not found for this Account", "crm.opportunity_not_found");
     }
     try
     {
@@ -669,17 +669,17 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/lose", async (int 
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     if (!await db.Opportunities.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == opportunityId && db.Accounts.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
+        return StatusProblem(404, "Not Found", "Opportunity not found for this Account", "crm.opportunity_not_found");
     }
     try
     {
@@ -703,17 +703,17 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/log", async (int i
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     if (!await db.Opportunities.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == opportunityId && db.Accounts.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
+        return StatusProblem(404, "Not Found", "Opportunity not found for this Account", "crm.opportunity_not_found");
     }
     try
     {
@@ -737,23 +737,23 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (i
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     if (!await db.Opportunities.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == opportunityId && db.Accounts.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
+        return StatusProblem(404, "Not Found", "Opportunity not found for this Account", "crm.opportunity_not_found");
     }
     try
     {
         if (dto.SkuId == null)
         {
-            return StatusProblem(404, "Not Found", "Product not found");
+            return StatusProblem(404, "Not Found", "Product not found", "crm.product_not_found");
         }
         var result = await actions.AddLineAsync(opportunityId, dto.SkuId, dto.Qty).ConfigureAwait(false);
         if (result.IsSuccess)
@@ -763,7 +763,7 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (i
         {
             if (result.Error!.Kind == DomainFailureKind.MissingTarget)
             {
-                return StatusProblem(404, "Not Found", result.Error!.Message);
+                return StatusProblem(404, "Not Found", result.Error!.Message, "NotFound");
             }
             return Problem(result.Error!);
         }
@@ -779,17 +779,17 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/quotedeal", async 
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     if (!await db.Opportunities.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == opportunityId && db.Accounts.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
+        return StatusProblem(404, "Not Found", "Opportunity not found for this Account", "crm.opportunity_not_found");
     }
     try
     {
@@ -813,17 +813,17 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/commit", async (in
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     if (!await db.Opportunities.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == opportunityId && db.Accounts.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
+        return StatusProblem(404, "Not Found", "Opportunity not found for this Account", "crm.opportunity_not_found");
     }
     try
     {
@@ -847,17 +847,17 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/win", async (int i
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     if (!await db.Opportunities.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == opportunityId && db.Accounts.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
+        return StatusProblem(404, "Not Found", "Opportunity not found for this Account", "crm.opportunity_not_found");
     }
     try
     {
@@ -881,17 +881,17 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/capture", async (i
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     if (!await db.Opportunities.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == opportunityId && db.Accounts.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
+        return StatusProblem(404, "Not Found", "Opportunity not found for this Account", "crm.opportunity_not_found");
     }
     try
     {
@@ -915,17 +915,17 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/snooze", async (int
     var parentEntity = await db.Opportunities.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
     var entity = await db.Activities.FindAsync(activityId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Activity not found");
+        return StatusProblem(404, "Not Found", "Activity not found", "crm.activity_not_found");
     }
     if (!await db.Activities.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == activityId && db.Opportunities.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Activity not found for this Opportunity");
+        return StatusProblem(404, "Not Found", "Activity not found for this Opportunity", "crm.activity_not_found");
     }
     try
     {
@@ -949,17 +949,17 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/complete", async (i
     var parentEntity = await db.Opportunities.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
     var entity = await db.Activities.FindAsync(activityId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Activity not found");
+        return StatusProblem(404, "Not Found", "Activity not found", "crm.activity_not_found");
     }
     if (!await db.Activities.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == activityId && db.Opportunities.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Activity not found for this Opportunity");
+        return StatusProblem(404, "Not Found", "Activity not found for this Opportunity", "crm.activity_not_found");
     }
     try
     {
@@ -983,23 +983,23 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/addline", async (int id, i
     var parentEntity = await db.Opportunities.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
     var entity = await db.Quotes.FindAsync(quoteId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Quote not found");
+        return StatusProblem(404, "Not Found", "Quote not found", "crm.quote_not_found");
     }
     if (!await db.Quotes.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == quoteId && db.Opportunities.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Quote not found for this Opportunity");
+        return StatusProblem(404, "Not Found", "Quote not found for this Opportunity", "crm.quote_not_found");
     }
     try
     {
         if (dto.SkuId == null)
         {
-            return StatusProblem(404, "Not Found", "Product not found");
+            return StatusProblem(404, "Not Found", "Product not found", "crm.product_not_found");
         }
         var result = await actions.AddLineAsync(quoteId, dto.SkuId, dto.Qty).ConfigureAwait(false);
         if (result.IsSuccess)
@@ -1009,7 +1009,7 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/addline", async (int id, i
         {
             if (result.Error!.Kind == DomainFailureKind.MissingTarget)
             {
-                return StatusProblem(404, "Not Found", result.Error!.Message);
+                return StatusProblem(404, "Not Found", result.Error!.Message, "NotFound");
             }
             return Problem(result.Error!);
         }
@@ -1025,17 +1025,17 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/present", async (int id, i
     var parentEntity = await db.Opportunities.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
     var entity = await db.Quotes.FindAsync(quoteId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Quote not found");
+        return StatusProblem(404, "Not Found", "Quote not found", "crm.quote_not_found");
     }
     if (!await db.Quotes.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == quoteId && db.Opportunities.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Quote not found for this Opportunity");
+        return StatusProblem(404, "Not Found", "Quote not found for this Opportunity", "crm.quote_not_found");
     }
     try
     {
@@ -1059,17 +1059,17 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/accept", async (int id, in
     var parentEntity = await db.Opportunities.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
     var entity = await db.Quotes.FindAsync(quoteId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Quote not found");
+        return StatusProblem(404, "Not Found", "Quote not found", "crm.quote_not_found");
     }
     if (!await db.Quotes.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == quoteId && db.Opportunities.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Quote not found for this Opportunity");
+        return StatusProblem(404, "Not Found", "Quote not found for this Opportunity", "crm.quote_not_found");
     }
     try
     {
@@ -1093,17 +1093,17 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/reject", async (int id, in
     var parentEntity = await db.Opportunities.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Opportunity not found");
+        return StatusProblem(404, "Not Found", "Opportunity not found", "crm.opportunity_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
     var entity = await db.Quotes.FindAsync(quoteId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Quote not found");
+        return StatusProblem(404, "Not Found", "Quote not found", "crm.quote_not_found");
     }
     if (!await db.Quotes.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == quoteId && db.Opportunities.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Quote not found for this Opportunity");
+        return StatusProblem(404, "Not Found", "Quote not found for this Opportunity", "crm.quote_not_found");
     }
     try
     {
@@ -1127,13 +1127,13 @@ app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbCon
     var entity = await db.Campaigns.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Campaign not found");
+        return StatusProblem(404, "Not Found", "Campaign not found", "crm.campaign_not_found");
     }
     try
     {
         if (dto.WhoId == null)
         {
-            return StatusProblem(404, "Not Found", "Contact not found");
+            return StatusProblem(404, "Not Found", "Contact not found", "crm.contact_not_found");
         }
         var result = await actions.EnrollAsync(id, dto.WhoId).ConfigureAwait(false);
         if (result.IsSuccess)
@@ -1143,7 +1143,7 @@ app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbCon
         {
             if (result.Error!.Kind == DomainFailureKind.MissingTarget)
             {
-                return StatusProblem(404, "Not Found", result.Error!.Message);
+                return StatusProblem(404, "Not Found", result.Error!.Message, "NotFound");
             }
             return Problem(result.Error!);
         }
@@ -1159,7 +1159,7 @@ app.MapPost("/api/campaigns/{id}/end", async (int id, CrmDbContext db, CampaignA
     var entity = await db.Campaigns.FindAsync(id);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Campaign not found");
+        return StatusProblem(404, "Not Found", "Campaign not found", "crm.campaign_not_found");
     }
     try
     {
@@ -1183,17 +1183,17 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/work", async (int id, int tic
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Tickets.FindAsync(ticketId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Ticket not found");
+        return StatusProblem(404, "Not Found", "Ticket not found", "crm.ticket_not_found");
     }
     if (!await db.Tickets.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == ticketId && db.Accounts.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Ticket not found for this Account");
+        return StatusProblem(404, "Not Found", "Ticket not found for this Account", "crm.ticket_not_found");
     }
     try
     {
@@ -1217,17 +1217,17 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/close", async (int id, int ti
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
-        return StatusProblem(404, "Not Found", "Account not found");
+        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
     }
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Tickets.FindAsync(ticketId);
     if (entity == null)
     {
-        return StatusProblem(404, "Not Found", "Ticket not found");
+        return StatusProblem(404, "Not Found", "Ticket not found", "crm.ticket_not_found");
     }
     if (!await db.Tickets.AnyAsync(child => Microsoft.EntityFrameworkCore.EF.Property<int>(child, "Id") == ticketId && db.Accounts.Any(parent => Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(child, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(parent, "Id"))).ConfigureAwait(false))
     {
-        return StatusProblem(404, "Not Found", "Ticket not found for this Account");
+        return StatusProblem(404, "Not Found", "Ticket not found for this Account", "crm.ticket_not_found");
     }
     try
     {
@@ -1250,6 +1250,7 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/close", async (int id, int ti
 static IResult Problem(DomainFailure failure)
 {
     var extensions = new Dictionary<string, object?>();
+    extensions["code"] = failure.Code;
     if (failure.ElementPath != null)
     {
         extensions["elementPath"] = failure.ElementPath;

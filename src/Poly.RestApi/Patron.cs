@@ -88,7 +88,7 @@ internal class Patron
     {
         if (book == null)
         {
-            return DomainFailure.Required("'book' is required.", "Patron.CheckOut");
+            return DomainFailure.Required("'book' is required.", "Patron.CheckOut", null, "Library.Patron.CheckOut.book.Required");
         }
         return null;
     }
@@ -101,31 +101,31 @@ internal class Patron
         }
         if (this.CurrentStage != PatronStage.Active)
         {
-            return DomainResult<Loan>.Failure(DomainFailure.Stage("'CheckOut' requires stage 'Active' on entity 'Patron'.", "Patron.CheckOut", "Active"));
+            return DomainResult<Loan>.Failure(DomainFailure.Stage("'CheckOut' requires stage 'Active' on entity 'Patron'.", "Patron.CheckOut", "Active", "Library.Patron.CheckOut.Stage.Active"));
         }
         {
             if (!this.GoodStanding())
             {
-                return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
+                return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding", "Library.Patron.CheckOut.GoodStanding"));
             }
         }
         {
             if (this.AtLimit())
             {
-                return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'AtLimit'.", "Patron.CheckOut", "AtLimit"));
+                return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'AtLimit'.", "Patron.CheckOut", "AtLimit", "Library.Patron.CheckOut.AtLimit"));
             }
         }
         {
             if (this.HasFines())
             {
-                return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'HasFines'.", "Patron.CheckOut", "HasFines"));
+                return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'HasFines'.", "Patron.CheckOut", "HasFines", "Library.Patron.CheckOut.HasFines"));
             }
         }
         var __arithLeft0 = this.CurrentBorrowCount;
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult<Loan>.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Patron.CheckOut"));
+            return DomainResult<Loan>.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Patron.CheckOut", null, "Library.Patron.CheckOut.Arithmetic"));
         }
         this.CurrentBorrowCount = __arithLeft0 + __arithRight1;
         var __create2 = this.CreateLoans(book);
@@ -139,7 +139,7 @@ internal class Patron
     {
         if (this.CurrentStage != PatronStage.Active)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Suspend' requires stage 'Active' on entity 'Patron'.", "Patron.Suspend", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'Suspend' requires stage 'Active' on entity 'Patron'.", "Patron.Suspend", "Active", "Library.Patron.Suspend.Stage.Active"));
         }
         this.Status = PatronStatus.Suspended;
         this.CurrentBorrowCount = 0L;
@@ -151,7 +151,7 @@ internal class Patron
     {
         if (this.CurrentStage != PatronStage.Active)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'CloseAccount' requires stage 'Active' on entity 'Patron'.", "Patron.CloseAccount", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'CloseAccount' requires stage 'Active' on entity 'Patron'.", "Patron.CloseAccount", "Active", "Library.Patron.CloseAccount.Stage.Active"));
         }
         this.CurrentStage = PatronStage.Closed;
         this.Status = PatronStatus.Closed;
@@ -162,12 +162,12 @@ internal class Patron
     {
         if (this.CurrentStage != PatronStage.Suspended)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Patron'.", "Patron.Reinstate", "Suspended"));
+            return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Patron'.", "Patron.Reinstate", "Suspended", "Library.Patron.Reinstate.Stage.Suspended"));
         }
         {
             if (facts.AnyLoansStatus)
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Reinstate' blocked by policy 'HasOverdueLoans'.", "Patron.Reinstate", "HasOverdueLoans"));
+                return DomainResult.Failure(DomainFailure.Policy("'Reinstate' blocked by policy 'HasOverdueLoans'.", "Patron.Reinstate", "HasOverdueLoans", "Library.Patron.Reinstate.HasOverdueLoans"));
             }
         }
         this.Status = PatronStatus.Active;
@@ -192,7 +192,7 @@ internal class Patron
         var __arithRight2 = 5L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft1, __arithRight2))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Patron"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Patron", null, "Library.Patron.Arithmetic"));
         }
         this.OutstandingFines = __arithLeft1 + __arithRight2;
         return DomainResult.Success();
@@ -203,7 +203,7 @@ internal class Patron
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Patron"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Patron", null, "Library.Patron.Arithmetic"));
         }
         this.CurrentBorrowCount = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
@@ -214,7 +214,7 @@ internal class Patron
         var __arithRight1 = 5L;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Patron"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Patron", null, "Library.Patron.Arithmetic"));
         }
         this.OutstandingFines = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
@@ -223,29 +223,29 @@ internal class Patron
     {
         if (name == null)
         {
-            return DomainResult<Patron>.Failure(DomainFailure.Required("'Name' is required.", "Patron.Name"));
+            return DomainResult<Patron>.Failure(DomainFailure.Required("'Name' is required.", "Patron.Name", null, "Library.Patron.Name.Required"));
         }
         if (email == null)
         {
-            return DomainResult<Patron>.Failure(DomainFailure.Required("'Email' is required.", "Patron.Email"));
+            return DomainResult<Patron>.Failure(DomainFailure.Required("'Email' is required.", "Patron.Email", null, "Library.Patron.Email.Required"));
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(email, "^[^@]+@[^@]+\\z"))
         {
-            return DomainResult<Patron>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Patron.Email"));
+            return DomainResult<Patron>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Patron.Email", null, "Library.Patron.Email.Pattern"));
         }
         var __memberSince = memberSince ?? DateOnly.FromDateTime(DateTime.UtcNow);
         var __status = status ?? PatronStatus.Active;
         if (!Enum.IsDefined<PatronStatus>(__status))
         {
-            return DomainResult<Patron>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of PatronStatus for property 'Status'."), "Patron.Status"));
+            return DomainResult<Patron>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of PatronStatus for property 'Status'."), "Patron.Status", null, "Library.Patron.Status.Enum"));
         }
         if (maxItems < 0L)
         {
-            return DomainResult<Patron>.Failure(DomainFailure.Range("'MaxItems' must be >= 0.", "Patron.MaxItems"));
+            return DomainResult<Patron>.Failure(DomainFailure.Range("'MaxItems' must be >= 0.", "Patron.MaxItems", null, "Library.Patron.MaxItems.Range"));
         }
         if (maxItems > 20L)
         {
-            return DomainResult<Patron>.Failure(DomainFailure.Range("'MaxItems' must be <= 20.", "Patron.MaxItems"));
+            return DomainResult<Patron>.Failure(DomainFailure.Range("'MaxItems' must be <= 20.", "Patron.MaxItems", null, "Library.Patron.MaxItems.Range"));
         }
         var __currentBorrowCount = currentBorrowCount ?? 0L;
         var __outstandingFines = outstandingFines ?? 0L;

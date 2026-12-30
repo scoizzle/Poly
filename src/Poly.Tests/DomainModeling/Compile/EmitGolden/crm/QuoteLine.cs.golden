@@ -22,27 +22,27 @@ internal class QuoteLine
     {
         if (qty < 1L)
         {
-            return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'Qty' must be >= 1.", "QuoteLine.Qty"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'Qty' must be >= 1.", "QuoteLine.Qty", null, "Crm.QuoteLine.Qty.Range"));
         }
         if (qty > 10000L)
         {
-            return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'Qty' must be <= 10000.", "QuoteLine.Qty"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'Qty' must be <= 10000.", "QuoteLine.Qty", null, "Crm.QuoteLine.Qty.Range"));
         }
         if (unitPrice < 0m)
         {
-            return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'UnitPrice' must be >= 0.", "QuoteLine.UnitPrice"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'UnitPrice' must be >= 0.", "QuoteLine.UnitPrice", null, "Crm.QuoteLine.UnitPrice.Range"));
         }
         if (unitPrice > 100000000m)
         {
-            return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'UnitPrice' must be <= 100000000.", "QuoteLine.UnitPrice"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'UnitPrice' must be <= 100000000.", "QuoteLine.UnitPrice", null, "Crm.QuoteLine.UnitPrice.Range"));
         }
         if (product == null)
         {
-            return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'product' is required.", "QuoteLine.product"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'product' is required.", "QuoteLine.product", null, "Crm.QuoteLine.product.Required"));
         }
         if (quote == null)
         {
-            return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'quote' is required.", "QuoteLine.quote"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'quote' is required.", "QuoteLine.quote", null, "Crm.QuoteLine.quote.Required"));
         }
         var __created = new QuoteLine(qty, unitPrice, product);
         quote.AttachLines(__created);

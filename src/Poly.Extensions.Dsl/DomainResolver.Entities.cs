@@ -307,8 +307,12 @@ public sealed partial class DomainResolver {
             // entity's '}', so the current token is the next declaration.
             if (pr.InlineExpression is { } inline) {
                 var expression = pr.Negated ? DomainExpression.Not(inline) : inline;
+                var guardName = pr.HasAuthoredName ? pr.PolicyName : $"__require_{_guardSequence++}";
                 changes.Add(new AddPolicyToActionChange(_currentEntityName, pr.ActionName,
-                    new Policy($"__require_{_guardSequence++}", expression) { IsInlineGuard = true },
+                    new Policy(guardName, expression) {
+                        IsInlineGuard = true,
+                        HasAuthoredName = pr.HasAuthoredName,
+                    },
                     StageName: pr.StageName));
             }
             else if (pr.Negated) {

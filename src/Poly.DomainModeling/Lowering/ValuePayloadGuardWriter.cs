@@ -60,7 +60,7 @@ public static class ValuePayloadGuardWriter {
             // record (single-domain/internals) keeps the entry null guard.
             var isValueStruct = ContractValueShape.IsWorkspaceContractValueType(domain, valueType.Name);
             if (required && !isValueStruct)
-                guards.Add(RequiredGuard(value, parameter.Name, path, failureReturn));
+                guards.Add(RequiredGuard(value, parameter.Name, path, failureReturn, domain.Name));
             var memberGuards = MemberGuards(valueType, value, domain, analysis, failureReturn,
                 parameter.Name, new HashSet<string>(StringComparer.Ordinal) { valueType.Name }, includedFields);
             if (required) {
@@ -98,7 +98,8 @@ public static class ValuePayloadGuardWriter {
             guards.Add(new IfStatement(
                 check.GuardedCondition,
                 new Block([failureReturn(new FailureLowering.Spec(
-                    ConstraintCheckWriter.FailureKindOf(check.Kind), check.Message, path))])));
+                    ConstraintCheckWriter.FailureKindOf(check.Kind), check.Message, path,
+                    Code: FailureCodes.At(domain.Name, path, ConstraintCheckWriter.FailureKindOf(check.Kind))))])));
         }
     }
 
@@ -156,7 +157,7 @@ public static class ValuePayloadGuardWriter {
                     $"Value type '{nested.Name}' contains itself, so its payload constraints cannot be lowered soundly.");
             var nestedIsStruct = ContractValueShape.IsWorkspaceContractValueType(domain, nested.Name);
             if (required && !nestedIsStruct)
-                guards.Add(RequiredGuard(access, prop.Name, path, failureReturn));
+                guards.Add(RequiredGuard(access, prop.Name, path, failureReturn, domain.Name));
             var nestedGuards = MemberGuards(nested, access, domain, analysis, failureReturn, path, nesting, includedFields: null);
             nesting.Remove(nested.Name);
             if (required) {
@@ -183,15 +184,17 @@ public static class ValuePayloadGuardWriter {
             guards.Add(new IfStatement(
                 check.GuardedCondition,
                 new Block([failureReturn(new FailureLowering.Spec(
-                    ConstraintCheckWriter.FailureKindOf(check.Kind), check.Message, path))])));
+                    ConstraintCheckWriter.FailureKindOf(check.Kind), check.Message, path,
+                    Code: FailureCodes.At(domain.Name, path, ConstraintCheckWriter.FailureKindOf(check.Kind))))])));
         }
     }
 
-    private static Node RequiredGuard(Node value, string name, string path, Func<FailureLowering.Spec, Node> failureReturn) =>
+    private static Node RequiredGuard(Node value, string name, string path, Func<FailureLowering.Spec, Node> failureReturn, string? domainName) =>
         new IfStatement(
             new Equal(value, new Constant(null)),
             new Block([failureReturn(new FailureLowering.Spec(
-                FailureKind.Required, new Constant($"'{name}' is required."), path))]));
+                FailureKind.Required, new Constant($"'{name}' is required."), path,
+                Code: FailureCodes.At(domainName, path, FailureKind.Required)))]));
 
     /// <summary>The value type of a name, a contract payload included. The same lookup order the module projection uses.</summary>
     private static ValueType? ValueTypeOf(Domain domain, string typeName) =>

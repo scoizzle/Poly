@@ -100,7 +100,8 @@ public sealed partial class DomainExpressionLoweringPass {
                 new Block([FailureLowering.Return(resultType, new FailureLowering.Spec(
                     FailureKind.MissingTarget,
                     new Constant($"{target.Entity} not found."),
-                    elementPath))])));
+                    elementPath,
+                    Code: FailureCodes.At(_domain.Name, elementPath, FailureKind.MissingTarget)))])));
         }
         else if (_context.BoolPredicateFailsClosed) {
             statements.Add(new IfStatement(

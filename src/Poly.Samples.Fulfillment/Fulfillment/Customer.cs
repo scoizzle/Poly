@@ -28,19 +28,19 @@ public class Customer
     {
         if (this.CurrentStage != CustomerStage.Active)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Charge' requires stage 'Active' on entity 'Customer'.", "Customer.Charge", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'Charge' requires stage 'Active' on entity 'Customer'.", "Customer.Charge", "Active", "Fulfillment.Customer.Charge.Stage.Active"));
         }
         {
             if (!this.OwedInRange())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Charge' blocked by policy 'OwedInRange'.", "Customer.Charge", "OwedInRange"));
+                return DomainResult.Failure(DomainFailure.Policy("'Charge' blocked by policy 'OwedInRange'.", "Customer.Charge", "OwedInRange", "Fulfillment.Customer.Charge.OwedInRange"));
             }
         }
         var __arithLeft0 = this.Owed;
         var __arithRight1 = amount;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Customer.Charge"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Customer.Charge", null, "Fulfillment.Customer.Charge.Arithmetic"));
         }
         this.Owed = __arithLeft0 + __arithRight1;
         if (this.CurrentStage == CustomerStage.Active)
@@ -48,7 +48,7 @@ public class Customer
             {
                 if (!this.OwedInRange())
                 {
-                    return DomainResult.Failure(DomainFailure.Policy("'Charge' blocked by policy 'OwedInRange'. It would leave stage 'Active' invalid.", "Customer.Charge", "OwedInRange"));
+                    return DomainResult.Failure(DomainFailure.Policy("'Charge' blocked by policy 'OwedInRange'. It would leave stage 'Active' invalid.", "Customer.Charge", "OwedInRange", "Fulfillment.Customer.Charge.OwedInRange"));
                 }
             }
         }
@@ -58,19 +58,19 @@ public class Customer
     {
         if (this.CurrentStage != CustomerStage.Active)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Refund' requires stage 'Active' on entity 'Customer'.", "Customer.Refund", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'Refund' requires stage 'Active' on entity 'Customer'.", "Customer.Refund", "Active", "Fulfillment.Customer.Refund.Stage.Active"));
         }
         {
             if (!this.OwedInRange())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Refund' blocked by policy 'OwedInRange'.", "Customer.Refund", "OwedInRange"));
+                return DomainResult.Failure(DomainFailure.Policy("'Refund' blocked by policy 'OwedInRange'.", "Customer.Refund", "OwedInRange", "Fulfillment.Customer.Refund.OwedInRange"));
             }
         }
         var __arithLeft0 = this.Owed;
         var __arithRight1 = amount;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in subtraction", "Customer.Refund"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in subtraction", "Customer.Refund", null, "Fulfillment.Customer.Refund.Arithmetic"));
         }
         this.Owed = __arithLeft0 - __arithRight1;
         if (this.CurrentStage == CustomerStage.Active)
@@ -78,7 +78,7 @@ public class Customer
             {
                 if (!this.OwedInRange())
                 {
-                    return DomainResult.Failure(DomainFailure.Policy("'Refund' blocked by policy 'OwedInRange'. It would leave stage 'Active' invalid.", "Customer.Refund", "OwedInRange"));
+                    return DomainResult.Failure(DomainFailure.Policy("'Refund' blocked by policy 'OwedInRange'. It would leave stage 'Active' invalid.", "Customer.Refund", "OwedInRange", "Fulfillment.Customer.Refund.OwedInRange"));
                 }
             }
         }
@@ -89,23 +89,23 @@ public class Customer
     {
         if (code == null)
         {
-            return DomainResult<Customer>.Failure(DomainFailure.Required("'Code' is required.", "Customer.Code"));
+            return DomainResult<Customer>.Failure(DomainFailure.Required("'Code' is required.", "Customer.Code", null, "Fulfillment.Customer.Code.Required"));
         }
         if (code.Length < 1)
         {
-            return DomainResult<Customer>.Failure(DomainFailure.Length("'Code' must be at least 1 character.", "Customer.Code"));
+            return DomainResult<Customer>.Failure(DomainFailure.Length("'Code' must be at least 1 character.", "Customer.Code", null, "Fulfillment.Customer.Code.Length"));
         }
         if (code.Length > 20)
         {
-            return DomainResult<Customer>.Failure(DomainFailure.Length("'Code' must be at most 20 characters.", "Customer.Code"));
+            return DomainResult<Customer>.Failure(DomainFailure.Length("'Code' must be at most 20 characters.", "Customer.Code", null, "Fulfillment.Customer.Code.Length"));
         }
         if (creditLimit < 0m)
         {
-            return DomainResult<Customer>.Failure(DomainFailure.Range("'CreditLimit' must be >= 0.", "Customer.CreditLimit"));
+            return DomainResult<Customer>.Failure(DomainFailure.Range("'CreditLimit' must be >= 0.", "Customer.CreditLimit", null, "Fulfillment.Customer.CreditLimit.Range"));
         }
         if (creditLimit > 1000000m)
         {
-            return DomainResult<Customer>.Failure(DomainFailure.Range("'CreditLimit' must be <= 1000000.", "Customer.CreditLimit"));
+            return DomainResult<Customer>.Failure(DomainFailure.Range("'CreditLimit' must be <= 1000000.", "Customer.CreditLimit", null, "Fulfillment.Customer.CreditLimit.Range"));
         }
         var __owed = owed ?? 0m;
         var __created = new Customer(code, creditLimit, __owed);
@@ -114,7 +114,7 @@ public class Customer
             {
                 if (!__created.OwedInRange())
                 {
-                    return DomainResult<Customer>.Failure(DomainFailure.Policy("'Create' blocked by policy 'OwedInRange'. It would leave stage 'Active' invalid.", "Customer.Create", "OwedInRange"));
+                    return DomainResult<Customer>.Failure(DomainFailure.Policy("'Create' blocked by policy 'OwedInRange'. It would leave stage 'Active' invalid.", "Customer.Create", "OwedInRange", "Fulfillment.Customer.Create.OwedInRange"));
                 }
             }
         }

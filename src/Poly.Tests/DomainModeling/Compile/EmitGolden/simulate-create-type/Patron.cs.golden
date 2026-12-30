@@ -40,7 +40,7 @@ internal class Patron
     {
         if (name == null)
         {
-            return DomainResult<Patron>.Failure(DomainFailure.Required("'Name' is required.", "Patron.Name"));
+            return DomainResult<Patron>.Failure(DomainFailure.Required("'Name' is required.", "Patron.Name", null, "SimulateCreateType.Patron.Name.Required"));
         }
         return DomainResult<Patron>.Success(new Patron(name));
     }

@@ -128,16 +128,22 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   `poly build <dir> --out <out>` also writes at the output root `ApiContract/operations.json`
   (versioned operation manifest: `version` 1, `namespace` `Poly.Generated.Client`, `types` with
   ordered properties, and `operations` with `operationId`, `domain`, `method`, `path`,
-  `pathParameters`, `request`, `response`, `successStatus`, `errors` for 400/401/403/404/409/422/500
-  and `notFoundNull`), `ApiContract/openapi.json` (OpenAPI 3.1.0; when two domains mount the same
-  method and path it is split into per-domain `ApiContract/openapi.<Domain>.json` so keys stay
-  unique), and `ApiClient/` (a `net11.0` `PolyApiClient` project with `ApiContracts.g.cs` in
-  namespace `Poly.Generated.Client` and an injected `HttpClient`, a `CancellationToken` on every
-  method, `JsonSerializerDefaults.Web` with `JsonStringEnumConverter` (matching the host's enum
-  wire format), framework types written `global::`-qualified so domain type names cannot shadow
-  them, and `PolyApiException(StatusCode, Problem)`; a detail route returns null on 404 only for its
-  declared `notFoundNull` stable problem code, which the generated detail routes emit as the
-  `Problem` extension `code`). The files are deterministic, emitted only for workspaces with
+  `pathParameters`, `request`, `response`, `successStatus`, `failureCodes` (the model-derived
+  codes the operation can return), `errors` for 400/401/403/404/409/422/500
+  and `notFoundNull`), `ApiContract/openapi.json` (OpenAPI 3.1.0 with `x-poly-failure-codes` on
+  each operation; when two domains mount the same method and path it is split into per-domain
+  `ApiContract/openapi.<Domain>.json` so keys stay unique), and `ApiClient/` (a `net11.0`
+  `PolyApiClient` project with `ApiContracts.g.cs` in namespace `Poly.Generated.Client` and an
+  injected `HttpClient`, a `CancellationToken` on every method, `JsonSerializerDefaults.Web` with
+  `JsonStringEnumConverter` (matching the host's enum wire format), framework types written
+  `global::`-qualified so domain type names cannot shadow them, and
+  `PolyApiException(StatusCode, Code, Problem)`; a detail route returns null on 404 only for its
+  declared `notFoundNull` stable problem code). Generated failures carry a stable
+  `Poly.Runtime.DomainFailure.Code` and the HTTP `code` extension uses the model-derived scheme
+  `{Domain}.{Entity}.{Action}.{guard-or-policy}` or `{Domain}.{Entity}.{Property}.{kind}`, falling
+  back to kind-level codes (`Required`, `Constraint`, `NotFound`, …); a named inline guard
+  `require Name: expression` gives its failure the stable code `{Domain}.{Entity}.{Action}.Name`.
+  The files are deterministic, emitted only for workspaces with
   HTTP domains, tracked in `poly-workspace.manifest`, and `PolyWorkspace.slnx` lists
   `ApiClient/ApiClient.csproj`.
 - **`--target <id>`** is the host target forwarded to the compile. Known targets: `posix`. Any
@@ -331,7 +337,7 @@ See [`src/Poly.Mcp/README.md`](src/Poly.Mcp/README.md) for the full tool surface
 
 ## Stability in this release
 
-- **Stable:** the DSL as the guide documents it; the JSON body of an entity (its declared scalars, plus `currentStage` when it has stages); and the HTTP failure shape (ProblemDetails whose `title` is the failure kind, with the statuses the guide lists).
+- **Stable:** the DSL as the guide documents it; the JSON body of an entity (its declared scalars, plus `currentStage` when it has stages); the stable failure `Code` scheme and the HTTP failure shape (ProblemDetails whose `title` is the failure kind and whose `code` extension is the model-derived failure code, with the statuses the guide lists).
 - **Not stable:** navigations in a JSON body (whether they appear, and their shape); the C# surface (C# text and API-built trees); generated C# member names beyond those the guide documents; the text MCP tools return.
 - **Databases:** SQLite is the supported store. A generated app exits at startup when its SQLite file was made by a different version of the model, and there are no migrations: delete the file. A SQLite file made before this check existed is refused the same way. The schema id format changed in this release, so SQLite databases created by earlier generated hosts must be recreated. SQL Server and in-memory hosts have no startup check.
 - **Known wrong:** the guide's *Stability in this release* (section 14) lists the behaviour known to be wrong in this release, each item with the row or issue that removes it.

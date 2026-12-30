@@ -50,7 +50,7 @@ internal class Visit
     {
         if (doctor == null)
         {
-            return DomainFailure.Required("'doctor' is required.", "Visit.AssignDoctor");
+            return DomainFailure.Required("'doctor' is required.", "Visit.AssignDoctor", null, "Clinic.Visit.AssignDoctor.doctor.Required");
         }
         return null;
     }
@@ -68,7 +68,7 @@ internal class Visit
     {
         if (this.CurrentStage != VisitStage.Scheduled)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'CheckIn' requires stage 'Scheduled' on entity 'Visit'.", "Visit.CheckIn", "Scheduled"));
+            return DomainResult.Failure(DomainFailure.Stage("'CheckIn' requires stage 'Scheduled' on entity 'Visit'.", "Visit.CheckIn", "Scheduled", "Clinic.Visit.CheckIn.Stage.Scheduled"));
         }
         this.CurrentStage = VisitStage.CheckedIn;
         this.State = VisitState.CheckedIn;
@@ -78,28 +78,28 @@ internal class Visit
     {
         if (reason == null)
         {
-            return DomainResult<Visit>.Failure(DomainFailure.Required("'Reason' is required.", "Visit.Reason"));
+            return DomainResult<Visit>.Failure(DomainFailure.Required("'Reason' is required.", "Visit.Reason", null, "Clinic.Visit.Reason.Required"));
         }
         if (reason.Length < 2)
         {
-            return DomainResult<Visit>.Failure(DomainFailure.Length("'Reason' must be at least 2 characters.", "Visit.Reason"));
+            return DomainResult<Visit>.Failure(DomainFailure.Length("'Reason' must be at least 2 characters.", "Visit.Reason", null, "Clinic.Visit.Reason.Length"));
         }
         if (reason.Length > 200)
         {
-            return DomainResult<Visit>.Failure(DomainFailure.Length("'Reason' must be at most 200 characters.", "Visit.Reason"));
+            return DomainResult<Visit>.Failure(DomainFailure.Length("'Reason' must be at most 200 characters.", "Visit.Reason", null, "Clinic.Visit.Reason.Length"));
         }
         var __state = state ?? VisitState.Scheduled;
         if (!Enum.IsDefined<VisitState>(__state))
         {
-            return DomainResult<Visit>.Failure(DomainFailure.Enum(string.Concat("'", __state, "' is not a valid member of VisitState for property 'State'."), "Visit.State"));
+            return DomainResult<Visit>.Failure(DomainFailure.Enum(string.Concat("'", __state, "' is not a valid member of VisitState for property 'State'."), "Visit.State", null, "Clinic.Visit.State.Enum"));
         }
         if (patient == null)
         {
-            return DomainResult<Visit>.Failure(DomainFailure.Required("'patient' is required.", "Visit.patient"));
+            return DomainResult<Visit>.Failure(DomainFailure.Required("'patient' is required.", "Visit.patient", null, "Clinic.Visit.patient.Required"));
         }
         if (primaryDoctor == null)
         {
-            return DomainResult<Visit>.Failure(DomainFailure.Required("'primaryDoctor' is required.", "Visit.primaryDoctor"));
+            return DomainResult<Visit>.Failure(DomainFailure.Required("'primaryDoctor' is required.", "Visit.primaryDoctor", null, "Clinic.Visit.primaryDoctor.Required"));
         }
         var __created = new Visit(reason, __state, primaryDoctor);
         patient.AttachVisits(__created);

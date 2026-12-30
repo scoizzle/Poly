@@ -181,7 +181,8 @@ public sealed partial class MinimalApiGenerator {
                 route.RequestDto,
                 response,
                 route.Kind == ApiRouteKind.Create ? 201 : 200,
-                notFoundNullCode));
+                notFoundNullCode,
+                route.FailureCodes ?? []));
         }
         return operations;
     }

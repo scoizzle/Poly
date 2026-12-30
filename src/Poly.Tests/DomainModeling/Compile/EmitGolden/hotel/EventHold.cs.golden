@@ -57,18 +57,18 @@ internal class EventHold
     {
         if (this.CurrentStage != EventHoldStage.Requested)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'EventHold'.", "EventHold.Confirm", "Requested"));
+            return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'EventHold'.", "EventHold.Confirm", "Requested", "Hotel.EventHold.Confirm.Stage.Requested"));
         }
         {
             if (!this.DatesValid())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "EventHold.Confirm", "DatesValid"));
+                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "EventHold.Confirm", "DatesValid", "Hotel.EventHold.Confirm.DatesValid"));
             }
         }
         {
             if (!this.PartyFits())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "EventHold.Confirm", "PartyFits"));
+                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "EventHold.Confirm", "PartyFits", "Hotel.EventHold.Confirm.PartyFits"));
             }
         }
         this.CurrentStage = EventHoldStage.Confirmed;
@@ -81,23 +81,23 @@ internal class EventHold
             this.CurrentStage = EventHoldStage.Cancelled;
             return DomainResult.Success();
         }
-        return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'EventHold'.", "EventHold.Cancel"));
+        return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'EventHold'.", "EventHold.Cancel", null, "Hotel.EventHold.Cancel.Stage"));
     }
     internal DomainResult StartHall()
     {
         if (this.CurrentStage != EventHoldStage.Confirmed)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'StartHall' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartHall", "Confirmed"));
+            return DomainResult.Failure(DomainFailure.Stage("'StartHall' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartHall", "Confirmed", "Hotel.EventHold.StartHall.Stage.Confirmed"));
         }
         {
             if (this.HasSection())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'StartHall' blocked by policy 'HasSection'.", "EventHold.StartHall", "HasSection"));
+                return DomainResult.Failure(DomainFailure.Policy("'StartHall' blocked by policy 'HasSection'.", "EventHold.StartHall", "HasSection", "Hotel.EventHold.StartHall.HasSection"));
             }
         }
         if (this.Hall == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'StartHall' requires a linked 'hall' on entity 'EventHold'.", "EventHold.hall"));
+            return DomainResult.Failure(DomainFailure.Required("'StartHall' requires a linked 'hall' on entity 'EventHold'.", "EventHold.hall", null, "Hotel.EventHold.hall.Required"));
         }
         var __invoke0 = this.Hall.Occupy();
         if (!__invoke0.IsSuccess)
@@ -111,17 +111,17 @@ internal class EventHold
     {
         if (this.CurrentStage != EventHoldStage.Confirmed)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'StartSection' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartSection", "Confirmed"));
+            return DomainResult.Failure(DomainFailure.Stage("'StartSection' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartSection", "Confirmed", "Hotel.EventHold.StartSection.Stage.Confirmed"));
         }
         {
             if (!this.HasSection())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'StartSection' blocked by policy 'HasSection'.", "EventHold.StartSection", "HasSection"));
+                return DomainResult.Failure(DomainFailure.Policy("'StartSection' blocked by policy 'HasSection'.", "EventHold.StartSection", "HasSection", "Hotel.EventHold.StartSection.HasSection"));
             }
         }
         if (this.Section == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'StartSection' requires a linked 'section' on entity 'EventHold'.", "EventHold.section"));
+            return DomainResult.Failure(DomainFailure.Required("'StartSection' requires a linked 'section' on entity 'EventHold'.", "EventHold.section", null, "Hotel.EventHold.section.Required"));
         }
         var __invoke0 = this.Section.Occupy();
         if (!__invoke0.IsSuccess)
@@ -135,17 +135,17 @@ internal class EventHold
     {
         if (this.CurrentStage != EventHoldStage.InUse)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'ReleaseHall' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseHall", "InUse"));
+            return DomainResult.Failure(DomainFailure.Stage("'ReleaseHall' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseHall", "InUse", "Hotel.EventHold.ReleaseHall.Stage.InUse"));
         }
         {
             if (this.HasSection())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'ReleaseHall' blocked by policy 'HasSection'.", "EventHold.ReleaseHall", "HasSection"));
+                return DomainResult.Failure(DomainFailure.Policy("'ReleaseHall' blocked by policy 'HasSection'.", "EventHold.ReleaseHall", "HasSection", "Hotel.EventHold.ReleaseHall.HasSection"));
             }
         }
         if (this.Hall == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'ReleaseHall' requires a linked 'hall' on entity 'EventHold'.", "EventHold.hall"));
+            return DomainResult.Failure(DomainFailure.Required("'ReleaseHall' requires a linked 'hall' on entity 'EventHold'.", "EventHold.hall", null, "Hotel.EventHold.hall.Required"));
         }
         var __invoke0 = this.Hall.Vacate();
         if (!__invoke0.IsSuccess)
@@ -164,17 +164,17 @@ internal class EventHold
     {
         if (this.CurrentStage != EventHoldStage.InUse)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'ReleaseSection' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseSection", "InUse"));
+            return DomainResult.Failure(DomainFailure.Stage("'ReleaseSection' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseSection", "InUse", "Hotel.EventHold.ReleaseSection.Stage.InUse"));
         }
         {
             if (!this.HasSection())
             {
-                return DomainResult.Failure(DomainFailure.Policy("'ReleaseSection' blocked by policy 'HasSection'.", "EventHold.ReleaseSection", "HasSection"));
+                return DomainResult.Failure(DomainFailure.Policy("'ReleaseSection' blocked by policy 'HasSection'.", "EventHold.ReleaseSection", "HasSection", "Hotel.EventHold.ReleaseSection.HasSection"));
             }
         }
         if (this.Section == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'ReleaseSection' requires a linked 'section' on entity 'EventHold'.", "EventHold.section"));
+            return DomainResult.Failure(DomainFailure.Required("'ReleaseSection' requires a linked 'section' on entity 'EventHold'.", "EventHold.section", null, "Hotel.EventHold.section.Required"));
         }
         var __invoke0 = this.Section.Vacate();
         if (!__invoke0.IsSuccess)
@@ -197,7 +197,7 @@ internal class EventHold
         var __depth = this.EnterNotifyCascade();
         if (__depth < 0)
         {
-            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'EventHold' exceeded max depth (16) while notifying 'Released'; subscription cycle limit reached.", "Hotel/EventHold/Released"));
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'EventHold' exceeded max depth (16) while notifying 'Released'; subscription cycle limit reached.", "Hotel/EventHold/Released", null, "Hotel.Hotel/EventHold/Released.Cascade"));
         }
         try
         {
@@ -220,35 +220,35 @@ internal class EventHold
     {
         if (headcount < 1L)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Range("'Headcount' must be >= 1.", "EventHold.Headcount"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Range("'Headcount' must be >= 1.", "EventHold.Headcount", null, "Hotel.EventHold.Headcount.Range"));
         }
         if (headcount > 5000L)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Range("'Headcount' must be <= 5000.", "EventHold.Headcount"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Range("'Headcount' must be <= 5000.", "EventHold.Headcount", null, "Hotel.EventHold.Headcount.Range"));
         }
         if (capacity < 1L)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "EventHold.Capacity"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "EventHold.Capacity", null, "Hotel.EventHold.Capacity.Range"));
         }
         if (capacity > 5000L)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Range("'Capacity' must be <= 5000.", "EventHold.Capacity"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Range("'Capacity' must be <= 5000.", "EventHold.Capacity", null, "Hotel.EventHold.Capacity.Range"));
         }
         if (dayRate < 0m)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Range("'DayRate' must be >= 0.", "EventHold.DayRate"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Range("'DayRate' must be >= 0.", "EventHold.DayRate", null, "Hotel.EventHold.DayRate.Range"));
         }
         if (dayRate > 100000m)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Range("'DayRate' must be <= 100000.", "EventHold.DayRate"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Range("'DayRate' must be <= 100000.", "EventHold.DayRate", null, "Hotel.EventHold.DayRate.Range"));
         }
         if (guest == null)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Required("'guest' is required.", "EventHold.guest"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Required("'guest' is required.", "EventHold.guest", null, "Hotel.EventHold.guest.Required"));
         }
         if (hall == null)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Required("'hall' is required.", "EventHold.hall"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Required("'hall' is required.", "EventHold.hall", null, "Hotel.EventHold.hall.Required"));
         }
         var __created = new EventHold(headcount, capacity, dayRate, startDate, endDate, guest, hall, section);
         guest.AttachEvents(__created);

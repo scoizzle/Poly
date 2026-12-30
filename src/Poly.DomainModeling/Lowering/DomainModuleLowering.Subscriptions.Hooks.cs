@@ -84,7 +84,8 @@ public sealed partial class DomainModuleLowering {
                 FailureLowering.Return(returnType, new FailureLowering.Spec(
                     FailureKind.Required,
                     new Constant($"Aggregate key is required for {entity.Name}.Create."),
-                    $"{entity.Name}.Create")),
+                    $"{entity.Name}.Create",
+                    Code: FailureCodes.At(domain.Name, $"{entity.Name}.Create", FailureKind.Required))),
             ])));
         }
         var subIndex = 0;
@@ -186,7 +187,8 @@ public sealed partial class DomainModuleLowering {
                 FailureLowering.Return(returnType, new FailureLowering.Spec(
                     FailureKind.Required,
                     new Constant($"Aggregate key is required for {entity.Name}.{actionName}."),
-                    callerPath)),
+                    callerPath,
+                    Code: FailureCodes.At(domain.Name, callerPath, FailureKind.Required))),
             ]));
         }
         var subIndex = 0;

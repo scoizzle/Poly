@@ -156,6 +156,10 @@ public sealed record LoweringContext(
     /// the guard carries this as <c>DomainFailure.Guard</c>, the same field a policy refusal carries.</summary>
     internal string? ActiveGuard { get; init; }
 
+    /// <summary>The stable guard or policy name for <see cref="ActiveGuard"/> when the model names it;
+    /// null for an unnamed inline guard (its code falls back to the failure kind).</summary>
+    internal string? ActiveGuardCodeId { get; init; }
+
     /// <summary>The calling action's <c>Entity.Action</c> element path. Nested target-entity passes keep it,
     /// so a failure location names the action that failed, never the related entity it read through.</summary>
     internal string? ActionPath { get; init; }

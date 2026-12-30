@@ -49,12 +49,14 @@ public sealed partial class EffectLoweringPass {
                 ? _guardedRequiredNavigations.Contains(i.TargetRelationship)
                 : _context.HoistedRequiredNavigations?.Contains(i.TargetRelationship) == true;
             if (!guarded) {
+                var navPath = $"{_entity.Name}.{i.TargetRelationship}";
                 body.Add(new IfStatement(
                     new Equal(navMember, new Constant(null!)),
                     new Block([FailureLowering.Return(CallerResultType, new FailureLowering.Spec(
                         FailureKind.Required,
                         new Constant($"'{_context.ActionName ?? i.ActionName}' requires a linked '{i.TargetRelationship}' on entity '{_entity.Name}'."),
-                        $"{_entity.Name}.{i.TargetRelationship}"))])));
+                        navPath,
+                        Code: FailureCodes.At(_domain.Name, navPath, FailureKind.Required)))])));
                 if (_trackRequiredNavigations)
                     _guardedRequiredNavigations.Add(i.TargetRelationship);
             }

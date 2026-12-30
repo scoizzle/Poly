@@ -22,20 +22,20 @@ internal class Book
     {
         if (title == null)
         {
-            return DomainResult<Book>.Failure(DomainFailure.Required("'Title' is required.", "Book.Title"));
+            return DomainResult<Book>.Failure(DomainFailure.Required("'Title' is required.", "Book.Title", null, "Library.Book.Title.Required"));
         }
         if (isbn == null)
         {
-            return DomainResult<Book>.Failure(DomainFailure.Required("'Isbn' is required.", "Book.Isbn"));
+            return DomainResult<Book>.Failure(DomainFailure.Required("'Isbn' is required.", "Book.Isbn", null, "Library.Book.Isbn.Required"));
         }
         var __copies = copies ?? 1L;
         if (__copies < 0L)
         {
-            return DomainResult<Book>.Failure(DomainFailure.Range("'Copies' must be >= 0.", "Book.Copies"));
+            return DomainResult<Book>.Failure(DomainFailure.Range("'Copies' must be >= 0.", "Book.Copies", null, "Library.Book.Copies.Range"));
         }
         if (__copies > 1000L)
         {
-            return DomainResult<Book>.Failure(DomainFailure.Range("'Copies' must be <= 1000.", "Book.Copies"));
+            return DomainResult<Book>.Failure(DomainFailure.Range("'Copies' must be <= 1000.", "Book.Copies", null, "Library.Book.Copies.Range"));
         }
         return DomainResult<Book>.Success(new Book(title, isbn, __copies));
     }

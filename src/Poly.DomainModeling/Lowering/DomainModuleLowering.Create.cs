@@ -474,11 +474,11 @@ public sealed partial class DomainModuleLowering {
             TypeArguments: [new NamedTypeReference(entity.Name)]);
         Node Guard(ConstraintCheckWriter.Check check) =>
             BuiltinConstraintCompiler.Claims(check.Kind)
-                ? BuiltinConstraintCompiler.CreateGuard(entity.Name, slot.Name, check)
+                ? BuiltinConstraintCompiler.CreateGuard(entity.Name, slot.Name, check, domain.Name)
                 : new IfStatement(
                     check.GuardedCondition,
                     new Block([FailureLowering.Return(
-                        resultType, ConstraintCheckWriter.FailureSpec(check, entity.Name, slot.Name))]));
+                        resultType, ConstraintCheckWriter.FailureSpec(check, entity.Name, slot.Name, domain.Name))]));
 
         Property? prop = null;
         if (slot.Shape == CreateSlotShape.Scalar
@@ -486,7 +486,7 @@ public sealed partial class DomainModuleLowering {
             throw new InvalidOperationException(
                 $"Create slot '{entity.Name}.{slot.Name}' has no matching entity property.");
         if (slot.Shape == CreateSlotShape.Collection)
-            checks.Add(NullElementGuard(entity, slot));
+            checks.Add(NullElementGuard(entity, domain, slot));
         Node value = parameter;
         if (slot.Kind == CreateSlotKind.Required
             && (parameter.TypeReference is OptionalTypeReference || SlotCanBeNull(slot, domain, analysis)))
@@ -531,11 +531,11 @@ public sealed partial class DomainModuleLowering {
             TypeArguments: [new NamedTypeReference(entity.Name)]);
         Node Guard(ConstraintCheckWriter.Check check) =>
             BuiltinConstraintCompiler.Claims(check.Kind)
-                ? BuiltinConstraintCompiler.CreateGuard(entity.Name, slot.Name, check)
+                ? BuiltinConstraintCompiler.CreateGuard(entity.Name, slot.Name, check, domain.Name)
                 : new IfStatement(
                     check.GuardedCondition,
                     new Block([FailureLowering.Return(
-                        resultType, ConstraintCheckWriter.FailureSpec(check, entity.Name, slot.Name))]));
+                        resultType, ConstraintCheckWriter.FailureSpec(check, entity.Name, slot.Name, domain.Name))]));
         foreach (var check in BuiltinConstraintCompiler.Checks(
                      entity, prop, domain, analysis,
                      ConstraintCheckWriter.ConstraintCheckStyle.Create,
@@ -574,11 +574,11 @@ public sealed partial class DomainModuleLowering {
             TypeArguments: [new NamedTypeReference(entity.Name)]);
         Node Guard(ConstraintCheckWriter.Check check) =>
             BuiltinConstraintCompiler.Claims(check.Kind)
-                ? BuiltinConstraintCompiler.CreateGuard(entity.Name, slot.Name, check)
+                ? BuiltinConstraintCompiler.CreateGuard(entity.Name, slot.Name, check, domain.Name)
                 : new IfStatement(
                     check.GuardedCondition,
                     new Block([FailureLowering.Return(
-                        resultType, ConstraintCheckWriter.FailureSpec(check, entity.Name, slot.Name))]));
+                        resultType, ConstraintCheckWriter.FailureSpec(check, entity.Name, slot.Name, domain.Name))]));
         foreach (var check in BuiltinConstraintCompiler.Checks(
                      entity, prop, domain, analysis,
                      ConstraintCheckWriter.ConstraintCheckStyle.Create,
@@ -594,7 +594,7 @@ public sealed partial class DomainModuleLowering {
     /// read of an element would throw. It runs in the lowered <c>Create</c>, so the printed class and the interpreter refuse
     /// the same call; an omitted collection is null itself and is skipped (the constructor coalesces it to an empty list).
     /// </summary>
-    private static Node NullElementGuard(Entity entity, CreateSlot slot) {
+    private static Node NullElementGuard(Entity entity, Domain domain, CreateSlot slot) {
         var resultType = new NamedTypeReference("DomainResult",
             TypeArguments: [new NamedTypeReference(entity.Name)]);
         var collection = new Variable(DomainTypeMapping.ToCamelCase(slot.Name));
@@ -604,7 +604,8 @@ public sealed partial class DomainModuleLowering {
             new Block([FailureLowering.Return(resultType, new FailureLowering.Spec(
                 FailureKind.Required,
                 new Constant($"'{slot.Name}' contains a null element."),
-                $"{entity.Name}.{slot.Name}"))]));
+                $"{entity.Name}.{slot.Name}",
+                Code: FailureCodes.At(domain.Name, $"{entity.Name}.{slot.Name}", FailureKind.Required)))]));
         return new IfStatement(
             new NotEqual(collection, new Constant(null)),
             new Block([new ForEachLoop(element, collection, new Block([refusal]))]));
@@ -1044,7 +1045,8 @@ public sealed partial class DomainModuleLowering {
                                     FailureKind.Link,
                                     new Constant(Relationship.InverseOwnerViolationMessage(
                                         collectionNav.Name, childInverse.Name)),
-                                    $"{entity.Name}.{collectionNav.Name}"))
+                                    $"{entity.Name}.{collectionNav.Name}",
+                                    Code: FailureCodes.At(domain.Name, $"{entity.Name}.{collectionNav.Name}", FailureKind.Link)))
                             ])),
                         new Invoke(
                             new Member(child, $"Attach{ToPascalCase(childInverse.Name)}"),

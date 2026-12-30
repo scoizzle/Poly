@@ -52,7 +52,7 @@ internal class Order
     {
         if (reason == null)
         {
-            return DomainFailure.Required("'reason' is required.", "Order.Cancel");
+            return DomainFailure.Required("'reason' is required.", "Order.Cancel", null, "Logistics.Order.Cancel.reason.Required");
         }
         return null;
     }
@@ -66,7 +66,7 @@ internal class Order
         var __assignValue0 = reason;
         if (__assignValue0.Length > 200)
         {
-            return DomainResult.Failure(DomainFailure.Length("'CancelReason' must be at most 200 characters.", "Order.CancelReason"));
+            return DomainResult.Failure(DomainFailure.Length("'CancelReason' must be at most 200 characters.", "Order.CancelReason", null, "Logistics.Order.CancelReason.Length"));
         }
         this.CancelReason = __assignValue0;
         this.CurrentStage = OrderStage.Cancelled;
@@ -78,11 +78,11 @@ internal class Order
         var __assignValue0 = amount;
         if (__assignValue0 < 0m)
         {
-            return DomainResult.Failure(DomainFailure.Range("'Discount' must be >= 0.", "Order.Discount"));
+            return DomainResult.Failure(DomainFailure.Range("'Discount' must be >= 0.", "Order.Discount", null, "Logistics.Order.Discount.Range"));
         }
         if (__assignValue0 > 100m)
         {
-            return DomainResult.Failure(DomainFailure.Range("'Discount' must be <= 100.", "Order.Discount"));
+            return DomainResult.Failure(DomainFailure.Range("'Discount' must be <= 100.", "Order.Discount", null, "Logistics.Order.Discount.Range"));
         }
         this.Discount = __assignValue0;
         return DomainResult.Success();
@@ -91,7 +91,7 @@ internal class Order
     {
         if (this.CurrentStage != OrderStage.Pending)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Pending' on entity 'Order'.", "Order.Pay", "Pending"));
+            return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Pending' on entity 'Order'.", "Order.Pay", "Pending", "Logistics.Order.Pay.Stage.Pending"));
         }
         this.CurrentStage = OrderStage.Paid;
         this.State = OrderState.Paid;
@@ -101,7 +101,7 @@ internal class Order
     {
         if (this.CurrentStage != OrderStage.Paid)
         {
-            return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Paid' on entity 'Order'.", "Order.Ship", "Paid"));
+            return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Paid' on entity 'Order'.", "Order.Ship", "Paid", "Logistics.Order.Ship.Stage.Paid"));
         }
         this.CurrentStage = OrderStage.Shipped;
         this.State = OrderState.Shipped;
@@ -112,36 +112,36 @@ internal class Order
     {
         if (total < 0m)
         {
-            return DomainResult<Order>.Failure(DomainFailure.Range("'Total' must be >= 0.", "Order.Total"));
+            return DomainResult<Order>.Failure(DomainFailure.Range("'Total' must be >= 0.", "Order.Total", null, "Logistics.Order.Total.Range"));
         }
         if (total > 100000m)
         {
-            return DomainResult<Order>.Failure(DomainFailure.Range("'Total' must be <= 100000.", "Order.Total"));
+            return DomainResult<Order>.Failure(DomainFailure.Range("'Total' must be <= 100000.", "Order.Total", null, "Logistics.Order.Total.Range"));
         }
         if (discount < 0m)
         {
-            return DomainResult<Order>.Failure(DomainFailure.Range("'Discount' must be >= 0.", "Order.Discount"));
+            return DomainResult<Order>.Failure(DomainFailure.Range("'Discount' must be >= 0.", "Order.Discount", null, "Logistics.Order.Discount.Range"));
         }
         if (discount > 100m)
         {
-            return DomainResult<Order>.Failure(DomainFailure.Range("'Discount' must be <= 100.", "Order.Discount"));
+            return DomainResult<Order>.Failure(DomainFailure.Range("'Discount' must be <= 100.", "Order.Discount", null, "Logistics.Order.Discount.Range"));
         }
         var __state = state ?? OrderState.Pending;
         if (!Enum.IsDefined<OrderState>(__state))
         {
-            return DomainResult<Order>.Failure(DomainFailure.Enum(string.Concat("'", __state, "' is not a valid member of OrderState for property 'State'."), "Order.State"));
+            return DomainResult<Order>.Failure(DomainFailure.Enum(string.Concat("'", __state, "' is not a valid member of OrderState for property 'State'."), "Order.State", null, "Logistics.Order.State.Enum"));
         }
         if (customer == null)
         {
-            return DomainResult<Order>.Failure(DomainFailure.Required("'customer' is required.", "Order.customer"));
+            return DomainResult<Order>.Failure(DomainFailure.Required("'customer' is required.", "Order.customer", null, "Logistics.Order.customer.Required"));
         }
         if (cancelReason == null)
         {
-            return DomainResult<Order>.Failure(DomainFailure.Required("'CancelReason' is required.", "Order.CancelReason"));
+            return DomainResult<Order>.Failure(DomainFailure.Required("'CancelReason' is required.", "Order.CancelReason", null, "Logistics.Order.CancelReason.Required"));
         }
         if (cancelReason.Length > 200)
         {
-            return DomainResult<Order>.Failure(DomainFailure.Length("'CancelReason' must be at most 200 characters.", "Order.CancelReason"));
+            return DomainResult<Order>.Failure(DomainFailure.Length("'CancelReason' must be at most 200 characters.", "Order.CancelReason", null, "Logistics.Order.CancelReason.Length"));
         }
         var __created = new Order(total, discount, __state, cancelReason);
         customer.AttachOrders(__created);

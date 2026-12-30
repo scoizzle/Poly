@@ -22,6 +22,7 @@ namespace Poly.Extensions.Storage;
 /// </summary>
 public sealed class UniqueConstraintCompiler : IConstraintCompiler {
     private readonly Dictionary<string, string> _qualifiedEntities = new(StringComparer.Ordinal);
+    private string? _domainName;
 
     public UniqueConstraintCompiler(string libraryId) {
         ArgumentException.ThrowIfNullOrWhiteSpace(libraryId);
@@ -40,14 +41,16 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
         var storage = request.RequireStorage();
         // Keep the domain-qualified entity name assign-time rewriting uses, even though create
         // emits no probe: the database unique index is the create-time authority.
-        _qualifiedEntities[request.Entity.Name] = Qualify(request.Domain?.Name ?? request.StorageModel?.DomainName, storage.Name);
+        _domainName = request.Domain?.Name ?? request.StorageModel?.DomainName;
+        _qualifiedEntities[request.Entity.Name] = Qualify(_domainName, storage.Name);
         return false;
     }
 
     public ConstraintContribution Compile(ConstraintCompileRequest request) {
         ArgumentNullException.ThrowIfNull(request);
         var storage = request.RequireStorage();
-        _qualifiedEntities[request.Entity.Name] = Qualify(request.Domain?.Name ?? request.StorageModel?.DomainName, storage.Name);
+        _domainName = request.Domain?.Name ?? request.StorageModel?.DomainName;
+        _qualifiedEntities[request.Entity.Name] = Qualify(_domainName, storage.Name);
         // No create-time guard: uniqueness is enforced at save by the unique index (or the
         // simulator/InMemory commit check), so the module needs no ExistsWith method or db parameter.
         return new ConstraintContribution(
@@ -130,7 +133,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
             var walk = new AssignWalk(
                 type.Name, _qualifiedEntities.TryGetValue(type.Name, out var qualified) ? qualified : type.Name,
                 method.Name, replaced,
-                StoragePortType, TypeReferenceTo(provider, typeof(object)), propertyTypes);
+                StoragePortType, TypeReferenceTo(provider, typeof(object)), propertyTypes, _domainName);
             var body = walk.Rewrite(method.Body);
             RejectRemaining(body, $"{type.Name}.{method.Name}");
             if (ReferenceEquals(body, method.Body))
@@ -209,9 +212,10 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
         private readonly Node _objectType;
         private readonly IReadOnlyDictionary<string, Node> _propertyTypes;
         private readonly List<(Node From, Node To)> _replaced;
+        private readonly string? _domainName;
 
         public AssignWalk(string typeName, string entityName, string methodName, List<(Node From, Node To)> replaced, Node portType, Node objectType,
-            IReadOnlyDictionary<string, Node> propertyTypes) {
+            IReadOnlyDictionary<string, Node> propertyTypes, string? domainName) {
             _typeName = typeName;
             _entityName = entityName;
             _methodName = methodName;
@@ -219,6 +223,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
             _db = new("db", portType);
             _objectType = objectType;
             _propertyTypes = propertyTypes;
+            _domainName = domainName;
         }
 
         public Node Rewrite(Node node) => node switch {
@@ -332,8 +337,10 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
             new(new Member(_objectType, "Equals"), left, right);
 
         private Return FailureReturn(Invoke failure, string property) {
+            var path = $"{_typeName}.{property}";
             var call = new Invoke(failure.Delegate, FailureCalls.Call(
-                FailureKind.Unique, new Constant(Violation(_typeName, property)), $"{_typeName}.{property}"));
+                FailureKind.Unique, new Constant(Violation(_typeName, property)), path,
+                code: FailureCodes.At(_domainName, path, FailureKind.Unique)));
             if (failure.TypeArguments.Count > 0)
                 call = call with { TypeArguments = failure.TypeArguments };
             return new Return(call);

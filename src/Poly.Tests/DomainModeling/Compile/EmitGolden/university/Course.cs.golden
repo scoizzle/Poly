@@ -20,19 +20,19 @@ internal class Course
     {
         if (code == null)
         {
-            return DomainResult<Course>.Failure(DomainFailure.Required("'Code' is required.", "Course.Code"));
+            return DomainResult<Course>.Failure(DomainFailure.Required("'Code' is required.", "Course.Code", null, "University.Course.Code.Required"));
         }
         if (code.Length < 3)
         {
-            return DomainResult<Course>.Failure(DomainFailure.Length("'Code' must be at least 3 characters.", "Course.Code"));
+            return DomainResult<Course>.Failure(DomainFailure.Length("'Code' must be at least 3 characters.", "Course.Code", null, "University.Course.Code.Length"));
         }
         if (code.Length > 12)
         {
-            return DomainResult<Course>.Failure(DomainFailure.Length("'Code' must be at most 12 characters.", "Course.Code"));
+            return DomainResult<Course>.Failure(DomainFailure.Length("'Code' must be at most 12 characters.", "Course.Code", null, "University.Course.Code.Length"));
         }
         if (title == null)
         {
-            return DomainResult<Course>.Failure(DomainFailure.Required("'Title' is required.", "Course.Title"));
+            return DomainResult<Course>.Failure(DomainFailure.Required("'Title' is required.", "Course.Title", null, "University.Course.Title.Required"));
         }
         return DomainResult<Course>.Success(new Course(code, title));
     }

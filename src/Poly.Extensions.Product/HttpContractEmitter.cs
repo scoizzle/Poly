@@ -139,7 +139,8 @@ public static class HttpContractEmitter {
                     RewriteNullableType(operation.Request, map),
                     RewriteNullableType(operation.Response, map),
                     operation.SuccessStatus,
-                    operation.NotFoundNullCode));
+                    operation.NotFoundNullCode,
+                    operation.FailureCodes));
             }
         }
         ResolveOperationIds(resolvedOperations);
@@ -211,7 +212,8 @@ public static class HttpContractEmitter {
             string? request,
             string? response,
             int successStatus,
-            string? notFoundNullCode) {
+            string? notFoundNullCode,
+            IReadOnlyList<string> failureCodes) {
             Domain = domain;
             OperationId = operationId;
             Method = method;
@@ -221,6 +223,7 @@ public static class HttpContractEmitter {
             Response = response;
             SuccessStatus = successStatus;
             NotFoundNullCode = notFoundNullCode;
+            FailureCodes = failureCodes;
         }
 
         public string Domain { get; }
@@ -232,6 +235,7 @@ public static class HttpContractEmitter {
         public string? Response { get; }
         public int SuccessStatus { get; }
         public string? NotFoundNullCode { get; }
+        public IReadOnlyList<string> FailureCodes { get; }
     }
 
     private static string ShapeKey(HttpContractType type) {
@@ -368,6 +372,10 @@ public static class HttpContractEmitter {
                 if (operation.Response is not null)
                     writer.WriteString("response", operation.Response);
                 writer.WriteNumber("successStatus", operation.SuccessStatus);
+                writer.WriteStartArray("failureCodes");
+                foreach (var failureCode in operation.FailureCodes)
+                    writer.WriteStringValue(failureCode);
+                writer.WriteEndArray();
                 writer.WriteStartObject("errors");
                 foreach (var status in ErrorStatuses)
                     writer.WriteString(status, problemName);
@@ -411,6 +419,10 @@ public static class HttpContractEmitter {
                     writer.WriteStartObject(operation.Method.ToLowerInvariant());
                     writer.WriteString("operationId", operation.OperationId);
                     writer.WriteString("x-poly-domain", operation.Domain);
+                    writer.WriteStartArray("x-poly-failure-codes");
+                    foreach (var failureCode in operation.FailureCodes)
+                        writer.WriteStringValue(failureCode);
+                    writer.WriteEndArray();
                     writer.WriteStartArray("tags");
                     writer.WriteStringValue("poly");
                     writer.WriteEndArray();
@@ -706,11 +718,13 @@ public static class HttpContractEmitter {
         builder.Append("public sealed class PolyApiException : global::System.Exception\n");
         builder.Append("{\n");
         builder.Append("    public int StatusCode { get; }\n");
+        builder.Append("    public string? Code { get; }\n");
         builder.Append("    public ").Append(problemName).Append("? Problem { get; }\n\n");
         builder.Append("    public PolyApiException(int statusCode, ").Append(problemName).Append("? problem)\n");
         builder.Append("        : base(problem?.Detail is { Length: > 0 } detail ? detail : $\"Request failed with status {statusCode}.\")\n");
         builder.Append("    {\n");
         builder.Append("        StatusCode = statusCode;\n");
+        builder.Append("        Code = problem?.Code;\n");
         builder.Append("        Problem = problem;\n");
         builder.Append("    }\n");
         builder.Append("}\n");

@@ -1128,20 +1128,17 @@ public static class PolyRuntimeStorage
     private static TResult RunCommitGroupTransactionCore<TResult>(
         Microsoft.EntityFrameworkCore.DbContext db,
         System.Func<TResult> body) where TResult : IDomainResult {
-        CrossDomainReadCache.Invalidate();
         var ambient = WorkspaceTransactionScope.CurrentTransaction;
         if (ambient != null) {
             EnlistAmbientTransaction(db, ambient);
             using var contextScope = WorkspaceDbContextScope.Enter(db);
-            try { return body(); }
-            finally { CrossDomainReadCache.Invalidate(); }
+            return body();
         }
         var callerTransaction = db.Database.CurrentTransaction;
         if (callerTransaction != null) {
             using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction()))
             using (var contextScope = WorkspaceDbContextScope.Enter(db)) {
-                try { return body(); }
-                finally { CrossDomainReadCache.Invalidate(); }
+                return body();
             }
         }
         var transaction = db.Database.BeginTransaction();
@@ -1163,7 +1160,6 @@ public static class PolyRuntimeStorage
             throw;
         }
         finally {
-            CrossDomainReadCache.Invalidate();
             scope.Dispose();
             transaction.Dispose();
         }
@@ -1182,20 +1178,17 @@ public static class PolyRuntimeStorage
         Microsoft.EntityFrameworkCore.DbContext db,
         System.Func<System.Threading.Tasks.Task<TResult>> body,
         System.Threading.CancellationToken ct) where TResult : IDomainResult {
-        CrossDomainReadCache.Invalidate();
         var ambient = WorkspaceTransactionScope.CurrentTransaction;
         if (ambient != null) {
             EnlistAmbientTransaction(db, ambient);
             using var contextScope = WorkspaceDbContextScope.Enter(db);
-            try { return await body().ConfigureAwait(false); }
-            finally { CrossDomainReadCache.Invalidate(); }
+            return await body().ConfigureAwait(false);
         }
         var callerTransaction = db.Database.CurrentTransaction;
         if (callerTransaction != null) {
             using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction()))
             using (var contextScope = WorkspaceDbContextScope.Enter(db)) {
-                try { return await body().ConfigureAwait(false); }
-                finally { CrossDomainReadCache.Invalidate(); }
+                return await body().ConfigureAwait(false);
             }
         }
         var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -1217,7 +1210,6 @@ public static class PolyRuntimeStorage
             throw;
         }
         finally {
-            CrossDomainReadCache.Invalidate();
             scope.Dispose();
             await transaction.DisposeAsync().ConfigureAwait(false);
         }
@@ -1347,91 +1339,6 @@ public static class PolyRuntimeStorage
             return null;
         return System.Convert.ToInt32(value);
     }
-}
-
-/// <summary>Per-action direct cross-domain read cache; a mutating call invalidates enclosing scopes.</summary>
-public sealed class CrossDomainReadScope : System.IDisposable
-{
-    private static readonly System.Threading.AsyncLocal<CrossDomainReadScope?> Current = new();
-    private readonly System.Collections.Generic.Dictionary<string, object?> _values = new(System.StringComparer.Ordinal);
-    private readonly CrossDomainReadScope? _parent;
-    private bool _disposed;
-
-    private CrossDomainReadScope(CrossDomainReadScope? parent) {
-        _parent = parent;
-    }
-
-    public static CrossDomainReadScope Begin() {
-        var scope = new CrossDomainReadScope(Current.Value);
-        Current.Value = scope;
-        return scope;
-    }
-
-    public static bool TryGet(string key, out object? value) {
-        for (var scope = Current.Value; scope is not null; scope = scope._parent) {
-            lock (scope._values) {
-                if (scope._values.TryGetValue(key, out value))
-                    return true;
-            }
-        }
-        value = null;
-        return false;
-    }
-
-    public static void Set(string key, object? value) {
-        var scope = Current.Value;
-        if (scope is null)
-            return;
-        lock (scope._values)
-            scope._values[key] = value;
-    }
-
-    public static void Invalidate() {
-        for (var scope = Current.Value; scope is not null; scope = scope._parent) {
-            lock (scope._values)
-                scope._values.Clear();
-        }
-    }
-
-    public void Dispose() {
-        if (_disposed)
-            return;
-        _disposed = true;
-        if (System.Object.ReferenceEquals(Current.Value, this))
-            Current.Value = _parent;
-    }
-}
-
-/// <summary>Cache helpers for generated direct cross-domain access adapters.</summary>
-public static class CrossDomainReadCache
-{
-    public static CrossDomainReadScope BeginScope() => CrossDomainReadScope.Begin();
-
-    public static string CacheKey(string scope, params object?[] parts) {
-        var builder = new System.Text.StringBuilder(scope);
-        foreach (var part in parts) {
-            if (part is null) {
-                builder.Append("|null");
-                continue;
-            }
-            var text = System.Convert.ToString(part, System.Globalization.CultureInfo.InvariantCulture) ?? "";
-            builder.Append('|').Append(text.Length).Append(':').Append(text);
-        }
-        return builder.ToString();
-    }
-
-    public static bool TryGet<T>(string key, out T? value) where T : class {
-        if (CrossDomainReadScope.TryGet(key, out var raw)) {
-            value = raw as T;
-            return true;
-        }
-        value = null;
-        return false;
-    }
-
-    public static void Set(string key, object? value) => CrossDomainReadScope.Set(key, value);
-
-    public static void Invalidate() => CrossDomainReadScope.Invalidate();
 }
 
 /// <summary>Shared EF Core DbContext base for generated domains: optimistic-concurrency version bumping around saves.</summary>

@@ -941,16 +941,16 @@ public sealed class HandlerRuntimeIntegrationTests {
         var support = model.Assembly.GetTypes().Single(type => type.Name == "BillingHandlerSupport");
         var columns = (string[])support.GetField("UniqueColumns",
             BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-        await Assert.That(columns.Length % 5).IsEqualTo(0);
-        var entries = new List<(string Table, string DbColumn, string Column)>();
-        for (var i = 0; i < columns.Length; i += 5)
-            entries.Add((columns[i], columns[i + 1], columns[i + 2]));
+        await Assert.That(columns.Length % 6).IsEqualTo(0);
+        var entries = new List<(string Table, string DbColumn, string Column, string Code)>();
+        for (var i = 0; i < columns.Length; i += 6)
+            entries.Add((columns[i], columns[i + 1], columns[i + 2], columns[i + 5]));
         await Assert.That(entries).IsEquivalentTo([
-            ("Accounts", "id", "Id"),
-            ("Accounts", "email", "Email"),
-            ("Tokens", "id", "Id"),
-            ("Tokens", "code", "Code"),
-            ("Naturals", "code", "Code"),
+            ("Accounts", "id", "Id", "Billing.Account.Id.Unique"),
+            ("Accounts", "email", "Email", "Billing.Account.Email.Unique"),
+            ("Tokens", "id", "Id", "Billing.Token.Id.Unique"),
+            ("Tokens", "code", "Code", "Billing.Token.Code.Unique"),
+            ("Naturals", "code", "Code", "Billing.Natural.Code.Unique"),
         ]);
 
         var minted = (string[])support.GetField("MintedColumns",

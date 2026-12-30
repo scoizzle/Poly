@@ -299,12 +299,13 @@ public sealed class CompositeKeyIntegrationTests {
             return result?.GetType().GetProperty("ElementPath")!.GetValue(result) as string;
         }
 
-        await Assert.That(indexes.Length % 4).IsEqualTo(0);
-        await Assert.That(indexes.Length).IsEqualTo(4);
+        await Assert.That(indexes.Length % 5).IsEqualTo(0);
+        await Assert.That(indexes.Length).IsEqualTo(5);
         await Assert.That(indexes[0]).IsEqualTo("CrossDomainReferences");
         await Assert.That(indexes[1]).IsEqualTo(
             "callerDocumentId,calleeName,repository,path,startLine,endLine,commitSha");
         await Assert.That(indexes[2]).IsEqualTo("CrossDomainReference");
+        await Assert.That(indexes[4]).IsEqualTo("Decomposition.CrossDomainReference.Unique");
         await Assert.That(indexes.Any(value =>
             value.Contains("IX_", StringComparison.Ordinal)
             || value.Contains("UQ_", StringComparison.Ordinal)

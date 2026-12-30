@@ -55,8 +55,8 @@ public sealed record ActionStageInvariant(
     IReadOnlyDictionary<string, IReadOnlyList<Constraint>> MergedConstraints,
     IReadOnlyList<EffectPostcondition> Postconditions) {
     /// <summary>The values of the action's own create and create-in initializers in this context. An initializer
-    /// with no entry here (a create in a loop body, or after an effect the flow does not model) is judged against
-    /// declared ranges.</summary>
+    /// with no entry here (an entity-state read after an effect the flow does not model, or a create outside an
+    /// action body) is judged against declared ranges.</summary>
     public IReadOnlyList<InitializerValue> InitializerValues { get; init; } = [];
 }
 
@@ -475,8 +475,10 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         Dictionary<string, AbstractValue>? paramEnv = null;
         if (action.Parameters.Count > 0) {
             paramEnv = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
-            foreach (var parameter in action.Parameters)
+            foreach (var parameter in action.Parameters) {
                 paramEnv[parameter.Name] = AbstractValue.From(parameter.Constraints);
+                MemberAccessFacts.Seed(paramEnv, parameter.Name, parameter.Type.TypeName, domain);
+            }
         }
         foreach (var guard in guards)
             PolicyGuardFacts.Refine(env, guard, entity, args: null, instantiate: null, axes, conflicts, relations,
@@ -717,6 +719,9 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                 name = parameter.Name;
                 isParameter = true;
                 return true;
+            case MemberAccess member when MemberAccessFacts.TryKey(member, out var memberKey, out _):
+                name = memberKey;
+                return true;
             default:
                 return false;
         }
@@ -909,6 +914,10 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                 name = parameter.Name;
                 isParameter = true;
                 return true;
+            case MemberAccess member when MemberAccessFacts.TryKey(member, out var memberKey, out _):
+                name = memberKey;
+                isParameter = false;
+                return true;
             default:
                 name = "";
                 isParameter = false;
@@ -967,6 +976,21 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                 var param = action?.Parameters.FirstOrDefault(p =>
                     string.Equals(p.Name, pa2.Name, StringComparison.Ordinal));
                 return param is null ? AbstractValue.Unknown : AbstractValue.From(param.Constraints);
+            case MemberAccess ma:
+                if (MemberAccessFacts.TryKey(ma, out var memberKey, out _)) {
+                    AbstractValue? known = null;
+                    if (paramEnv is not null && paramEnv.TryGetValue(memberKey, out var fromParamMember))
+                        known = fromParamMember;
+                    else if (env.TryGetValue(memberKey, out var fromEnvMember))
+                        known = fromEnvMember;
+                    if (known is not null && !ReferenceEquals(known, AbstractValue.Unknown))
+                        return known.WithoutRelations();
+                    if (MemberAccessFacts.TryResolveMember(ma, entity, action, domain, out var memberInfo)
+                        && memberInfo.Constraints.Count > 0)
+                        return AbstractValue.From(memberInfo.Constraints);
+                    return known ?? AbstractValue.Unknown;
+                }
+                return AbstractValue.Unknown;
             case RelationshipNavigation rn:
                 // The leaf belongs to the RELATED entity, never to the caller. It is evaluated against that
                 // entity's DECLARED constraints (no flow state is tracked per related entity). If the
@@ -1180,7 +1204,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     DropAllRelations(env);
                     break;
                 case CreateEntityInstance create:
-                    RecordInitializers(create.Initializers, entity, action, env, paramEnv, flow);
+                    RecordInitializers(create.Initializers, entity, action, env, paramEnv, flow, domain);
                     flow.Untrust();
                     // A bare create has no link back to the creator, so it cannot rewrite the creator's
                     // properties; a create that links into a relationship can only do so through the
@@ -1191,7 +1215,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     }
                     break;
                 case CreateEntityInRelationshipEffect createIn:
-                    RecordInitializers(createIn.Initializers, entity, action, env, paramEnv, flow);
+                    RecordInitializers(createIn.Initializers, entity, action, env, paramEnv, flow, domain);
                     flow.Untrust();
                     if (CreateCanReachCreator(entity, createIn.RelationshipName, domain)) {
                         RefreshToDeclared(env, entity, domain);
@@ -1226,13 +1250,14 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// The create initializers one stage context records for its action (#809): each one's value in the walk's
     /// environment at the create, so an initializer reads the guard, branch and assign facts an assignment reads.
     /// Only the context's own action's creates are recorded; a callee's creates are judged in the callee's context.
-    /// The environment is trusted for an initializer only while every effect walked so far is one the walk models
-    /// exactly (an assign, an <c>if</c>, a composite, a self-invoke it entered): after anything else, in the
-    /// branch it was in and every effect after it, nothing more is recorded, and those creates are judged against
-    /// declared ranges as before (lock amendments 1 and 3). Each arm of an <c>if</c> is its own path; after the
-    /// <c>if</c> the flag is the conjunction of the arms, and it never turns true again further along a path. An assign
-    /// recorded while it is false is listed in <see cref="UntrustedWrites"/> (see
-    /// <see cref="JudgeUntrustedWritesByPreconditions"/>), whose second walk sets <see cref="PreconditionGuardsOnly"/>.
+    /// The entity environment is trusted for an initializer only while every effect walked so far is one the walk
+    /// models exactly (an assign, an <c>if</c>, a composite, a self-invoke it entered): after anything else, in the
+    /// branch it was in and every effect after it, entity-state reads are judged against declared ranges as before
+    /// (lock amendments 1 and 3); only initializers reading immutable action parameters keep their recorded value.
+    /// Each arm of an <c>if</c> is its own path; after the <c>if</c> the flag is the conjunction of the arms, and it
+    /// never turns true again further along a path. An assign recorded while it is false is listed in
+    /// <see cref="UntrustedWrites"/> (see <see cref="JudgeUntrustedWritesByPreconditions"/>), whose second walk sets
+    /// <see cref="PreconditionGuardsOnly"/>.
     /// </summary>
     private sealed class WalkTrust(Action root, bool preconditionGuardsOnly, EffectWalkCache cache) {
         public Action Root { get; } = root;
@@ -1519,11 +1544,37 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     private static void RecordInitializers(
         IReadOnlyList<PropertyBinding> initializers, Entity entity, Action action,
         Dictionary<string, AbstractValue> env, IReadOnlyDictionary<string, AbstractValue>? paramEnv,
-        WalkTrust flow) {
-        if (!flow.Trusted || !ReferenceEquals(action, flow.Root) || env.Values.Any(v => v.Unsatisfiable)) return;
-        foreach (var initializer in initializers)
-            flow.Values.Add(new InitializerValue(initializer, Eval(initializer.Expression, entity, action, env, paramEnv), action));
+        WalkTrust flow, Domain domain) {
+        if (!ReferenceEquals(action, flow.Root) || env.Values.Any(v => v.Unsatisfiable)) return;
+        foreach (var initializer in initializers) {
+            // An action's parameters are immutable locals: no effect (loop, transition, cross-entity or
+            // fan-out invoke, create handler) can rewrite them, so a guard fact on the parameter scope
+            // survives a path whose entity state is no longer trusted. Entity-state reads keep the
+            // declared-range path there.
+            if (!flow.Trusted && !ReadsOnlyParameters(initializer.Expression, action)) continue;
+            flow.Values.Add(new InitializerValue(
+                initializer, Eval(initializer.Expression, entity, action, env, paramEnv, domain: domain), action));
+        }
     }
+
+    /// <summary>True when the expression reads only literals and the action's immutable parameters (including
+    /// member reads on value/reference parameters), never entity state, policies or calls.</summary>
+    private static bool ReadsOnlyParameters(DomainExpression expression, Action action) =>
+        expression switch {
+            Literal => true,
+            ParameterAccess parameter => HasParameter(action, parameter.Name),
+            PropertyAccess property => HasParameter(action, property.Name),
+            MemberAccess member => ReadsOnlyParameters(member.Target, action),
+            Add add => ReadsOnlyParameters(add.Left, action) && ReadsOnlyParameters(add.Right, action),
+            Subtract sub => ReadsOnlyParameters(sub.Left, action) && ReadsOnlyParameters(sub.Right, action),
+            Multiply mul => ReadsOnlyParameters(mul.Left, action) && ReadsOnlyParameters(mul.Right, action),
+            Divide divide => ReadsOnlyParameters(divide.Left, action) && ReadsOnlyParameters(divide.Right, action),
+            Negate negate => ReadsOnlyParameters(negate.Operand, action),
+            _ => false,
+        };
+
+    private static bool HasParameter(Action action, string name) =>
+        action.Parameters.Any(parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal));
 
     /// <summary>A callee runs on a copy of the environment and may reassign any property, so after
     /// an invoke no relation between symbols is known (conservative widening).</summary>
@@ -1562,7 +1613,8 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         // can still hand the callee different values.
         var targetParams = BuildCalleeParameterValues(target,
             invoke.ParameterBindings.Select(binding =>
-                (binding.PropertyName, Eval(binding.Expression, entity, action, env, paramEnv, domain: domain))));
+                (binding.PropertyName, Eval(binding.Expression, entity, action, env, paramEnv, domain: domain))),
+            domain);
 
         var key = new EffectWalkKey(
             target, entity, currentStage, flow.PreconditionGuardsOnly, flow.Trusted,
@@ -1620,7 +1672,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// constraints for any declared parameter the invoke did not bind (invalid DSL, reported elsewhere).
     /// Null when the target action has no parameters.</summary>
     private static Dictionary<string, AbstractValue>? BuildCalleeParameterValues(
-        Action target, IEnumerable<(string Name, AbstractValue Value)> bindings) {
+        Action target, IEnumerable<(string Name, AbstractValue Value)> bindings, Domain domain) {
         if (target.Parameters.Count == 0) return null;
         var values = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
         foreach (var (name, value) in bindings)
@@ -1628,6 +1680,8 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         foreach (var parameter in target.Parameters)
             if (!values.ContainsKey(parameter.Name))
                 values[parameter.Name] = AbstractValue.From(parameter.Constraints);
+        foreach (var parameter in target.Parameters)
+            MemberAccessFacts.Seed(values, parameter.Name, parameter.Type.TypeName, domain);
         return values;
     }
 
@@ -1707,7 +1761,8 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             targetEnv[prop.Name] = AbstractValue.From(prop.Constraints);
         var targetParams = BuildCalleeParameterValues(targetAction,
             invoke.ParameterBindings.Select(binding =>
-                (binding.PropertyName, Eval(binding.Expression, entity, action, env, paramEnv, domain: domain))));
+                (binding.PropertyName, Eval(binding.Expression, entity, action, env, paramEnv, domain: domain))),
+            domain);
         var targetAxes = axes.For(targetEntity, targetAction);
         foreach (var guard in flow.CalleeGuards(targetAction))
             PolicyGuardFacts.Refine(targetEnv, guard, targetEntity, args: null, instantiate: null, targetAxes,
@@ -1752,7 +1807,8 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         var targetParams = BuildCalleeParameterValues(targetAction,
             efe.ParameterBindings.Select(binding =>
                 (binding.PropertyName, EvalForEachBinding(
-                    binding.Expression, efe.BinderName, targetEntity, entity, action, env, paramEnv, domain))));
+                    binding.Expression, efe.BinderName, targetEntity, entity, action, env, paramEnv, domain))),
+            domain);
         var targetAxes = axes.For(targetEntity, targetAction);
         foreach (var guard in flow.CalleeGuards(targetAction))
             PolicyGuardFacts.Refine(targetEnv, guard, targetEntity, args: null, instantiate: null, targetAxes,
@@ -1963,19 +2019,19 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// </summary>
     internal static AbstractValue InferValue(
         DomainExpression expr, Entity entity, Action? action,
-        IReadOnlyDictionary<string, ValueRange?>? narrowed = null) {
+        IReadOnlyDictionary<string, ValueRange?>? narrowed = null, Domain? domain = null) {
         var env = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
         if (narrowed is not null) {
             foreach (var (k, v) in narrowed)
                 env[k] = v is { } r ? AbstractValue.From([new RangeConstraint(r.Min, r.Max)]) : AbstractValue.Unknown;
         }
-        return Eval(expr, entity, action, env);
+        return Eval(expr, entity, action, env, domain: domain);
     }
 
     internal static (decimal? Min, decimal? Max) InferNumericRange(
         DomainExpression expr, Entity entity, Action? action,
-        IReadOnlyDictionary<string, ValueRange?>? narrowed = null) =>
-        InferValue(expr, entity, action, narrowed).NumericRange is { } nr ? (nr.Min, nr.Max) : (null, null);
+        IReadOnlyDictionary<string, ValueRange?>? narrowed = null, Domain? domain = null) =>
+        InferValue(expr, entity, action, narrowed, domain).NumericRange is { } nr ? (nr.Min, nr.Max) : (null, null);
 }
 
 /// <summary>Queryable surface for the additive invariant model.</summary>

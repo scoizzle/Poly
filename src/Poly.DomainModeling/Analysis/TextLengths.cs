@@ -51,6 +51,7 @@ internal static class TextLengths {
             ParameterAccess parameter => Declared(
                 action?.Parameters.FirstOrDefault(p => string.Equals(p.Name, parameter.Name, StringComparison.Ordinal)),
                 system, action),
+            MemberAccess member => Member(member, entity, action, system, domain),
             Add concatenation => Concat(
                 Of(concatenation.Left, entity, action, system, domain, analysis),
                 Of(concatenation.Right, entity, action, system, domain, analysis)),
@@ -66,6 +67,18 @@ internal static class TextLengths {
         if (property is null || !system.LengthApplies(property.Type.TypeName)) return null;
         var declared = property.Constraints.OfType<LengthConstraint>().FirstOrDefault();
         var present = action is not null && EntityStructureAnalyzer.IsRequired(property);
+        return new ValueRange(present ? declared?.MinLength ?? 0 : 0, declared?.MaxLength ?? MaxLength);
+    }
+
+    /// <summary>A value-type or reference member's declared length, else <c>[0, int.MaxValue]</c>; null when the
+    /// member cannot be resolved or is not Text. Value-type members are required, so inside an action body the
+    /// declared minimum is the runtime guarantee.</summary>
+    private static ValueRange? Member(
+        MemberAccess member, Entity entity, Action? action, Poly.Introspection.ITypeSystem system, Domain? domain) {
+        if (!MemberAccessFacts.TryResolveMember(member, entity, action, domain, out var info)) return null;
+        if (!system.LengthApplies(info.TypeName)) return null;
+        var declared = info.Constraints.OfType<LengthConstraint>().FirstOrDefault();
+        var present = action is not null;
         return new ValueRange(present ? declared?.MinLength ?? 0 : 0, declared?.MaxLength ?? MaxLength);
     }
 

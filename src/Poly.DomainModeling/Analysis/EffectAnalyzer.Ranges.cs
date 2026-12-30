@@ -40,7 +40,7 @@ internal sealed partial class EffectAnalyzer {
         Entity entity,
         Action? action,
         Property targetProp) {
-        var values = AssignedValues(context, assign, entity, action);
+        var values = AssignedValues(context, domain, assign, entity, action);
         ValidateWrittenValue(
             context, domain, assign, assign.Value,
             $"assign {targetProp.Name} to {StructuralExpressionPrinter.PrintExpression(assign.Value)}",
@@ -69,19 +69,19 @@ internal sealed partial class EffectAnalyzer {
         ValidateWrittenValue(
             context, domain, initializer, initializer.Expression,
             $"create {targetEntity.Name} {{ {targetProp.Name}: {StructuralExpressionPrinter.PrintExpression(initializer.Expression)} }}",
-            targetProp, InitializerValues(context, initializer, creatorEntity, action),
+            targetProp, InitializerValues(context, domain, initializer, creatorEntity, action),
             TextLengths.Of(initializer.Expression, creatorEntity, action, domain, context));
     }
 
     /// <summary>
     /// The initializer's value in each stage context (V-18, #809): the value the invariant walk recorded at the
     /// create (<see cref="ActionStageInvariant.InitializerValues"/>), so it reads the guard, branch and assign facts
-    /// an assignment reads. A context with no record (a create in a loop body or after an effect the walk does not
-    /// model), and a create outside an action body, are judged against declared ranges, never left unverified.
+    /// an assignment reads. A context with no record (an entity-state read after an effect the walk does not model),
+    /// and a create outside an action body, are judged against declared ranges, never left unverified.
     /// </summary>
     private static IReadOnlyList<AbstractValue?> InitializerValues(
-        AnalysisContext context, PropertyBinding initializer, Entity creatorEntity, Action? action) {
-        var declared = EffectInvariantAnalyzer.InferValue(initializer.Expression, creatorEntity, action);
+        AnalysisContext context, Domain domain, PropertyBinding initializer, Entity creatorEntity, Action? action) {
+        var declared = EffectInvariantAnalyzer.InferValue(initializer.Expression, creatorEntity, action, domain: domain);
         if (action is null || context.GetMetadata<ActionInvariantMetadata>(action) is not { StageContexts.Count: > 0 } meta)
             return [declared];
         return meta.StageContexts
@@ -127,9 +127,9 @@ internal sealed partial class EffectAnalyzer {
     /// in place against the declared ranges, as a create initializer's is.
     /// </summary>
     private static IReadOnlyList<AbstractValue?> AssignedValues(
-        AnalysisContext context, AssignEffect assign, Entity entity, Action? action) {
+        AnalysisContext context, Domain domain, AssignEffect assign, Entity entity, Action? action) {
         if (action is null) {
-            var (lo, hi) = EffectInvariantAnalyzer.InferNumericRange(assign.Value, entity, null, null);
+            var (lo, hi) = EffectInvariantAnalyzer.InferNumericRange(assign.Value, entity, null, null, domain);
             return [lo is null && hi is null ? AbstractValue.Unknown : AbstractValue.From([new RangeConstraint(lo, hi)])];
         }
 
@@ -194,6 +194,7 @@ internal sealed partial class EffectAnalyzer {
         Subtract sub => HasUnmodelledOperator(sub.Left) || HasUnmodelledOperator(sub.Right),
         Multiply mul => HasUnmodelledOperator(mul.Left) || HasUnmodelledOperator(mul.Right),
         Negate negate => HasUnmodelledOperator(negate.Operand),
+        MemberAccess member => HasUnmodelledOperator(member.Target),
         PropertyAccess or ParameterAccess or RelationshipNavigation or Literal => false,
         _ => true,
     };
@@ -210,6 +211,7 @@ internal sealed partial class EffectAnalyzer {
         Divide divide => HasUnmodelledValue(divide.Left) || HasUnmodelledValue(divide.Right),
         Negate negate => HasUnmodelledValue(negate.Operand),
         MatchExpr match => match.Arms.Any(a => HasUnmodelledValue(a.Value)) || HasUnmodelledValue(match.Else),
+        MemberAccess member => HasUnmodelledValue(member.Target),
         PropertyAccess or ParameterAccess or RelationshipNavigation or Literal => false,
         _ => true,
     };

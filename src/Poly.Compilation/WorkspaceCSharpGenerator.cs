@@ -12,6 +12,7 @@ using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Contract;
 using Poly.Extensions.CSharp;
+using Poly.Extensions.Product;
 using Poly.Extensions.Storage;
 
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -119,7 +120,18 @@ public static class WorkspaceCSharpGenerator {
         files.Add(new WorkspaceGeneratedFile("Host/Host.csproj", HostProject(emittedDomains)));
         files.Add(new WorkspaceGeneratedFile("Host/WorkspaceHost.cs", host.ToString()));
         files.Add(new WorkspaceGeneratedFile("Host/WorkspaceIntegration.cs", integration.ToString()));
-        files.Add(new WorkspaceGeneratedFile("PolyWorkspace.slnx", Solution(emittedDomains)));
+        var contractModels = workspaceUnits
+            .Where(unit => unit.Domain is not null && unit.Catalog is not null)
+            .Select(unit => (unit.Domain!.Name, Model: HttpContractModel.FromCatalog(unit.Catalog!, unit.Domain!.Name)))
+            .Where(item => item.Model is not null)
+            .GroupBy(item => item.Name, StringComparer.Ordinal)
+            .Select(group => group.First().Model!)
+            .OrderBy(model => model.Domain, StringComparer.Ordinal)
+            .ToList();
+        var contractFiles = HttpContractEmitter.Plan(contractModels);
+        foreach (var file in contractFiles)
+            files.Add(new WorkspaceGeneratedFile(file.RelativePath, file.Text));
+        files.Add(new WorkspaceGeneratedFile("PolyWorkspace.slnx", Solution(emittedDomains, contractFiles.Count > 0)));
 
         return new WorkspaceCSharpPlan(files, consumerDomains, projectDomains);
     }
@@ -185,12 +197,14 @@ public static class WorkspaceCSharpGenerator {
         return sb.ToString();
     }
 
-    private static string Solution(IReadOnlyList<DomainEntry> domains) {
+    private static string Solution(IReadOnlyList<DomainEntry> domains, bool includeApiClient) {
         var sb = new StringBuilder();
         sb.AppendLine("<Solution>");
         sb.AppendLine("  <Project Path=\"Poly.Runtime/Poly.Runtime.csproj\" />");
         sb.AppendLine("  <Project Path=\"Contracts/Contracts.csproj\" />");
         sb.AppendLine("  <Project Path=\"Host/Host.csproj\" />");
+        if (includeApiClient)
+            sb.AppendLine("  <Project Path=\"ApiClient/ApiClient.csproj\" />");
         foreach (var entry in domains)
             sb.AppendLine($"  <Project Path=\"{Escape(entry.Domain.Name)}/{Escape(entry.Domain.Name)}.csproj\" />");
         sb.AppendLine("</Solution>");

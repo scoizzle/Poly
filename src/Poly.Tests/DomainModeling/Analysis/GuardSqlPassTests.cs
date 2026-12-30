@@ -153,6 +153,55 @@ public class GuardSqlPassTests {
     }
 
     [Test]
+    public async Task EnumEqualityGuard_WithActionParameter_LowersAndKeepsEntityPropertyGuard() {
+        var domain = ParseDomain("""
+            domain EnumParameterGuard
+            uses persistence
+
+            AuthorKind: enum { Human, Bot }
+
+            Ledger: entity key(Id) {
+              Id: Text unique
+              status: AuthorKind default(Bot)
+              Apply(kind: AuthorKind): action
+                require kind is Human
+                require not (kind is Bot)
+              { }
+              CheckEntity: action
+                require status is Human
+                require not (status is Bot)
+              { }
+            }
+            """);
+        var analysis = TestCatalogs.Analyze(domain);
+        await Assert.That(analysis.Diagnostics.Any(d =>
+            d.Severity is DiagnosticSeverity.Warning or DiagnosticSeverity.Error)).IsFalse();
+        var plan = analysis.GetSqlGuardPlan(domain);
+        await Assert.That(plan).IsNotNull();
+
+        await Assert.That(plan!.Guards.Any(g =>
+            g.Refusal?.Kind == SqlGuardRefusalKind.UnknownPropertyOrPolicy)).IsFalse();
+
+        var parameterGuards = plan.Guards
+            .Where(g => g.ActionName == "Apply" && g.SiteKind == SqlGuardSiteKind.ActionPolicy)
+            .ToList();
+        await Assert.That(parameterGuards.Count).IsEqualTo(2);
+        foreach (var guard in parameterGuards) {
+            await Assert.That(guard.Refusal).IsNull();
+            await Assert.That(guard.Predicate).IsNotNull();
+        }
+
+        var entityPropertyGuards = plan.Guards
+            .Where(g => g.ActionName == "CheckEntity" && g.SiteKind == SqlGuardSiteKind.ActionPolicy)
+            .ToList();
+        await Assert.That(entityPropertyGuards.Count).IsEqualTo(2);
+        foreach (var guard in entityPropertyGuards) {
+            await Assert.That(guard.Refusal).IsNull();
+            await Assert.That(guard.Predicate).IsNotNull();
+        }
+    }
+
+    [Test]
     public async Task ModelOnlySessionWithoutStorage_DoesNotRunGuardSqlPass() {
         var domain = DomainFactory.Create("NoStorage");
         var analysis = DomainSession.Open(domain, TestCatalogs.Blank).Analyze(domain);

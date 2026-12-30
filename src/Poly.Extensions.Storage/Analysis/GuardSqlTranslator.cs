@@ -558,9 +558,12 @@ internal sealed class GuardSqlTranslator {
         switch (expression) {
             case PropertyAccess property: {
                     var entity = EntityNamed(entityName);
-                    if (entity is null || !TryGetEffectiveProperty(entity, property.Name, out var declared))
-                        return null;
-                    return _enumLookup.ContainsKey(declared.Type.TypeName) ? declared.Type.TypeName : null;
+                    if (entity is not null && TryGetEffectiveProperty(entity, property.Name, out var declared))
+                        return _enumLookup.ContainsKey(declared.Type.TypeName) ? declared.Type.TypeName : null;
+                    if (_parameters.TryGetValue(property.Name, out var parameter)
+                        && parameter.Kind == SqlGuardValueKind.Enum)
+                        return parameter.EnumName;
+                    return null;
                 }
             case ParameterAccess parameter:
                 if (_parameters.TryGetValue(parameter.Name, out var value) && value.Kind == SqlGuardValueKind.Enum)

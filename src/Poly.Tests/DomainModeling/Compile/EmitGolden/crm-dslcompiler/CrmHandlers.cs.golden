@@ -910,7 +910,7 @@ internal sealed class TicketActions
 
 internal static class CrmHandlerSupport
 {
-    private static readonly string[] UniqueColumns = ["Products", "sku", "Sku", "Product.Sku", "Unique constraint violated: 'Sku' value is already used on another 'Product'.", "Leads", "email", "Email", "Lead.Email", "Unique constraint violated: 'Email' value is already used on another 'Lead'.", "Contacts", "email", "Email", "Contact.Email", "Unique constraint violated: 'Email' value is already used on another 'Contact'."];
+    private static readonly string[] UniqueColumns = ["Products", "sku", "Sku", "Product.Sku", "Unique constraint violated: 'Sku' value is already used on another 'Product'.", "Crm.Product.Sku.Unique", "Leads", "email", "Email", "Lead.Email", "Unique constraint violated: 'Email' value is already used on another 'Lead'.", "Crm.Lead.Email.Unique", "Contacts", "email", "Email", "Contact.Email", "Unique constraint violated: 'Email' value is already used on another 'Contact'.", "Crm.Contact.Email.Unique"];
 
     private static readonly string[] UniqueIndexes = [];
 

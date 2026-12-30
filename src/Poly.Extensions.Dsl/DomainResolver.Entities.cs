@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
@@ -359,6 +360,20 @@ public sealed partial class DomainResolver {
                 ? new Policy(PolicyNegation.NameOf(sr.PolicyName), DomainExpression.Not(expr))
                 : new Policy(sr.PolicyName, expr);
             changes.Add(new AddPolicyToStageChange(_currentEntityName, sr.StageName, policy));
+        }
+
+        var namedGuards = new HashSet<(string Action, string Name)>();
+        foreach (var pr in _pendingRequires) {
+            if (pr.InlineExpression is null || !pr.HasAuthoredName)
+                continue;
+            if (FailureCodes.IsReservedGuardId(pr.PolicyName) || _entityPolicies.ContainsKey(pr.PolicyName))
+                throw GrammarError.Error(
+                    $"Guard name '{pr.PolicyName}' on action '{pr.ActionName}' collides with a reserved id or an entity policy on '{_currentEntityName}'; choose another guard name.",
+                    pr.At.Line, pr.At.Col);
+            if (!namedGuards.Add((pr.ActionName, pr.PolicyName)))
+                throw GrammarError.Error(
+                    $"Guard name '{pr.PolicyName}' is used more than once on action '{pr.ActionName}' of entity '{_currentEntityName}'.",
+                    pr.At.Line, pr.At.Col);
         }
     }
 

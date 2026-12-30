@@ -518,11 +518,14 @@ public sealed partial class ModuleInstanceExecutor {
                     var text = CanonicalKeyText(raw);
                     if (seen.Add(text))
                         continue;
+                    var uniquePath = $"{entity.Name}.{property.Name}";
                     return new ModuleFailure(
                         FailureKind.Unique,
                         $"Unique constraint violated: '{property.Name}' value is already used on another '{entity.Name}'.",
-                        $"{entity.Name}.{property.Name}",
-                        Guard: null);
+                        uniquePath,
+                        Guard: null) {
+                        Code = FailureCodes.At(_domain.Name, uniquePath, FailureKind.Unique),
+                    };
                 }
             }
             if (entity.KeyProperties.Count == 0
@@ -549,7 +552,9 @@ public sealed partial class ModuleInstanceExecutor {
                     FailureKind.Unique,
                     $"Unique constraint violated: '{names}' value is already used on another '{entity.Name}'.",
                     path,
-                    Guard: null);
+                    Guard: null) {
+                    Code = FailureCodes.At(_domain.Name, path, FailureKind.Unique),
+                };
             }
         }
         return null;

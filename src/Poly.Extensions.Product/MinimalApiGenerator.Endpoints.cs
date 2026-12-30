@@ -187,7 +187,7 @@ public sealed partial class MinimalApiGenerator {
                     new Constant(404),
                     new Constant("Not Found"),
                     new Member(new NullForgiving(new Member(new Variable(resultVarName), "Error")), "Message"),
-                    new Constant("NotFound")))])));
+                    new Member(new NullForgiving(new Member(new Variable(resultVarName), "Error")), "Code")))])));
         }
         failureNodes.Add(DomainFailureReturn(new Variable(resultVarName)));
         bodyNodes.Add(new IfStatement(

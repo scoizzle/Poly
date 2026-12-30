@@ -25,7 +25,7 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(host).Contains("if (dto.Cap == null)");
         await Assert.That(host).Contains("await actions.CreateAsync(dto.Cap.Value, dto.Code!, dto.CourseId)");
         await Assert.That(host).Contains("if (sectionResult.Error!.Kind == DomainFailureKind.MissingTarget)");
-        await Assert.That(host).Contains("return StatusProblem(404, \"Not Found\", sectionResult.Error!.Message, \"NotFound\");");
+        await Assert.That(host).Contains("return StatusProblem(404, \"Not Found\", sectionResult.Error!.Message, sectionResult.Error!.Code);");
         await Assert.That(HandlerOf(host, "MapPost", "/api/sections")).DoesNotContain("db.Courses");
         var handlers = HostGenerator(CompileForHost(SectionPoly)).RenderHandlers("Ctx");
         await Assert.That(handlers).Contains("CreateAsync(long cap, string code, string? courseId, CancellationToken ct = default)");

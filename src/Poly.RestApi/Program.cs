@@ -199,7 +199,7 @@ app.MapPost("/api/patrons/{email}/checkout", async (string email, CheckOutDto dt
         {
             if (result.Error!.Kind == DomainFailureKind.MissingTarget)
             {
-                return StatusProblem(404, "Not Found", result.Error!.Message, "NotFound");
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
             }
             return Problem(result.Error!);
         }

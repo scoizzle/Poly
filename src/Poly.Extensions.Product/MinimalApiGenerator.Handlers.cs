@@ -1958,6 +1958,8 @@ public sealed partial class MinimalApiGenerator {
             columnElements.Add(new CollectionElement(new Constant(column.Column)));
             columnElements.Add(new CollectionElement(new Constant($"{column.Entity}.{column.Column}")));
             columnElements.Add(new CollectionElement(new Constant(column.Violation)));
+            columnElements.Add(new CollectionElement(new Constant(
+                FailureCodes.At(_domain.Name, $"{column.Entity}.{column.Column}", FailureKind.Unique))));
         }
         var uniqueColumnsField = new FieldDefinitionNode(
             "UniqueColumns",
@@ -1973,6 +1975,8 @@ public sealed partial class MinimalApiGenerator {
             indexElements.Add(new CollectionElement(new Constant(string.Join(",", index.KeyColumns))));
             indexElements.Add(new CollectionElement(new Constant(index.ElementPath)));
             indexElements.Add(new CollectionElement(new Constant(index.Violation)));
+            indexElements.Add(new CollectionElement(new Constant(
+                FailureCodes.At(_domain.Name, index.ElementPath, FailureKind.Unique))));
         }
         var uniqueIndexesField = new FieldDefinitionNode(
             "UniqueIndexes",

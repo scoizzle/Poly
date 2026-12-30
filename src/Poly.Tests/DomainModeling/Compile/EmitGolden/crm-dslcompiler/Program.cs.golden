@@ -421,7 +421,7 @@ app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto,
         {
             if (result.Error!.Kind == DomainFailureKind.MissingTarget)
             {
-                return StatusProblem(404, "Not Found", result.Error!.Message, "NotFound");
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
             }
             return Problem(result.Error!);
         }
@@ -763,7 +763,7 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (i
         {
             if (result.Error!.Kind == DomainFailureKind.MissingTarget)
             {
-                return StatusProblem(404, "Not Found", result.Error!.Message, "NotFound");
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
             }
             return Problem(result.Error!);
         }
@@ -1009,7 +1009,7 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/addline", async (int id, i
         {
             if (result.Error!.Kind == DomainFailureKind.MissingTarget)
             {
-                return StatusProblem(404, "Not Found", result.Error!.Message, "NotFound");
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
             }
             return Problem(result.Error!);
         }
@@ -1143,7 +1143,7 @@ app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbCon
         {
             if (result.Error!.Kind == DomainFailureKind.MissingTarget)
             {
-                return StatusProblem(404, "Not Found", result.Error!.Message, "NotFound");
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
             }
             return Problem(result.Error!);
         }

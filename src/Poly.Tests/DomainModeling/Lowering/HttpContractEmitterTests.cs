@@ -218,8 +218,11 @@ public sealed class HttpContractEmitterTests {
             .Select(item => item.GetString()!).ToList()).Contains("orders.order_not_found");
         var recordJson = manifestOperations.Single(operation =>
             operation.GetProperty("operationId").GetString() == "RecordAsync");
-        await Assert.That(recordJson.GetProperty("failureCodes").EnumerateArray()
-            .Select(item => item.GetString()!).ToList()).Contains("Orders.Order.Record.Required");
+        var recordCodes = recordJson.GetProperty("failureCodes").EnumerateArray()
+            .Select(item => item.GetString()!).ToList();
+        await Assert.That(recordCodes).Contains("Conflict");
+        await Assert.That(recordCodes).Contains("Orders.Order.Record.charge.Required");
+        await Assert.That(recordCodes).DoesNotContain("Orders.Order.Record.Policy");
         await Assert.That(detailJson.TryGetProperty("request", out _)).IsFalse();
 
         var openApiText = FileText(first, HttpContractEmitter.OpenApiPath);
@@ -350,6 +353,35 @@ public sealed class HttpContractEmitterTests {
             .GetProperty("post");
         await Assert.That(openApiAccept.GetProperty("x-poly-failure-codes").EnumerateArray()
             .Select(item => item.GetString()!).ToList()).IsEquivalentTo(accept.FailureCodes.ToList());
+    }
+
+    [Test]
+    public async Task OperationFailureCodes_IncludePolicyArithmeticAndEntityConstraints() {
+        const string ledger = """
+            domain Ledger
+            uses sqlite
+            uses http
+
+            Entry: entity key(Id) {
+              Id: Text
+              Value: Number default(0)
+              Safe: policy { Value + 1 > 0 }
+              Check: action (value: Number)
+                require Safe
+              { assign Value to value }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([new WorkspaceDocument("ledger.poly", ledger)]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(string.Join("; ",
+            compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var model = HttpContractModel.FromCatalog(compiled.Documents.Single().Catalog!, "Ledger")!;
+        var check = model.Operations.Single(operation => operation.OperationId == "CheckAsync");
+        await Assert.That(check.FailureCodes).Contains("Ledger.Entry.Safe.Arithmetic");
+        await Assert.That(check.FailureCodes).Contains("Ledger.Entry.Check.Safe");
+        await Assert.That(check.FailureCodes).Contains("Ledger.Entry.Id.Required");
+        await Assert.That(check.FailureCodes).DoesNotContain("Ledger.Entry.Safe.Safe.Arithmetic");
+        await Assert.That(check.FailureCodes).Contains("Conflict");
     }
 
     [Test]

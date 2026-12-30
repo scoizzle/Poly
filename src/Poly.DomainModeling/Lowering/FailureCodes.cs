@@ -3,11 +3,13 @@ namespace Poly.DomainModeling.Lowering;
 /// <summary>
 /// The stable failure-code scheme shared by lowering, the simulator and generated HTTP contracts.
 /// A model failure code is <c>{Domain}.{ElementPath}.{Id}</c>: the element path names the model
-/// location (<c>Entity.Action</c>, <c>Entity.Property</c>, …) and the id names the guard, policy,
-/// stage or constraint kind. Named guards and policies contribute their name, so reordering guards
-/// or editing a guard expression leaves the code unchanged; constraints contribute their failure
-/// kind (<c>Required</c>, <c>Length</c>, <c>Range</c>, …). A failure with no model location uses its
-/// kind name alone (<c>MissingTarget</c>, <c>Constraint</c>, <c>NotFound</c>, …), so every failure
+/// location (<c>Entity.Action</c>, <c>Entity.Property</c>, <c>Entity.Policy</c>, …) and the id names
+/// the guard, policy, stage or constraint kind. Named guards and policies contribute their name, so
+/// reordering guards or editing a guard expression leaves the code unchanged; constraints contribute
+/// their failure kind (<c>Required</c>, <c>Length</c>, <c>Range</c>, …). An arithmetic failure in a
+/// policy uses the policy's own path and <c>Arithmetic</c> (<c>{Domain}.{Entity}.{Policy}.Arithmetic</c>)
+/// whether the policy is lowered as a method or inlined. A failure with no model location uses its
+/// kind name alone (<c>MissingTarget</c>, <c>Constraint</c>, <c>Conflict</c>, …), so every failure
 /// still has a stable machine-readable code.
 /// </summary>
 public static class FailureCodes {
@@ -30,4 +32,12 @@ public static class FailureCodes {
     /// <summary>A model-location code whose id is the failure kind name.</summary>
     public static string At(string? domainName, string? elementPath, FailureKind kind) =>
         Element(domainName, elementPath, kind.ToString());
+
+    /// <summary>True when a guard name would collide with a kind-level or stage/guard namespace id.</summary>
+    public static bool IsReservedGuardId(string id) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        return Enum.TryParse<FailureKind>(id, ignoreCase: false, out var kind)
+            && Enum.IsDefined(kind)
+            && string.Equals(kind.ToString(), id, StringComparison.Ordinal);
+    }
 }

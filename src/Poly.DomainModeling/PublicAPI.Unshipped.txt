@@ -6541,3 +6541,4 @@ Poly.DomainModeling.Lowering.FailureCodes
 static Poly.DomainModeling.Lowering.FailureCodes.At(string? domainName, string? elementPath, Poly.DomainModeling.Lowering.FailureKind kind) -> string!
 static Poly.DomainModeling.Lowering.FailureCodes.Element(string? domainName, string? elementPath, string! id) -> string!
 static Poly.DomainModeling.Lowering.FailureCodes.Kind(Poly.DomainModeling.Lowering.FailureKind kind) -> string!
+static Poly.DomainModeling.Lowering.FailureCodes.IsReservedGuardId(string! id) -> bool

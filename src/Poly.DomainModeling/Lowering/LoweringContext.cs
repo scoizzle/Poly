@@ -160,6 +160,11 @@ public sealed record LoweringContext(
     /// null for an unnamed inline guard (its code falls back to the failure kind).</summary>
     internal string? ActiveGuardCodeId { get; init; }
 
+    /// <summary>The model path used for failure codes inside a named policy body (the policy's own
+    /// <c>Entity.Policy</c> path), so the same policy yields the same code whether lowered as a method
+    /// or inlined as an aggregate fact.</summary>
+    internal string? ActiveFailureCodePath { get; init; }
+
     /// <summary>The calling action's <c>Entity.Action</c> element path. Nested target-entity passes keep it,
     /// so a failure location names the action that failed, never the related entity it read through.</summary>
     internal string? ActionPath { get; init; }

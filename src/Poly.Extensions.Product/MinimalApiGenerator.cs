@@ -82,7 +82,7 @@ public sealed partial class MinimalApiGenerator {
             .ToDictionary(x => x.Name, x => x.Metadata!, StringComparer.Ordinal);
         _actionDtoCollisions = new Lazy<HashSet<string>>(ComputeActionDtoCollisions);
         _routes = new Lazy<IReadOnlyList<ApiRoute>>(() =>
-            ApiRouteTable.Build(_domain, _analysis, models, GetActionDtoName));
+            ApiRouteTable.Build(_domain, _analysis, models, GetActionDtoName, _catalog));
     }
 
     internal IReadOnlyList<ApiRoute> Routes => _routes.Value;

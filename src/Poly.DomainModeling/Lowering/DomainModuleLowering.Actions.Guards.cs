@@ -802,7 +802,7 @@ public sealed partial class DomainModuleLowering {
             ParameterGuards = null,
             InlinedPolicies = inlined,
             ActiveGuard = policy.Name,
-            ActiveGuardCodeId = policy.Name,
+            ActiveFailureCodePath = policyPath,
             ActionPath = context.ActiveGuard is not null ? context.ActionPath ?? policyPath : policyPath,
         };
         return new DomainExpressionLoweringPass(scoped).LowerCondition(policy.Expression, new ThisReference());

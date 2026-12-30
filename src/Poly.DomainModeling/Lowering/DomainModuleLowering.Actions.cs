@@ -689,7 +689,7 @@ public sealed partial class DomainModuleLowering {
             QuantifierHelpers = quantifierHelpers,
             ActionPath = policyName is null ? null : $"{entity.Name}.{policyName}",
             ActiveGuard = policyName,
-            ActiveGuardCodeId = policyName,
+            ActiveFailureCodePath = policyName is null ? null : $"{entity.Name}.{policyName}",
         };
         var pass = new DomainExpressionLoweringPass(context);
         var lowered = pass.LowerCondition(expr, new ThisReference());
@@ -719,7 +719,7 @@ public sealed partial class DomainModuleLowering {
             ActionResultType: resultType,
             SourceEntityName: entity.Name) {
             ActiveGuard = policyName,
-            ActiveGuardCodeId = policyName,
+            ActiveFailureCodePath = $"{entity.Name}.{policyName}",
             ActionPath = $"{entity.Name}.{policyName}",
             QuantifierHelpers = quantifierHelpers
         };

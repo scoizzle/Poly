@@ -109,7 +109,7 @@ public sealed class EntityReferenceHandlerGenerationTests {
         await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", \"Entitlement not found\", \"entityrefgen.entitlement_not_found\");");
         await Assert.That(route).Contains("var result = await actions.OpenAsync(id, dto.EntitlementRefId).ConfigureAwait(false);");
         await Assert.That(route).Contains("result.Error!.Kind == DomainFailureKind.MissingTarget");
-        await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", result.Error!.Message, \"NotFound\");");
+        await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", result.Error!.Message, result.Error!.Code);");
         await Assert.That(route).DoesNotContain("await db.Entitlements");
         await Assert.That(route).DoesNotContain("var entitlementRef");
     }
@@ -133,7 +133,7 @@ public sealed class EntityReferenceHandlerGenerationTests {
         var route = MethodSource(program, "app.MapPost(\"/api/extractedactions\"", "\n});");
         await Assert.That(route).Contains("var extractedActionResult = await actions.CreateAsync(dto.ProposalKey!, dto.ProcedureName!, dto.SeedId);");
         await Assert.That(route).Contains("extractedActionResult.Error!.Kind == DomainFailureKind.MissingTarget");
-        await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", extractedActionResult.Error!.Message, \"NotFound\");");
+        await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", extractedActionResult.Error!.Message, extractedActionResult.Error!.Code);");
         await Assert.That(route).DoesNotContain("db.ProcedureSeeds");
         await Assert.That(route).DoesNotContain("var seed");
     }

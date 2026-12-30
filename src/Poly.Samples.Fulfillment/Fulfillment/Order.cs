@@ -464,7 +464,7 @@ public class Order
         var __arithRight1 = this.Total;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult<bool>.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Order.WithinCredit", "WithinCredit", "Fulfillment.Order.WithinCredit.WithinCredit.Arithmetic"));
+            return DomainResult<bool>.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Order.WithinCredit", "WithinCredit", "Fulfillment.Order.WithinCredit.Arithmetic"));
         }
         return DomainResult<bool>.Success(__arithLeft0 + __arithRight1 <= this.Customer.CreditLimit);
     }

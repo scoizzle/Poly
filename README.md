@@ -128,8 +128,9 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   `poly build <dir> --out <out>` also writes at the output root `ApiContract/operations.json`
   (versioned operation manifest: `version` 1, `namespace` `Poly.Generated.Client`, `types` with
   ordered properties, and `operations` with `operationId`, `domain`, `method`, `path`,
-  `pathParameters`, `request`, `response`, `successStatus`, `failureCodes` (the model-derived
-  codes the operation can return), `errors` for 400/401/403/404/409/422/500
+  `pathParameters`, `request`, `response`, `successStatus`, `failureCodes` (the model-declared
+  codes for the operation's action/create prefix, entity constraints, and route/handler codes),
+  `errors` for 400/401/403/404/409/422/500
   and `notFoundNull`), `ApiContract/openapi.json` (OpenAPI 3.1.0 with `x-poly-failure-codes` on
   each operation; when two domains mount the same method and path it is split into per-domain
   `ApiContract/openapi.<Domain>.json` so keys stay unique), and `ApiClient/` (a `net11.0`
@@ -138,7 +139,8 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   `JsonStringEnumConverter` (matching the host's enum wire format), framework types written
   `global::`-qualified so domain type names cannot shadow them, and
   `PolyApiException(StatusCode, Problem)` with a `Code` property; a detail route returns null on
-  404 only for its declared `notFoundNull` stable problem code). Generated failures carry a stable
+  404 only for its declared `notFoundNull` stable problem code, which keeps the lowercase
+  `<domain>.<entity>_not_found` form while other codes use the dot-separated model-name scheme). Generated failures carry a stable
   `Poly.Runtime.DomainFailure.Code` and the HTTP `code` extension uses the model-derived scheme
   `{Domain}.{Entity}.{Action}.{guard-or-policy}` or `{Domain}.{Entity}.{Property}.{kind}`, falling
   back to kind-level codes (`Required`, `Constraint`, `NotFound`, …); a named inline guard

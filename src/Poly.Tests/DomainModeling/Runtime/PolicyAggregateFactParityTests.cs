@@ -60,7 +60,7 @@ public sealed class PolicyAggregateFactParityTests {
         await Assert.That(facts).DoesNotContain("__ResultOfColumnAccounting");
         await Assert.That(facts).DoesNotContain("this.MappingRows");
         await Assert.That(facts).Contains(
-            "DomainFailure.Arithmetic(\"integer overflow in addition\", \"ProjectionResult.Review\", \"ColumnAccounting\", \"Accounting.ProjectionResult.Review.ColumnAccounting.Arithmetic\")");
+            "DomainFailure.Arithmetic(\"integer overflow in addition\", \"ProjectionResult.Review\", \"ColumnAccounting\", \"Accounting.ProjectionResult.ColumnAccounting.Arithmetic\")");
     }
 
     [Test]

@@ -1,10 +1,14 @@
 using System.Text;
 
+using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Ontology.Contract;
 using Poly.Extensions.Storage;
 
 namespace Poly.Extensions.Product;
@@ -40,7 +44,8 @@ internal static class ApiRouteTable {
         Domain domain,
         AnalysisResult analysis,
         DerivedDomainModels models,
-        Func<Entity, string, string> actionDtoName) {
+        Func<Entity, string, string> actionDtoName,
+        CatalogIndex? catalog = null) {
         var entities = domain.Types.OfType<Entity>().ToList();
         var storageLookup = models.StorageLookup;
         var behaviorLookup = models.BehaviorLookup;
@@ -48,6 +53,44 @@ internal static class ApiRouteTable {
         var routes = new List<ApiRoute>();
         IReadOnlyList<CreateSlot> Slots(Entity entity) =>
             analysis.GetStructure(entity)?.CreateSlots ?? [];
+        List<string> CreateHandlerCodes(Entity entity, IReadOnlyList<CreateSlot> slots) {
+            var extra = new List<string> { FailureKind.Conflict.ToString() };
+            foreach (var slot in slots.Where(slot => slot.Shape == CreateSlotShape.Reference)) {
+                if (storageLookup.TryGetValue(slot.Type.TypeName, out var targetStore)) {
+                    var targetKey = MinimalApiGenerator.RouteKeyFor(domain, targetStore);
+                    extra.Add(FailureCodes.At(domain.Name,
+                        $"{slot.Type.TypeName}.{targetKey.Name}", FailureKind.MissingTarget));
+                }
+                if (slot.Kind == CreateSlotKind.Required)
+                    extra.Add(FailureCodes.At(domain.Name, $"{entity.Name}.{slot.Name}", FailureKind.Required));
+            }
+            return extra;
+        }
+        List<string> ActionHandlerCodes(Entity entity, Entity? parent, string actionName) {
+            var extra = new List<string> {
+                FailureKind.Conflict.ToString(),
+                NotFoundCode(domain.Name, entity.Name),
+            };
+            if (parent is not null)
+                extra.Add(NotFoundCode(domain.Name, parent.Name));
+            var behavior = behaviorLookup.TryGetValue(entity.Name, out var entry)
+                ? entry.Actions.FirstOrDefault(candidate => string.Equals(candidate.Name, actionName, StringComparison.Ordinal))
+                : null;
+            if (behavior is null)
+                return extra;
+            foreach (var parameter in behavior.Parameters.Where(parameter => parameter.IsEntityRef)) {
+                if (storageLookup.TryGetValue(parameter.TypeName, out var targetStore)) {
+                    var targetKey = MinimalApiGenerator.RouteKeyFor(domain, targetStore);
+                    extra.Add(FailureCodes.At(domain.Name,
+                        $"{parameter.TypeName}.{targetKey.Name}", FailureKind.MissingTarget));
+                }
+                extra.Add(NotFoundCode(domain.Name, parameter.TypeName));
+                if (parameter.IsRequired)
+                    extra.Add(FailureCodes.Element(domain.Name, $"{entity.Name}.{actionName}",
+                        $"{parameter.Name}.{FailureKind.Required}"));
+            }
+            return extra;
+        }
 
         foreach (var entity in entities.Where(e => storageLookup[e.Name].IsRoot)) {
             var store = storageLookup[entity.Name];
@@ -67,7 +110,8 @@ internal static class ApiRouteTable {
                 routes.Add(new ApiRoute(
                     "POST", route, [], new Dictionary<string, Entity>(StringComparer.Ordinal),
                     hasDto ? $"{entity.Name}Dto" : null, entity, ApiRouteKind.Create,
-                    FailureCodes: DeclaredFailureCodes(domain, entity, ApiRouteKind.Create, null)));
+                    FailureCodes: DeclaredFailureCodes(domain, entity, ApiRouteKind.Create, null, catalog: catalog,
+                        extraCodes: CreateHandlerCodes(entity, slots))));
             }
         }
 
@@ -148,7 +192,8 @@ internal static class ApiRouteTable {
                     "POST", template, parameters, parameterEntities,
                     action.Parameters.Count > 0 ? actionDtoName(entity, action.Name) : null,
                     entity, ApiRouteKind.Action, parentEntity, parentRelationship, action.Name,
-                    FailureCodes: DeclaredFailureCodes(domain, entity, ApiRouteKind.Action, action.Name, parentEntity)));
+                    FailureCodes: DeclaredFailureCodes(domain, entity, ApiRouteKind.Action, action.Name, parentEntity,
+                        catalog, ActionHandlerCodes(entity, parentEntity, action.Name))));
             }
         }
         return routes;
@@ -209,12 +254,15 @@ internal static class ApiRouteTable {
     }
 
     /// <summary>
-    /// The stable failure codes a generated HTTP operation can return, derived from the same model
-    /// names and <see cref="FailureCodes"/> scheme lowering uses. The route model is the one place
-    /// these live; the operation manifest, OpenAPI and future endpoint metadata read them here.
+    /// The failure codes an operation declares, derived from the lowered entity methods (every
+    /// <c>DomainFailure</c> code literal the entity can emit), the model's property/guard rules, and
+    /// the host route/handler codes. The list is scoped to the operation's entity and action prefixes
+    /// plus the route's not-found/conflict/entity-reference handler codes; it is not a claim that a
+    /// code from an unrelated invoked domain cannot propagate through a callee.
     /// </summary>
     public static IReadOnlyList<string> DeclaredFailureCodes(
-        Domain domain, Entity entity, ApiRouteKind kind, string? actionName, Entity? parent = null) {
+        Domain domain, Entity entity, ApiRouteKind kind, string? actionName,
+        Entity? parent = null, CatalogIndex? catalog = null, IReadOnlyList<string>? extraCodes = null) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(entity);
         var codes = new SortedSet<string>(StringComparer.Ordinal);
@@ -231,26 +279,34 @@ internal static class ApiRouteTable {
                 codes.Add(NotFoundCode(domain.Name, parent.Name));
             return [.. codes];
         }
-        if (kind is ApiRouteKind.Action && parent is not null)
-            codes.Add(NotFoundCode(domain.Name, parent.Name));
 
         var domainName = domain.Name;
-        var actionPath = kind is ApiRouteKind.Action ? $"{entity.Name}.{actionName}" : $"{entity.Name}.Create";
+        var actionId = kind is ApiRouteKind.Action ? actionName : "Create";
+        var actionPath = $"{entity.Name}.{actionId}";
+        var prefix = $"{domainName}.{entity.Name}.{actionId}.";
+        var entityCodes = LoweredFailureCodes(catalog, domainName, entity.Name);
+        var matchedPolicyIds = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var code in entityCodes) {
+            if (!code.StartsWith(prefix, StringComparison.Ordinal))
+                continue;
+            codes.Add(code);
+            var rest = code[prefix.Length..];
+            var dot = rest.IndexOf('.');
+            if (dot > 0)
+                matchedPolicyIds.Add(rest[..dot]);
+        }
+        foreach (var policyId in matchedPolicyIds) {
+            var policyPath = $"{entity.Name}.{policyId}";
+            var arithmetic = FailureCodes.At(domainName, policyPath, FailureKind.Arithmetic);
+            if (entityCodes.Contains(arithmetic))
+                codes.Add(arithmetic);
+        }
         foreach (var property in entity.Properties)
             AddConstraintCodes(domain, entity.Name, property, codes);
         foreach (var navigation in entity.Navigations) {
             var navPath = $"{entity.Name}.{navigation.Name}";
             codes.Add(FailureCodes.At(domainName, navPath, FailureKind.Required));
             codes.Add(FailureCodes.At(domainName, navPath, FailureKind.Link));
-        }
-        foreach (var policy in entity.Policies)
-            AddPolicyCode(domainName, actionPath, policy, codes);
-        foreach (var stage in entity.Stages) {
-            foreach (var policy in stage.Policies)
-                AddPolicyCode(domainName, actionPath, policy, codes);
-            if (kind is ApiRouteKind.Action
-                && stage.Actions.Any(action => string.Equals(action.Name, actionName, StringComparison.Ordinal)))
-                codes.Add(FailureCodes.Element(domainName, actionPath, $"Stage.{stage.Name}"));
         }
 
         if (kind is ApiRouteKind.Action && actionName is not null) {
@@ -261,33 +317,74 @@ internal static class ApiRouteTable {
             foreach (var action in actions) {
                 foreach (var policy in action.Policies)
                     AddPolicyCode(domainName, actionPath, policy, codes);
-                foreach (var parameter in action.Parameters)
+                foreach (var parameter in action.Parameters) {
+                    if (parameter.Constraints.OfType<OptionalConstraint>().Any())
+                        continue;
+                    var isStructPayload = domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>().Any(type =>
+                            string.Equals(type.Name, parameter.Type.TypeName, StringComparison.Ordinal))
+                        && ContractValueShape.IsWorkspaceContractValueType(domain, parameter.Type.TypeName);
+                    if (isStructPayload)
+                        continue;
                     codes.Add(FailureCodes.Element(domainName, actionPath, $"{parameter.Name}.{FailureKind.Required}"));
-                if (action.Policies.Any(policy => policy.IsInlineGuard && !policy.HasAuthoredName))
-                    codes.Add(FailureCodes.At(domainName, actionPath, FailureKind.Policy));
+                }
             }
-            if (entity.Stages.Count > 0)
-                codes.Add(FailureCodes.At(domainName, actionPath, FailureKind.Stage));
         }
-
-        foreach (var fallback in new[] {
-                     FailureKind.Required, FailureKind.Arithmetic, FailureKind.Constraint,
-                     FailureKind.Link, FailureKind.MissingTarget, FailureKind.Unique, FailureKind.Cascade,
-                 })
-            codes.Add(FailureCodes.At(domainName, actionPath, fallback));
+        if (extraCodes is not null)
+            foreach (var code in extraCodes)
+                codes.Add(code);
         return [.. codes];
+    }
+
+    private static IReadOnlyList<string> LoweredFailureCodes(
+        CatalogIndex? catalog, string domainName, string entityName) {
+        if (catalog?.Tree(entityName)?.Payload is not IReadOnlyList<TypeDefinitionNode> types)
+            return [];
+        var codes = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var type in types.Where(type => string.Equals(type.Name, entityName, StringComparison.Ordinal))) {
+            foreach (var method in type.Methods ?? [])
+                Walk(method.Body);
+            foreach (var constructor in type.Constructors ?? [])
+                Walk(constructor.Body);
+        }
+        return [.. codes];
+
+        void Walk(Node? node) {
+            if (node is null)
+                return;
+            if (node is Invoke {
+                    Delegate: Member { Value: var target, MemberName: var kindName },
+                    Arguments: { Length: 4 } arguments
+                }
+                && arguments[3] is Constant { Value: string code }
+                && IsFailureFactory(target, kindName)
+                && code.StartsWith($"{domainName}.", StringComparison.Ordinal))
+                codes.Add(code);
+            foreach (var child in node.Children)
+                Walk(child);
+        }
+    }
+
+    private static bool IsFailureFactory(Node target, string kindName) {
+        var typeName = target switch {
+            TypeReference reference => reference.TypeName,
+            NamedTypeReference named => named.FullName,
+            _ => null,
+        };
+        return typeName is "Poly.Runtime.DomainFailure" or "DomainFailure"
+            && Enum.TryParse<FailureKind>(kindName, ignoreCase: false, out _);
     }
 
     private static void AddPolicyCode(string domainName, string actionPath, Policy policy, ISet<string> codes) {
         if (policy.IsInlineGuard) {
-            if (policy.HasAuthoredName)
+            if (policy.HasAuthoredName) {
                 codes.Add(FailureCodes.Element(domainName, actionPath, policy.Name));
+                codes.Add(FailureCodes.Element(domainName, actionPath, $"{policy.Name}.{FailureKind.Arithmetic}"));
+            }
             return;
         }
         var name = PolicyNegation.TryGetNegated(policy.Name, out var realName) ? realName : policy.Name;
         codes.Add(FailureCodes.Element(domainName, actionPath, name));
-        if (!PolicyNegation.IsMarker(policy.Name))
-            codes.Add(FailureCodes.At(domainName, $"{actionPath.Split('.')[0]}.{name}", FailureKind.Arithmetic));
+        codes.Add(FailureCodes.At(domainName, $"{actionPath.Split('.')[0]}.{name}", FailureKind.Arithmetic));
     }
 
     private static void AddConstraintCodes(Domain domain, string entityName, Property property, ISet<string> codes) {

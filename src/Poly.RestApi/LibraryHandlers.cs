@@ -401,7 +401,7 @@ internal sealed class PremiumPatronQueries
 
 internal static class LibraryHandlerSupport
 {
-    private static readonly string[] UniqueColumns = ["Books", "isbn", "ISBN", "Book.ISBN", "Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Patrons", "email", "Email", "Patron.Email", "Unique constraint violated: 'Email' value is already used on another 'Patron'.", "PremiumPatrons", "email", "Email", "PremiumPatron.Email", "Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'."];
+    private static readonly string[] UniqueColumns = ["Books", "isbn", "ISBN", "Book.ISBN", "Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Library.Book.ISBN.Unique", "Patrons", "email", "Email", "Patron.Email", "Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Library.Patron.Email.Unique", "PremiumPatrons", "email", "Email", "PremiumPatron.Email", "Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.", "Library.PremiumPatron.Email.Unique"];
 
     private static readonly string[] UniqueIndexes = [];
 

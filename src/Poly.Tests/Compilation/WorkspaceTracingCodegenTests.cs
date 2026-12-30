@@ -162,6 +162,8 @@ public sealed class WorkspaceTracingCodegenTests {
         await Assert.That(integration).Contains(
             "using var __activity = PolyRuntimeTracing.StartOutboxDrain(\"Producer\", \"Run\", \"");
         await Assert.That(integration).Contains(
+            "if (__activity is not null)");
+        await Assert.That(integration).Contains(
             "var __failedDelivery = deliveries.FirstOrDefault(delivery => !delivery.Succeeded);");
         await Assert.That(integration).Contains(
             "PolyRuntimeTracing.Complete(__activity, __failedDelivery is null ? null : __failedDelivery.Failure?.Kind.ToString() ?? \"failure\");");

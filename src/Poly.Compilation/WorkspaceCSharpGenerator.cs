@@ -1735,8 +1735,11 @@ public static class WorkspaceCSharpGenerator {
         drainBody.AppendLine("            if (!madeProgress)");
         drainBody.AppendLine("                break;");
         drainBody.AppendLine("        }");
-        drainBody.AppendLine("        var __failedDelivery = deliveries.FirstOrDefault(delivery => !delivery.Succeeded);");
-        drainBody.AppendLine("        PolyRuntimeTracing.Complete(__activity, __failedDelivery is null ? null : __failedDelivery.Failure?.Kind.ToString() ?? \"failure\");");
+        drainBody.AppendLine("        if (__activity is not null)");
+        drainBody.AppendLine("        {");
+        drainBody.AppendLine("            var __failedDelivery = deliveries.FirstOrDefault(delivery => !delivery.Succeeded);");
+        drainBody.AppendLine("            PolyRuntimeTracing.Complete(__activity, __failedDelivery is null ? null : __failedDelivery.Failure?.Kind.ToString() ?? \"failure\");");
+        drainBody.AppendLine("        }");
         drainBody.AppendLine("        return deliveries;");
         foreach (var line in drainBody.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
             sb.Append("    ").AppendLine(line.TrimEnd('\r'));

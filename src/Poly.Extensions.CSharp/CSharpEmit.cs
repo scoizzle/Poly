@@ -206,12 +206,19 @@ public static class CSharpEmit {
                 }
             }
 
+            /// <summary>Completes a span for an exception: cancellation records <c>outcome="canceled"</c>
+            /// without an Error status, any other exception records <c>outcome="exception"</c> with Error status;
+            /// both add an <c>exception</c> event carrying only <c>exception.type</c>.</summary>
             public static void Complete(System.Diagnostics.Activity? activity, System.Exception exception) {
                 if (activity is null)
                     return;
                 var typeName = exception.GetType().FullName ?? exception.GetType().Name;
-                activity.SetTag("outcome", "exception");
-                activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, typeName);
+                if (exception is System.OperationCanceledException) {
+                    activity.SetTag("outcome", "canceled");
+                } else {
+                    activity.SetTag("outcome", "exception");
+                    activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, typeName);
+                }
                 activity.AddEvent(new System.Diagnostics.ActivityEvent("exception",
                     tags: new System.Diagnostics.ActivityTagsCollection { { "exception.type", typeName } }));
             }

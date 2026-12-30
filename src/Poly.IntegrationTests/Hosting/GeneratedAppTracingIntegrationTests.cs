@@ -117,6 +117,7 @@ public sealed class GeneratedAppTracingIntegrationTests {
         using System.IO;
         using System.Linq;
         using System.Reflection;
+        using System.Diagnostics;
         using System.Threading;
         using System.Threading.Tasks;
         using Microsoft.Data.Sqlite;
@@ -906,4 +907,399 @@ public sealed class GeneratedAppTracingIntegrationTests {
         await Assert.That(subscription.TraceId).IsEqualTo(drain.TraceId)
             .Because($"consumer subscription must share the outbox drain trace. {DumpAll(activities)}");
     }
+    private const string CancelSecret = "S3CRET_CANCEL_VALUE_3d4";
+    private const string ExceptionSecret = "S3CRET_EXCEPTION_VALUE_8b6";
+
+    [Test]
+    [Timeout(600_000)]
+    public async Task ActionCancellation_EmitsCanceledOutcomeWithoutErrorStatusAndTypeOnlyEvent(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        const string shop = """
+            domain Shop
+            uses sqlite
+
+            public entity Item key(Id) {
+              Id: Text
+              Name: Text default("")
+              Rename: action (name: Text) { assign Name to name }
+            }
+            """;
+        var compiled = Compile(("shop.poly", shop));
+        var probe = ProbeUsings + "using Shop;\n" + ProbeSupport + """
+            public static class Probe
+            {
+                public static async Task<string> Execute()
+                {
+                    var directory = Path.Combine(Path.GetTempPath(), "poly_trace_cancel_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(directory);
+                    try
+                    {
+                        var options = new DbContextOptionsBuilder<ShopDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "shop.sqlite")).Options;
+                        using (var setup = new ShopDbContext(options))
+                            setup.Database.EnsureCreated();
+                        using (var seed = new ShopDbContext(options))
+                        {
+                            var created = Item.Create(id: "i1");
+                            if (!created.IsSuccess) return "seed item: " + created.ErrorMessage;
+                            seed.Items.Add(created.Value);
+                            await seed.SaveChangesAsync();
+                        }
+                        using (var db = new ShopDbContext(options))
+                        {
+                            try
+                            {
+                                await new ItemActions(db).RenameAsync("i1", "S3CRET_CANCEL_VALUE_3d4",
+                                    new CancellationToken(canceled: true));
+                                return "rename should have been canceled";
+                            }
+                            catch (OperationCanceledException)
+                            {
+                            }
+                        }
+                        return "ok";
+                    }
+                    finally
+                    {
+                        try { Directory.Delete(directory, recursive: true); }
+                        catch (IOException) { }
+                    }
+                }
+            }
+            """;
+        using var collector = new ActivityCollector();
+        var result = await RunProbe(compiled, probe);
+        await Assert.That(result).IsEqualTo("ok").Because(result);
+        var activities = collector.Activities;
+
+        var action = await Single(activities, "Item.Rename");
+        await AssertTags(action,
+            ("domain", "Shop"), ("entity", "Item"), ("action", "Rename"), ("outcome", "canceled"));
+        await Assert.That(action.Status).IsNotEqualTo(ActivityStatusCode.Error).Because(action.Dump());
+        await Assert.That(action.StatusDescription).IsNull().Because(action.Dump());
+        var exceptionEvent = action.Events.SingleOrDefault(item => item.Name == "exception");
+        await Assert.That(exceptionEvent).IsNotNull().Because(action.Dump());
+        var eventTags = exceptionEvent!.Tags.ToList();
+        await Assert.That(eventTags.Count).IsEqualTo(1).Because(action.Dump());
+        await Assert.That(eventTags[0].Key).IsEqualTo("exception.type").Because(action.Dump());
+        await Assert.That(eventTags[0].Value).Contains("CanceledException").Because(action.Dump());
+        foreach (var captured in activities)
+            await AssertNoSecret(captured, CancelSecret);
+    }
+
+    [Test]
+    [Timeout(600_000)]
+    public async Task ActionUnexpectedException_EmitsExceptionOutcomeWithErrorStatusAndTypeOnlyEvent(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        const string shop = """
+            domain Shop
+            uses sqlite
+
+            public entity Item key(Id) {
+              Id: Text
+              Name: Text default("")
+              Rename: action (name: Text) { assign Name to name }
+            }
+            """;
+        var compiled = Compile(("shop.poly", shop));
+        var probe = ProbeUsings + "using Shop;\n" + ProbeSupport + """
+            public static class Probe
+            {
+                public static async Task<string> Execute()
+                {
+                    var directory = Path.Combine(Path.GetTempPath(), "poly_trace_exception_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(directory);
+                    try
+                    {
+                        var options = new DbContextOptionsBuilder<ShopDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "shop.sqlite")).Options;
+                        using (var setup = new ShopDbContext(options))
+                            setup.Database.EnsureCreated();
+                        using (var seed = new ShopDbContext(options))
+                        {
+                            var created = Item.Create(id: "i1");
+                            if (!created.IsSuccess) return "seed item: " + created.ErrorMessage;
+                            seed.Items.Add(created.Value);
+                            await seed.SaveChangesAsync();
+                        }
+                        var disposed = new ShopDbContext(options);
+                        disposed.Dispose();
+                        try
+                        {
+                            await new ItemActions(disposed).RenameAsync("i1", "S3CRET_EXCEPTION_VALUE_8b6");
+                            return "rename should have thrown";
+                        }
+                        catch (ObjectDisposedException)
+                        {
+                        }
+                        return "ok";
+                    }
+                    finally
+                    {
+                        try { Directory.Delete(directory, recursive: true); }
+                        catch (IOException) { }
+                    }
+                }
+            }
+            """;
+        using var collector = new ActivityCollector();
+        var result = await RunProbe(compiled, probe);
+        await Assert.That(result).IsEqualTo("ok").Because(result);
+        var activities = collector.Activities;
+
+        var action = await Single(activities, "Item.Rename");
+        await AssertTags(action,
+            ("domain", "Shop"), ("entity", "Item"), ("action", "Rename"), ("outcome", "exception"));
+        await Assert.That(action.Status).IsEqualTo(ActivityStatusCode.Error).Because(action.Dump());
+        await Assert.That(action.StatusDescription).IsEqualTo(typeof(ObjectDisposedException).FullName)
+            .Because(action.Dump());
+        var exceptionEvent = action.Events.SingleOrDefault(item => item.Name == "exception");
+        await Assert.That(exceptionEvent).IsNotNull().Because(action.Dump());
+        var eventTags = exceptionEvent!.Tags.ToList();
+        await Assert.That(eventTags.Count).IsEqualTo(1).Because(action.Dump());
+        await Assert.That(eventTags[0].Key).IsEqualTo("exception.type").Because(action.Dump());
+        await Assert.That(eventTags[0].Value).IsEqualTo(typeof(ObjectDisposedException).FullName)
+            .Because(action.Dump());
+        foreach (var captured in activities)
+            await AssertNoSecret(captured, ExceptionSecret);
+    }
+
+    [Test]
+    [Timeout(600_000)]
+    public async Task BoundaryOutboxDrain_FailedDelivery_EmitsFailureOutcomeAndErrorStatus(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Run key(Id) {
+              Id: Text
+              Title: Text default("")
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage { }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses altstore
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text
+              run: Run optional
+              flag: Boolean default(false)
+              Never: policy { not flag }
+              Blow: action require Never { }
+              when run Published {
+                assign flag to true
+                invoke Blow
+              }
+            }
+            """;
+        var compiled = Compile(altStore: true, ("producer.poly", producer), ("consumer.poly", consumer));
+        var probe = ProbeUsings + "using Producer;\nusing Consumer;\n" + ProbeSupport + """
+            public static class Probe
+            {
+                private static string _directory = "";
+                private static DbContextOptions<ProducerDbContext> _producerOptions = null!;
+                private static DbContextOptions<ConsumerDbContext> _consumerOptions = null!;
+                private static ISubscriptionOutboxChannel _channel = null!;
+
+                private static void Cleanup()
+                {
+                    try
+                    {
+                        if (_directory.Length > 0)
+                            Directory.Delete(_directory, recursive: true);
+                    }
+                    catch (IOException) { }
+                }
+
+                public static async Task<string> Setup()
+                {
+                    var directory = Path.Combine(Path.GetTempPath(), "poly_trace_drain_fail_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(directory);
+                    _directory = directory;
+                    try
+                    {
+                        var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "producer.sqlite")).Options;
+                        var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "consumer.sqlite")).Options;
+                        _producerOptions = producerOptions;
+                        _consumerOptions = consumerOptions;
+                        using (var setup = new ProducerDbContext(producerOptions))
+                            setup.Database.EnsureCreated();
+                        using (var setup = new ConsumerDbContext(consumerOptions))
+                            setup.Database.EnsureCreated();
+                        using (var producerSeed = new ProducerDbContext(producerOptions))
+                        using (var consumerSeed = new ConsumerDbContext(consumerOptions))
+                        {
+                            var run = Run.Create(id: "r1", title: "hello");
+                            if (!run.IsSuccess) return "seed run: " + run.ErrorMessage;
+                            producerSeed.Runs.Add(run.Value);
+                            var tracker = Tracker.Create(id: "t1", runId: "r1", flag: false);
+                            if (!tracker.IsSuccess) return "seed tracker: " + tracker.ErrorMessage;
+                            consumerSeed.Trackers.Add(tracker.Value);
+                            await producerSeed.SaveChangesAsync();
+                            await consumerSeed.SaveChangesAsync();
+                        }
+                        var assembly = typeof(Run).Assembly;
+                        var adapterType = assembly.GetTypes().Single(type =>
+                            type.Namespace == "Poly.Generated.Host"
+                            && type.Name.EndsWith("SubscriberAdapter", StringComparison.Ordinal));
+                        var adapter = adapterType.GetConstructor(new[] {
+                            typeof(DbContextOptions<ProducerDbContext>),
+                            typeof(DbContextOptions<ConsumerDbContext>),
+                        })!.Invoke(new object[] { producerOptions, consumerOptions });
+                        _channel = (ISubscriptionOutboxChannel)adapter;
+                        using (var db = new ProducerDbContext(producerOptions))
+                        {
+                            var actions = ProbeSupport.Construct(typeof(RunActions), db, adapter);
+                            var publish = await ProbeSupport.InvokeTaskAsync(actions, "PublishAsync", "r1");
+                            if (!ProbeSupport.Succeeded(publish))
+                                return "publish: " + ProbeSupport.FailureKind(publish) + " " + ProbeSupport.FailureMessage(publish);
+                        }
+                        return "ok";
+                    }
+                    catch (Exception ex)
+                    {
+                        Cleanup();
+                        return "setup exception: " + ex.GetType().FullName + ": " + ex.Message;
+                    }
+                }
+
+                public static async Task<string> Drain()
+                {
+                    try
+                    {
+                        if (_channel is null) return "setup was not run";
+                        var deliveries = await _channel.DrainAsync();
+                        if (deliveries.Count != 1)
+                            return "drain count=" + deliveries.Count;
+                        if (deliveries[0].Succeeded)
+                            return "drain unexpectedly succeeded";
+                        return "ok";
+                    }
+                    catch (Exception ex)
+                    {
+                        return "drain exception: " + ex.GetType().FullName + ": " + ex.Message;
+                    }
+                    finally
+                    {
+                        Cleanup();
+                    }
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        var setup = await InvokeProbe(assembly, "Setup");
+        await Assert.That(setup).IsEqualTo("ok").Because(setup);
+        using var collector = new ActivityCollector();
+        var drained = await InvokeProbe(assembly, "Drain");
+        await Assert.That(drained).IsEqualTo("ok").Because(drained);
+        var activities = collector.Activities;
+
+        var drain = await Single(activities, "outbox.drain");
+        await AssertTags(drain,
+            ("domain", "Producer"), ("entity", "Run"), ("outcome", "Policy"));
+        await Assert.That(drain.Status).IsEqualTo(ActivityStatusCode.Error).Because(drain.Dump());
+        await Assert.That(drain.StatusDescription).IsEqualTo("Policy").Because(drain.Dump());
+
+        var subscriptions = activities.Where(activity =>
+            activity.Name.StartsWith("subscription.Tracker.", StringComparison.Ordinal)).ToList();
+        await Assert.That(subscriptions.Count).IsEqualTo(1).Because(DumpAll(activities));
+        var subscription = subscriptions[0];
+        await AssertTags(subscription,
+            ("domain", "Consumer"), ("entity", "Tracker"), ("outcome", "Policy"));
+        await Assert.That(subscription.Status).IsEqualTo(ActivityStatusCode.Error).Because(subscription.Dump());
+        await Assert.That(subscription.ParentSpanId).IsEqualTo(drain.SpanId)
+            .Because($"failed consumer subscription must nest under outbox.drain. {DumpAll(activities)}");
+    }
+
+    [Test]
+    [Timeout(600_000)]
+    public async Task AmbientParent_ActionAndCommitNestUnderRequestSpan(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        const string shop = """
+            domain Shop
+            uses sqlite
+
+            public entity Item key(Id) {
+              Id: Text
+              Name: Text default("")
+              Rename: action (name: Text) { assign Name to name }
+            }
+            """;
+        var compiled = Compile(("shop.poly", shop));
+        var probe = ProbeUsings + "using Shop;\n" + ProbeSupport + """
+            public static class Probe
+            {
+                public static async Task<string> Execute()
+                {
+                    var directory = Path.Combine(Path.GetTempPath(), "poly_trace_parent_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(directory);
+                    try
+                    {
+                        var options = new DbContextOptionsBuilder<ShopDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "shop.sqlite")).Options;
+                        using (var setup = new ShopDbContext(options))
+                            setup.Database.EnsureCreated();
+                        using (var seed = new ShopDbContext(options))
+                        {
+                            var created = Item.Create(id: "i1");
+                            if (!created.IsSuccess) return "seed item: " + created.ErrorMessage;
+                            seed.Items.Add(created.Value);
+                            await seed.SaveChangesAsync();
+                        }
+                        var outer = new Activity("request");
+                        outer.Start();
+                        try
+                        {
+                            using (var db = new ShopDbContext(options))
+                            {
+                                var rename = await new ItemActions(db).RenameAsync("i1", "S3CRET_USER_VALUE_7f3a");
+                                if (!rename.IsSuccess) return "rename: " + rename.ErrorMessage;
+                            }
+                            return outer.SpanId.ToString() + "|" + outer.TraceId.ToString();
+                        }
+                        finally
+                        {
+                            outer.Stop();
+                        }
+                    }
+                    finally
+                    {
+                        try { Directory.Delete(directory, recursive: true); }
+                        catch (IOException) { }
+                    }
+                }
+            }
+            """;
+        using var collector = new ActivityCollector();
+        var result = await RunProbe(compiled, probe);
+        var ids = result.Split('|');
+        await Assert.That(ids.Length).IsEqualTo(2).Because(result);
+        var activities = collector.Activities;
+
+        var action = await Single(activities, "Item.Rename");
+        await AssertTags(action,
+            ("domain", "Shop"), ("entity", "Item"), ("action", "Rename"), ("outcome", "success"));
+        await Assert.That(action.ParentSpanId).IsEqualTo(ids[0])
+            .Because($"action must nest under the ambient request span. {DumpAll(activities)}");
+        await Assert.That(action.TraceId).IsEqualTo(ids[1])
+            .Because($"action must share the ambient request trace. {DumpAll(activities)}");
+
+        var commit = await Single(activities, "commit.Item");
+        await Assert.That(commit.ParentSpanId).IsEqualTo(action.SpanId)
+            .Because($"commit must nest under the action. {DumpAll(activities)}");
+        await Assert.That(commit.TraceId).IsEqualTo(ids[1])
+            .Because($"commit must share the ambient request trace. {DumpAll(activities)}");
+
+        await AssertNoSecret(action, ActionSecret);
+        await AssertNoSecret(commit, ActionSecret);
+    }
+
 }

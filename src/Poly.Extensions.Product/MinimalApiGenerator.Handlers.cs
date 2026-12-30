@@ -122,12 +122,35 @@ public sealed partial class MinimalApiGenerator {
             new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), method),
             [.. arguments.Select(argument => (Node)new Constant(argument))]);
 
-    private static MethodDefinitionNode WithTracing(MethodDefinitionNode method, Node startCall) =>
-        method with {
-            Body = WrapTracingBody(
-                method.Body ?? throw new InvalidOperationException($"Generated method '{method.Name}' has no body to trace."),
-                startCall),
-        };
+    private static MethodDefinitionNode WithTracing(MethodDefinitionNode method, Node startCall) {
+        var wrapped = WrapTracingBody(
+            method.Body ?? throw new InvalidOperationException($"Generated method '{method.Name}' has no body to trace."),
+            startCall);
+        EnsureReturnsWrapped(method.Name, wrapped);
+        return method with { Body = wrapped };
+    }
+
+    /// <summary>Fails closed when a future statement container still leaves a value-carrying
+    /// <c>Return</c> unwrapped by <see cref="RewriteReturnsWithTracing"/>, which would drop its outcome.</summary>
+    private static void EnsureReturnsWrapped(string methodName, Node node) {
+        if (node is Lambda)
+            return;
+        if (node is Return { Value: { } value } && !IsTracingComplete(value))
+            throw new InvalidOperationException(
+                $"Generated method '{methodName}' has a Return not wrapped in PolyRuntimeTracing.Complete(__activity, ...).");
+        foreach (var child in node.Children)
+            EnsureReturnsWrapped(methodName, child);
+    }
+
+    private static bool IsTracingComplete(Node node) =>
+        node is Invoke {
+            Delegate: Member {
+                MemberName: "Complete",
+                Value: NamedTypeReference { TypeName: "PolyRuntimeTracing", Namespace: "Poly.Runtime" },
+            },
+            Arguments.Length: >= 1,
+        } invoke
+        && invoke.Arguments[0] is Variable { Name: "__activity" };
 
     private static Node WrapTracingBody(Node body, Node startCall, bool rewriteReturns = true) =>
         new Block([

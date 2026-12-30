@@ -144,6 +144,30 @@ public sealed class GeneratedTracingHelperTests {
             await Assert.That(tags[0].Key).IsEqualTo("exception.type");
             await Assert.That(tags[0].Value).IsEqualTo(typeof(InvalidOperationException).FullName);
             exceptionActivity.Dispose();
+
+            var canceledActivity = (Activity?)startAction.Invoke(null, ["Shop", "Order", "Cancel"]);
+            completeException.Invoke(null, [canceledActivity, new OperationCanceledException("secret user text")]);
+            await Assert.That(canceledActivity!.GetTagItem("outcome")).IsEqualTo("canceled");
+            await Assert.That(canceledActivity.Status).IsNotEqualTo(ActivityStatusCode.Error);
+            await Assert.That(canceledActivity.StatusDescription).IsNull();
+            var canceledEvent = canceledActivity.Events.Single();
+            await Assert.That(canceledEvent.Name).IsEqualTo("exception");
+            var canceledTags = canceledEvent.Tags.ToList();
+            await Assert.That(canceledTags.Count).IsEqualTo(1);
+            await Assert.That(canceledTags[0].Key).IsEqualTo("exception.type");
+            await Assert.That(canceledTags[0].Value).IsEqualTo(typeof(OperationCanceledException).FullName);
+            canceledActivity.Dispose();
+
+            var taskCanceledActivity = (Activity?)startAction.Invoke(null, ["Shop", "Order", "TaskCancel"]);
+            completeException.Invoke(null, [taskCanceledActivity, new TaskCanceledException("secret user text")]);
+            await Assert.That(taskCanceledActivity!.GetTagItem("outcome")).IsEqualTo("canceled");
+            await Assert.That(taskCanceledActivity.Status).IsNotEqualTo(ActivityStatusCode.Error);
+            var taskCanceledEvent = taskCanceledActivity.Events.Single();
+            var taskCanceledTags = taskCanceledEvent.Tags.ToList();
+            await Assert.That(taskCanceledTags.Count).IsEqualTo(1);
+            await Assert.That(taskCanceledTags[0].Key).IsEqualTo("exception.type");
+            await Assert.That(taskCanceledTags[0].Value).IsEqualTo(typeof(TaskCanceledException).FullName);
+            taskCanceledActivity.Dispose();
         }
         finally {
             RoslynReferences.Unload(assembly);

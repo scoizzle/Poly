@@ -177,15 +177,17 @@ tracing.AddSource("Poly.Generated");
 | Span name | Helper | Tags |
 |-----------|--------|------|
 | `{entity}.{action}` | `StartAction` | `domain`, `entity`, `action` |
-| `commit.{entity}` | `StartCommit` | `domain`, `entity`, `action="commit"` |
+| `commit.{entity}` | `StartCommit` | `domain`, `entity`, `action="commit"`; wraps each save/unit-of-work save (`SaveChanges`), not necessarily the outer transaction commit |
 | `call.{domain}.{entity}.{action}` | `StartCrossDomainCall` | `domain`, `entity`, `action` |
 | `subscription.{entity}.{subscriptionId}` | `StartSubscription` | `domain`, `entity`, `action={subscriptionId}` |
 | `outbox.drain` | `StartOutboxDrain` | `domain`, `entity`, `action={subscriptionId}` |
 
 `Complete` records `outcome` (`success` or the failure kind name) and sets
-`ActivityStatusCode.Error` on failures; an exception records `outcome="exception"`
-and an `exception` event with only `exception.type`. Field values, entity IDs and
-user text are never tagged. Each `Start*` helper checks `Source.HasListeners()` first
+`ActivityStatusCode.Error` on failures. An exception records `outcome="exception"`
+with an `exception` event carrying only `exception.type`; cancellation
+(`OperationCanceledException`, including `TaskCanceledException`) records
+`outcome="canceled"` and leaves the status unset while still adding that type-only
+`exception` event. Field values, entity IDs and user text are never tagged. Each `Start*` helper checks `Source.HasListeners()` first
 and returns `null`, so tracing costs nothing when no listener is attached.
 Activity parenting uses `Activity.Current` automatically.
 

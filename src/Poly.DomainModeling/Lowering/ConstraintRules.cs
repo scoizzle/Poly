@@ -47,7 +47,7 @@ public static class ConstraintRules {
     /// </summary>
     public static string RegularExpressionAttributePattern(string pattern) {
         ArgumentNullException.ThrowIfNull(pattern);
-        if (IsStartAnchored(pattern) && IsEndAnchored(pattern))
+        if (IsStartAnchored(pattern) && IsEndAnchored(pattern) && !HasTopLevelAlternation(pattern))
             return pattern;
         return "[\\s\\S]*(?:" + PatternSemantics.EndAnchored(pattern) + ")[\\s\\S]*";
     }
@@ -62,6 +62,40 @@ public static class ConstraintRules {
             return BackslashRunBefore(pattern, pattern.Length - 1) % 2 == 0;
         if (pattern.Length >= 2 && pattern[^1] == 'z')
             return BackslashRunBefore(pattern, pattern.Length - 1) % 2 == 1;
+        return false;
+    }
+
+    /// <summary>"^a|b$" anchors only its branches; a top-level alternation is never fully anchored.</summary>
+    private static bool HasTopLevelAlternation(string pattern) {
+        var depth = 0;
+        var inClass = false;
+        for (var i = 0; i < pattern.Length; i++) {
+            var character = pattern[i];
+            if (character == '\\') {
+                i++;
+                continue;
+            }
+            if (inClass) {
+                if (character == ']')
+                    inClass = false;
+                continue;
+            }
+            if (character == '[') {
+                inClass = true;
+                continue;
+            }
+            if (character == '(') {
+                depth++;
+                continue;
+            }
+            if (character == ')') {
+                if (depth > 0)
+                    depth--;
+                continue;
+            }
+            if (character == '|' && depth == 0)
+                return true;
+        }
         return false;
     }
 

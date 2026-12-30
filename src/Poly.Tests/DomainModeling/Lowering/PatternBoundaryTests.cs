@@ -24,7 +24,8 @@ public sealed class PatternBoundaryTests {
         return compiled.Documents.Single();
     }
 
-    private static void AssertAgreement(string dsl, string domainName, string entityName, string propertyName) {
+    private static async Task AssertAgreement(
+        string dsl, string domainName, string entityName, string propertyName, params string[] values) {
         var document = Compile(dsl);
         var domain = document.Domain!;
         var analysis = document.Analysis!;
@@ -52,16 +53,12 @@ public sealed class PatternBoundaryTests {
             .Single(candidate => candidate.Name == entityName);
         var domainPattern = entity.Properties.Single(candidate => candidate.Name == propertyName)
             .Constraints.OfType<Poly.DomainModeling.Ontology.Constraints.PatternConstraint>().Single().Pattern;
-        var values = new[] { "ABC", "xABCx", "xABx", "xABC", "ABCx", "A1C" };
         foreach (var value in values) {
             var expected = PatternSemantics.TryMatch(value, domainPattern);
-            if (host.IsValid(value) != expected)
-                throw new InvalidOperationException(
-                    $"host attribute pattern '{hostPattern}' disagrees with domain pattern '{domainPattern}' on '{value}': " +
-                    $"{host.IsValid(value)} != {expected}");
-            if (Regex.IsMatch(value, openApiPattern) != expected)
-                throw new InvalidOperationException(
-                    $"OpenAPI pattern '{openApiPattern}' disagrees with domain pattern '{domainPattern}' on '{value}'");
+            await Assert.That(host.IsValid(value)).IsEqualTo(expected)
+                .Because($"host attribute pattern '{hostPattern}' disagrees with domain pattern '{domainPattern}' on '{value}'");
+            await Assert.That(Regex.IsMatch(value, openApiPattern, RegexOptions.ECMAScript)).IsEqualTo(expected)
+                .Because($"OpenAPI pattern '{openApiPattern}' disagrees with domain pattern '{domainPattern}' on '{value}'");
         }
     }
 
@@ -89,8 +86,8 @@ public sealed class PatternBoundaryTests {
               Value: Text pattern("[A-Z]{3}")
             }
             """;
-        AssertAgreement(dsl, "PatternContracts", "Code", "Value");
-        await Task.CompletedTask;
+        await AssertAgreement(dsl, "PatternContracts", "Code", "Value",
+            "ABC", "xABCx", "xABx", "xABC", "ABCx", "A1C", "ABC\n");
     }
 
     [Test]
@@ -107,8 +104,8 @@ public sealed class PatternBoundaryTests {
               Value: Sku
             }
             """;
-        AssertAgreement(dsl, "PatternNamed", "Item", "Value");
-        await Task.CompletedTask;
+        await AssertAgreement(dsl, "PatternNamed", "Item", "Value",
+            "ABC", "xABCx", "xABx", "xABC", "ABCx", "A1C", "ABC\n");
     }
 
     [Test]
@@ -135,7 +132,24 @@ public sealed class PatternBoundaryTests {
         var pattern = ResolveString(attribute.Arguments.Single(), ConstraintRules.BuildRuleTypes(domain));
         await Assert.That(pattern).IsEqualTo("^[A-Z]{3}$");
         var host = new RegularExpressionAttribute(pattern);
-        foreach (var value in new[] { "ABC", "xABC", "ABCx", "AB", "A1C" })
-            await Assert.That(host.IsValid(value)).IsEqualTo(PatternSemantics.TryMatch(value, pattern));
+        foreach (var value in new[] { "ABC", "xABC", "ABCx", "AB", "A1C", "ABC\n" })
+            await Assert.That(host.IsValid(value)).IsEqualTo(PatternSemantics.TryMatch(value, pattern))
+                .Because($"host attribute disagrees on '{value}'");
+    }
+
+    [Test]
+    public async Task TopLevelAlternation_DomainHostAttributeAndOpenApiAgree() {
+        const string dsl = """
+            domain PatternAlternation
+            uses sqlite
+            uses http
+
+            Code: entity key(Id) {
+              Id: Text
+              Value: Text pattern("^ABC|XYZ$")
+            }
+            """;
+        await AssertAgreement(dsl, "PatternAlternation", "Code", "Value",
+            "ABC", "ABCx", "xABCx", "xXYZ", "xABx", "XYZ");
     }
 }

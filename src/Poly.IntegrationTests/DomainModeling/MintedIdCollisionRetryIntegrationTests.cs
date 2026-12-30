@@ -188,6 +188,13 @@ public sealed class MintedIdCollisionRetryIntegrationTests {
     private static string? Text(object entity, string property) =>
         GeneratedEntity.Property(entity, property)?.ToString();
 
+    private static void Set(object entity, string property, object? value) {
+        var info = entity.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, property, StringComparison.OrdinalIgnoreCase));
+        if (info?.SetMethod is not null)
+            info.SetValue(entity, value);
+    }
+
     private static string Scalar(EfModel model, string sql) {
         using var command = model.Connection.CreateCommand();
         command.CommandText = sql;
@@ -207,6 +214,8 @@ public sealed class MintedIdCollisionRetryIntegrationTests {
                 for (var i = 0; i < 2; i++) {
                     var note = GeneratedEntity.Create(model, "Note",
                         ("accountId", id), ("account", account), ("Label", "note " + i));
+                    if (i == 1)
+                        Set(note, "Account", null);
                     ctx.Add(note);
                 }
             }))) {
@@ -275,6 +284,26 @@ public sealed class MintedIdCollisionRetryIntegrationTests {
         await Assert.That(context.ChangeTracker.Entries().Any()).IsFalse();
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Accounts")).IsEqualTo("0");
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Looses")).IsEqualTo("0");
+    }
+
+    [Test]
+    public async Task MintedIdCollision_ExistingUnchangedReference_FailsClosedAsUnique() {
+        using var model = EfModel.Create(Fixture, "MintedRetryUnchangedRef").EnsureSchema();
+        var interceptor = new FailFirstAccountInsert((ctx, account, id) => {
+            var note = GeneratedEntity.Create(model, "Note",
+                ("accountId", id), ("account", account), ("Label", "existing"));
+            ctx.Entry(note).State = EntityState.Unchanged;
+        });
+        using var context = NewContextWithInterceptor(model, interceptor);
+        var actions = NewHandler(model, context, "AccountActions");
+        var failed = await InvokeHandler(actions, "CreateAsync", "acct-code", "label");
+
+        await Assert.That(Succeeded(failed)).IsFalse();
+        await Assert.That(FailureKind(failed)).IsEqualTo("Unique");
+        await Assert.That(ElementPath(failed)).IsEqualTo("Account.Id");
+        await Assert.That(context.ChangeTracker.Entries().Any()).IsFalse();
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Accounts")).IsEqualTo("0");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Notes")).IsEqualTo("0");
     }
 
     [Test]

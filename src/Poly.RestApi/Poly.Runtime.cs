@@ -743,6 +743,23 @@ public static class PolyRuntimeStorage
             Microsoft.EntityFrameworkCore.ChangeTracking.PropertyEntry Property,
             object NewValue)>();
         foreach (var entry in db.ChangeTracker.Entries()) {
+            if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Deleted)
+                continue;
+            if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Unchanged) {
+                foreach (var candidate in entry.Properties) {
+                    var current = candidate.CurrentValue;
+                    if (current is null)
+                        continue;
+                    foreach (var principal in principals) {
+                        if (IsMintedKey(entry.Metadata, candidate.Metadata,
+                                principal.Entry.Metadata, principal.Property))
+                            continue;
+                        if (ValuesEqual(current, principal.OldValue))
+                            return false;
+                    }
+                }
+                continue;
+            }
             if (entry.State != Microsoft.EntityFrameworkCore.EntityState.Added
                 && entry.State != Microsoft.EntityFrameworkCore.EntityState.Modified)
                 continue;
@@ -750,11 +767,23 @@ public static class PolyRuntimeStorage
                 var current = candidate.CurrentValue;
                 if (current is null)
                     continue;
+                if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Modified) {
+                    var original = candidate.OriginalValue;
+                    if (original is not null) {
+                        foreach (var principal in principals) {
+                            if (IsMintedKey(entry.Metadata, candidate.Metadata,
+                                    principal.Entry.Metadata, principal.Property))
+                                continue;
+                            if (ValuesEqual(original, principal.OldValue))
+                                return false;
+                        }
+                    }
+                }
                 var identified = false;
                 var ambiguous = false;
                 foreach (var principal in principals) {
-                    if (System.Object.ReferenceEquals(entry.Entity, principal.Entry.Entity)
-                        && string.Equals(candidate.Metadata.Name, principal.Property.Name, StringComparison.Ordinal)) {
+                    if (IsMintedKey(entry.Metadata, candidate.Metadata,
+                            principal.Entry.Metadata, principal.Property)) {
                         identified = true;
                         break;
                     }
@@ -787,13 +816,28 @@ public static class PolyRuntimeStorage
             ? string.Equals(leftText, rightText, StringComparison.Ordinal)
             : System.Object.Equals(left, right);
 
+    private static bool IsMintedKey(
+        Microsoft.EntityFrameworkCore.Metadata.IEntityType entryType,
+        Microsoft.EntityFrameworkCore.Metadata.IProperty candidate,
+        Microsoft.EntityFrameworkCore.Metadata.IEntityType principalType,
+        Microsoft.EntityFrameworkCore.Metadata.IProperty principalProperty) =>
+        string.Equals(entryType.Name, principalType.Name, StringComparison.Ordinal)
+        && string.Equals(candidate.Name, principalProperty.Name, StringComparison.Ordinal);
+
     private static bool ForeignKeyTargets(
         Microsoft.EntityFrameworkCore.Metadata.IEntityType dependentType,
         Microsoft.EntityFrameworkCore.Metadata.IProperty dependentProperty,
         Microsoft.EntityFrameworkCore.Metadata.IEntityType principalType,
         Microsoft.EntityFrameworkCore.Metadata.IProperty principalProperty) {
         foreach (var foreignKey in dependentType.GetForeignKeys()) {
-            if (!string.Equals(foreignKey.PrincipalEntityType.Name, principalType.Name, StringComparison.Ordinal))
+            var targetsPrincipal = false;
+            for (var type = foreignKey.PrincipalEntityType; type is not null; type = type.BaseType) {
+                if (string.Equals(type.Name, principalType.Name, StringComparison.Ordinal)) {
+                    targetsPrincipal = true;
+                    break;
+                }
+            }
+            if (!targetsPrincipal)
                 continue;
             var principalProperties = foreignKey.PrincipalKey.Properties;
             var dependentProperties = foreignKey.Properties;

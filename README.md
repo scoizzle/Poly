@@ -133,9 +133,9 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   so `uses posix` is refused there until they forward one.
 - **`poly lsp`** serves diagnostics, hover, go-to-definition and document symbols over stdio;
   its diagnostics are the `check --format json` records. A malformed notification is reported and
-  the server keeps serving; a broken frame exits 2. **`poly mcp`** serves the seven tools below,
-  and with `--code-root <directory>` also `poly_conversions`, `poly_analyze` and `poly_impact`
-  (`--allow-project-eval` lets `poly_conversions`/`poly_analyze` evaluate `.csproj` files inside that root with MSBuild).
+  the server keeps serving; a broken frame exits 2. **`poly mcp`** serves the five tools below
+  and the `poly://guide*` resources, and with `--code-root <directory>` also `poly_analyze` and
+  `poly_impact` (`--allow-project-eval` lets `poly_analyze` evaluate `.csproj` files inside that root with MSBuild).
 - **`poly conversions <path>`** lists the type conversions in C# or PL/SQL source; **`poly analyze <path>`** lists every analysis finding (conversion diagnostics and failure paths) and what was not covered. **`poly check <source>`** and `poly lsp` report the same findings and coverage as package diagnostics.
 - **`poly refs <symbol> <path>`** answers "who uses this symbol, and what does changing it affect?" across a
   `.slnx` solution, `.csproj` project, directory or single C# file. It returns the declaration, references
@@ -302,14 +302,14 @@ For the full DSL syntax reference, see [`src/Poly.Mcp/Docs/poly-dsl-guide.md`](s
 
 ## MCP Tools
 
-The MCP server (`poly mcp`, stdio) provides **seven outcome tools** for agents to describe the domain they are working in, prove it, and produce what the task needs:
+The MCP server (`poly mcp`, stdio) provides **five outcome tools** for agents to describe the domain they are working in, prove it, and produce what the task needs, plus static reference resources at `poly://guide`, `poly://guide/{section}`, `poly://guide/simulate` and `poly://guide/analyze-codes`. Stateful tools take an optional `workspace`; omitting it uses the server's implicit default workspace and every response returns the handle in `state.workspace`, so `poly_define` on the first call can also set `name` or open a directory with `path`.
 
-- **Describe:** `poly_guide`, `poly_workspace`, `poly_define`.
+- **Describe:** `poly_define` (apply or edit a `.poly` document; dry-run with `apply:false`).
 - **Prove:** `poly_check` (`proven` / `violated` / `unknown`): `proven` only when every write is verified against its range, length, pattern and equals constraints, `unknown` while any is not.
 - **Read:** `poly_inspect`.
 - **Produce:** `poly_export` (dsl, JSON Schema, C#, Markdown, HTML, JSON-LD, SHACL, or `project`: the runnable project `poly build` writes) and `poly_simulate` (ordered scenario with a trace).
 
-`poly mcp --code-root <directory>` adds three source-reading tools: `poly_conversions`, `poly_analyze` and `poly_impact`, the `poly conversions`, `poly analyze` and `poly refs` queries over files in that directory and nowhere else. They are read-only and start no process by default. Add `--allow-project-eval` to let `poly_conversions`/`poly_analyze` evaluate a `.csproj` inside that root with MSBuild, resolving its references, `framework`, `ImplicitUsings`, `DefineConstants` and `Nullable`; MSBuild then runs that project's build logic and imports project files above the root and referenced projects outside it, so those tools are no longer marked read-only, and analyzer or `AdditionalFiles` inputs outside the root are skipped and listed in coverage. Without the flag a `.csproj` is refused by `poly_conversions`/`poly_analyze`; `poly_impact` reads a simple `.csproj` as XML without evaluating it. `poly_impact` is the agent's symbol lookup, callers and impact tool meant to replace grep/rg and reuses loaded workspace state across calls until files change. MCP tool arguments use one camelCase spelling across all tools (for example `language`). `poly_analyze` also accepts `contract`, `dimension`, `table` and `column` for data-contract validation, with the contract file confined to the code root.
+`poly mcp --code-root <directory>` adds two source-reading tools: `poly_analyze` and `poly_impact`, the `poly analyze` and `poly refs` queries over files in that directory and nowhere else (conversion findings are part of `poly_analyze`). They are read-only and start no process by default. Add `--allow-project-eval` to let `poly_analyze` evaluate a `.csproj` inside that root with MSBuild, resolving its references, `framework`, `ImplicitUsings`, `DefineConstants` and `Nullable`; MSBuild then runs that project's build logic and imports project files above the root and referenced projects outside it, so `poly_analyze` is no longer marked read-only, and analyzer or `AdditionalFiles` inputs outside the root are skipped and listed in coverage. Without the flag a `.csproj` is refused by `poly_analyze`; `poly_impact` reads a simple `.csproj` as XML without evaluating it. `poly_impact` is the agent's symbol lookup, callers, tests and impact tool meant to replace grep/rg (`sites` selects all, callers or write sites; `includeTests:false` skips test-project binding) and reuses loaded workspace state across calls until files change. MCP tool arguments use one camelCase spelling across all tools (for example `language`). `poly_analyze` also accepts `contract`, `dimension`, `table` and `column` for data-contract validation, with the contract file confined to the code root.
 
 See [`src/Poly.Mcp/README.md`](src/Poly.Mcp/README.md) for the full tool surface and usage details.
 

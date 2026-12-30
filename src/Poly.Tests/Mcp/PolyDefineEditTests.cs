@@ -65,7 +65,7 @@ public class PolyDefineEditTests {
         new(McpTestTools.Store, NullLogger<PolySurfaceTools>.Instance);
 
     private static string Defined(PolySurfaceTools surface, string doc = Doc) {
-        var workspace = surface.Workspace(name: "Shop").State!.Workspace;
+        var workspace = McpTestTools.Store.Create("Shop").SessionId;
         var response = surface.Define(workspace, poly: doc);
         if (!response.Ok)
             throw new InvalidOperationException(response.Summary);
@@ -286,7 +286,7 @@ public class PolyDefineEditTests {
     [Test]
     public async Task Edit_WithoutPriorDefine_FailsClosedWithEditNoSource() {
         var surface = Surface();
-        var workspace = surface.Workspace(name: "Empty").State!.Workspace;
+        var workspace = McpTestTools.Store.Create("Empty").SessionId;
 
         var response = surface.Define(workspace, edit: Edit(Add("", "A: entity {\n  X: Text\n}")));
 

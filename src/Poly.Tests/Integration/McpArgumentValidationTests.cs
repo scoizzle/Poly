@@ -125,11 +125,11 @@ public class McpArgumentValidationTests {
     /// </summary>
     [Test]
     public async Task Validator_AcceptsNullOnANullableString_RejectsNullOnABoolean() {
-        var guide = ArgumentSpecCatalog.For(ToolFor("poly_guide"));
-        var accepted = ArgumentValidator.Validate("poly_guide",
-            Args(("topic", JsonSerializer.SerializeToElement((string?)null))), guide, ArgumentLimits.Registry);
+        var check = ArgumentSpecCatalog.For(ToolFor("poly_check"));
+        var accepted = ArgumentValidator.Validate("poly_check",
+            Args(("select", JsonSerializer.SerializeToElement((string?)null))), check, ArgumentLimits.Registry);
         await Assert.That(accepted.Verdict.HasValue).IsFalse()
-            .Because("poly_guide.topic is a nullable string; an explicit null is a valid quickstart call");
+            .Because("poly_check.select is a nullable string; an explicit null is a valid whole-model check");
 
         var simulate = ArgumentSpecCatalog.For(ToolFor("poly_simulate"));
         var resetNull = ArgumentValidator.Validate("poly_simulate",
@@ -175,15 +175,15 @@ public class McpArgumentValidationTests {
     /// </summary>
     [Test]
     public async Task Validator_ReportsTheFirstPrecedenceCategory() {
-        var guide = ArgumentSpecCatalog.For(ToolFor("poly_guide"));
+        var check = ArgumentSpecCatalog.For(ToolFor("poly_check"));
         var limits = new Dictionary<(string Tool, string Argument), ArgumentLimit> {
-            [("poly_guide", "topic")] = new(MaxChars: 8, MaxItems: null),
+            [("poly_check", "select")] = new(MaxChars: 8, MaxItems: null),
             [("poly_export", "inline")] = new(MaxChars: 3, MaxItems: null),
         };
 
-        var unknownAndLimit = ArgumentValidator.Validate("poly_guide",
-            Args(("topic", JsonSerializer.SerializeToElement(new string('x', 40))), ("bogus", JsonSerializer.SerializeToElement(1))),
-            guide, limits);
+        var unknownAndLimit = ArgumentValidator.Validate("poly_check",
+            Args(("select", JsonSerializer.SerializeToElement(new string('x', 40))), ("bogus", JsonSerializer.SerializeToElement(1))),
+            check, limits);
         await Assert.That(unknownAndLimit.Verdict!.Value.ErrorCode).IsEqualTo("UNKNOWN_ARGUMENT");
 
         var export = ArgumentSpecCatalog.For(ToolFor("poly_export"));
@@ -213,10 +213,12 @@ public class McpArgumentValidationTests {
         await Assert.That(kindBeforeWorkspace.Verdict!.Value.Message).Contains("steps");
         await Assert.That(kindBeforeWorkspace.InsertEmptyWorkspace).IsFalse();
 
-        var onlyMissingWorkspace = ArgumentValidator.Validate("poly_export",
+        // Workspace is optional on every core tool, so a call with only its required arguments
+        // passes the pre-binder validation and reaches the tool body's implicit default workspace.
+        var onlyFormat = ArgumentValidator.Validate("poly_export",
             Args(("format", JsonSerializer.SerializeToElement("dsl"))), export, ArgumentLimits.Registry);
-        await Assert.That(onlyMissingWorkspace.Verdict.HasValue).IsFalse();
-        await Assert.That(onlyMissingWorkspace.InsertEmptyWorkspace).IsTrue();
+        await Assert.That(onlyFormat.Verdict.HasValue).IsFalse();
+        await Assert.That(onlyFormat.InsertEmptyWorkspace).IsFalse();
     }
 
     /// <summary>N4: the schema map fails closed on every shape it cannot read.</summary>
@@ -236,7 +238,7 @@ public class McpArgumentValidationTests {
             .Select(method => (Method: method, Attribute: method.GetCustomAttribute<McpServerToolAttribute>()))
             .Where(pair => pair.Attribute?.Name is not null)
             .ToList();
-        await Assert.That(tools.Count).IsEqualTo(7);
+        await Assert.That(tools.Count).IsEqualTo(5);
 
         foreach (var (method, attribute) in tools) {
             var tool = PolySurfaceTools.McpTools().Single(candidate => candidate.ProtocolTool.Name == attribute!.Name);
@@ -266,11 +268,26 @@ public class McpArgumentValidationTests {
     public async Task McpTools_EachCarriesAnnotationsTitleAndOutputSchema() {
         var tools = PolySurfaceTools.McpTools().Select(tool => tool.ProtocolTool).ToList();
 
-        await Assert.That(tools.Count).IsEqualTo(7);
+        await Assert.That(tools.Count).IsEqualTo(5);
         foreach (var tool in tools) {
             await Assert.That(tool.Annotations).IsNotNull().Because(tool.Name);
             await Assert.That(tool.Annotations!.Title).IsNotNull().Because(tool.Name);
             await Assert.That(tool.OutputSchema).IsNotNull().Because(tool.Name);
+        }
+
+        var expected = new Dictionary<string, (bool ReadOnly, bool Destructive, bool Idempotent, bool OpenWorld)> {
+            ["poly_define"] = (false, true, false, false),
+            ["poly_check"] = (true, false, true, false),
+            ["poly_inspect"] = (true, false, true, false),
+            ["poly_export"] = (false, true, true, false),
+            ["poly_simulate"] = (false, true, false, false),
+        };
+        foreach (var tool in tools) {
+            var want = expected[tool.Name];
+            await Assert.That(tool.Annotations!.ReadOnlyHint).IsEqualTo(want.ReadOnly).Because(tool.Name);
+            await Assert.That(tool.Annotations.DestructiveHint).IsEqualTo(want.Destructive).Because(tool.Name);
+            await Assert.That(tool.Annotations.IdempotentHint).IsEqualTo(want.Idempotent).Because(tool.Name);
+            await Assert.That(tool.Annotations.OpenWorldHint).IsEqualTo(want.OpenWorld).Because(tool.Name);
         }
     }
 

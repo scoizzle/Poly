@@ -12,8 +12,8 @@ namespace Poly.IntegrationTests.Hosting;
 /// <summary>Scripted stdio client against the one host, <c>poly mcp</c>. Started through
 /// <see cref="PolyProcess.McpAsync"/>, so each host holds a gate slot and is killed as a tree on dispose.</summary>
 public class PolyMcpTests {
-    private static readonly string[] SevenTools = [
-        "poly_check", "poly_define", "poly_export", "poly_guide", "poly_inspect", "poly_simulate", "poly_workspace",
+    private static readonly string[] FiveTools = [
+        "poly_check", "poly_define", "poly_export", "poly_inspect", "poly_simulate",
     ];
 
     private static async Task<string[]> ToolNamesAsync(McpClient host) =>
@@ -96,7 +96,7 @@ public class PolyMcpTests {
         await child.Process.StandardInput.WriteLineAsync(
             """{"jsonrpc":"2.0","method":"notifications/initialized"}""".AsMemory(), deadline.Token);
         await child.Process.StandardInput.FlushAsync(deadline.Token);
-        await Assert.That((await ToolNamesAsync(rpc)).SequenceEqual(SevenTools)).IsTrue();
+        await Assert.That((await ToolNamesAsync(rpc)).SequenceEqual(FiveTools)).IsTrue();
     }
 
     [Test]
@@ -108,8 +108,7 @@ public class PolyMcpTests {
 
         using var host = await PolyProcess.McpAsync();
         await host.InitializeAsync();
-        var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Broken" }))["state"]!["workspace"]!.GetValue<string>();
-        var define = await host.ToolAsync("poly_define", new JsonObject { ["workspace"] = workspace, ["poly"] = text, ["apply"] = false });
+        var define = await host.ToolAsync("poly_define", new JsonObject { ["name"] = "Broken", ["poly"] = text, ["apply"] = false });
         var findings = define["findings"]!.AsArray();
         var codes = findings.Where(f => f!["severity"]!.GetValue<string>().Equals("Error", StringComparison.OrdinalIgnoreCase))
             .Select(f => f!["code"]!.GetValue<string>()).Distinct().Order(StringComparer.Ordinal).ToArray();
@@ -125,7 +124,7 @@ public class PolyMcpTests {
     public async Task PolyDefine_PreAnalysisFailuresKeepCheckCodes() {
         using var host = await PolyProcess.McpAsync();
         await host.InitializeAsync();
-        var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Broken" }))["state"]!["workspace"]!.GetValue<string>();
+        var workspace = (await host.ToolAsync("poly_check", new JsonObject()))["state"]!["workspace"]!.GetValue<string>();
 
         await AssertMatchesCheck(host, workspace, "domain X\nA: entity { X: Text @\n");
         await AssertMatchesCheck(host, workspace, "domain X\nuses nope\n");
@@ -159,13 +158,12 @@ public class PolyMcpTests {
             """;
         using var host = await PolyProcess.McpAsync();
         await host.InitializeAsync();
-        var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Clinic" }))
-            ["state"]!["workspace"]!.GetValue<string>();
         var define = await host.ToolAsync("poly_define", new JsonObject {
-            ["workspace"] = workspace,
+            ["name"] = "Clinic",
             ["poly"] = poly,
         });
         await Assert.That(define["ok"]!.GetValue<bool>()).IsTrue().Because(define.ToJsonString());
+        var workspace = define["state"]!["workspace"]!.GetValue<string>();
 
         foreach (var format in new[] { "markdown", "html" }) {
             var export = await host.ToolAsync("poly_export", new JsonObject {
@@ -185,16 +183,13 @@ public class PolyMcpTests {
     public async Task PolyCheck_NumberComparison_ReturnsProven() {
         using var host = await PolyProcess.McpAsync();
         await host.InitializeAsync();
-        var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "People" }))
-            ["state"]!["workspace"]!.GetValue<string>();
-
         var check = await host.ToolAsync("poly_check", new JsonObject {
-            ["workspace"] = workspace,
             ["expression"] = "Age >= 18",
             ["bindings"] = """{"Age":25}""",
         });
 
         await Assert.That(check["data"]!["verdict"]!.GetValue<string>()).IsEqualTo("proven");
+        await Assert.That(check["state"]!["workspace"]!.GetValue<string>()).IsNotEmpty();
     }
 
     /// <summary>
@@ -208,15 +203,14 @@ public class PolyMcpTests {
 
         using var host = await PolyProcess.McpAsync();
         await host.InitializeAsync();
-        var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Deep" }))["state"]!["workspace"]!.GetValue<string>();
-        var define = await host.ToolAsync("poly_define", new JsonObject { ["workspace"] = workspace, ["poly"] = text, ["apply"] = false });
+        var define = await host.ToolAsync("poly_define", new JsonObject { ["name"] = "Deep", ["poly"] = text, ["apply"] = false });
 
         var finding = define["findings"]!.AsArray().Single(f =>
             string.Equals(f!["severity"]!.GetValue<string>(), "Error", StringComparison.OrdinalIgnoreCase))!;
         await Assert.That(finding["code"]!.GetValue<string>()).IsEqualTo("DSL0001");
         await Assert.That(finding["line"]!.GetValue<int>()).IsEqualTo(5);
 
-        var alive = await host.ToolAsync("poly_workspace", new JsonObject { ["op"] = "list" });
+        var alive = await host.ToolAsync("poly_check", new JsonObject { ["workspace"] = define["state"]!["workspace"]!.GetValue<string>() });
         await Assert.That(alive["ok"]!.GetValue<bool>()).IsTrue();
     }
 
@@ -245,7 +239,7 @@ public class PolyMcpTests {
 
         using var host = await PolyProcess.McpAsync();
         await host.InitializeAsync();
-        var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Deep" }))["state"]!["workspace"]!.GetValue<string>();
+        var workspace = (await host.ToolAsync("poly_check", new JsonObject()))["state"]!["workspace"]!.GetValue<string>();
         await AssertMatchesCheck(host, workspace, text);
     }
 }

@@ -376,11 +376,12 @@ internal sealed class InspectPathTests {
     }
 
     [Test]
-    public async Task Inspect_UnknownWorkspace_IsWorkspaceRequired() {
+    public async Task Inspect_UnknownWorkspace_IsWorkspaceNotFound() {
         var h = PolySurfaceHarness.New();
 
         var r = h.Inspect("nope", "Appt");
 
-        await Assert.That(r.Code).IsEqualTo("WORKSPACE_REQUIRED");
+        await Assert.That(r.Code).IsEqualTo("WORKSPACE_NOT_FOUND");
+        await Assert.That(r.Next).IsNotEmpty();
     }
 }

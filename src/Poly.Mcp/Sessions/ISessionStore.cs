@@ -44,6 +44,15 @@ internal interface ISessionStore {
         string sessionId,
         Func<Domain, DomainSession, AnalysisResult?, EvolutionResult> mutate);
 
+    /// <summary>The implicit default workspace id, when one has been created and still exists.</summary>
+    string? DefaultSessionId { get; }
+
+    /// <summary>Makes an existing session the implicit default workspace.</summary>
+    void SetDefaultSession(string sessionId);
+
+    /// <summary>Returns the implicit default workspace, creating it with <paramref name="domainName"/> when absent.</summary>
+    string GetOrCreateDefault(string domainName);
+
     /// <summary>All active session ids.</summary>
     IReadOnlyList<string> ListSessions();
 

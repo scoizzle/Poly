@@ -69,7 +69,7 @@ public class ProjectExportTests {
         await Assert.That(Names(exported.Data["removed"])).IsEmpty();
 
         // The project is the caller's: closing the workspace leaves it.
-        await Assert.That(harness.Workspace("close", workspace: workspace).Success).IsTrue();
+        await Assert.That(harness.Store.Remove(workspace)).IsTrue();
         await Assert.That(File.Exists(Path.Combine(directory, "Program.cs"))).IsTrue();
     }
 

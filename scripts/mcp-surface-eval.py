@@ -86,7 +86,8 @@ class Client:
 
 def open_ws(c: Client, surface: int, name: str) -> str:
     if surface == 2:
-        return c.call("poly_workspace", {"name": name})[0]["state"]["workspace"]
+        # The implicit default workspace: poly_check creates it without naming it.
+        return c.call("poly_check", {})[0]["state"]["workspace"]
     return c.call("create_domain_session", {"domainName": name})[0]["sessionId"]
 
 
@@ -247,6 +248,13 @@ def task_dry_run(c, surface, ws):
 
 
 def task_two_workspaces(c, surface, ws):
+    if surface == 2:
+        # One implicit default workspace: a second poly_define replaces its model.
+        define(c, surface, ws, "domain First\nA: entity { X: Text }\n")
+        define(c, surface, ws, "domain Second\nB: entity { Y: Text }\n")
+        data = inspect(c, surface, ws)["data"]
+        names = data.get("entityNames") or [e["name"] for e in data.get("entities", [])]
+        return names == ["B"]
     second = open_ws(c, surface, "Second")
     define(c, surface, ws, "domain First\nA: entity { X: Text }\n")
     define(c, surface, second, "domain Second\nB: entity { Y: Text }\n")

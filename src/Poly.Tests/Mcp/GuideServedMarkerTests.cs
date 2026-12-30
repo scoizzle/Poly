@@ -6,7 +6,7 @@ using Poly.Tests.Docs;
 namespace Poly.Tests.Mcp;
 
 /// <summary>
-/// The guide served through <c>poly_guide</c> carries no test-harness markers
+/// The guide served through the <c>poly://guide*</c> resources carries no test-harness markers
 /// (<c>&lt;!-- poly-verify: ... --&gt;</c>). The markers stay in <c>poly-dsl-guide.md</c>, where
 /// <c>GuideExamplesTests</c> and <c>GuideClaimsTests</c> read them from disk. The expected text is
 /// derived from <see cref="GuideBlocks"/>' own parse (the line above each marked fence), not from a

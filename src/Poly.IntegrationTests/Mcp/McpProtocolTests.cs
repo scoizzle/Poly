@@ -3,10 +3,11 @@ using System.Text.Json.Nodes;
 namespace Poly.IntegrationTests.Mcp;
 
 /// <summary>
-/// The wire contract for caller mistakes. One filter, derived from each tool's published
-/// <c>inputSchema</c>, runs before the SDK binder, so an unknown name, a wrong JSON type, or a
-/// missing workspace comes back as a typed envelope instead of <c>INTERNAL_ERROR</c>.
-/// The validator and boundary in process are <c>Poly.Tests.Integration.McpArgumentValidationTests</c>.
+/// The wire contract for caller mistakes and the guide resources. One filter, derived from each
+/// tool's published <c>inputSchema</c>, runs before the SDK binder, so an unknown name, a wrong
+/// JSON type, or an unknown explicit workspace comes back as a typed envelope instead of
+/// <c>INTERNAL_ERROR</c>. The validator and boundary in process are
+/// <c>Poly.Tests.Integration.McpArgumentValidationTests</c>.
 /// </summary>
 public class McpProtocolTests {
     private const string Valid = """
@@ -26,27 +27,16 @@ public class McpProtocolTests {
 
         // One defect per row: every other argument in the row is valid. Every row runs before
         // any assertion, so one run reports all of them.
-        var explicitNull = JsonNode.Parse("""{"workspace":null}""")!.AsObject();
-        explicitNull["poly"] = Valid;
         var rows = new (string Row, string Tool, JsonObject Arguments, string Code, string[] Fragments)[] {
             ("reset:\"yes\" names reset/boolean", "poly_simulate",
                 new JsonObject { ["workspace"] = workspace, ["steps"] = "[]", ["reset"] = "yes" },
                 "INVALID_ARGUMENT", ["reset", "boolean"]),
-            ("a missing required workspace", "poly_define",
-                new JsonObject { ["poly"] = Valid },
-                "WORKSPACE_REQUIRED", ["poly_workspace"]),
-            // A4 characterisation, green on master: blank and explicit null already reach
-            // TryWorkspace, so the filter hands both to the tool body instead of re-producing it.
-            ("workspace:\"\" is blank", "poly_define",
-                new JsonObject { ["workspace"] = "", ["poly"] = Valid },
-                "WORKSPACE_REQUIRED", ["poly_workspace"]),
-            ("workspace:null is explicit null", "poly_define",
-                explicitNull,
-                "WORKSPACE_REQUIRED", ["poly_workspace"]),
+            ("an explicit unknown workspace is WORKSPACE_NOT_FOUND", "poly_define",
+                new JsonObject { ["workspace"] = "missing", ["poly"] = Valid },
+                "WORKSPACE_NOT_FOUND", ["missing", "implicit default"]),
             ("workspace:42 is the wrong type", "poly_define",
                 new JsonObject { ["workspace"] = 42, ["poly"] = Valid },
                 "INVALID_ARGUMENT", ["workspace", "string"]),
-            // N1: a missing workspace must not mask a defect in another argument.
             ("a wrong-typed steps with no workspace names steps", "poly_simulate",
                 new JsonObject { ["steps"] = 42 },
                 "INVALID_ARGUMENT", ["steps"]),
@@ -60,9 +50,9 @@ public class McpProtocolTests {
                 new JsonObject { ["workspace"] = workspace, ["steps"] = null },
                 "INVALID_ARGUMENT", ["steps", "array or string"]),
             // Green on master: the unknown-name error is not folded into INVALID_ARGUMENT.
-            ("an unknown argument still names the valid ones", "poly_guide",
+            ("an unknown argument still names the valid ones", "poly_check",
                 new JsonObject { ["bogus"] = 1 },
-                "UNKNOWN_ARGUMENT", ["Valid: topic"]),
+                "UNKNOWN_ARGUMENT", ["Valid:", "workspace", "select"]),
         };
 
         var observed = new List<(string Code, string Summary)>();
@@ -81,9 +71,54 @@ public class McpProtocolTests {
                     .Because($"{rows[i].Row}\nobserved:\n{table}");
         }
 
-        // N2: an explicit null on a nullable optional string is valid at the wire.
-        var nullTopic = await host.ToolAsync("poly_guide", JsonNode.Parse("""{"topic":null}""")!.AsObject());
-        await Assert.That(nullTopic["ok"]?.GetValue<bool>()).IsTrue();
+        // An omitted, explicit-null or blank workspace uses the implicit default workspace.
+        JsonObject[] implicitArguments = [
+            new() { ["poly"] = Valid },
+            new() { ["workspace"] = null, ["poly"] = Valid },
+            new() { ["workspace"] = "", ["poly"] = Valid },
+        ];
+        foreach (var arguments in implicitArguments) {
+            var implicitDefine = await host.ToolAsync("poly_define", arguments);
+            await Assert.That(implicitDefine["ok"]?.GetValue<bool>()).IsTrue().Because(implicitDefine.ToJsonString());
+            await Assert.That(implicitDefine["state"]?["workspace"]?.GetValue<string>()).IsNotNull();
+        }
+    }
+
+    [Test]
+    public async Task GuideResources_ListTemplateAndReadEveryTopic() {
+        using var host = await PolyProcess.McpAsync(TimeSpan.FromSeconds(20));
+        await host.InitializeAsync();
+
+        var listed = await host.CallAsync("resources/list", new JsonObject());
+        var resourceUris = listed["result"]!["resources"]!.AsArray()
+            .Select(resource => resource!["uri"]!.GetValue<string>()).ToList();
+        await Assert.That(resourceUris).Contains("poly://guide");
+        await Assert.That(resourceUris).Contains("poly://guide/simulate");
+        await Assert.That(resourceUris).Contains("poly://guide/analyze-codes");
+
+        var templates = await host.CallAsync("resources/templates/list", new JsonObject());
+        var templateUris = templates["result"]!["resourceTemplates"]!.AsArray()
+            .Select(template => template!["uriTemplate"]!.GetValue<string>()).ToList();
+        await Assert.That(templateUris).Contains("poly://guide/{section}");
+
+        async Task<string> ReadAsync(string uri) {
+            var read = await host.CallAsync("resources/read", new JsonObject { ["uri"] = uri });
+            var contents = read["result"]!["contents"]!.AsArray();
+            await Assert.That(contents.Count).IsGreaterThan(0).Because(uri);
+            var text = contents[0]!["text"]!.GetValue<string>();
+            await Assert.That(text).IsNotEmpty().Because(uri);
+            await Assert.That(text).DoesNotContain("poly-verify").Because(uri);
+            return text;
+        }
+
+        await Assert.That(await ReadAsync("poly://guide")).Contains("poly_define");
+        await Assert.That(await ReadAsync("poly://guide/simulate")).Contains("sourceInstanceId");
+        await Assert.That(await ReadAsync("poly://guide/analyze-codes")).Contains("CNV0001");
+        await Assert.That(await ReadAsync("poly://guide/analyze-codes")).Contains("FLP0100");
+        await Assert.That(await ReadAsync("poly://guide/3")).Contains("Entity");
+        var http = await ReadAsync("poly://guide/http");
+        await Assert.That(http.Split('\n').Count(line => line.StartsWith("### HTTP ", StringComparison.Ordinal))).IsEqualTo(5);
+        await Assert.That(await ReadAsync("poly://guide/Stability%20in%20this%20release")).Contains("Known wrong");
     }
 
     /// <summary>
@@ -132,7 +167,7 @@ public class McpProtocolTests {
         .Select(step => $"{step!["op"]!.GetValue<string>()}:{step["ok"]!.GetValue<bool>()}"));
 
     private static async Task<string> OpenWorkspaceAsync(McpClient host) {
-        var created = await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Protocol" });
+        var created = await host.ToolAsync("poly_check", new JsonObject());
         return created["state"]!["workspace"]!.GetValue<string>();
     }
 }

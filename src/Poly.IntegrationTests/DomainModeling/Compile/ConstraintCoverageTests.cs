@@ -29,11 +29,9 @@ public class ConstraintCoverageTests {
 
         using var host = await PolyProcess.McpAsync();
         await host.InitializeAsync();
-        var opened = await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "StorageOnly" });
-        var workspace = opened["state"]!["workspace"]!.GetValue<string>();
-        var before = opened["state"]!["revision"]!.GetValue<long>();
-
-        var rejected = await host.ToolAsync("poly_define", new JsonObject { ["workspace"] = workspace, ["poly"] = Rejected });
+        var rejected = await host.ToolAsync("poly_define", new JsonObject { ["name"] = "StorageOnly", ["poly"] = Rejected });
+        var workspace = rejected["state"]!["workspace"]!.GetValue<string>();
+        var before = rejected["state"]!["revision"]!.GetValue<long>();
         await Assert.That(rejected["ok"]!.GetValue<bool>()).IsFalse();
         var findings = rejected["findings"]!.AsArray();
         var refusal = findings.FirstOrDefault(f =>

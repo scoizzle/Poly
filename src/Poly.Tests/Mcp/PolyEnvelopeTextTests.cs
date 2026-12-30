@@ -37,12 +37,12 @@ public class PolyEnvelopeTextTests {
     [Test]
     public async Task UnknownArgumentEnvelope_TextCarriesCodeAndSummary() {
         var text = Text("""
-            {"ok":false,"summary":"Unknown argument(s) for poly_guide: bogus. Valid: topic.","findings":[],"data":null,"next":["poly_guide"],"state":null,"errorCode":"UNKNOWN_ARGUMENT"}
+            {"ok":false,"summary":"Unknown argument(s) for poly_check: bogus. Valid: bindings, expression, select, workspace.","findings":[],"data":null,"next":["poly_check(workspace:\"ws-1\")"],"state":null,"errorCode":"UNKNOWN_ARGUMENT"}
             """);
 
         await Assert.That(text).StartsWith("error: UNKNOWN_ARGUMENT — ");
-        await Assert.That(text).Contains("Valid: topic");
-        await Assert.That(text).Contains("next: poly_guide");
+        await Assert.That(text).Contains("Valid: bindings, expression, select, workspace");
+        await Assert.That(text).Contains("next: poly_check(workspace:\"ws-1\")");
     }
 
     [Test]

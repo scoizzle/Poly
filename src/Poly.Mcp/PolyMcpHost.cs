@@ -12,10 +12,10 @@ using Poly.Mcp.Surface;
 namespace Poly.Mcp;
 
 /// <summary>
-/// The one MCP host entry. <c>poly mcp</c> calls it. Stdio transport, logs to stderr, the two
-/// call filters, and the seven outcome tools, plus <c>poly_conversions</c> and <c>poly_analyze</c> when the caller can
-/// answer them. The composition root supplies the model catalog and implicit library ids; this host library composes no
-/// fixed catalog of its own.
+/// The one MCP host entry. <c>poly mcp</c> calls it. Stdio transport, logs to stderr, the call
+/// filters, the five core outcome tools, the guide resources, and <c>poly_analyze</c>/<c>poly_impact</c>
+/// when the caller can answer them. The composition root supplies the model catalog and implicit
+/// library ids; this host library composes no fixed catalog of its own.
 /// </summary>
 public static class PolyMcpHost {
     public static async Task RunAsync(
@@ -25,7 +25,6 @@ public static class PolyMcpHost {
         CancellationToken cancel = default,
         string? executionOverlayId = null,
         LibraryCatalog? gateCatalog = null,
-        Func<ConversionsRequest, CancellationToken, Task<ConversionsAnswer>>? conversions = null,
         Func<AnalyzeRequest, CancellationToken, Task<AnalyzeAnswer>>? analyze = null,
         Func<ImpactRequest, CancellationToken, Task<ImpactAnswer>>? impact = null,
         bool allowProjectEvaluation = false) {
@@ -54,13 +53,12 @@ public static class PolyMcpHost {
                 // Registered last = innermost: it sees the tool result before the outer filters.
                 .AddCallToolFilter(EnvelopeTextFilter.Filter));
 
-        // v2 is the only default surface: seven outcome tools. The old operation adapters remain
-        // internal to PolySurfaceTools and are not registered as MCP tools. The tools are built
-        // by the one factory so the published schema — `steps` takes an array or its JSON
-        // text — is the same one the tests exercise.
+        // v2 is the only default surface: five outcome tools plus the guide resources. The old
+        // operation adapters remain internal to PolySurfaceTools and are not registered as MCP
+        // tools. The tools are built by the one factory so the published schema — `steps` takes
+        // an array or its JSON text — is the same one the tests exercise.
         mcp.WithTools(PolySurfaceTools.McpTools());
-        if (conversions is not null)
-            mcp.WithTools([ConversionsMcpTool.Create(conversions, allowProjectEvaluation)]);
+        mcp.WithResources(PolySurfaceResources.McpResources());
         if (analyze is not null)
             mcp.WithTools([AnalyzeMcpTool.Create(analyze, allowProjectEvaluation)]);
         if (impact is not null)

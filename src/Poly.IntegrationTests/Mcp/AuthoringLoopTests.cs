@@ -51,10 +51,8 @@ public class AuthoringLoopTests {
     private static readonly JsonObject CreateAnn = Create("ann", "Borrower", new JsonObject { ["Name"] = "Ann", ["Email"] = "ann@example.com" });
 
     private static async Task LoopContradictionIsRefusedThenFixedAsync(McpClient host) {
-        var workspace = await OpenAsync(host, "LendingContradiction");
-
-        // 1. Author.
-        await AppliedAsync(host, Document(workspace, Lending), revision: 1);
+        // 1. Author: the first poly_define names and creates the implicit default workspace.
+        var workspace = await OpenAndApplyAsync(host, "LendingContradiction", Lending, revision: 1);
         await Assert.That(await RunLoanAsync(host, workspace, amount: 400)).IsEqualTo("Active Charge=800 Balance=400");
 
         // 2. A guard no loan can pass: the whole edit is refused, at the action it makes impossible.
@@ -85,8 +83,7 @@ public class AuthoringLoopTests {
 
     /// <summary>Every kind of rule the module lowers is live after an edit, not only a policy.</summary>
     private static async Task RuleEditsConstraintEffectGuardAndFunctionAsync(McpClient host) {
-        var workspace = await OpenAsync(host, "LendingRuleEdits");
-        await AppliedAsync(host, Document(workspace, Lending), revision: 1);
+        var workspace = await OpenAndApplyAsync(host, "LendingRuleEdits", Lending, revision: 1);
 
         // A property constraint.
         await AppliedAsync(host, Edit(workspace, "Loan.Amount", "Amount: Number range(1, 300)"), revision: 2);
@@ -114,8 +111,7 @@ public class AuthoringLoopTests {
     /// <c>poly conversions</c>, so what is on disk says nothing about the loop.
     /// </summary>
     private static async Task LoopLoadsNoCSharpCompilerAsync(McpClient host) {
-        var workspace = await OpenAsync(host, "LendingNoCompiler");
-        await AppliedAsync(host, Document(workspace, Lending), revision: 1);
+        var workspace = await OpenAndApplyAsync(host, "LendingNoCompiler", Lending, revision: 1);
         await Assert.That(await RunLoanAsync(host, workspace, amount: 800)).IsEqualTo("Policy Loan.Approve Small");
         var refused = await host.ToolAsync("poly_define", Edit(workspace, "Loan.Small", "Small: policy { Amount > 5000 }"));
         await Assert.That(refused["ok"]!.GetValue<bool>()).IsFalse();
@@ -143,6 +139,7 @@ public class AuthoringLoopTests {
                 "author Lending, refuse impossible guard, fix and run at 600/800, edit rule to <=900",
                 "refusal changes nothing; fixed and edited rules run live on the VM",
                 async _ => {
+                    host.Reset();
                     await host.RunClientAsync(LoopContradictionIsRefusedThenFixedAsync);
                     return CaseObservation.Pass("ok");
                 }),
@@ -150,6 +147,7 @@ public class AuthoringLoopTests {
                 "edit property constraint, action body, related guard, function then run",
                 "every rule kind is live on the next run",
                 async _ => {
+                    host.Reset();
                     await host.RunClientAsync(RuleEditsConstraintEffectGuardAndFunctionAsync);
                     return CaseObservation.Pass("ok");
                 }),
@@ -212,8 +210,12 @@ public class AuthoringLoopTests {
         return $"{failure["kind"]!.GetValue<string>()} {failure["elementPath"]!.GetValue<string>()}" + (guard is null ? "" : $" {guard}");
     }
 
-    private static async Task<string> OpenAsync(McpClient host, string name) =>
-        (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = name }))["state"]!["workspace"]!.GetValue<string>();
+    private static async Task<string> OpenAndApplyAsync(McpClient host, string name, string poly, int revision) {
+        var response = await host.ToolAsync("poly_define", new JsonObject { ["name"] = name, ["poly"] = poly });
+        await Assert.That(response["ok"]!.GetValue<bool>()).IsTrue().Because(response.ToJsonString());
+        await Assert.That(response["state"]!["revision"]!.GetValue<int>()).IsEqualTo(revision);
+        return response["state"]!["workspace"]!.GetValue<string>();
+    }
 
     private static async Task AppliedAsync(McpClient host, JsonObject define, int revision) {
         var response = await host.ToolAsync("poly_define", define);

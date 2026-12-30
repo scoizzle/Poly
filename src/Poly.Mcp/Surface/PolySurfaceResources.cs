@@ -48,8 +48,9 @@ internal static class PolyGuide {
         The first stateful call creates the implicit default workspace; its handle is
         returned in state.workspace. Pass workspace only to target another handle.
         poly_define(edit: "[...]") edits the stored document in place with ops:
-        {"op":"add","parent":"Product","dsl":"Amount: Decimal"} (parent "" is top level),
-        {"op":"remove","path":"Product.Total"}, or
+        {"op":"add","parent":"Product","dsl":"Amount: Decimal"}, add a top-level
+        uses line with {"op":"add","parent":"","dsl":"uses http"}, remove a member
+        with {"op":"remove","path":"Product.Note"}, or replace with
         {"op":"replace","path":"Product.Note","dsl":"Note: Text optional"}.
 
         domain Shop
@@ -62,9 +63,12 @@ internal static class PolyGuide {
           Live: stage {}
         }
 
-        Rules: properties are required unless `optional`; navigations are inline
-        (`lines: many Line`); guards use `require Policy`; a first-stage
-        `entry { assign Field to value }` initializes a field.
+        Rules: properties are required unless `optional`; types are Text, Number
+        (64-bit integer), Decimal, Boolean, Date, DateTime, Time, Duration, Guid,
+        enums or inline navigations (`lines: many Line`). Constraints follow the
+        type, e.g. Number/Decimal range(min,max) inclusive, Text length(min,max);
+        guards use `require Policy`; a first-stage `entry { assign Field to value }`
+        initializes a field.
 
         Guide sections (poly://guide/{number or title}): 0 principles, 2 enums,
         3 entities/properties, 4 navigations, 5 stages, 6 actions, 7 subscriptions,
@@ -80,6 +84,8 @@ internal static class PolyGuide {
     internal const string SimulateReference = """
         # Simulating a scenario
 
+        Before create/invoke, call poly_inspect on the entity for required properties and the
+        action's exact bare name; missing required properties fail that trace step.
         `steps` is a JSON array (or its JSON text) of objects; each carries `op` plus that op's keys.
         Unknown keys fail the step and name the valid keys.
 
@@ -171,6 +177,8 @@ internal sealed class PolySurfaceResources {
         PolyGuide.Text(Uri.UnescapeDataString(section))
         ?? $"Unknown guide section '{section}'. Read poly://guide for the section index.";
 
+    public string Http() => GuideSection("http");
+
     /// <summary>The one resource list the host registers, mirroring <c>PolySurfaceTools.McpTools</c>.</summary>
     internal static IReadOnlyList<McpServerResource> McpResources() => [
         Create(nameof(Guide), "poly://guide", "poly-guide", "Poly DSL quickstart",
@@ -179,6 +187,8 @@ internal sealed class PolySurfaceResources {
             "Step shapes, fields and semantics for poly_simulate."),
         Create(nameof(AnalyzeCodes), "poly://guide/analyze-codes", "poly-guide-analyze-codes", "Poly analysis codes and traits",
             "CNV, FLP and DCT codes and their kinds and traits for poly_analyze."),
+        Create(nameof(Http), "poly://guide/http", "poly-guide-http", "Poly HTTP app contract",
+            "The HTTP app contract a project export writes."),
         Create(nameof(GuideSection), "poly://guide/{section}", "poly-guide-section", "Poly DSL guide section",
             "One section of the Poly DSL guide by heading number or title (also http, simulate, analyze-codes)."),
     ];

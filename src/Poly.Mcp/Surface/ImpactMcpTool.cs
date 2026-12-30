@@ -17,7 +17,7 @@ internal static class ImpactMcpTool {
     internal const string Name = "poly_impact";
 
     private const string DescriptionStart = """
-        C# symbol impact — use instead of grep/rg for a symbol's declaration, references, callers, write sites, tests and dependent projects. symbol: name, Type.Member or signature; path: .slnx/.csproj/directory/.cs relative to the server's code root (default root). sites filters references/projects: all (default), callers (calls) or writes (write sites); callers and writes arrays are always populated. includeTests=false skips test projects and reports partial coverage. Missing/ambiguous/unresolved names return status/reason, candidates and searched scope. Coverage lists gaps including implicit members. Use poly_analyze for file findings.
+        C# symbol impact — use instead of grep/rg for a symbol's declaration, references, callers, write sites, tests and dependent projects. symbol: name, [Namespace.]Type.Member or signature; path: .slnx/.csproj/directory/.cs relative to the server's code root (default root). sites filters references/projects: all (default), callers (calls) or writes (write sites); callers and writes arrays are always populated. includeTests=false skips test projects and reports partial coverage. Missing/ambiguous/unresolved names apply no fuzzy correction: they return status/reason, nearest-name candidates and searched scope. Coverage lists gaps including implicit members. Use poly_analyze for file findings.
         """;
 
     private const string ReadOnlySource = """

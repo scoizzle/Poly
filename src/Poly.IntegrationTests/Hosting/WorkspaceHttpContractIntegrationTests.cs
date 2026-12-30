@@ -1,0 +1,90 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+using Poly.IntegrationTests.TestHelpers;
+using Poly.Tests.Hosting;
+
+namespace Poly.IntegrationTests.Hosting;
+
+/// <summary>
+/// End-to-end <c>poly build --verify-compile</c> of a directory workspace with a non-HTTP sibling domain and
+/// an HTTP + SQLite domain using it: contract files, client project, solution entry and verified compilation.
+/// </summary>
+[NotInParallel("ChildProcessSlots")]
+public class WorkspaceHttpContractIntegrationTests {
+    private const string Billing = """
+        domain Billing
+
+        public enum Meter { Documents, Writes }
+
+        public value UsageCharge {
+          Meter: Meter
+          Quantity: Number
+        }
+
+        public entity Entitlement key(Id) {
+          Id: Text
+          Limit: Number default(0)
+          public action View (request: UsageCharge) { assign Limit to request.Quantity }
+        }
+        """;
+
+    private const string Orders = """
+        domain Orders
+        uses sqlite
+        uses http
+        uses billing
+
+        Order: entity key(Id) {
+          Id: Text
+          Label: Text
+          entitlement: Entitlement optional
+          Counter: Number default(0)
+          Record: action (charge: UsageCharge) { assign Counter to charge.Quantity }
+        }
+        """;
+
+    private static Task<ProcessResult> Poly(params string[] args) =>
+        PolyProcess.RunAsync(new ChildSpec(PolyProcess.HostFiles("Poly").Dll, args) {
+            Env = PolyProcess.Children.Env(null),
+            Timeout = TimeSpan.FromMinutes(4),
+        });
+
+    [Test]
+    public async Task Build_VerifyCompile_EmitsContractsClientAndVerifiesEveryProject() {
+        var dir = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(dir, "billing.poly"), Billing);
+        await File.WriteAllTextAsync(Path.Combine(dir, "orders.poly"), Orders);
+        var output = Path.Combine(dir, "out");
+
+        var build = await Poly("build", dir, "--out", output, "--verify-compile");
+
+        await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
+        await Assert.That(build.Stdout).Contains("compile verification passed");
+        await Assert.That(build.Stderr).DoesNotContain("compile verification failed");
+
+        foreach (var path in new[] {
+                     "ApiContract/operations.json",
+                     "ApiContract/openapi.json",
+                     "ApiClient/ApiClient.csproj",
+                     "ApiClient/ApiContracts.g.cs",
+                     "ApiClient/ApiClient.g.cs",
+                 })
+            await Assert.That(File.Exists(Path.Combine(output, path))).IsTrue().Because(path);
+
+        var solution = await File.ReadAllTextAsync(Path.Combine(output, "PolyWorkspace.slnx"));
+        await Assert.That(solution).Contains("ApiClient/ApiClient.csproj");
+
+        var program = await File.ReadAllTextAsync(Path.Combine(output, "Orders", "Program.cs"));
+        var routes = Regex.Matches(program, "app\\.Map(Get|Post)\\(\"([^\"]+)\"")
+            .Select(match => $"{match.Groups[1].Value.ToUpperInvariant()} {match.Groups[2].Value}")
+            .ToHashSet(StringComparer.Ordinal);
+        using var operations = JsonDocument.Parse(
+            await File.ReadAllTextAsync(Path.Combine(output, "ApiContract", "operations.json")));
+        var manifestRoutes = operations.RootElement.GetProperty("operations").EnumerateArray()
+            .Select(operation =>
+                $"{operation.GetProperty("method").GetString()} {operation.GetProperty("path").GetString()}")
+            .ToHashSet(StringComparer.Ordinal);
+        await Assert.That(manifestRoutes).IsEquivalentTo(routes);
+    }
+}

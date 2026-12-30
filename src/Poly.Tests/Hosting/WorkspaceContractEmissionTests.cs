@@ -204,6 +204,40 @@ public sealed class WorkspaceContractEmissionTests {
     }
 
     [Test]
+    public async Task Manifest_EveryOperationHasClientMethod_MatchingGeneratedRoutes() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "billing.poly", Billing);
+        Write(dir, "orders.poly", Orders);
+        var outDir = Path.Combine(dir, "out");
+
+        var build = Build(dir, outDir);
+        await Assert.That(build.Exit).IsEqualTo(0).Because(build.Out + build.Err);
+
+        var program = File.ReadAllText(Path.Combine(outDir, "Orders", "Program.cs"));
+        var routes = Regex.Matches(program, "app\\.Map(Get|Post)\\(\"([^\"]+)\"")
+            .Select(match => $"{match.Groups[1].Value.ToUpperInvariant()} {match.Groups[2].Value}")
+            .ToHashSet(StringComparer.Ordinal);
+
+        using var operations = JsonDocument.Parse(File.ReadAllText(Path.Combine(outDir, HttpContractEmitter.OperationsPath)));
+        var manifestOperations = operations.RootElement.GetProperty("operations").EnumerateArray()
+            .Select(operation => (
+                Id: operation.GetProperty("operationId").GetString()!,
+                Route: $"{operation.GetProperty("method").GetString()} {operation.GetProperty("path").GetString()}"))
+            .ToList();
+        var client = File.ReadAllText(Path.Combine(outDir, HttpContractEmitter.ClientPath));
+        var clientMethods = Regex.Matches(client, @"public async Task\S* (\w+)\(")
+            .Select(match => match.Groups[1].Value)
+            .ToList();
+
+        await Assert.That(clientMethods.Count).IsEqualTo(manifestOperations.Count);
+        await Assert.That(clientMethods.Distinct(StringComparer.Ordinal).Count()).IsEqualTo(clientMethods.Count);
+        foreach (var operation in manifestOperations) {
+            await Assert.That(clientMethods.Contains(operation.Id)).IsTrue().Because(operation.Id);
+            await Assert.That(routes.Contains(operation.Route)).IsTrue().Because(operation.Route);
+        }
+    }
+
+    [Test]
     public async Task DirectoryWorkspace_TwoHttpDomains_DisambiguatesCollidingNames() {
         const string alpha = "domain Alpha\nuses sqlite\nuses http\n\nWidget: entity key(Id) {\n  Id: Text\n  Name: Text\n}\n";
         const string beta = "domain Beta\nuses sqlite\nuses http\n\nWidget: entity key(Id) {\n  Id: Text\n  Name: Text\n}\n";

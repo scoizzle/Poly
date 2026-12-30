@@ -246,13 +246,35 @@ public sealed partial class MinimalApiGenerator {
         var localValues = _domain.Types.OfType<DomainValueType>()
             .GroupBy(type => type.Name, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var localStages = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        foreach (var entity in _entities) {
+            if (_storageLookup.TryGetValue(entity.Name, out var store)
+                && store.HasStages
+                && store.StageEnumTypeName is { } stageEnum)
+                localStages.TryAdd(stageEnum, [.. entity.Stages.Select(stage => stage.Name)]);
+        }
         var importedEnums = new Dictionary<string, (string Domain, EnumType Type)>(StringComparer.Ordinal);
         var importedValues = new Dictionary<string, (string Domain, DomainValueType Type)>(StringComparer.Ordinal);
+        var importedRefs = new Dictionary<string, (string Domain, HttpContractType Type)>(StringComparer.Ordinal);
         foreach (var contract in _domain.ImportedContracts) {
             foreach (var enumType in contract.Enums)
                 importedEnums.TryAdd(enumType.Name, (contract.SourceIdentifier, enumType));
             foreach (var valueType in contract.Types)
                 importedValues.TryAdd(valueType.Name, (contract.SourceIdentifier, valueType));
+            foreach (var key in contract.EntityKeys) {
+                var properties = ContractValueShape.EntityReferenceMembers(contract, key)
+                    .Select(member => new HttpContractProperty(
+                        JsonNamingPolicy.CamelCase.ConvertName(member.Name),
+                        ContractValueShape.IsBuiltInClrType(member.TypeName)
+                            ? ContractValueShape.ClrTypeName(member.TypeName)
+                            : member.TypeName,
+                        null))
+                    .ToList();
+                importedRefs.TryAdd(key.ReferenceTypeName, (
+                    contract.SourceIdentifier,
+                    new HttpContractType(
+                        contract.SourceIdentifier, key.ReferenceTypeName, HttpContractTypeKind.Record, properties, [])));
+            }
         }
 
         var pending = new Queue<string>();
@@ -284,6 +306,11 @@ public sealed partial class MinimalApiGenerator {
                     _domainName, localEnum.Name, HttpContractTypeKind.Enum, [], localEnum.MemberNames));
                 continue;
             }
+            if (localStages.TryGetValue(name, out var stageMembers)) {
+                AddReferencedType(new HttpContractType(
+                    _domainName, name, HttpContractTypeKind.Enum, [], stageMembers));
+                continue;
+            }
             if (localValues.TryGetValue(name, out var localValue)) {
                 var contractType = LocalValueContractType(localValue);
                 if (AddReferencedType(contractType)) {
@@ -301,6 +328,13 @@ public sealed partial class MinimalApiGenerator {
                 var contractType = ImportedValueContractType(importedValue.Domain, importedValue.Type);
                 if (AddReferencedType(contractType)) {
                     foreach (var property in contractType.Properties)
+                        EnqueueTypeString(property.Type);
+                }
+                continue;
+            }
+            if (importedRefs.TryGetValue(name, out var importedRef)) {
+                if (AddReferencedType(importedRef.Type)) {
+                    foreach (var property in importedRef.Type.Properties)
                         EnqueueTypeString(property.Type);
                 }
             }

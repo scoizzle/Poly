@@ -250,6 +250,57 @@ public sealed class HttpContractEmitterTests {
     }
 
     [Test]
+    public async Task EmittedContract_IncludesImportedEntityRefsAndStages() {
+        const string billing = """
+            domain Billing
+
+            public entity Entitlement key(Id) {
+              Id: Text
+            }
+            """;
+        const string orders = """
+            domain Orders
+            uses sqlite
+            uses http
+            uses billing
+
+            Order: entity key(Id) {
+              Id: Text
+              Active: stage {
+                Charge: action (entitlement: EntitlementRef) { transition to Archived }
+              }
+              Archived: stage {}
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("billing.poly", billing),
+                new WorkspaceDocument("orders.poly", orders),
+            ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(string.Join("; ",
+            compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var model = HttpContractModel.FromCatalog(
+            compiled.Documents.Single(document => Path.GetFileName(document.File) == "orders.poly").Catalog!,
+            "Orders")!;
+        var files = HttpContractEmitter.Plan([model]);
+        using var manifest = JsonDocument.Parse(FileText(files, HttpContractEmitter.OperationsPath));
+        var types = manifest.RootElement.GetProperty("types").EnumerateArray()
+            .ToDictionary(type => type.GetProperty("name").GetString()!, type => type);
+        await Assert.That(types.ContainsKey("EntitlementRef")).IsTrue();
+        await Assert.That(types["EntitlementRef"].GetProperty("properties").EnumerateArray()
+            .Any(property => property.GetProperty("name").GetString() == "id")).IsTrue();
+        await Assert.That(types.ContainsKey("OrderStage")).IsTrue();
+        await Assert.That(types["OrderStage"].GetProperty("members").EnumerateArray()
+            .Select(member => member.GetString()!).ToList()).IsEquivalentTo(["Active", "Archived"]);
+
+        var diagnostics = ExportedCSharp.CompileWithWarningsAsErrors("GeneratedApiClientWithRefs", [
+            ("ApiContracts.g.cs", FileText(files, HttpContractEmitter.ContractsPath)),
+            ("ApiClient.g.cs", FileText(files, HttpContractEmitter.ClientPath)),
+        ]);
+        await Assert.That(string.Join("\n", diagnostics.Select(diagnostic => diagnostic.ToString()))).IsEqualTo("");
+    }
+
+    [Test]
     public async Task EmittedClient_CompilesWithWarningsAsErrors() {
         var compiled = Compile();
         var orders = Document(compiled, "orders.poly");

@@ -216,6 +216,115 @@ public class GuardSqlPassTests {
     }
 
     [Test]
+    public async Task ArithmeticGuards_WithKnownBoundsOrSafeRewrite_TranslateAndKeepRefusals() {
+        var domain = ParseDomain("""
+            domain ArithmeticGuardSql
+            uses persistence
+
+            Entitlement: entity key(Id) {
+              Id: Text unique
+              limit: Number range(0, )
+              used: Number range(0, ) default(0)
+
+              CheckUsage: action (quantity: Number)
+                require quantity >= 1
+                require used + quantity <= limit
+              { }
+
+              UnboundedQuantity: action (quantity: Number)
+                require used + quantity <= limit
+              { }
+
+              Greater: action (quantity: Number)
+                require quantity >= 1
+                require used + quantity >= limit
+              { }
+
+              StepTo: action (stepFrom: Number, stepTo: Number)
+                require stepFrom >= 1
+                require stepFrom <= 1000
+                require stepTo >= 1
+                require stepTo <= 1001
+                require stepTo == stepFrom + 1
+              { }
+
+              UnboundedStep: action (stepFrom: Number, stepTo: Number)
+                require stepTo == stepFrom + 1
+              { }
+
+              UnboundedNotEqualStep: action (stepFrom: Number, stepTo: Number)
+                require stepTo != stepFrom + 1
+              { }
+
+              Compound: action (quantity: Number)
+                require quantity >= 1
+                require (used + quantity <= limit) or used == 0
+              { }
+            }
+
+            UsageLedger: entity key(Id) {
+              Id: Text unique
+              total: Number range(0, ) default(0)
+              entitlement: Entitlement
+
+              RecordUsage: action (quantity: Number)
+                require quantity >= 1
+                require total + quantity <= entitlement limit
+              { }
+            }
+
+            MigrationStep: entity key(Id) {
+              Id: Text unique
+              fromVersion: Number range(1, )
+              toVersion: Number range(2, )
+
+              Advances: policy { toVersion == fromVersion + 1 }
+            }
+            """);
+        var analysis = TestCatalogs.Analyze(domain);
+        await Assert.That(analysis.Diagnostics.Any(d =>
+            d.Severity is DiagnosticSeverity.Warning or DiagnosticSeverity.Error)).IsFalse();
+        var plan = analysis.GetSqlGuardPlan(domain)!;
+        var renderer = new CSharpGenerator(analysis);
+
+        SqlGuardGuardPlan Guard(string action, string guardName) =>
+            plan.Guards.Single(g => g.ActionName == action && g.GuardName == guardName);
+        string Predicate(SqlGuardGuardPlan guard) => renderer.GenerateExpression(guard.Predicate!);
+
+        var checkUsage = Guard("CheckUsage", "(used + quantity) <= limit");
+        await Assert.That(checkUsage.Refusal).IsNull();
+        await Assert.That(Predicate(checkUsage)).IsEqualTo("x.Used <= x.Limit - quantity");
+
+        var unboundedQuantity = Guard("UnboundedQuantity", "(used + quantity) <= limit");
+        await Assert.That(unboundedQuantity.Refusal).IsNull();
+        await Assert.That(Predicate(unboundedQuantity)).IsEqualTo("quantity <= x.Limit - x.Used");
+
+        var recordUsage = Guard("RecordUsage", "(total + quantity) <= entitlement limit");
+        await Assert.That(recordUsage.Refusal).IsNull();
+        await Assert.That(Predicate(recordUsage)).IsEqualTo("x.Total <= x.Entitlement.Limit - quantity");
+
+        var stepTo = Guard("StepTo", "stepTo == (stepFrom + 1)");
+        await Assert.That(stepTo.Refusal).IsNull();
+        await Assert.That(Predicate(stepTo)).IsEqualTo("stepTo == stepFrom + 1L");
+
+        var advances = plan.Policies.Single(p => p.Entity.Name == "MigrationStep" && p.PolicyName == "Advances");
+        await Assert.That(advances.Translation.Refusal).IsNull();
+        await Assert.That(renderer.GenerateExpression(advances.Translation.Predicate!))
+            .IsEqualTo("x.FromVersion == x.ToVersion - 1L");
+
+        foreach (var refused in new[] {
+            Guard("Greater", "(used + quantity) >= limit"),
+            Guard("UnboundedStep", "stepTo == (stepFrom + 1)"),
+            Guard("UnboundedNotEqualStep", "stepTo != (stepFrom + 1)"),
+            plan.Guards.Single(g => g.ActionName == "Compound"
+                && g.Expression is Poly.DomainModeling.Ontology.Or),
+        }) {
+            await Assert.That(refused.Refusal?.Kind).IsEqualTo(SqlGuardRefusalKind.ArithmeticOverflow);
+            await Assert.That(refused.Predicate).IsNull();
+        }
+    }
+
+    [Test]
     public async Task ModelOnlySessionWithoutStorage_DoesNotRunGuardSqlPass() {
         var domain = DomainFactory.Create("NoStorage");
         var analysis = DomainSession.Open(domain, TestCatalogs.Blank).Analyze(domain);

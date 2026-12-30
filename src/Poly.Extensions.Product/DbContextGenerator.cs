@@ -277,7 +277,7 @@ public sealed partial class DbContextGenerator {
             "Microsoft.EntityFrameworkCore",
             "Poly.Runtime",
         };
-        if (fields.Count > 0)
+        if (_watchers.Any(w => w.TrackedFieldName is not null))
             usings.Add("System.Collections.Generic");
         if (_entities.Any(e => _storageLookup.TryGetValue(e.Name, out var store)
                 && store.Columns.Any(c =>

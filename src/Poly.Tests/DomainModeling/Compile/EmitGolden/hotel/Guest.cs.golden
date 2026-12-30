@@ -82,7 +82,7 @@ internal class Guest
         {
             return DomainResult<Reservation>.Failure(__create0.Error!.At("Guest.BookStay"));
         }
-        return DomainResult<Reservation>.Success(__create0.Value);
+        return __create0;
     }
     internal static DomainFailure? __ValidateBookHall(object? hall)
     {
@@ -108,7 +108,7 @@ internal class Guest
         {
             return DomainResult<EventHold>.Failure(__create0.Error!.At("Guest.BookHall"));
         }
-        return DomainResult<EventHold>.Success(__create0.Value);
+        return __create0;
     }
     internal static DomainFailure? __ValidateBookSection(object? section, object? hall)
     {
@@ -138,7 +138,7 @@ internal class Guest
         {
             return DomainResult<EventHold>.Failure(__create0.Error!.At("Guest.BookSection"));
         }
-        return DomainResult<EventHold>.Success(__create0.Value);
+        return __create0;
     }
     internal DomainResult Block()
     {

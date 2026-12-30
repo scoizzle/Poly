@@ -528,6 +528,12 @@ public sealed partial class DomainModuleLowering {
                 && !nodes.Take(lastIdx).Any(node => ReferencesVariable(node, destination.Name))) {
                 variables.RemoveAll(variable => variable is Variable declared
                     && string.Equals(declared.Name, destination.Name, StringComparison.Ordinal));
+                if (actionResultType is NamedTypeReference { TypeArguments.Count: > 0 }
+                    && assignment.Value is Syntactic.Member { MemberName: "Value", Value: Variable source }
+                    && IsCreateResultVariable(nodes, lastIdx, source)) {
+                    nodes[lastIdx] = new Return(source);
+                    return true;
+                }
                 nodes[lastIdx] = new Return(new Invoke(
                     new Member(actionResultType, "Success"), [assignment.Value]));
                 return true;
@@ -542,6 +548,23 @@ public sealed partial class DomainModuleLowering {
             or Syntactic.Multiply or Syntactic.Divide or Syntactic.Modulo) {
             nodes[lastIdx] = new Return(new Invoke(new Member(actionResultType, "Success"), [last]));
             return true;
+        }
+        return false;
+    }
+
+    /// <summary>True when <paramref name="source"/> was assigned a create call's DomainResult before
+    /// <paramref name="lastIdx"/>: after its failure guard, that result can be returned directly.</summary>
+    private static bool IsCreateResultVariable(
+        IReadOnlyList<Node> nodes, int lastIdx, Variable source) {
+        for (var i = 0; i < lastIdx; i++) {
+            if (nodes[i] is Syntactic.Assignment assignment
+                && assignment.Destination is Variable destination
+                && string.Equals(destination.Name, source.Name, StringComparison.Ordinal)
+                && assignment.Value is Syntactic.Invoke {
+                    Delegate: Syntactic.Member { MemberName: var name }
+                }
+                && name.StartsWith("Create", StringComparison.Ordinal))
+                return true;
         }
         return false;
     }

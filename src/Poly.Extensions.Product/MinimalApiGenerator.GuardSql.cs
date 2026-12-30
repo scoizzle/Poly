@@ -2,7 +2,6 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Meaning;
-using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Effects;
@@ -41,7 +40,7 @@ public sealed partial class MinimalApiGenerator {
         IReadOnlyList<GuardCollectionInclude> CollectionIncludes,
         IReadOnlyList<NormalizedDateTimeParameter> NormalizedDateTimes);
 
-    private sealed record ActionGuardPlan(Action Definition, bool HasStageGate);
+    private sealed record ActionGuardPlan(Action Definition, bool HasStageGate, ActionEntryPlan EntryPlan);
 
     private sealed record ResolvedAction(Action Definition, string? StageName, Stage? Stage, string? StageEnumTypeName) {
         public bool HasStageGate => StageName is not null && StageEnumTypeName is not null;
@@ -53,7 +52,8 @@ public sealed partial class MinimalApiGenerator {
         Node? PredicateOverride,
         Node? StageCondition,
         bool AlwaysState,
-        (string FailureKind, string Message, string ElementPath, string Guard)? Failure = null);
+        (string FailureKind, string Message, string ElementPath, string Guard)? Failure = null,
+        bool IsClientOnly = false);
 
     private ResolvedAction? ResolveActionDefinition(Entity entity, BehaviorAction action) {
         // Stage copies of one action name share a stage-dispatched method whose branches carry different
@@ -82,56 +82,49 @@ public sealed partial class MinimalApiGenerator {
         return new ResolvedAction(chosen.Action, chosen.StageName, stageObject, stageEnum);
     }
 
-    private IEnumerable<GuardSpec> GuardSpecs(Entity entity, ResolvedAction resolved) {
-        var definition = resolved.Definition;
+    private IEnumerable<GuardSpec> GuardSpecs(Entity entity, ResolvedAction resolved, ActionEntryPlan entryPlan) {
         if (resolved.HasStageGate) {
             var stageName = resolved.StageName!;
             Node stagePredicate = new Equal(
                 new Member(new Variable("x"), "CurrentStage"),
                 new Member(new NamedTypeReference(resolved.StageEnumTypeName!), stageName));
+            var gate = entryPlan.StageGateGuard;
             yield return new GuardSpec(
                 null, null, stagePredicate, null, true,
-                (nameof(Poly.DomainModeling.Lowering.FailureKind.Stage),
-                    $"'{definition.Name}' requires stage '{stageName}' on entity '{entity.Name}'.",
-                    $"{entity.Name}.{definition.Name}", stageName));
+                gate is not null
+                    ? (gate.FailureKind, gate.Message, gate.ElementPath, gate.Guard ?? stageName)
+                    : ("Stage",
+                        $"'{resolved.Definition.Name}' requires stage '{stageName}' on entity '{entity.Name}'.",
+                        $"{entity.Name}.{resolved.Definition.Name}", stageName));
         }
-        foreach (var policy in definition.Policies)
-            yield return new GuardSpec(policy.Expression, policy, null, null, false);
+        foreach (var guard in entryPlan.ActionPolicyGuards)
+            yield return new GuardSpec(guard.Expression, guard.Policy, null, null, false, null, guard.IsClientOnly);
 
         if (resolved.StageName is not null) {
-            var stage = resolved.Stage;
-            if (stage is not null) {
-                foreach (var policy in stage.Policies) {
-                    if (StagePolicySuppressed(definition, policy))
-                        continue;
-                    yield return new GuardSpec(policy.Expression, policy, null, null, false);
-                }
+            if (resolved.Stage is not null) {
+                foreach (var guard in entryPlan.StageContext(resolved.StageName).StagePolicyGuards)
+                    yield return new GuardSpec(guard.Expression, guard.Policy, null, null, false, null, guard.IsClientOnly);
             }
         }
         else if (resolved.StageEnumTypeName is not null) {
             foreach (var stage in entity.Stages) {
-                foreach (var policy in stage.Policies) {
-                    if (StagePolicySuppressed(definition, policy))
-                        continue;
+                foreach (var guard in entryPlan.StageContext(stage.Name).StagePolicyGuards) {
                     Node stageCondition = new NotEqual(
                         new Member(new Variable("x"), "CurrentStage"),
                         new Member(new NamedTypeReference(resolved.StageEnumTypeName), stage.Name));
-                    yield return new GuardSpec(policy.Expression, policy, null, stageCondition, true);
+                    yield return new GuardSpec(
+                        guard.Expression, guard.Policy, null, stageCondition, true, null, guard.IsClientOnly);
                 }
             }
         }
     }
 
-    private static bool StagePolicySuppressed(Action action, Policy stagePolicy) =>
-        action.Policies.Any(policy =>
-            string.Equals(policy.Name, stagePolicy.Name, StringComparison.Ordinal)
-            || string.Equals(policy.Name, PolicyNegation.NameOf(stagePolicy.Name), StringComparison.Ordinal));
-
     /// <summary>The unique action definition a handler can pre-validate, and whether a stage gate precedes its policies.</summary>
     private ActionGuardPlan? FindActionGuardPlan(Entity entity, BehaviorAction action) {
         if (ResolveActionDefinition(entity, action) is not { } resolved)
             return null;
-        return new ActionGuardPlan(resolved.Definition, resolved.HasStageGate);
+        return new ActionGuardPlan(
+            resolved.Definition, resolved.HasStageGate, _analysis.RequireActionEntryPlan(resolved.Definition));
     }
 
     /// <summary>The root entity's collection navigations a term reads, including through named policies.</summary>
@@ -216,6 +209,7 @@ public sealed partial class MinimalApiGenerator {
         if (ResolveActionDefinition(entity, action) is not { } resolved)
             return null;
         var definition = resolved.Definition;
+        var entryPlan = _analysis.RequireActionEntryPlan(definition);
         var effectConditions = EffectConditions(definition.Effects).ToList();
         if (definition.Policies.Count == 0 && !resolved.HasStageGate
             && !(resolved.StageName is not null && resolved.Stage?.Policies.Count > 0)
@@ -232,7 +226,7 @@ public sealed partial class MinimalApiGenerator {
         // A term the entity method never evaluates, or one the handler already decides in SQL (an aggregate fact
         // the facts method takes), loads nothing.
         var skipped = new HashSet<DomainExpression>(
-            ActionAggregateFacts.VacuousGuardOperands(_domain, entity, definition, _analysis),
+            entryPlan.VacuousGuardOperands,
             Poly.Interpretation.ReferenceEqualityComparer.Instance);
         if (decided is not null)
             skipped.UnionWith(decided);
@@ -240,11 +234,10 @@ public sealed partial class MinimalApiGenerator {
         var ignored = new HashSet<DomainExpression>(vacuous, Poly.Interpretation.ReferenceEqualityComparer.Instance);
         var collectionLoads = new Dictionary<string, CollectionLoadAccumulator>(StringComparer.Ordinal);
         var subject = new Variable("x");
-        foreach (var spec in GuardSpecs(entity, resolved)) {
+        foreach (var spec in GuardSpecs(entity, resolved, entryPlan)) {
             if (spec.Expression is null)
                 continue;
-            if (!spec.AlwaysState && spec.StageCondition is null
-                && ActionArgumentValidation.IsClientOnlyGuard(entity, definition, _domain, _analysis, spec.Expression))
+            if (!spec.AlwaysState && spec.StageCondition is null && spec.IsClientOnly)
                 continue;
             if (RootCollectionReferences(entity, spec.Expression).Count == 0)
                 continue;
@@ -261,7 +254,7 @@ public sealed partial class MinimalApiGenerator {
         var effectIgnored = new HashSet<DomainExpression>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
         if (decided is not null)
             effectIgnored.UnionWith(decided);
-        if (effectConditions.Count > 0 && ActionAggregateFacts.EffectMutatedRelationships(definition.Effects) is { } mutated) {
+        if (effectConditions.Count > 0 && entryPlan.EffectMutatedRelationships is { } mutated) {
             foreach (var condition in effectConditions) {
                 var references = RootCollectionReferences(entity, condition);
                 if (references.Count == 0 || references.Any(mutated.Contains))

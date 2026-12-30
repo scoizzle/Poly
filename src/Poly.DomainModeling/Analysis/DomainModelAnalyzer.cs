@@ -46,6 +46,7 @@ public static class DomainModelAnalyzer {
         new UntypedExpressionPass(),
         new EffectTopologyPass(),
         new OwnershipAggregatePass(),
+        new ActionEntryPlanPass(),
         new EntityCreationReachabilityAnalyzer(),
         new RuleCoverageAnalyzer(),
         new CrossReferencePass(),

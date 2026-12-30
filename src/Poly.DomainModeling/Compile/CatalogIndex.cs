@@ -9,11 +9,13 @@ namespace Poly.DomainModeling.Compile;
 /// Built from the catalog as it stands; later registrations are not visible.
 /// </summary>
 public sealed class CatalogIndex {
+    private readonly ArtifactCatalog _catalog;
     private readonly Dictionary<string, Artifact> _trees;
     private readonly IReadOnlyList<TypeDefinitionNode> _types;
 
     public CatalogIndex(ArtifactCatalog catalog) {
         ArgumentNullException.ThrowIfNull(catalog);
+        _catalog = catalog;
         AsyncSubscriptionHookInterfaces = catalog.AsyncSubscriptionHookInterfaces;
         NeededCompositePolicyMethods = catalog.NeededCompositePolicyMethods;
         var trees = new Dictionary<string, Artifact>(StringComparer.Ordinal);
@@ -38,6 +40,9 @@ public sealed class CatalogIndex {
 
     /// <summary>Every entity and scaffolding type definition in the catalog, in artifact order.</summary>
     public IReadOnlyList<TypeDefinitionNode> AllTypes() => _types;
+
+    /// <summary>The catalog's emit-stage cross-domain access plan, when one is attached.</summary>
+    public CrossDomainAccessPlan? CrossDomainPlan => _catalog.CrossDomainPlan;
 
     /// <summary>Contract-event handler interfaces the host printer treats as async for this catalog.</summary>
     public IReadOnlySet<string> AsyncSubscriptionHookInterfaces { get; }

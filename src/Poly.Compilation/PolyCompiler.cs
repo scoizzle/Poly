@@ -135,7 +135,7 @@ public sealed class PolyCompiler {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
-        return ProduceCore(session, domain, analysis, file, FindingPlacement.NoSource, "");
+        return ProduceCore(session, domain, analysis, file, FindingPlacement.NoSource, "", includeRuntimeSource: true);
     }
 
     /// <summary>
@@ -149,7 +149,8 @@ public sealed class PolyCompiler {
         string file,
         IFrontEnd frontEnd,
         FrontEndDocument document,
-        string text) {
+        string text,
+        bool includeRuntimeSource = true) {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
@@ -157,7 +158,7 @@ public sealed class PolyCompiler {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(text);
         return ProduceCore(session, domain, analysis, file,
-            new FindingPlacement(frontEnd, document, text, domain), text);
+            new FindingPlacement(frontEnd, document, text, domain), text, includeRuntimeSource);
     }
 
     private static CompileResult ProduceCore(
@@ -166,13 +167,15 @@ public sealed class PolyCompiler {
         AnalysisResult analysis,
         string file,
         FindingPlacement placement,
-        string text) {
+        string text,
+        bool includeRuntimeSource = true) {
         var build = new DiagnosticBuilder(file, text);
         var diags = new List<CompileDiagnostic>();
         // Lower, the lowered module's VM analysis and the C# print all recurse over the tree, so this door runs on the
         // same parse stack Compile and Analyze use: the caller's stack must not decide whether a legal document emits
         // (#882, where a 256-level policy aborted a 512 KB caller in ConstantFoldingPass).
-        var outcome = ExecutionStack.RunOnParseStack(() => ProduceFiles(build, diags, session, domain, analysis, placement));
+        var outcome = ExecutionStack.RunOnParseStack(() =>
+            ProduceFiles(build, diags, session, domain, analysis, placement, includeRuntimeSource));
         return new CompileResult(file, domain.Name, diags, outcome.Files, domain, analysis, session, outcome.Catalog) {
             Reports = outcome.Reports,
             AsyncSubscriptionHookInterfaces = session.Options.AsyncSubscriptionHookInterfaces,
@@ -405,7 +408,7 @@ public sealed class PolyCompiler {
 
         // A contributor never runs over an analysis that already has errors (returned above).
         var placement = new FindingPlacement(_frontEnd, document, text, outcome.Root);
-        var produced = ProduceFiles(build, diags, session, outcome.Root, outcome.Analysis, placement);
+        var produced = ProduceFiles(build, diags, session, outcome.Root, outcome.Analysis, placement, includeRuntimeSource: true);
         return new CompileResult(file, domainName, diags, produced.Files, outcome.Root, outcome.Analysis, session, produced.Catalog) {
             Reports = produced.Reports,
             AsyncSubscriptionHookInterfaces = session.Options.AsyncSubscriptionHookInterfaces,
@@ -435,13 +438,15 @@ public sealed class PolyCompiler {
         DomainSession session,
         Domain domain,
         AnalysisResult analysis,
-        FindingPlacement placement) {
+        FindingPlacement placement,
+        bool includeRuntimeSource) {
         IReadOnlyList<(string FileName, string Source)> files = [];
         EmitResult? emitted = null;
         Exception? refusal = null;
         try {
             emitted = session.EmitToCatalog(
-                domain, analysis.RequireClean(), session.Options.AsyncSubscriptionHookInterfaces);
+                domain, analysis.RequireClean(), session.Options.AsyncSubscriptionHookInterfaces,
+                includeRuntimeSource: includeRuntimeSource);
             files = emitted.Files;
         }
         catch (OperationCanceledException) {

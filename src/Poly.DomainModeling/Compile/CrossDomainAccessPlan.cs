@@ -8,7 +8,7 @@ using Poly.Interpretation.Analysis.Semantics;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 
-namespace Poly.Extensions.CSharp;
+namespace Poly.DomainModeling.Compile;
 
 /// <summary>
 /// Print-only async plan for direct cross-domain access. The VM module stays synchronous; the
@@ -49,26 +49,6 @@ public sealed class CrossDomainAccessPlan {
         _mutatingMethods = mutatingMethods;
         _asyncSubscriptionInterfaces = asyncSubscriptionInterfaces;
         _referencedMembers = referencedMembers;
-    }
-
-    /// <summary>Builds the plan for one domain and every module type definition lowered for it.</summary>
-    public static CrossDomainAccessPlan Create(Domain domain, IReadOnlyList<TypeDefinitionNode> moduleTypes) =>
-        Create(domain, moduleTypes, new HashSet<string>(StringComparer.Ordinal));
-
-    /// <summary>
-    /// Builds the plan, treating every subscription hook interface as async: its producer's
-    /// dispatch awaits <c>HandleAsync</c> with the caller cancellation token, and the interface
-    /// exposes only that async method.
-    /// </summary>
-    public static CrossDomainAccessPlan Create(
-        Domain domain,
-        IReadOnlyList<TypeDefinitionNode> moduleTypes,
-        IReadOnlySet<string> asyncSubscriptionInterfaces) {
-        ArgumentNullException.ThrowIfNull(domain);
-        ArgumentNullException.ThrowIfNull(moduleTypes);
-        ArgumentNullException.ThrowIfNull(asyncSubscriptionInterfaces);
-        var moduleAnalysis = DomainSession.AnalyzeModule(moduleTypes, CSharpTypeSystem.Shared);
-        return Create(domain, moduleTypes, asyncSubscriptionInterfaces, moduleAnalysis);
     }
 
     /// <summary>
@@ -581,10 +561,10 @@ public sealed class CrossDomainAccessPlan {
                 return changed ? new WithExpression(target, assignments) : withExpression;
             }
             case InterpolatedString interpolated: {
-                var holes = new Expression[interpolated.Holes.Count];
+                var holes = new Poly.AbstractSyntax.Nodes.Expression[interpolated.Holes.Count];
                 var changed = false;
                 for (var i = 0; i < holes.Length; i++) {
-                    holes[i] = (Expression)Rewrite(interpolated.Holes[i], ctName);
+                    holes[i] = (Poly.AbstractSyntax.Nodes.Expression)Rewrite(interpolated.Holes[i], ctName);
                     changed |= !ReferenceEquals(holes[i], interpolated.Holes[i]);
                 }
                 return changed ? new InterpolatedString(interpolated.Literals, holes) : interpolated;

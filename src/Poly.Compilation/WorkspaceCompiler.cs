@@ -241,7 +241,7 @@ public sealed class WorkspaceCompiler {
                 .WithSubscriptionHooks(domain, domainHooks, asyncInterfaces);
             var produced = PolyCompiler.ProduceParsed(
                 produceSession, domain, unit.Analysis!, node.Source.File,
-                _frontEnd, node.Header!, node.Source.Text);
+                _frontEnd, node.Header!, node.Source.Text, includeRuntimeSource: false);
             var compiled = produced with {
                 Diagnostics = [.. unit.Diagnostics, .. produced.Diagnostics],
                 SubscriptionHooks = hooks,

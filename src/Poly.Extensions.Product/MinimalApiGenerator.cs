@@ -81,7 +81,7 @@ public sealed partial class MinimalApiGenerator {
     internal IReadOnlyList<ApiRoute> Routes => _routes.Value;
 
     private CrossDomainAccessPlan CrossDomainPlan =>
-        _crossDomainPlan ??= CrossDomainAccessPlan.Create(
+        _crossDomainPlan ??= _catalog?.CrossDomainPlan ?? CrossDomainAccessPlan.Create(
             _domain,
             _catalog?.AllTypes() ?? [],
             _catalog?.AsyncSubscriptionHookInterfaces ?? new HashSet<string>(StringComparer.Ordinal),
@@ -140,10 +140,8 @@ public sealed partial class MinimalApiGenerator {
     /// <summary>Action DTO type name for an endpoint contract: <c>{Action}Dto</c>, or
     /// <c>{Entity}{Action}Dto</c> when the plain name collides (see
     /// <see cref="_actionDtoCollisions"/>) so Program.cs stays a single compilation unit.</summary>
-    private string GetActionDtoName(Entity entity, string actionName) {
-        var plain = $"{DomainTypeMapping.ToPascalCase(actionName)}Dto";
-        return _actionDtoCollisions.Value.Contains(plain) ? $"{entity.Name}{DomainTypeMapping.ToPascalCase(actionName)}Dto" : plain;
-    }
+    private string GetActionDtoName(Entity entity, string actionName) =>
+        ApiRouteTable.ActionDtoName(_actionDtoCollisions.Value, entity, actionName);
 
     private IReadOnlyList<BehaviorAction> GetBehaviorActions(Entity entity) =>
         _behaviorLookup.TryGetValue(entity.Name, out var beh) ? beh.Actions : [];

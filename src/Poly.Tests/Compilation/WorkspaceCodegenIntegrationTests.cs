@@ -1,5 +1,6 @@
 using Poly.Compilation;
 using Poly.Extensions.Product;
+using Poly.Extensions.CSharp;
 using Poly.Tests.Hosting;
 
 namespace Poly.Tests.Compilation;
@@ -172,5 +173,27 @@ public sealed class WorkspaceCodegenIntegrationTests {
         var project = File.ReadAllText(Path.Combine(domainDirectory, "Mcp.csproj"));
         await Assert.That(project).Contains("../Poly.Runtime/Poly.Runtime.csproj");
         await Assert.That(project).Contains("../Contracts/Contracts.csproj");
+    }
+
+    [Test]
+    public async Task WorkspaceCompile_SkipsPerDomainRuntimeSource_WhileStandaloneEmitKeepsIt() {
+        var compiled = Workspace().Compile([
+            new WorkspaceDocument("billing.poly", Billing),
+            new WorkspaceDocument("mcp.poly", Mcp),
+        ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        foreach (var unit in compiled.Documents) {
+            await Assert.That(unit.Files.Any(file => file.FileName == "Poly.Runtime.cs")).IsFalse();
+            await Assert.That(unit.Catalog!.ToText()).DoesNotContain("Poly.Runtime.cs");
+        }
+
+        var single = HostCompilation.CreateCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile(Billing, "billing.poly");
+        await Assert.That(single.Succeeded).IsTrue().Because(
+            string.Join("; ", single.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        await Assert.That(single.Files!.Any(file => file.FileName == "Poly.Runtime.cs")).IsTrue();
+        await Assert.That(single.Catalog!.ToText()).Contains("Poly.Runtime.cs");
+        await Assert.That(CSharpEmit.RuntimeSource()).IsSameReferenceAs(CSharpEmit.RuntimeSource());
     }
 }

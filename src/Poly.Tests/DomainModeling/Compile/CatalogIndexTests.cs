@@ -130,6 +130,21 @@ public sealed class CatalogIndexTests {
         await Assert.That(indexB.Navigation("Patron", "Fines")).IsNull();
     }
 
+    [Test]
+    public async Task Index_OnCatalog_IsCachedAndPlanIsAttachedOnce() {
+        var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Library);
+        var clean = analysis.RequireClean();
+        session.Lower(domain, clean);
+        var catalog = session.ArtifactCatalog;
+        var compiled = session.Compile(domain, clean);
+
+        await Assert.That(catalog.Index).IsSameReferenceAs(catalog.Index);
+        var plan = catalog.GetOrCreateCrossDomainPlan(domain, compiled.VmAnalysis);
+        await Assert.That(catalog.CrossDomainPlan).IsSameReferenceAs(plan);
+        await Assert.That(catalog.GetOrCreateCrossDomainPlan(domain, compiled.VmAnalysis)).IsSameReferenceAs(plan);
+        await Assert.That(catalog.Index.CrossDomainPlan).IsSameReferenceAs(plan);
+    }
+
     private static MethodDefinitionNode MethodOn(Artifact tree, string name) =>
         ((IReadOnlyList<TypeDefinitionNode>)tree.Payload!)
             .SelectMany(t => t.Methods ?? [])

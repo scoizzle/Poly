@@ -217,14 +217,24 @@ public sealed partial class MinimalApiGenerator {
         return ConfiguredAwait(childAny);
     }
 
-    /// <summary>Target entities whose dropped collection create-in this action records on the entity
-    /// for the handler to attach to its DbSet.</summary>
-    private IReadOnlyList<Entity> CapturedCreatedTargets(Entity entity, BehaviorAction action) {
+    /// <summary>Target entities whose dropped collection create-in the reachable effects record on
+    /// the entity for the handler to attach to its DbSet.</summary>
+    private IReadOnlyList<Entity> CapturedCreatedTargets(Entity entity, IReadOnlyList<Effect> effects,
+        IReadOnlyDictionary<string, string>? binders = null) {
+        var moves = new StageMoves();
+        CollectMoves(entity, effects, moves, binders);
+        return CapturedCreatedTargets(entity, moves);
+    }
+
+    /// <summary>Target entities whose dropped collection create-in <paramref name="moves"/> can
+    /// reach on <paramref name="entity"/> (directly, through stage entry/exit, or same-entity
+    /// invokes) records on the entity for the handler to attach to its DbSet.</summary>
+    private IReadOnlyList<Entity> CapturedCreatedTargets(Entity entity, StageMoves moves) {
         var plan = NavigationPlan;
         if (plan is null)
             return [];
         var targets = new List<Entity>();
-        foreach (var (rel, target) in ActionCreateInTargets(entity, action)) {
+        foreach (var (rel, target) in ReachableCollectionCreateIns(entity, moves)) {
             if (DomainModuleLowering.CapturesCreatedChild(entity, rel, plan) && !targets.Contains(target))
                 targets.Add(target);
         }
@@ -238,9 +248,7 @@ public sealed partial class MinimalApiGenerator {
         if (plan is null)
             return [];
         var targets = new List<Entity>();
-        foreach (var (rel, target) in ActionCreateInTargets(entity, action)) {
-            if (rel.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany))
-                continue;
+        foreach (var (rel, target) in ReachableCollectionCreateIns(entity, MovesOfAction(entity, action.Name))) {
             if (plan.IsEmitted(entity.Name, rel.Name))
                 continue;
             if (!targets.Contains(target))
@@ -249,46 +257,25 @@ public sealed partial class MinimalApiGenerator {
         return targets;
     }
 
-    /// <summary>Dropped collection relationships an action creates in, across every same-named
-    /// definition on the entity and its stages.</summary>
-    private IReadOnlyList<(Relationship Relationship, Entity Target)> ActionCreateInTargets(
-        Entity entity, BehaviorAction action) {
+    /// <summary>Collection create-ins an effect traversal can reach on <paramref name="entity"/>.</summary>
+    private IReadOnlyList<(Relationship Relationship, Entity Target)> ReachableCollectionCreateIns(
+        Entity entity, StageMoves moves) {
         var found = new List<(Relationship Relationship, Entity Target)>();
-        void Walk(Effect effect) {
-            switch (effect) {
-                case Poly.DomainModeling.Ontology.Effects.CreateEntityInRelationshipEffect createIn: {
-                        var rel = entity.Navigations.FirstOrDefault(nav =>
-                            string.Equals(nav.Name, createIn.RelationshipName, StringComparison.Ordinal));
-                        if (rel is null
-                            || rel.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany))
-                            break;
-                        var target = _entities.FirstOrDefault(e =>
-                            string.Equals(e.Name, rel.Target.TypeName, StringComparison.Ordinal));
-                        if (target is not null)
-                            found.Add((rel, target));
-                        break;
-                    }
-                case Poly.DomainModeling.Ontology.Effects.CompositeEffect composite:
-                    foreach (var nested in composite.Effects)
-                        Walk(nested);
-                    break;
-                case Poly.DomainModeling.Ontology.Effects.ConditionalEffect conditional:
-                    foreach (var nested in conditional.ThenEffects)
-                        Walk(nested);
-                    foreach (var nested in conditional.ElseEffects ?? [])
-                        Walk(nested);
-                    break;
-                case Poly.DomainModeling.Ontology.Effects.ForEachEffect forEach:
-                    foreach (var nested in forEach.Body)
-                        Walk(nested);
-                    break;
-            }
+        foreach (var (sourceEntity, relationshipName) in moves.CreateIns) {
+            if (!string.Equals(sourceEntity, entity.Name, StringComparison.Ordinal))
+                continue;
+            var rel = entity.Navigations.FirstOrDefault(nav =>
+                string.Equals(nav.Name, relationshipName, StringComparison.Ordinal));
+            if (rel is null
+                || rel.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany))
+                continue;
+            var target = _entities.FirstOrDefault(e =>
+                string.Equals(e.Name, rel.Target.TypeName, StringComparison.Ordinal));
+            if (target is not null
+                && !found.Any(candidate => ReferenceEquals(candidate.Relationship, rel)
+                    && ReferenceEquals(candidate.Target, target)))
+                found.Add((rel, target));
         }
-        foreach (var definition in entity.Actions
-                     .Concat(entity.Stages.SelectMany(stage => stage.Actions))
-                     .Where(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal)))
-            foreach (var effect in definition.Effects)
-                Walk(effect);
         return found;
     }
 }

@@ -595,18 +595,6 @@ public class CSharpGeneratorTests {
     }
 
     [Test]
-    public async Task Generate_UsingDeclaration_ProducesSingleLineWithoutBraces() {
-        var node = new UsingStatement(
-            new Assignment(new Variable("resource"), new Invoke(new Variable("Acquire"))),
-            new Block([new Invoke(new Member(new Variable("resource"), "Use"))]),
-            IsDeclaration: true);
-        var result = new CSharpGenerator().Generate(node);
-        var expected = "using var resource = Acquire();" + Environment.NewLine +
-                       "resource.Use();";
-        await Assert.That(result).IsEqualTo(expected);
-    }
-
-    [Test]
     public async Task Generate_SwitchStatement_ProducesSwitchStructure() {
         var node = new SwitchStatement(
             new Variable("x"),
@@ -969,5 +957,17 @@ public class CSharpGeneratorTests {
         await Assert.That(() => g.Generate(union))
             .Throws<InvalidOperationException>()
             .WithMessageContaining(nameof(UnionTypeReference));
+    }
+
+    [Test]
+    public async Task Generate_UsingDeclaration_ProducesSingleLineWithoutBraces() {
+        var node = new UsingStatement(
+            new Assignment(new Variable("resource"), new Invoke(new Variable("Acquire"))),
+            new Block([new Invoke(new Member(new Variable("resource"), "Use"))]),
+            IsDeclaration: true);
+        var result = new CSharpGenerator().Generate(node);
+        var expected = "using var resource = Acquire();" + Environment.NewLine +
+                       "resource.Use();";
+        await Assert.That(result).IsEqualTo(expected);
     }
 }

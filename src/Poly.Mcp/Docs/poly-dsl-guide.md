@@ -2431,10 +2431,10 @@ stay unique), and `ApiClient/` (a `net11.0` `PolyApiClient` project with `ApiCon
 `CancellationToken` on every method, `JsonSerializerDefaults.Web` with
 `JsonStringEnumConverter` matching the host's enum wire format, framework types written
 `global::`-qualified so domain type names cannot shadow them, and
-`PolyApiException(StatusCode, Code, Problem)`; a detail route returns null on 404 only for the
-declared `notFoundNull` stable problem code, which the generated detail routes emit as the
-`Problem` extension `code`). These files are deterministic, tracked in `poly-workspace.manifest`,
-and `PolyWorkspace.slnx` lists `ApiClient/ApiClient.csproj`.
+`PolyApiException(StatusCode, Problem)` with a `Code` property; a detail route returns null on
+404 only for the declared `notFoundNull` stable problem code, which the generated detail routes
+emit as the `Problem` extension `code`). These files are deterministic, tracked in
+`poly-workspace.manifest`, and `PolyWorkspace.slnx` lists `ApiClient/ApiClient.csproj`.
 
 The written project targets `net11.0`, is a web project when the domain has an HTTP host
 (`Program.cs`), and references the packages the loaded libraries declare — `Microsoft.EntityFrameworkCore.Sqlite` and

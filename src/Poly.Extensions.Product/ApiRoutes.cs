@@ -89,7 +89,7 @@ internal static class ApiRouteTable {
             routes.Add(new ApiRoute(
                 "GET", listRoute, [parentKey.Name], listParams, null, entity, ApiRouteKind.ChildList,
                 parent, relNameRaw,
-                FailureCodes: DeclaredFailureCodes(domain, entity, ApiRouteKind.ChildList, null)));
+                FailureCodes: DeclaredFailureCodes(domain, entity, ApiRouteKind.ChildList, null, parent)));
             if (isCollection) {
                 var detailParams = new Dictionary<string, Entity>(listParams, StringComparer.Ordinal) {
                     [childKeyParam] = entity,
@@ -97,7 +97,7 @@ internal static class ApiRouteTable {
                 routes.Add(new ApiRoute(
                     "GET", $"{listRoute}/{{{childKeyParam}}}", [parentKey.Name, childKeyParam], detailParams,
                     null, entity, ApiRouteKind.ChildDetail, parent, relNameRaw,
-                    FailureCodes: DeclaredFailureCodes(domain, entity, ApiRouteKind.ChildDetail, null)));
+                    FailureCodes: DeclaredFailureCodes(domain, entity, ApiRouteKind.ChildDetail, null, parent)));
             }
         }
 
@@ -148,7 +148,7 @@ internal static class ApiRouteTable {
                     "POST", template, parameters, parameterEntities,
                     action.Parameters.Count > 0 ? actionDtoName(entity, action.Name) : null,
                     entity, ApiRouteKind.Action, parentEntity, parentRelationship, action.Name,
-                    FailureCodes: DeclaredFailureCodes(domain, entity, ApiRouteKind.Action, action.Name)));
+                    FailureCodes: DeclaredFailureCodes(domain, entity, ApiRouteKind.Action, action.Name, parentEntity)));
             }
         }
         return routes;
@@ -214,16 +214,25 @@ internal static class ApiRouteTable {
     /// these live; the operation manifest, OpenAPI and future endpoint metadata read them here.
     /// </summary>
     public static IReadOnlyList<string> DeclaredFailureCodes(
-        Domain domain, Entity entity, ApiRouteKind kind, string? actionName) {
+        Domain domain, Entity entity, ApiRouteKind kind, string? actionName, Entity? parent = null) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(entity);
         var codes = new SortedSet<string>(StringComparer.Ordinal);
-        if (kind is ApiRouteKind.List or ApiRouteKind.ChildList)
+        if (kind is ApiRouteKind.List)
             return [];
-        if (kind is ApiRouteKind.Detail or ApiRouteKind.ChildDetail) {
-            codes.Add(NotFoundCode(domain.Name, entity.Name));
+        if (kind is ApiRouteKind.ChildList) {
+            if (parent is not null)
+                codes.Add(NotFoundCode(domain.Name, parent.Name));
             return [.. codes];
         }
+        if (kind is ApiRouteKind.Detail or ApiRouteKind.ChildDetail) {
+            codes.Add(NotFoundCode(domain.Name, entity.Name));
+            if (parent is not null)
+                codes.Add(NotFoundCode(domain.Name, parent.Name));
+            return [.. codes];
+        }
+        if (kind is ApiRouteKind.Action && parent is not null)
+            codes.Add(NotFoundCode(domain.Name, parent.Name));
 
         var domainName = domain.Name;
         var actionPath = kind is ApiRouteKind.Action ? $"{entity.Name}.{actionName}" : $"{entity.Name}.Create";

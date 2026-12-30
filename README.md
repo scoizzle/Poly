@@ -137,8 +137,8 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   injected `HttpClient`, a `CancellationToken` on every method, `JsonSerializerDefaults.Web` with
   `JsonStringEnumConverter` (matching the host's enum wire format), framework types written
   `global::`-qualified so domain type names cannot shadow them, and
-  `PolyApiException(StatusCode, Code, Problem)`; a detail route returns null on 404 only for its
-  declared `notFoundNull` stable problem code). Generated failures carry a stable
+  `PolyApiException(StatusCode, Problem)` with a `Code` property; a detail route returns null on
+  404 only for its declared `notFoundNull` stable problem code). Generated failures carry a stable
   `Poly.Runtime.DomainFailure.Code` and the HTTP `code` extension uses the model-derived scheme
   `{Domain}.{Entity}.{Action}.{guard-or-policy}` or `{Domain}.{Entity}.{Property}.{kind}`, falling
   back to kind-level codes (`Required`, `Constraint`, `NotFound`, …); a named inline guard

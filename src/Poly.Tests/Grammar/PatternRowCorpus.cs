@@ -1,9 +1,9 @@
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
-using Poly.Grammar;
-using Poly.Interpretation;
 using Poly.Extensions.CSharp;
 using Poly.Extensions.Product;
+using Poly.Grammar;
+using Poly.Interpretation;
 using Poly.Tests.Interpretation;
 
 namespace Poly.Tests.Grammar;
@@ -103,6 +103,7 @@ internal static class PatternRowCorpus {
         ("generic-interface-with-base", "interface IBox<T> : IShape { }"),
         ("async-ident-lambda", "Func<Task, Task> f = async t => await t;"),
         ("async-block-ident-lambda", "Func<Task, Task> f = async t => { await t; };"),
+        ("using-declaration", "class U { void M() { using var d = new Box(); d.Use(); } }"),
     ];
 
     /// <summary>Code-built types no source text carries: an empty enum (a null <c>Fields</c>) and a body-less method.</summary>

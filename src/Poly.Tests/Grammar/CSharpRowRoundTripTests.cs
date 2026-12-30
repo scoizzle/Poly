@@ -1,6 +1,6 @@
+using Poly.Extensions.CSharp;
 using Poly.Grammar;
 using Poly.Interpretation;
-using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Grammar;
 
@@ -229,6 +229,63 @@ public class CSharpRowRoundTripTests {
         var locals = PrintedLocals(printed, @"var (\w+) =");
         await Assert.That(locals.Length).IsEqualTo(3).Because(printed);
         await Assert.That(locals.Distinct().Count()).IsEqualTo(3).Because(printed);
+        await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(printed))).IsEqualTo(printed);
+    }
+
+
+    // ── using declarations ──────────────────────────────────────────────────
+
+    [Test]
+    public async Task UsingDeclaration_PrintsOneLineAndRoundTrips() {
+        var unit = CSharpLanguage.Read("class C { void M() { using var d = new Box(); d.Use(); } }");
+        var method = unit.Types.Single().Methods!.Single();
+        var usingStatement = (UsingStatement)((Block)method.Body!).Nodes.Single();
+
+        await Assert.That(usingStatement.IsDeclaration).IsTrue();
+        var printed = CSharpLanguage.Write(unit);
+        var text = printed.ReplaceLineEndings("\n");
+        await Assert.That(text).Contains("        using var d = new Box();\n        d.Use();");
+        await Assert.That(text).DoesNotContain("using (");
+        await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(printed))).IsEqualTo(printed);
+    }
+
+    [Test]
+    public async Task NestedUsingDeclarations_FoldIntoNestedBodiesAndRoundTrip() {
+        var unit = CSharpLanguage.Read("class C { void M() { using var a = new Box(); using var b = new Box(); a.Use(b); } }");
+        var method = unit.Types.Single().Methods!.Single();
+        var outer = (UsingStatement)((Block)method.Body!).Nodes.Single();
+        var inner = (UsingStatement)((Block)outer.Body).Nodes.Single();
+
+        await Assert.That(outer.IsDeclaration).IsTrue();
+        await Assert.That(inner.IsDeclaration).IsTrue();
+        var printed = CSharpLanguage.Write(unit);
+        var text = printed.ReplaceLineEndings("\n");
+        await Assert.That(text).Contains("        using var a = new Box();\n        using var b = new Box();\n        a.Use(b);");
+        await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(printed))).IsEqualTo(printed);
+    }
+
+    [Test]
+    public async Task UsingDeclaration_KeepsCommentsAndDeclarationsInItsBody_AndRoundTrips() {
+        var unit = CSharpLanguage.Read("class C { void M() { using var d = new Box();\n// keep\nvar x = 1L;\nd.Use(x); } }");
+        var method = unit.Types.Single().Methods!.Single();
+        var usingStatement = (UsingStatement)((Block)method.Body!).Nodes.Single();
+        var body = (Block)usingStatement.Body;
+
+        await Assert.That(usingStatement.IsDeclaration).IsTrue();
+        await Assert.That(body.Nodes.OfType<Poly.AbstractSyntax.Nodes.Comment>().Count()).IsEqualTo(1);
+        await Assert.That(body.Variables.Count).IsEqualTo(1);
+        var printed = CSharpLanguage.Write(unit);
+        var text = printed.ReplaceLineEndings("\n");
+        await Assert.That(text).Contains("        using var d = new Box();\n        // keep\n        var x = 1L;\n        d.Use(x);");
+        await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(printed))).IsEqualTo(printed);
+    }
+
+    /// <summary>Existing parenthesized using statements keep the braced form unchanged.</summary>
+    [Test]
+    public async Task ExistingUsingStatement_StillPrintsWithBraces_AndRoundTrips() {
+        var printed = CSharpLanguage.Write(CSharpLanguage.Read("class C { void M() { using (var d = new Box()) { d.Use(); } } }"));
+        var text = printed.ReplaceLineEndings("\n");
+        await Assert.That(text).Contains("        using (var d = new Box())\n        {\n            d.Use();\n        }");
         await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(printed))).IsEqualTo(printed);
     }
 

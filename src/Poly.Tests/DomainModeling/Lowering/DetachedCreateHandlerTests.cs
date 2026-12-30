@@ -156,7 +156,7 @@ public sealed class DetachedCreateHandlerTests {
     [Test]
     public async Task DetachedCreateReturn_HandlerAddsCreatedRootAndSavesByItsKey() {
         var handlers = GeneratorFor(DetachedFixture).RenderHandlers("McpToolsDbContext");
-        var define = MethodText(handlers, "DefineAsync");
+        var define = MethodText(handlers, "DefineAsyncCore");
 
         await Assert.That(define).Contains("_db.ToolDefinitions.Add(result.Value)");
         await Assert.That(define).Contains("McpToolsHandlerSupport.SaveAsync(_db, \"ToolDefinition\", result.Value.Id, ct)");
@@ -166,7 +166,7 @@ public sealed class DetachedCreateHandlerTests {
     [Test]
     public async Task AttachedCreateInReturn_HandlerKeepsSavingThroughTrackedRoot() {
         var handlers = GeneratorFor(AttachedFixture).RenderHandlers("AttachedDbContext");
-        var add = MethodText(handlers, "AddAsync");
+        var add = MethodText(handlers, "AddAsyncCore");
 
         await Assert.That(add).DoesNotContain(".Add(result.Value)");
         await Assert.That(add).Contains("AttachedHandlerSupport.SaveAsync(_db, \"Owner\", id, ct)");
@@ -188,9 +188,10 @@ public sealed class DetachedCreateHandlerTests {
     [Test]
     public async Task StageVariants_TypedDetachedAndVoid_HandlerPersistsTypedRootAndSavesRootForVoid() {
         var handlers = GeneratorFor(StageMixedFixture).RenderHandlers("TicketsDbContext");
-        var cancel = MethodText(handlers, "CancelAsync");
+        var cancelWrapper = MethodText(handlers, "CancelAsync");
+        var cancel = MethodText(handlers, "CancelAsyncCore");
 
-        await Assert.That(cancel).Contains("Task<DomainResult<Receipt>> CancelAsync(");
+        await Assert.That(cancelWrapper).Contains("Task<DomainResult<Receipt>> CancelAsync(");
         await Assert.That(cancel).Contains("if (result.Value != null)");
         await Assert.That(cancel).Contains("_db.Receipts.Add(result.Value)");
         await Assert.That(cancel).Contains("TicketsHandlerSupport.SaveAsync(_db, \"Receipt\", result.Value.ReceiptId, ct)");
@@ -200,9 +201,10 @@ public sealed class DetachedCreateHandlerTests {
     [Test]
     public async Task StageVariants_VoidDeclaredBeforeTyped_HandlerKeepsTypedReturnAndDetachedPersistence() {
         var handlers = GeneratorFor(VoidFirstStageFixture).RenderHandlers("TicketsDbContext");
-        var cancel = MethodText(handlers, "CancelAsync");
+        var cancelWrapper = MethodText(handlers, "CancelAsync");
+        var cancel = MethodText(handlers, "CancelAsyncCore");
 
-        await Assert.That(cancel).Contains("Task<DomainResult<Receipt>> CancelAsync(");
+        await Assert.That(cancelWrapper).Contains("Task<DomainResult<Receipt>> CancelAsync(");
         await Assert.That(cancel).Contains("_db.Receipts.Add(result.Value)");
         await Assert.That(cancel).Contains("TicketsHandlerSupport.SaveAsync(_db, \"Receipt\", result.Value.ReceiptId, ct)");
     }

@@ -1,8 +1,8 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
-using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Lowering;
+using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.Extensions.Storage;
@@ -485,7 +485,7 @@ public sealed partial class MinimalApiGenerator {
                 cycleFailure))])),
     ];
 
-    private MethodDefinitionNode? BuildSubscriptionHandlerMethod(
+    private IReadOnlyList<MethodDefinitionNode>? BuildSubscriptionHandlerMethod(
         Entity entity,
         SubscriptionPlanEntry entry,
         IReadOnlyDictionary<string, ContractDependency> dependencies) {
@@ -746,6 +746,8 @@ public sealed partial class MinimalApiGenerator {
                 ],
             };
         }
-        return method;
+        return WithTracing(
+            method,
+            "TraceSubscriptionAsync", _domain.Name, entity.Name, entry.SubscriptionId);
     }
 }

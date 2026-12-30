@@ -14,7 +14,7 @@ internal sealed partial class TypeAndMemberResolver {
         if (subject is not null && context.GetResolvedType(isPattern.Operand) is null)
             context.SetResolvedType(isPattern.Operand, subject);
         ResolvePattern(context, isPattern.Pattern, subject);
-        if (context.TypeSystem.ClrDefinitionOf(typeof(bool)) is { } boolType)
+        if (TypeAndMemberResolver.BoolType(context) is { } boolType)
             context.SetResolvedType(isPattern, boolType);
     }
 

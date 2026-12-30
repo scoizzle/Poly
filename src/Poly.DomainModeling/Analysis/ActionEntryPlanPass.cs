@@ -25,6 +25,7 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
         typeof(ResolvedTypeReferenceMetadata),
         typeof(PolicyReferenceMetadata),
         typeof(EntityStructureMetadata),
+        typeof(GuardComparisonMetadata),
         typeof(ActionInvariantMetadata),
         typeof(ActionPostconditionMetadata),
         typeof(ActionCapabilityMetadata),

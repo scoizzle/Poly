@@ -41,7 +41,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
 
         if (cmp.Kind is ComparisonKind.Equal or ComparisonKind.NotEqual)
             context.SetMetadata(cmp, new GuardComparisonMetadata(
-                Family(left) is TypeFamily.Enum || Family(right) is TypeFamily.Enum));
+                Family(left) is TypeFamily.Enum || Family(right) is TypeFamily.Enum,
+                cmp.Left is Literal { Value: null } || cmp.Right is Literal { Value: null }));
 
         // enum member literal validity: Enum prop compared to a string must be a member
         if (Family(left) is TypeFamily.Enum && cmp.Right is Literal { Value: string s })

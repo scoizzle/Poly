@@ -49,7 +49,7 @@ public partial class MinimalApiGeneratorTests {
         var entities = compile.Domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().ToDictionary(e => e.Name);
 
         await Assert.That(HostGenerator(compile).ReadsOfCreate(entities["Loan"]).Render()).IsEqualTo("this{}; borrower{}");
-        await Assert.That(HostGenerator(compile).Generate("Ctx")).DoesNotContain("MapPost(\"/api/loans\"");
+        await Assert.That(string.Join("\n", HostGenerator(compile).GenerateHostFiles("Ctx"))).DoesNotContain("MapPost(\"/api/loans\"");
     }
 
     /// <summary>A link name that matches no entity parameter of the lowered <c>Create</c> would load nothing silently:

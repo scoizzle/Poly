@@ -382,8 +382,8 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("{");
             foreach (var action in entitySurface.Actions
                 .Where(a => referencedMethods.Contains(CrossDomainPorts.ActionMethodName(a.Name))
-                    && IsContractOwnedType(surface, a.ResultType)
-                    && a.Parameters.All(p => IsContractOwnedType(surface, p.TypeName)))
+                    && ContractValueShape.IsContractOwnedType(surface, a.ResultType)
+                    && a.Parameters.All(p => ContractValueShape.IsContractOwnedType(surface, p.TypeName)))
                 .OrderBy(a => a.Name, StringComparer.Ordinal)) {
                 var parameters = CrossDomainPorts.MethodParameters(key, action.Parameters);
                 var parameterText = string.Join(", ", parameters.Select(parameter =>
@@ -396,7 +396,7 @@ public static class WorkspaceCSharpGenerator {
             }
             foreach (var field in entitySurface.Fields
                 .Where(f => referencedMethods.Contains(CrossDomainPorts.FieldMethodName(f.Name))
-                    && IsContractOwnedType(surface, f.TypeName))
+                    && ContractValueShape.IsContractOwnedType(surface, f.TypeName))
                 .OrderBy(f => f.Name, StringComparer.Ordinal)) {
                 var parameters = CrossDomainPorts.MethodParameters(key, []);
                 var parameterText = string.Join(", ", parameters.Select(parameter =>
@@ -435,14 +435,6 @@ public static class WorkspaceCSharpGenerator {
             output.AppendLine();
         output.Append(bodyText);
         return output.ToString();
-    }
-
-    private static bool IsContractOwnedType(ImportedContract surface, string? typeName) {
-        if (typeName is null || ContractValueShape.IsBuiltInClrType(typeName))
-            return true;
-        return surface.Types.Any(type => string.Equals(type.Name, typeName, StringComparison.Ordinal))
-            || surface.Enums.Any(type => string.Equals(type.Name, typeName, StringComparison.Ordinal))
-            || surface.EntityKeys.Any(key => string.Equals(key.ReferenceTypeName, typeName, StringComparison.Ordinal));
     }
 
     private static bool UsesSystemContractType(string text) =>
@@ -898,7 +890,7 @@ public static class WorkspaceCSharpGenerator {
     private static bool AdapterReadsCache(AccessAdapterEntry entry) =>
         entry.Surface.Fields.Any(field =>
                 entry.ReferencedMethods.Contains(CrossDomainPorts.FieldMethodName(field.Name))
-                && IsContractOwnedType(entry.OwnerSurface, field.TypeName))
+                && ContractValueShape.IsContractOwnedType(entry.OwnerSurface, field.TypeName))
             || entry.Surface.Policies.Any(policy =>
                 entry.ReferencedMethods.Contains(CrossDomainPorts.PolicyMethodName(policy)));
 
@@ -914,13 +906,13 @@ public static class WorkspaceCSharpGenerator {
         var interfaceType = $"global::Poly.Generated.{Escape(owner)}.{Escape(entry.InterfaceName)}";
         var referencedActions = surface.Actions
             .Where(a => entry.ReferencedMethods.Contains(CrossDomainPorts.ActionMethodName(a.Name))
-                && IsContractOwnedType(entry.OwnerSurface, a.ResultType)
-                && a.Parameters.All(p => IsContractOwnedType(entry.OwnerSurface, p.TypeName)))
+                && ContractValueShape.IsContractOwnedType(entry.OwnerSurface, a.ResultType)
+                && a.Parameters.All(p => ContractValueShape.IsContractOwnedType(entry.OwnerSurface, p.TypeName)))
             .OrderBy(a => a.Name, StringComparer.Ordinal)
             .ToList();
         var referencedFields = surface.Fields
             .Where(f => entry.ReferencedMethods.Contains(CrossDomainPorts.FieldMethodName(f.Name))
-                && IsContractOwnedType(entry.OwnerSurface, f.TypeName))
+                && ContractValueShape.IsContractOwnedType(entry.OwnerSurface, f.TypeName))
             .OrderBy(f => f.Name, StringComparer.Ordinal)
             .ToList();
         var referencedPolicies = surface.Policies
@@ -992,7 +984,6 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine($"        : this(() => new {dbContextType}(options){CtorExtraArguments()})");
         sb.AppendLine("    {");
         sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
-        AppendDependencyChecks();
         sb.AppendLine("    }");
         if (needsActions || needsQueries) {
             sb.AppendLine();
@@ -1310,8 +1301,6 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine($"        : this(() => new {dbContextType}(options){extraArguments})");
         sb.AppendLine("    {");
         sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
-        foreach (var dep in externalDeps.Where(dep => !dep.IsOptional))
-            sb.AppendLine($"        ArgumentNullException.ThrowIfNull({Escape(dep.ParameterName)});");
         sb.AppendLine("    }");
         sb.AppendLine();
         sb.AppendLine($"    public async global::System.Threading.Tasks.Task<DomainResult> HandleAsync({Parameters(includeCt: true)})");
@@ -1445,8 +1434,6 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("    {");
         sb.AppendLine("        ArgumentNullException.ThrowIfNull(producerOptions);");
         sb.AppendLine("        ArgumentNullException.ThrowIfNull(consumerOptions);");
-        foreach (var dep in externalDeps.Where(dep => !dep.IsOptional))
-            sb.AppendLine($"        ArgumentNullException.ThrowIfNull({Escape(dep.ParameterName)});");
         sb.AppendLine("    }");
         sb.AppendLine();
         sb.AppendLine($"    public Task<DomainResult> HandleAsync({Parameters(includeCt: true)})");
@@ -1751,7 +1738,7 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("using System.Collections.Generic;");
         if (accessAdapters.Any(adapter => adapter.Surface.Fields.Any(field =>
                 adapter.ReferencedMethods.Contains(CrossDomainPorts.FieldMethodName(field.Name))
-                && IsContractOwnedType(adapter.OwnerSurface, field.TypeName))) || hasBoundaryAdapters)
+                && ContractValueShape.IsContractOwnedType(adapter.OwnerSurface, field.TypeName))) || hasBoundaryAdapters)
             sb.AppendLine("using System.Linq;");
         if (hasBoundaryAdapters)
             sb.AppendLine("using System.Text.Json;");

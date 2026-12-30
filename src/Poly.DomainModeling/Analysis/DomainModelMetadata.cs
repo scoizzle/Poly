@@ -43,10 +43,10 @@ internal sealed record TypedExpressionMetadata(ExprType Type, BinaryTyping? Bina
 /// <summary>
 /// How an equality comparison spells its operator in human-facing guard text: the product DSL
 /// prints every equality as <c>is</c>, while a client-facing guard keeps <c>is</c> for enum
-/// checks and uses <c>==</c> for scalar equality. Stamped by <c>ExpressionTypeAnalyzer</c>
-/// when both operand types are known.
+/// checks and null-pattern checks and uses <c>==</c> for scalar equality. Stamped by
+/// <c>ExpressionTypeAnalyzer</c> for every equality comparison.
 /// </summary>
-internal sealed record GuardComparisonMetadata(bool IsEnumComparison) : IAnalysisMetadata;
+internal sealed record GuardComparisonMetadata(bool IsEnumComparison, bool IsNullComparison) : IAnalysisMetadata;
 
 /// <summary>
 /// What the analyzer states about one arithmetic node: the result type and the numeric kind.

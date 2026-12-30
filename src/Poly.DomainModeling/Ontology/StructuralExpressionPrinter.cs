@@ -49,8 +49,12 @@ public static class StructuralExpressionPrinter {
         DomainExpression expression, INodeMetadataProvider analysis) {
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(analysis);
-        return PrintExpression(expression, allowTemporal: true,
-            comparisonUsesIs: comparison => analysis.GetMetadata<GuardComparisonMetadata>(comparison)?.IsEnumComparison ?? true);
+        return PrintExpression(expression, allowTemporal: true, comparisonUsesIs: comparison => {
+            var stamp = analysis.GetMetadata<GuardComparisonMetadata>(comparison)
+                ?? throw new InvalidOperationException(
+                    $"Equality comparison '{comparison.GetType().Name}' has no GuardComparisonMetadata stamp; guard text cannot be rendered safely.");
+            return stamp.IsEnumComparison || stamp.IsNullComparison;
+        });
     }
 
     private static string PrintExpression(

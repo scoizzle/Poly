@@ -1057,7 +1057,7 @@ public partial class MinimalApiGeneratorTests {
         MinimalApiGenerator NewGenerator() => new(domain, analysis, storage, behavior, aggregate);
 
         Assert.Throws<InvalidOperationException>(() => NewGenerator().GenerateCompilationUnit("SDbCtx"));
-        Assert.Throws<InvalidOperationException>(() => NewGenerator().Generate("SDbCtx"));
+        Assert.Throws<InvalidOperationException>(() => NewGenerator().GenerateHostFiles("SDbCtx"));
     }
 
     [Test]

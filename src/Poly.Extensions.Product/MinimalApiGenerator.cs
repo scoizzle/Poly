@@ -240,18 +240,21 @@ public sealed partial class MinimalApiGenerator {
         return (parent, agg.ParentRelationshipName, agg.BackReferencePropertyName);
     }
 
-    /// <summary>Generates the Minimal API host sources (Program.cs and, when present, its DTO file) via Syntax IR.</summary>
-    public string Generate(string dbContextName) {
+    /// <summary>
+    /// Renders each generated host file separately (Program.cs, then its DTO file and standalone
+    /// access file when present) via Syntax IR. They are separate compilation units, never one file.
+    /// </summary>
+    public IReadOnlyList<string> GenerateHostFiles(string dbContextName) {
         var units = GenerateHostUnits(dbContextName);
         var writer = new CSharpWriter(
             DomainSessionEmitExtensions.MemberNameMap(_domain), CSharpEmit.CSharpNamespace(_domain),
             CSharpEmit.DomainTypeNames(_domain));
-        var text = writer.Write(units.Program);
+        var files = new List<string> { writer.Write(units.Program) };
         if (units.Dtos.Types.Count > 0)
-            text += "\n" + writer.Write(units.Dtos);
+            files.Add(writer.Write(units.Dtos));
         if (units.HostAccess.Types.Count > 0)
-            text += "\n" + writer.Write(units.HostAccess);
-        return text;
+            files.Add(writer.Write(units.HostAccess));
+        return files;
     }
 
     private readonly string BuilderVar = "builder";
@@ -507,6 +510,22 @@ public sealed partial class MinimalApiGenerator {
         // Action DTOs
         foreach (var entity in _entities)
             BuildActionDtoTypes(dtoTypes, entity);
+        foreach (var dto in dtoTypes) {
+            var domainType = _domain.Types.FirstOrDefault(type =>
+                type is not Poly.DomainModeling.Ontology.PrimitiveType
+                && string.Equals(type.Name, dto.Name, StringComparison.Ordinal));
+            if (domainType is null)
+                continue;
+            Refusal = new ArtifactRefusal(
+                $"Generated HTTP DTO '{dto.Name}' would collide with domain type '{domainType.Name}' in namespace '{CSharpEmit.CSharpNamespace(_domain)}'. "
+                + "Rename the domain type or the entity/action that produces this DTO.",
+                DomainElementPath.Resolve(_domain, domainType),
+                domainType.Location ?? _domain.Location);
+            return new MinimalApiHostUnits(
+                new CompilationUnitNode([], null, [], null),
+                new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null),
+                new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null));
+        }
 
         // ── app.Run() ──
         topLevelStatements.Add(new Invoke(new Member(new TypeReference(AppVar), "Run")));
@@ -521,14 +540,16 @@ public sealed partial class MinimalApiGenerator {
             Types: [],
             TopLevelStatements: topLevelStatements
         );
+        var dtoUsesAnnotations = dtoTypes.Any(type =>
+            type.Properties?.Any(property => property.Attributes is { Count: > 0 }) == true);
         var dtos = new CompilationUnitNode(
-            Usings: ["System", "System.ComponentModel.DataAnnotations"],
+            Usings: dtoUsesAnnotations ? ["System.ComponentModel.DataAnnotations"] : [],
             Namespace: CSharpEmit.CSharpNamespace(_domain),
             Types: dtoTypes,
             TopLevelStatements: null);
 
         var hostAccess = new CompilationUnitNode(
-            Usings: ["System", "System.Threading", "System.Threading.Tasks", "Poly.Runtime"],
+            Usings: [],
             Namespace: CSharpEmit.CSharpNamespace(_domain),
             Types: standalonePorts.Select(port => port.Type).ToList(),
             TopLevelStatements: null);

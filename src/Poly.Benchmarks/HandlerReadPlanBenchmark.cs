@@ -88,5 +88,5 @@ public class HandlerReadPlanBenchmark {
 
     /// <summary>Generates the host routes, which walk each action and create read plan.</summary>
     [Benchmark]
-    public string ReadPlan_GenerateHost() => _generator.Generate("HandlersDbContext");
+    public string ReadPlan_GenerateHost() => _generator.GenerateHostFiles("HandlersDbContext")[0];
 }

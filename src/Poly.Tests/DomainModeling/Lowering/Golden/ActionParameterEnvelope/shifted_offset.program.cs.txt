@@ -126,7 +126,6 @@ app.Run();
 
 #nullable enable
 
-using System;
 using System.ComponentModel.DataAnnotations;
 
 namespace T;

@@ -52,10 +52,13 @@ public sealed partial class MinimalApiGenerator {
         ContractEntityKey key,
         string interfaceName,
         string unavailableName) {
+        // The workspace Contracts interface is the union of every consumer's referenced methods, which a
+        // single-domain compile cannot know; implement every contract-owned surface member so the class
+        // satisfies that union in any workspace.
         var methods = new List<MethodDefinitionNode>();
         foreach (var action in surface.Actions
-            .Where(action => IsContractOwned(contract, action.ResultType)
-                && action.Parameters.All(parameter => IsContractOwned(contract, parameter.TypeName)))
+            .Where(action => ContractValueShape.IsContractOwnedType(contract, action.ResultType)
+                && action.Parameters.All(parameter => ContractValueShape.IsContractOwnedType(contract, parameter.TypeName)))
             .OrderBy(action => action.Name, StringComparer.Ordinal)) {
             var valueType = action.ResultType is null ? null : ContractTypeNode(action.ResultType);
             methods.Add(UnavailableMethod(
@@ -68,7 +71,7 @@ public sealed partial class MinimalApiGenerator {
                 interfaceName));
         }
         foreach (var field in surface.Fields
-            .Where(field => IsContractOwned(contract, field.TypeName))
+            .Where(field => ContractValueShape.IsContractOwnedType(contract, field.TypeName))
             .OrderBy(field => field.Name, StringComparer.Ordinal)) {
             Node valueType = ContractTypeNode(field.TypeName);
             if (field.IsOptional)
@@ -127,9 +130,7 @@ public sealed partial class MinimalApiGenerator {
             methodParameters,
             new Block([new Return(new Invoke(
                 new Member(new NamedTypeReference("Task"), "FromResult"),
-                failure) {
-                TypeArguments = [resultType]
-            })]));
+                failure))]));
     }
 
     private Node ContractTypeNode(string domainTypeName) =>
@@ -137,11 +138,4 @@ public sealed partial class MinimalApiGenerator {
             ? ClrTypeNode(ContractValueShape.ClrTypeName(domainTypeName))
             : new NamedTypeReference(domainTypeName);
 
-    private static bool IsContractOwned(ImportedContract surface, string? typeName) {
-        if (typeName is null || ContractValueShape.IsBuiltInClrType(typeName))
-            return true;
-        return surface.Types.Any(type => string.Equals(type.Name, typeName, StringComparison.Ordinal))
-            || surface.Enums.Any(type => string.Equals(type.Name, typeName, StringComparison.Ordinal))
-            || surface.EntityKeys.Any(key => string.Equals(key.ReferenceTypeName, typeName, StringComparison.Ordinal));
-    }
 }

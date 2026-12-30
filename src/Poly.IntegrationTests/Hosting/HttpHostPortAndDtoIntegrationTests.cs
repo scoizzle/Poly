@@ -168,7 +168,7 @@ public sealed class HttpHostPortAndDtoIntegrationTests {
                         _ = new BillingEntitlementAccessAdapter(dbContextFactory, (ILedgerAccountAccess)null!);
                         return 1;
                     }
-                    catch (ArgumentNullException) {
+                    catch (ArgumentNullException ex) when (ex.ParamName == "ledgerAccountAccess") {
                         return 0;
                     }
                 }

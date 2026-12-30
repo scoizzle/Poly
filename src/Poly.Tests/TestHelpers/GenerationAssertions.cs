@@ -26,13 +26,33 @@ internal static class GenerationAssertions {
     }
 
     /// <summary>
-    /// Produces the IR CompilationUnitNode for a MinimalApi program from the given domain.
+    /// Produces the two MinimalApi host units from the given domain: Program.cs and its DTO file.
     /// </summary>
-    public static CompilationUnitNode MinimalApiIr(Domain domain) {
+    public static MinimalApiHostUnits MinimalApiHost(Domain domain) {
         var analysis = TestCatalogs.Analyze(domain);
         var models = DerivedDomainModels.Require(domain, analysis);
         var gen = new MinimalApiGenerator(domain, analysis, models);
-        return gen.GenerateCompilationUnit("TDbCtx");
+        return gen.GenerateHostUnits("TDbCtx");
+    }
+
+    /// <summary>
+    /// Produces one IR CompilationUnitNode carrying the program body and the DTO declarations,
+    /// for structural assertions that predate the split into two files.
+    /// </summary>
+    public static CompilationUnitNode MinimalApiIr(Domain domain) {
+        var units = MinimalApiHost(domain);
+        return units.Program with { Types = units.Dtos.Types };
+    }
+
+    /// <summary>Renders both generated host files as one text for content assertions.</summary>
+    public static string RenderMinimalApiHost(Domain domain) {
+        var units = MinimalApiHost(domain);
+        var text = units.Program.Render();
+        if (units.Dtos.Types.Count > 0)
+            text += "\n" + units.Dtos.Render();
+        if (units.HostAccess.Types.Count > 0)
+            text += "\n" + units.HostAccess.Render();
+        return text;
     }
 
     // ── Type/method/property lookup ────────────────────────

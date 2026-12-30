@@ -1,10 +1,9 @@
-using Poly.Extensions.Storage;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using Poly.Compilation;
 using Poly.DomainModeling;
@@ -12,6 +11,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.Product;
+using Poly.Extensions.Storage;
 
 using CompileMode = Poly.Compilation.CompileMode;
 using Compiler = Poly.Compilation.HostCompilation;
@@ -40,7 +40,7 @@ public partial class MinimalApiGeneratorTests {
 
     /// <summary>Returns the rendered C# from the IR-backed MinimalApi generator.</summary>
     private static string Render(Domain d) =>
-        GenerationAssertions.MinimalApiIr(d).Render();
+        GenerationAssertions.RenderMinimalApiHost(d);
 
     /// <summary>Returns the IR CompilationUnitNode for structural assertions.</summary>
     private static CompilationUnitNode IrUnit(Domain d) =>
@@ -872,7 +872,8 @@ public partial class MinimalApiGeneratorTests {
 
         await Assert.That(http.Success).IsTrue();
         var host = http.Files!.Single(f => f.FileName == "Program.cs").Source;
-        await Assert.That(host).Contains("typeof(Roster.DayOfWeek)");
+        var dtos = http.Files!.Single(f => f.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal)).Source;
+        await Assert.That(dtos).Contains("typeof(DayOfWeek)");
         await Assert.That(host).Contains("Roster.DayOfWeek.Mon");
         await Assert.That(CompileHost(http.Files!)).IsEmpty();
     }
@@ -892,8 +893,8 @@ public partial class MinimalApiGeneratorTests {
         var http = CompilerWithHttpHost().Compile(poly, CompileMode.All, DbmsPack.Sqlite);
 
         await Assert.That(http.Success).IsTrue();
-        var host = http.Files!.Single(f => f.FileName == "Program.cs").Source;
-        await Assert.That(host).Contains("Kw.@event? Kind");
+        var dtos = http.Files!.Single(f => f.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal)).Source;
+        await Assert.That(dtos).Contains("@event? Kind");
         await Assert.That(CompileHost(http.Files!)).IsEmpty();
     }
 
@@ -1000,7 +1001,7 @@ public partial class MinimalApiGeneratorTests {
         var http = CompilerWithHttpHost().Compile(poly, CompileMode.All, DbmsPack.Sqlite);
 
         await Assert.That(http.Success).IsTrue();
-        await Assert.That(http.Files!.Single(f => f.FileName == "Program.cs").Source)
+        await Assert.That(http.Files!.Single(f => f.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal)).Source)
             .Contains("public byte[]? Data { get; init; }");
         await Assert.That(CompileHost(http.Files!)).IsEmpty();
     }
@@ -1056,7 +1057,7 @@ public partial class MinimalApiGeneratorTests {
         MinimalApiGenerator NewGenerator() => new(domain, analysis, storage, behavior, aggregate);
 
         Assert.Throws<InvalidOperationException>(() => NewGenerator().GenerateCompilationUnit("SDbCtx"));
-        Assert.Throws<InvalidOperationException>(() => NewGenerator().Generate("SDbCtx"));
+        Assert.Throws<InvalidOperationException>(() => NewGenerator().GenerateHostFiles("SDbCtx"));
     }
 
     [Test]
@@ -1784,11 +1785,13 @@ public partial class MinimalApiGeneratorTests {
         string MethodText(string name) => root.DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == name).ToString();
 
-        await Assert.That(MethodText("CheckAsync")).DoesNotContain("SaveAsync");
-        await Assert.That(MethodText("CheckAsync")).DoesNotContain("EntityState");
-        await Assert.That(MethodText("BumpAsync")).Contains("SaveAsync");
-        await Assert.That(MethodText("InvokeBumpAsync")).Contains("SaveAsync");
-        await Assert.That(MethodText("FanOutAsync")).Contains("SaveAsync");
+        foreach (var name in new[] { "CheckAsync", "BumpAsync", "InvokeBumpAsync", "FanOutAsync" })
+            await Assert.That(MethodText(name)).Contains($"{name}Core(");
+        await Assert.That(MethodText("CheckAsyncCore")).DoesNotContain("SaveAsync");
+        await Assert.That(MethodText("CheckAsyncCore")).DoesNotContain("EntityState");
+        await Assert.That(MethodText("BumpAsyncCore")).Contains("SaveAsync");
+        await Assert.That(MethodText("InvokeBumpAsyncCore")).Contains("SaveAsync");
+        await Assert.That(MethodText("FanOutAsyncCore")).Contains("SaveAsync");
 
         // Per domain only the unique metadata holder remains; the generic save/unique helpers and
         // the single SaveChanges path live once in Poly.Runtime.PolyRuntimeStorage.

@@ -109,10 +109,11 @@ public sealed class WorkspaceCodegenWave11RouteKeyTests {
             .IsEmpty().Because(string.Join("\n", errors.Select(error => error.ToString())));
 
         var program = files["WorkspaceKeys/Program.cs"];
+        var dtos = files["WorkspaceKeys/WorkspaceKeysDtos.cs"];
         var handlers = files["WorkspaceKeys/WorkspaceKeysHandlers.cs"];
         await Assert.That(program).Contains("app.MapGet(\"/api/accts/{id}\"");
         await Assert.That(program).Contains("app.MapPost(\"/api/accts/{id}/change\"");
-        await Assert.That(program).Contains("public string? PlanId { get; init; }");
+        await Assert.That(dtos).Contains("public string? PlanId { get; init; }");
         await Assert.That(program).Contains("var result = await actions.ChangeAsync(id, dto.PlanId).ConfigureAwait(false);");
         await Assert.That(program).DoesNotContain("Convert.ToInt32");
         await Assert.That(program).DoesNotContain("EF.Property<int>(entity, \"PolyId\")");

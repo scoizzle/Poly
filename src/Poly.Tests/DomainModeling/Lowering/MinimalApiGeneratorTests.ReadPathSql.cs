@@ -167,7 +167,8 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(notBlankSqlite).Contains("entity.NotBlank()");
 
         var program = result.Files!.Single(f => f.FileName == "Program.cs").Source;
-        await Assert.That(program).Contains("class RecordReadDto");
+        var dtos = result.Files!.Single(f => f.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal)).Source;
+        await Assert.That(dtos).Contains("class RecordReadDto");
         await Assert.That(program).Contains("db.Records.AsNoTracking().Select(row => new RecordReadDto(");
         await Assert.That(program).Contains("db.Records.AsNoTracking().Where(row => row.Id == id).Select(row => new RecordReadDto(");
         await Assert.That(program).DoesNotContain("db.Records.ToListAsync()");
@@ -223,8 +224,8 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(outcomes[^1].Success).IsFalse();
         await Assert.That(outcomes[^1].FailureKind).IsEqualTo("Policy");
         await Assert.That(outcomes[^1].FailurePath).IsEqualTo("Ledger.AddEntry");
-        await Assert.That(outcomes[^1].FailureGuard).IsEqualTo("none entries where code is codeText");
-        await Assert.That(outcomes[^1].Message).IsEqualTo("'AddEntry' blocked by guard 'none entries where code is codeText'.");
+        await Assert.That(outcomes[^1].FailureGuard).IsEqualTo("none entries where code == codeText");
+        await Assert.That(outcomes[^1].Message).IsEqualTo("'AddEntry' blocked by guard 'none entries where code == codeText'.");
     }
 
     [Test]
@@ -254,13 +255,13 @@ public partial class MinimalApiGeneratorTests {
         var behavior = BehaviorMetadata.From(domain, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
         var generator = new MinimalApiGenerator(modified, analysis, storage, behavior, aggregate);
-        var unit = generator.GenerateCompilationUnit("TDbCtx");
+        var unit = generator.GenerateHostUnits("TDbCtx").Dtos;
         var dto = unit.FindType("OrderReadDto");
         await Assert.That(dto).IsNotNull();
         await Assert.That(dto!.FindProperty("Price")).IsNull();
         var names = dto.Properties!.Select(property => property.Name).ToList();
         await Assert.That(string.Join(",", names)).IsEqualTo("Id,Label");
-        var program = unit.Render();
+        var program = generator.GenerateCompilationUnit("TDbCtx").Render();
         await Assert.That(program).Contains("new OrderReadDto(row.Id, row.Label)");
         await Assert.That(program).DoesNotContain("row.Price");
     }

@@ -307,7 +307,7 @@ public class ContributedMethodTests {
         session.Lower(domain, analysis.RequireClean());
         var generator = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate,
             catalog: new CatalogIndex(session.ArtifactCatalog));
-        var source = generator.Generate("LabDbContext");
+        var source = string.Join("\n", generator.GenerateHostFiles("LabDbContext"));
         var handlers = generator.RenderHandlers("LabDbContext");
 
         await Assert.That(source.Contains("actions.IssueAsync(id, dto.Code)", StringComparison.Ordinal)).IsTrue();
@@ -327,7 +327,7 @@ public class ContributedMethodTests {
         session.Lower(domain, analysis.RequireClean());
         var generator = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate,
             catalog: new CatalogIndex(session.ArtifactCatalog));
-        var source = generator.Generate("LabDbContext");
+        var source = string.Join("\n", generator.GenerateHostFiles("LabDbContext"));
         var handlers = generator.RenderHandlers("LabDbContext");
 
         await Assert.That(source.Contains("await actions.CreateAsync(dto.Code!)", StringComparison.Ordinal)).IsTrue();
@@ -392,7 +392,7 @@ public class ContributedMethodTests {
         session.Lower(domain, analysis.RequireClean());
         var generator = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate,
             catalog: new CatalogIndex(session.ArtifactCatalog));
-        var source = generator.Generate("LabDbContext");
+        var source = string.Join("\n", generator.GenerateHostFiles("LabDbContext"));
         var handlers = generator.RenderHandlers("LabDbContext");
 
         // The port sits after the required slots and before the first `= default`; collection slots are not

@@ -117,7 +117,7 @@ public sealed partial class MinimalApiGenerator {
             }
         }
         if (StageProperty(entity) is { } stage)
-            properties.Add((stage.Name, ClrTypeNode(GetClrTypeName(stage.TypeName))));
+            properties.Add((stage.Name, ClrTypeNode(GetDtoClrTypeName(stage.TypeName))));
         return properties;
     }
 
@@ -131,7 +131,7 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private Node ReadDtoScalarType(Property property) =>
-        ClrTypeNode(GetClrTypeName(property.Type.TypeName));
+        ClrTypeNode(GetDtoClrTypeName(property.Type.TypeName));
 
     /// <summary>A scalar property is serialized only when the entity exposes it publicly; a public entity's
     /// property that names an internal domain type prints internal on the entity and is omitted here too.</summary>

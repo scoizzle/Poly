@@ -225,7 +225,7 @@ public sealed class Wave11EntityReferenceHandlerIntegrationTests {
             await Assert.That(Succeeded(foreign)).IsFalse();
             await Assert.That(FailureKindOf(foreign)).IsEqualTo("Policy");
             await Assert.That(FailureProperty(foreign, "Message"))
-                .IsEqualTo("'Open' blocked by guard 'entitlementRef where tenant Id is Id'.");
+                .IsEqualTo("'Open' blocked by guard 'entitlementRef where tenant Id == Id'.");
             await Assert.That(FailureProperty(foreign, "ElementPath")).IsEqualTo("Tenant.Open");
         }
         using (var context = model.NewContext()) {
@@ -326,7 +326,7 @@ public sealed class Wave11EntityReferenceHandlerIntegrationTests {
         await Assert.That(simulate[^2].State["ledgers"]).IsEqualTo("1");
         await Assert.That(simulate[^1].Success).IsFalse();
         await Assert.That(simulate[^1].FailureKind).IsEqualTo("Policy");
-        await Assert.That(simulate[^1].FailureGuard).IsEqualTo("entitlementRef where tenant Id is Id");
+        await Assert.That(simulate[^1].FailureGuard).IsEqualTo("entitlementRef where tenant Id == Id");
     }
     [Test]
     public async Task EntityRefAndClientGuard_KeepReferenceOrder_WithSharedValidationPhases() {

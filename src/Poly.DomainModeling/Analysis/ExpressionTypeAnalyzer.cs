@@ -38,7 +38,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     public const string Id = "DomainExpressionType";
     public string PassName => Id;
     public IReadOnlyList<Type> Requires => [typeof(DirectRelationshipMetadata), typeof(DomainCatalogMetadata), typeof(DomainTypeLookupMetadata), typeof(RelationshipLookupMetadata)];
-    public IReadOnlyList<Type> Produces => [typeof(DomainTypeModelMetadata), typeof(TypedExpressionMetadata), typeof(PolicyReferenceMetadata), typeof(CrossDomainMemberReadMetadata), typeof(MatchTypingMetadata), typeof(MatchTargetMetadata), typeof(PathRootMetadata), typeof(AssignedMemberConversionMetadata), typeof(ContractCallMetadata), typeof(ContractBoundaryMetadata), typeof(UntypedSitesMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(DomainTypeModelMetadata), typeof(TypedExpressionMetadata), typeof(GuardComparisonMetadata), typeof(PolicyReferenceMetadata), typeof(CrossDomainMemberReadMetadata), typeof(MatchTypingMetadata), typeof(MatchTargetMetadata), typeof(PathRootMetadata), typeof(AssignedMemberConversionMetadata), typeof(ContractCallMetadata), typeof(ContractBoundaryMetadata), typeof(UntypedSitesMetadata)];
 
     private readonly ExpressionMeaning _meaning;
     private readonly ExpressionFormRegistry _forms;

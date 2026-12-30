@@ -151,7 +151,7 @@ public sealed partial class DomainModuleLowering {
             string message;
             string guard;
             if (policy.IsInlineGuard) {
-                var guardText = StructuralExpressionPrinter.PrintExpression(policy.Expression);
+                var guardText = StructuralExpressionPrinter.PrintGuardExpression(policy.Expression, analysis);
                 guard = guardText;
                 message = $"'{action.Name}' blocked by guard '{guardText}'.";
             }

@@ -20,6 +20,11 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// version bumping reads the Poly:AggregateParent annotation instead of navigation shape.
 /// </summary>
 public sealed class NavigationDirectionTests {
+    private static string HostSource(HostCompilation.CompileResult result) =>
+        string.Join("\n", result.Files!
+            .Where(file => file.FileName == "Program.cs" || file.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal))
+            .Select(file => file.Source));
+
     private const string DirectionsFixture = """
         domain NavDirections
         uses sqlite
@@ -155,7 +160,7 @@ public sealed class NavigationDirectionTests {
         var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .AddHostId("http").Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
-        var program = result.Files!.Single(file => file.FileName == "Program.cs").Source;
+        var program = HostSource(result);
         await Assert.That(program).Contains("db.Children.Where(");
         await Assert.That(program).Contains("Microsoft.EntityFrameworkCore.EF.Property<int>");
         await Assert.That(program).DoesNotContain("row.Children");
@@ -275,7 +280,7 @@ public sealed class NavigationDirectionTests {
         var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .AddHostId("http").Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
-        var program = result.Files!.Single(file => file.FileName == "Program.cs").Source;
+        var program = HostSource(result);
         await Assert.That(program).DoesNotContain("parentEntity.Profile");
         await Assert.That(program).Contains("EF.Property<int>");
         await Assert.That(program).Contains("public ProfileReadDto? Profile { get; }");
@@ -376,7 +381,7 @@ public sealed class NavigationDirectionTests {
             .AddHostId("http")
             .Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
-        var program = result.Files!.Single(file => file.FileName == "Program.cs").Source;
+        var program = HostSource(result);
         await Assert.That(program).Contains("class ParentReadDto");
         await Assert.That(program).Contains("class ChildReadDto");
         await Assert.That(program).Contains("IReadOnlyList<ChildReadDto> Children");
@@ -542,7 +547,7 @@ public sealed class NavigationDirectionTests {
             .AddHostId("http")
             .Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
-        var program = result.Files!.Single(file => file.FileName == "Program.cs").Source;
+        var program = HostSource(result);
         await Assert.That(program).Contains("IReadOnlyList<ChildReadDto> Children");
         await Assert.That(program).Contains("db.Children.Where(");
         await Assert.That(program).Contains("Microsoft.EntityFrameworkCore.EF.Property<int>");

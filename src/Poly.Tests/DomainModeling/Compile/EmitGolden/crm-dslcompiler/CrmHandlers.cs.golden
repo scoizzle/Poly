@@ -19,7 +19,10 @@ internal sealed class ProductActions
         _db = db;
     }
 
-    public async Task<DomainResult<Product>> CreateAsync(string sku, string name, decimal listPrice, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Product>> CreateAsync(string sku, string name, decimal listPrice, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Product", "Create", ct, () => this.CreateAsyncCore(sku, name, listPrice, ct)) : this.CreateAsyncCore(sku, name, listPrice, ct));
+
+    private async Task<DomainResult<Product>> CreateAsyncCore(string sku, string name, decimal listPrice, CancellationToken ct = default)
     {
         var result = Product.Create(sku!, name!, listPrice);
         if (!result.IsSuccess)
@@ -41,7 +44,10 @@ internal sealed class LeadActions
         _db = db;
     }
 
-    public async Task<DomainResult<Lead>> CreateAsync(string name, string email, string company, int? accountId, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Lead>> CreateAsync(string name, string email, string company, int? accountId, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Lead", "Create", ct, () => this.CreateAsyncCore(name, email, company, accountId, ct)) : this.CreateAsyncCore(name, email, company, accountId, ct));
+
+    private async Task<DomainResult<Lead>> CreateAsyncCore(string name, string email, string company, int? accountId, CancellationToken ct = default)
     {
         var account = (accountId == null ? null : await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == accountId, ct).ConfigureAwait(false));
         if (accountId != null && account == null)
@@ -58,7 +64,10 @@ internal sealed class LeadActions
         return (failure == null ? result : DomainResult<Lead>.Failure(failure));
     }
 
-    public async Task<DomainResult> ConvertAsync(string email, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> ConvertAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Lead", "Convert", ct, () => this.ConvertAsyncCore(email, ct)) : this.ConvertAsyncCore(email, ct));
+
+    private async Task<DomainResult> ConvertAsyncCore(string email, CancellationToken ct = default)
     {
         var entity = await _db.Leads.Include(x => x.Account).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
@@ -75,7 +84,10 @@ internal sealed class LeadActions
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
-    public async Task<DomainResult> DisqualifyAsync(string email, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> DisqualifyAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Lead", "Disqualify", ct, () => this.DisqualifyAsyncCore(email, ct)) : this.DisqualifyAsyncCore(email, ct));
+
+    private async Task<DomainResult> DisqualifyAsyncCore(string email, CancellationToken ct = default)
     {
         var entity = await _db.Leads.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
@@ -122,7 +134,10 @@ internal sealed class AccountActions
         _db = db;
     }
 
-    public async Task<DomainResult<Account>> CreateAsync(string name, Industry industry, int? parentId, long? wonCount, decimal? openPipeline, int? hqId, long? closedTickets, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Account>> CreateAsync(string name, Industry industry, int? parentId, long? wonCount, decimal? openPipeline, int? hqId, long? closedTickets, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "Create", ct, () => this.CreateAsyncCore(name, industry, parentId, wonCount, openPipeline, hqId, closedTickets, ct)) : this.CreateAsyncCore(name, industry, parentId, wonCount, openPipeline, hqId, closedTickets, ct));
+
+    private async Task<DomainResult<Account>> CreateAsyncCore(string name, Industry industry, int? parentId, long? wonCount, decimal? openPipeline, int? hqId, long? closedTickets, CancellationToken ct = default)
     {
         var parent = (parentId == null ? null : await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == parentId, ct).ConfigureAwait(false));
         if (parentId != null && parent == null)
@@ -144,7 +159,10 @@ internal sealed class AccountActions
         return (failure == null ? result : DomainResult<Account>.Failure(failure));
     }
 
-    public async Task<DomainResult<Site>> PlaceHqAsync(int id, string city, string region, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Site>> PlaceHqAsync(int id, string city, string region, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "PlaceHq", ct, () => this.PlaceHqAsyncCore(id, city, region, ct)) : this.PlaceHqAsyncCore(id, city, region, ct));
+
+    private async Task<DomainResult<Site>> PlaceHqAsyncCore(int id, string city, string region, CancellationToken ct = default)
     {
         var validationFailure = Account.__ValidatePlaceHq(city, region);
         if (validationFailure != null)
@@ -166,7 +184,10 @@ internal sealed class AccountActions
         return (failure == null ? result : DomainResult<Site>.Failure(failure));
     }
 
-    public async Task<DomainResult<Contact>> AddContactAsync(int id, string name, string email, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Contact>> AddContactAsync(int id, string name, string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "AddContact", ct, () => this.AddContactAsyncCore(id, name, email, ct)) : this.AddContactAsyncCore(id, name, email, ct));
+
+    private async Task<DomainResult<Contact>> AddContactAsyncCore(int id, string name, string email, CancellationToken ct = default)
     {
         var validationFailure = Account.__ValidateAddContact(name, email);
         if (validationFailure != null)
@@ -188,7 +209,10 @@ internal sealed class AccountActions
         return (failure == null ? result : DomainResult<Contact>.Failure(failure));
     }
 
-    public async Task<DomainResult<Contact>> ConvertLeadAsync(int id, string? leadId, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Contact>> ConvertLeadAsync(int id, string? leadId, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "ConvertLead", ct, () => this.ConvertLeadAsyncCore(id, leadId, ct)) : this.ConvertLeadAsyncCore(id, leadId, ct));
+
+    private async Task<DomainResult<Contact>> ConvertLeadAsyncCore(int id, string? leadId, CancellationToken ct = default)
     {
         var validationFailure = Account.__ValidateConvertLead(leadId);
         if (validationFailure != null)
@@ -215,7 +239,10 @@ internal sealed class AccountActions
         return (failure == null ? result : DomainResult<Contact>.Failure(failure));
     }
 
-    public async Task<DomainResult<Opportunity>> OpenDealAsync(int id, string title, long amount, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Opportunity>> OpenDealAsync(int id, string title, long amount, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "OpenDeal", ct, () => this.OpenDealAsyncCore(id, title, amount, ct)) : this.OpenDealAsyncCore(id, title, amount, ct));
+
+    private async Task<DomainResult<Opportunity>> OpenDealAsyncCore(int id, string title, long amount, CancellationToken ct = default)
     {
         var validationFailure = Account.__ValidateOpenDeal(title);
         if (validationFailure != null)
@@ -237,7 +264,10 @@ internal sealed class AccountActions
         return (failure == null ? result : DomainResult<Opportunity>.Failure(failure));
     }
 
-    public async Task<DomainResult> ArchiveAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> ArchiveAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "Archive", ct, () => this.ArchiveAsyncCore(id, ct)) : this.ArchiveAsyncCore(id, ct));
+
+    private async Task<DomainResult> ArchiveAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -254,7 +284,10 @@ internal sealed class AccountActions
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
-    public async Task<DomainResult<Ticket>> OpenTicketAsync(int id, string subject, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Ticket>> OpenTicketAsync(int id, string subject, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "OpenTicket", ct, () => this.OpenTicketAsyncCore(id, subject, ct)) : this.OpenTicketAsyncCore(id, subject, ct));
+
+    private async Task<DomainResult<Ticket>> OpenTicketAsyncCore(int id, string subject, CancellationToken ct = default)
     {
         var validationFailure = Account.__ValidateOpenTicket(subject);
         if (validationFailure != null)
@@ -276,7 +309,10 @@ internal sealed class AccountActions
         return (failure == null ? result : DomainResult<Ticket>.Failure(failure));
     }
 
-    public async Task<DomainResult> RestoreAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> RestoreAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "Restore", ct, () => this.RestoreAsyncCore(id, ct)) : this.RestoreAsyncCore(id, ct));
+
+    private async Task<DomainResult> RestoreAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -333,7 +369,10 @@ internal sealed class ContactActions
         _db = db;
     }
 
-    public async Task<DomainResult> RetireAsync(string email, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> RetireAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Contact", "Retire", ct, () => this.RetireAsyncCore(email, ct)) : this.RetireAsyncCore(email, ct));
+
+    private async Task<DomainResult> RetireAsyncCore(string email, CancellationToken ct = default)
     {
         var entity = await _db.Contacts.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
@@ -350,7 +389,10 @@ internal sealed class ContactActions
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
-    public async Task<DomainResult> ReactivateAsync(string email, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> ReactivateAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Contact", "Reactivate", ct, () => this.ReactivateAsyncCore(email, ct)) : this.ReactivateAsyncCore(email, ct));
+
+    private async Task<DomainResult> ReactivateAsyncCore(string email, CancellationToken ct = default)
     {
         var entity = await _db.Contacts.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
@@ -377,7 +419,10 @@ internal sealed class OpportunityActions
         _db = db;
     }
 
-    public async Task<DomainResult> CompleteOpenWorkAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> CompleteOpenWorkAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Opportunity", "CompleteOpenWork", ct, () => this.CompleteOpenWorkAsyncCore(id, ct)) : this.CompleteOpenWorkAsyncCore(id, ct));
+
+    private async Task<DomainResult> CompleteOpenWorkAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Opportunities.Include(x => x.Activities).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -394,7 +439,10 @@ internal sealed class OpportunityActions
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
-    public async Task<DomainResult> ProposeAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> ProposeAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Opportunity", "Propose", ct, () => this.ProposeAsyncCore(id, ct)) : this.ProposeAsyncCore(id, ct));
+
+    private async Task<DomainResult> ProposeAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -411,7 +459,10 @@ internal sealed class OpportunityActions
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
-    public async Task<DomainResult> LoseAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> LoseAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Opportunity", "Lose", ct, () => this.LoseAsyncCore(id, ct)) : this.LoseAsyncCore(id, ct));
+
+    private async Task<DomainResult> LoseAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -428,7 +479,10 @@ internal sealed class OpportunityActions
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
-    public async Task<DomainResult<Activity>> LogAsync(int id, string subject, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Activity>> LogAsync(int id, string subject, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Opportunity", "Log", ct, () => this.LogAsyncCore(id, subject, ct)) : this.LogAsyncCore(id, subject, ct));
+
+    private async Task<DomainResult<Activity>> LogAsyncCore(int id, string subject, CancellationToken ct = default)
     {
         var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -445,7 +499,10 @@ internal sealed class OpportunityActions
         return (failure == null ? result : DomainResult<Activity>.Failure(failure));
     }
 
-    public async Task<DomainResult<Line>> AddLineAsync(int id, string? skuId, long qty, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Line>> AddLineAsync(int id, string? skuId, long qty, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Opportunity", "AddLine", ct, () => this.AddLineAsyncCore(id, skuId, qty, ct)) : this.AddLineAsyncCore(id, skuId, qty, ct));
+
+    private async Task<DomainResult<Line>> AddLineAsyncCore(int id, string? skuId, long qty, CancellationToken ct = default)
     {
         var sku = await _db.Products.SingleOrDefaultAsync(x => x.Sku == skuId, ct).ConfigureAwait(false);
         if (sku == null)
@@ -467,7 +524,10 @@ internal sealed class OpportunityActions
         return (failure == null ? result : DomainResult<Line>.Failure(failure));
     }
 
-    public async Task<DomainResult<Quote>> QuoteDealAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Quote>> QuoteDealAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Opportunity", "QuoteDeal", ct, () => this.QuoteDealAsyncCore(id, ct)) : this.QuoteDealAsyncCore(id, ct));
+
+    private async Task<DomainResult<Quote>> QuoteDealAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -484,7 +544,10 @@ internal sealed class OpportunityActions
         return (failure == null ? result : DomainResult<Quote>.Failure(failure));
     }
 
-    public async Task<DomainResult> CommitAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> CommitAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Opportunity", "Commit", ct, () => this.CommitAsyncCore(id, ct)) : this.CommitAsyncCore(id, ct));
+
+    private async Task<DomainResult> CommitAsyncCore(int id, CancellationToken ct = default)
     {
         var loaded = await _db.Opportunities.Where(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id).Select(x => new CommitLoad(x, x.Lines.Any())).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (loaded == null)
@@ -502,7 +565,10 @@ internal sealed class OpportunityActions
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
-    public async Task<DomainResult> WinAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> WinAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Opportunity", "Win", ct, () => this.WinAsyncCore(id, ct)) : this.WinAsyncCore(id, ct));
+
+    private async Task<DomainResult> WinAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -519,7 +585,10 @@ internal sealed class OpportunityActions
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
-    public async Task<DomainResult> CaptureAsync(int id, ChargeRequest request, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> CaptureAsync(int id, ChargeRequest request, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Opportunity", "Capture", ct, () => this.CaptureAsyncCore(id, request, ct)) : this.CaptureAsyncCore(id, request, ct));
+
+    private async Task<DomainResult> CaptureAsyncCore(int id, ChargeRequest request, CancellationToken ct = default)
     {
         var validationFailure = Opportunity.__ValidateCapture(request);
         if (validationFailure != null)
@@ -573,7 +642,10 @@ internal sealed class ActivityActions
         _db = db;
     }
 
-    public async Task<DomainResult> SnoozeAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> SnoozeAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Activity", "Snooze", ct, () => this.SnoozeAsyncCore(id, ct)) : this.SnoozeAsyncCore(id, ct));
+
+    private async Task<DomainResult> SnoozeAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Activities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -590,7 +662,10 @@ internal sealed class ActivityActions
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
-    public async Task<DomainResult> CompleteAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> CompleteAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Activity", "Complete", ct, () => this.CompleteAsyncCore(id, ct)) : this.CompleteAsyncCore(id, ct));
+
+    private async Task<DomainResult> CompleteAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Activities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -617,7 +692,10 @@ internal sealed class QuoteActions
         _db = db;
     }
 
-    public async Task<DomainResult<QuoteLine>> AddLineAsync(int id, string? skuId, long qty, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<QuoteLine>> AddLineAsync(int id, string? skuId, long qty, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Quote", "AddLine", ct, () => this.AddLineAsyncCore(id, skuId, qty, ct)) : this.AddLineAsyncCore(id, skuId, qty, ct));
+
+    private async Task<DomainResult<QuoteLine>> AddLineAsyncCore(int id, string? skuId, long qty, CancellationToken ct = default)
     {
         var validationFailure = Quote.__ValidateAddLine(skuId);
         if (validationFailure != null)
@@ -644,7 +722,10 @@ internal sealed class QuoteActions
         return (failure == null ? result : DomainResult<QuoteLine>.Failure(failure));
     }
 
-    public async Task<DomainResult> PresentAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> PresentAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Quote", "Present", ct, () => this.PresentAsyncCore(id, ct)) : this.PresentAsyncCore(id, ct));
+
+    private async Task<DomainResult> PresentAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -661,7 +742,10 @@ internal sealed class QuoteActions
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
-    public async Task<DomainResult> AcceptAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> AcceptAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Quote", "Accept", ct, () => this.AcceptAsyncCore(id, ct)) : this.AcceptAsyncCore(id, ct));
+
+    private async Task<DomainResult> AcceptAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -678,7 +762,10 @@ internal sealed class QuoteActions
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
-    public async Task<DomainResult> RejectAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> RejectAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Quote", "Reject", ct, () => this.RejectAsyncCore(id, ct)) : this.RejectAsyncCore(id, ct));
+
+    private async Task<DomainResult> RejectAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -705,7 +792,10 @@ internal sealed class CampaignActions
         _db = db;
     }
 
-    public async Task<DomainResult<Campaign>> CreateAsync(string name, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Campaign>> CreateAsync(string name, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Campaign", "Create", ct, () => this.CreateAsyncCore(name, ct)) : this.CreateAsyncCore(name, ct));
+
+    private async Task<DomainResult<Campaign>> CreateAsyncCore(string name, CancellationToken ct = default)
     {
         var result = Campaign.Create(name!);
         if (!result.IsSuccess)
@@ -717,7 +807,10 @@ internal sealed class CampaignActions
         return (failure == null ? result : DomainResult<Campaign>.Failure(failure));
     }
 
-    public async Task<DomainResult<CampaignMember>> EnrollAsync(int id, string? whoId, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<CampaignMember>> EnrollAsync(int id, string? whoId, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Campaign", "Enroll", ct, () => this.EnrollAsyncCore(id, whoId, ct)) : this.EnrollAsyncCore(id, whoId, ct));
+
+    private async Task<DomainResult<CampaignMember>> EnrollAsyncCore(int id, string? whoId, CancellationToken ct = default)
     {
         var validationFailure = Campaign.__ValidateEnroll(whoId);
         if (validationFailure != null)
@@ -744,7 +837,10 @@ internal sealed class CampaignActions
         return (failure == null ? result : DomainResult<CampaignMember>.Failure(failure));
     }
 
-    public async Task<DomainResult> EndAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> EndAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Campaign", "End", ct, () => this.EndAsyncCore(id, ct)) : this.EndAsyncCore(id, ct));
+
+    private async Task<DomainResult> EndAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Campaigns.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -771,7 +867,10 @@ internal sealed class TicketActions
         _db = db;
     }
 
-    public async Task<DomainResult> WorkAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> WorkAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Ticket", "Work", ct, () => this.WorkAsyncCore(id, ct)) : this.WorkAsyncCore(id, ct));
+
+    private async Task<DomainResult> WorkAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Tickets.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -788,7 +887,10 @@ internal sealed class TicketActions
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
-    public async Task<DomainResult> CloseAsync(int id, CancellationToken ct = default)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> CloseAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Ticket", "Close", ct, () => this.CloseAsyncCore(id, ct)) : this.CloseAsyncCore(id, ct));
+
+    private async Task<DomainResult> CloseAsyncCore(int id, CancellationToken ct = default)
     {
         var entity = await _db.Tickets.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -812,7 +914,14 @@ internal static class CrmHandlerSupport
 
     private static readonly string[] UniqueIndexes = [];
 
-    internal static Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct) => PolyRuntimeStorage.SaveAsync(db, entity, key, ct, UniqueColumns, UniqueIndexes);
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal static Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceCommitAsync("Crm", entity, ct, () => CrmHandlerSupport.SaveAsyncCore(db, entity, key, ct)) : CrmHandlerSupport.SaveAsyncCore(db, entity, key, ct));
 
-    internal static DomainFailure? Save(DbContext db, string entity, object? key) => PolyRuntimeStorage.Save(db, entity, key, UniqueColumns, UniqueIndexes);
+    private static Task<DomainFailure?> SaveAsyncCore(DbContext db, string entity, object? key, CancellationToken ct) => PolyRuntimeStorage.SaveAsync(db, entity, key, ct, UniqueColumns, UniqueIndexes);
+
+    internal static DomainFailure? Save(DbContext db, string entity, object? key)
+    {
+        using var activity = PolyRuntimeTracing.StartCommit("Crm", entity);
+        return activity.Complete(PolyRuntimeStorage.Save(db, entity, key, UniqueColumns, UniqueIndexes));
+    }
 }

@@ -1039,28 +1039,66 @@ public static class CSharpReader {
             var outVariables = new List<Node>();
             _outScopes.Push(outVariables);
             try {
-                foreach (var statement in Children(match, "statement")) {
-                    // Comments belong to the statement that follows them, in the block that holds it.
-                    EmitCommentsBefore(nodes, statement.Tokens[0]);
-                    if (statement.PatternName is "var-decl" or "typed-decl" or "const-decl" or "typed-decl-bare") {
-                        var (variable, value) = statement.PatternName == "typed-decl-bare"
-                            ? FoldBareDeclaration(statement)
-                            : FoldDeclaration(statement);
-                        variables.Add(variable);
-                        nodes.Add(Located(new Assignment(variable, value), statement));
-                        continue;
-                    }
-                    nodes.Add(FoldStatement(statement));
-                }
+                var statements = Children(match, "statement").ToList();
+                var closing = match.Tokens.Count > 0 ? match.Tokens[^1] : (CSharpToken?)null;
+                FoldBlockStatements(statements, 0, nodes, variables, closing);
                 variables.AddRange(outVariables);
             }
             finally {
                 _outScopes.Pop();
             }
-            // A comment after the last statement belongs to this block, before its close brace.
-            if (match.Tokens.Count > 0)
-                EmitCommentsBefore(nodes, match.Tokens[^1]);
             return new Block(nodes, variables) { Location = LocationOf(match) };
+        }
+
+        /// <summary>Folds statements from <paramref name="start"/> into one block. A
+        /// <c>using var</c> declaration owns every statement that follows it in the same C#
+        /// block, so those statements fold into the declaration's body block at the same
+        /// lexical level and the loop stops.</summary>
+        private void FoldBlockStatements(
+            IReadOnlyList<MatchResult<CSharpToken, CSharpTokenKind>> statements,
+            int start,
+            List<Node> nodes,
+            List<Node> variables,
+            CSharpToken? closing) {
+            for (var index = start; index < statements.Count; index++) {
+                var statement = statements[index];
+                // Comments belong to the statement that follows them, in the block that holds it.
+                EmitCommentsBefore(nodes, statement.Tokens[0]);
+                if (statement.PatternName is "var-decl" or "typed-decl" or "const-decl" or "typed-decl-bare") {
+                    var (variable, value) = statement.PatternName == "typed-decl-bare"
+                        ? FoldBareDeclaration(statement)
+                        : FoldDeclaration(statement);
+                    variables.Add(variable);
+                    nodes.Add(Located(new Assignment(variable, value), statement));
+                    continue;
+                }
+                if (statement.PatternName == "using-decl") {
+                    var variable = new Variable(Capture(statement, "name")) {
+                        Location = LocationOfToken(CapturedToken(statement, "name")),
+                    };
+                    var value = FoldExpr(statement.Children[0]);
+                    var resource = Located(new Assignment(variable, value), statement);
+                    var bodyNodes = new List<Node>();
+                    var bodyVariables = new List<Node>();
+                    var bodyOutVariables = new List<Node>();
+                    _outScopes.Push(bodyOutVariables);
+                    try {
+                        FoldBlockStatements(statements, index + 1, bodyNodes, bodyVariables, closing);
+                        bodyVariables.AddRange(bodyOutVariables);
+                    }
+                    finally {
+                        _outScopes.Pop();
+                    }
+                    nodes.Add(new UsingStatement(resource, new Block(bodyNodes, bodyVariables), IsDeclaration: true) {
+                        Location = LocationOf(statement),
+                    });
+                    return;
+                }
+                nodes.Add(FoldStatement(statement));
+            }
+            // A comment after the last statement belongs to this block, before its close brace.
+            if (closing is { } closingToken)
+                EmitCommentsBefore(nodes, closingToken);
         }
 
         /// <summary>

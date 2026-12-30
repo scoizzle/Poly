@@ -37,6 +37,20 @@ public static class ContractValueShape {
         _ => domainTypeName,
     };
 
+    /// <summary>
+    /// True when a contract signature type is owned by the contract surface (a payload/reference type it
+    /// exports) or is a built-in CLR primitive. A type the contract does not export cannot appear on its
+    /// generated access interface.
+    /// </summary>
+    public static bool IsContractOwnedType(ImportedContract surface, string? typeName) {
+        ArgumentNullException.ThrowIfNull(surface);
+        if (typeName is null || IsBuiltInClrType(typeName))
+            return true;
+        return surface.Types.Any(type => string.Equals(type.Name, typeName, StringComparison.Ordinal))
+            || surface.Enums.Any(type => string.Equals(type.Name, typeName, StringComparison.Ordinal))
+            || surface.EntityKeys.Any(key => string.Equals(key.ReferenceTypeName, typeName, StringComparison.Ordinal));
+    }
+
     /// <summary>True when <see cref="ClrTypeName"/> spells a C# keyword/prelude type rather than a domain type name.</summary>
     public static bool IsBuiltInClrType(string domainTypeName) => domainTypeName is
         "Text" or "String" or "Number" or "Int64" or "Int" or "Int32" or "Boolean" or "Bool"

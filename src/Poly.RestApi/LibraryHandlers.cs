@@ -117,7 +117,7 @@ internal sealed class PatronActions
 
     public async Task<DomainResult> ReinstateAsync(string email, CancellationToken ct = default)
     {
-        var loaded = await _db.Patrons.Where(x => x.Email == email).Select(x => new ReinstateLoad(x, x.Loans.Any(item0 => item0.Status != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, "BINARY") == "Overdue"))).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        var loaded = await _db.Patrons.Where(x => x.Email == email).Select(x => new ReinstateLoad(x, x.Loans.Any(item0 => Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, "BINARY") == "Overdue"))).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (loaded == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
@@ -187,7 +187,7 @@ internal sealed class PatronQueries
 
     public async Task<DomainResult<bool>> HasOverdueLoansAsync(string email, CancellationToken ct = default)
     {
-        var value = await _db.Patrons.AsNoTracking().Where(x => x.Email == email).Select(x => (bool?)x.Loans.Any(item0 => item0.Status != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, "BINARY") == "Overdue")).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        var value = await _db.Patrons.AsNoTracking().Where(x => x.Email == email).Select(x => (bool?)x.Loans.Any(item0 => Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, "BINARY") == "Overdue")).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
             return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
@@ -334,7 +334,7 @@ internal sealed class PremiumPatronQueries
 
     public async Task<DomainResult<bool>> HasPriorityAsync(string email, CancellationToken ct = default)
     {
-        var value = await _db.PremiumPatrons.AsNoTracking().Where(x => x.Email == email).Select(x => (bool?)(x.PriorityAccess == true)).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        var value = await _db.PremiumPatrons.AsNoTracking().Where(x => x.Email == email).Select(x => (bool?)x.PriorityAccess).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
             return DomainResult<bool>.Failure(DomainFailure.MissingTarget("PremiumPatron not found.", "PremiumPatron.email"));
@@ -354,7 +354,7 @@ internal sealed class PremiumPatronQueries
 
     public async Task<DomainResult<bool>> UnlimitedItemsAsync(string email, CancellationToken ct = default)
     {
-        var value = await _db.PremiumPatrons.AsNoTracking().Where(x => x.Email == email).Select(x => (bool?)(x.Tier == PremiumTier.Platinum || x.PriorityAccess == true)).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        var value = await _db.PremiumPatrons.AsNoTracking().Where(x => x.Email == email).Select(x => (bool?)(x.Tier == PremiumTier.Platinum || x.PriorityAccess)).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
             return DomainResult<bool>.Failure(DomainFailure.MissingTarget("PremiumPatron not found.", "PremiumPatron.email"));

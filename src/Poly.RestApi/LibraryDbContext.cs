@@ -3,6 +3,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore;
 using Poly.Runtime;
 
@@ -10,6 +11,8 @@ namespace Library;
 
 internal class LibraryDbContext : PolyDbContext
 {
+    private static readonly System.Linq.Expressions.Expression<System.Func<DateTime, DateTime>> _utcDateTimeConverter = v => DateTimeInstant.ToUtc(v);
+    private static readonly System.Linq.Expressions.Expression<System.Func<DateTime?, DateTime?>> _nullableUtcDateTimeConverter = v => (v == null ? default(DateTime?) : DateTimeInstant.ToUtc(v.Value));
     public LibraryDbContext(DbContextOptions<LibraryDbContext> options) : base(options) { }
     public DbSet<Book> Books
     {
@@ -63,8 +66,8 @@ internal class LibraryDbContext : PolyDbContext
             b.Property(x => x.CurrentBorrowCount).HasColumnName("currentBorrowCount").HasColumnType("INTEGER").HasDefaultValue(0L);
             b.Property(x => x.OutstandingFines).HasColumnName("outstandingFines").HasColumnType("INTEGER").HasDefaultValue(0L);
             b.HasIndex(x => x.Email).IsUnique();
-            b.Metadata.FindNavigation("Loans")!.SetPropertyAccessMode(PropertyAccessMode.Field);
-            b.Metadata.FindNavigation("Fines")!.SetPropertyAccessMode(PropertyAccessMode.Field);
+            b.Navigation(e => e.Loans).UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.Navigation(e => e.Fines).UsePropertyAccessMode(PropertyAccessMode.Field);
         });
         modelBuilder.Entity<Loan>(b => {
             b.ToTable("Loans");
@@ -72,11 +75,10 @@ internal class LibraryDbContext : PolyDbContext
             b.HasKey("Id");
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Status).HasColumnName("status").HasColumnType("TEXT");
-            b.Property(x => x.CheckedOutAt).HasColumnName("checkedOutAt").HasColumnType("TEXT").HasConversion(v => DateTimeInstant.ToUtc(v), v => DateTimeInstant.ToUtc(v));
-            b.Property(x => x.DueDate).HasColumnName("dueDate").HasColumnType("TEXT").HasConversion(v => DateTimeInstant.ToUtc(v), v => DateTimeInstant.ToUtc(v));
-            b.Property(x => x.ReturnedAt).HasColumnName("returnedAt").HasColumnType("TEXT").HasConversion(v => (v == null ? default(DateTime?) : DateTimeInstant.ToUtc(v.Value)), v => (v == null ? default(DateTime?) : DateTimeInstant.ToUtc(v.Value)));
+            b.Property(x => x.CheckedOutAt).HasColumnName("checkedOutAt").HasColumnType("TEXT").HasConversion(_utcDateTimeConverter, _utcDateTimeConverter);
+            b.Property(x => x.DueDate).HasColumnName("dueDate").HasColumnType("TEXT").HasConversion(_utcDateTimeConverter, _utcDateTimeConverter);
+            b.Property(x => x.ReturnedAt).HasColumnName("returnedAt").HasColumnType("TEXT").HasConversion(_nullableUtcDateTimeConverter, _nullableUtcDateTimeConverter);
             b.Property(x => x.TimesRenewed).HasColumnName("timesRenewed").HasColumnType("INTEGER").HasDefaultValue(0L);
-            b.HasOne(e => e.Book).WithMany();
         });
         modelBuilder.Entity<Fine>(b => {
             b.ToTable("Fines");
@@ -85,7 +87,7 @@ internal class LibraryDbContext : PolyDbContext
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Amount).HasColumnName("amount").HasColumnType("INTEGER");
             b.Property(x => x.Reason).HasColumnName("reason").HasColumnType("TEXT").IsRequired();
-            b.Property(x => x.DateIssued).HasColumnName("dateIssued").HasColumnType("TEXT").HasConversion(v => DateTimeInstant.ToUtc(v), v => DateTimeInstant.ToUtc(v));
+            b.Property(x => x.DateIssued).HasColumnName("dateIssued").HasColumnType("TEXT").HasConversion(_utcDateTimeConverter, _utcDateTimeConverter);
             b.Property(x => x.Paid).HasColumnName("paid").HasColumnType("INTEGER");
         });
         modelBuilder.Entity<PremiumPatron>(b => {

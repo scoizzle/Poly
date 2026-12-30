@@ -315,7 +315,7 @@ internal sealed class AccountQueries
 
     public async Task<DomainResult<bool>> IsUrbanAsync(int id, CancellationToken ct = default)
     {
-        var value = await _db.Accounts.AsNoTracking().Where(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id).Select(x => (bool?)(((x.Hq != null ? x.Hq!.City : default(string?))) != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate((x.Hq != null ? x.Hq!.City : default(string?)), "BINARY") == "Metropolis")).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        var value = await _db.Accounts.AsNoTracking().Where(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id).Select(x => (bool?)(Microsoft.EntityFrameworkCore.EF.Functions.Collate((x.Hq != null ? x.Hq!.City : default(string?)), "BINARY") == "Metropolis")).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
             return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));

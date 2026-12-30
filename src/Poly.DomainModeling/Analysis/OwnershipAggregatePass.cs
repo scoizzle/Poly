@@ -16,6 +16,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class OwnershipAggregatePass : INodeAnalyzer {
     public const string Id = "OwnershipAggregatePass";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DomainCatalogMetadata), typeof(RelationshipLookupMetadata), typeof(EffectTopologyMetadata), typeof(EntityStructureMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(OwnershipAggregateMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is not Domain domain) return;

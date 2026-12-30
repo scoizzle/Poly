@@ -17,6 +17,14 @@ internal sealed class BehaviorPass : INodeAnalyzer {
     public const string Id = "BehaviorPass";
     public string PassName => Id;
 
+    public IReadOnlyList<Type> Requires => [
+        typeof(ActionCapabilityMetadata),
+        typeof(EntityStructureMetadata),
+        typeof(DomainTypeLookupMetadata),
+    ];
+
+    public IReadOnlyList<Type> Produces => [typeof(BehaviorMetadata)];
+
     public void Analyze(AnalysisContext context, Node node) {
         if (node is not Domain domain) return;
 

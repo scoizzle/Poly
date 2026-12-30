@@ -22,6 +22,19 @@ namespace Poly.Extensions.Storage;
 public sealed class StoragePass : INodeAnalyzer {
     public const string Id = "StoragePass";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [
+        typeof(DomainCatalogMetadata),
+        typeof(DomainTypeLookupMetadata),
+        typeof(RelationshipLookupMetadata),
+        typeof(DirectRelationshipMetadata),
+        typeof(EntityStructureMetadata),
+        typeof(EffectTopologyMetadata),
+        typeof(OwnershipAggregateMetadata),
+        typeof(NavigationPlanMetadata),
+        typeof(RelationshipContractMetadata),
+        typeof(ActionInvariantMetadata),
+    ];
+    public IReadOnlyList<Type> Produces => [typeof(StorageMappingMetadata)];
     // Standalone `new StoragePass(..., analysis)` bypasses AnalyzerBuilder
     // dependency checks; `_analysis` supplies bags the pipeline would have published.
 
@@ -40,12 +53,36 @@ public sealed class StoragePass : INodeAnalyzer {
     public void Analyze(AnalysisContext context, Node node) {
         if (node is not Domain domain) return;
 
-        // Pipeline: bags are on this context. Standalone: fall back to the completed
-        // domain analysis passed to the constructor.
-        var topology = context.GetMetadata<EffectTopologyMetadata>(domain)?.Topology
-            ?? _analysis?.GetMetadata<EffectTopologyMetadata>(domain)?.Topology;
-        var aggregate = context.GetMetadata<OwnershipAggregateMetadata>(domain)?.Aggregate
-            ?? _analysis?.GetMetadata<OwnershipAggregateMetadata>(domain)?.Aggregate;
+        // Pipeline: dependency bags are on this context and missing ones fail closed.
+        // Standalone: fall back to the completed domain analysis passed to the constructor.
+        EffectTopologyMetadata? topologyMeta;
+        OwnershipAggregateMetadata? aggregateMeta;
+        if (_analysis is null) {
+            topologyMeta = context.RequireMetadata<EffectTopologyMetadata>(domain);
+            aggregateMeta = context.RequireMetadata<OwnershipAggregateMetadata>(domain);
+            _ = context.RequireMetadata<DomainCatalogMetadata>(domain);
+            _ = context.RequireModuleMetadata<DomainTypeLookupMetadata>();
+            _ = context.RequireModuleMetadata<RelationshipLookupMetadata>();
+            _ = context.RequireModuleMetadata<NavigationPlanMetadata>();
+            _ = context.RequireModuleMetadata<RelationshipContractMetadata>();
+            foreach (var entity in domain.Types.OfType<Entity>()) {
+                _ = context.RequireMetadata<DirectRelationshipMetadata>(entity);
+                _ = context.RequireMetadata<EntityStructureMetadata>(entity);
+                foreach (var action in entity.Actions)
+                    _ = context.RequireMetadata<ActionInvariantMetadata>(action);
+                foreach (var stage in entity.Stages)
+                    foreach (var action in stage.Actions)
+                        _ = context.RequireMetadata<ActionInvariantMetadata>(action);
+            }
+        }
+        else {
+            topologyMeta = context.GetMetadata<EffectTopologyMetadata>(domain)
+                ?? _analysis.GetMetadata<EffectTopologyMetadata>(domain);
+            aggregateMeta = context.GetMetadata<OwnershipAggregateMetadata>(domain)
+                ?? _analysis.GetMetadata<OwnershipAggregateMetadata>(domain);
+        }
+        var topology = topologyMeta?.Topology;
+        var aggregate = aggregateMeta?.Aggregate;
 
         if (aggregate == null || topology == null) {
             context.ReportDiagnostic(domain,

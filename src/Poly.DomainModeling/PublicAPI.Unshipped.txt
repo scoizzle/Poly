@@ -5873,3 +5873,140 @@ Poly.DomainModeling.Compile.ArtifactCatalog.CrossDomainPlan.set -> void
 Poly.DomainModeling.Compile.ArtifactCatalog.GetOrCreateCrossDomainPlan(Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult! moduleAnalysis, System.Collections.Generic.IReadOnlySet<string!>? asyncSubscriptionInterfaces = null) -> Poly.DomainModeling.Compile.CrossDomainAccessPlan!
 Poly.DomainModeling.Compile.ArtifactCatalog.Index.get -> Poly.DomainModeling.Compile.CatalogIndex!
 Poly.DomainModeling.Compile.CatalogIndex.CrossDomainPlan.get -> Poly.DomainModeling.Compile.CrossDomainAccessPlan?
+Poly.DomainModeling.Analysis.ActionPostconditionMetadata
+Poly.DomainModeling.Analysis.ActionPostconditionMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.ActionPostconditionMetadata!
+Poly.DomainModeling.Analysis.ActionPostconditionMetadata.Equals(Poly.DomainModeling.Analysis.ActionPostconditionMetadata? other) -> bool
+Poly.DomainModeling.Analysis.DirectRelationshipMetadata
+Poly.DomainModeling.Analysis.DirectRelationshipMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.DirectRelationshipMetadata!
+Poly.DomainModeling.Analysis.DirectRelationshipMetadata.Equals(Poly.DomainModeling.Analysis.DirectRelationshipMetadata? other) -> bool
+Poly.DomainModeling.Analysis.DomainCatalogMetadata
+Poly.DomainModeling.Analysis.DomainCatalogMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.DomainCatalogMetadata!
+Poly.DomainModeling.Analysis.DomainCatalogMetadata.ActionsByEntityName.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Poly.DomainModeling.Analysis.ActionResolutionMetadata!>!
+Poly.DomainModeling.Analysis.DomainCatalogMetadata.ActionsByEntityName.init -> void
+Poly.DomainModeling.Analysis.DomainCatalogMetadata.Deconstruct(out Poly.DomainModeling.Ontology.Domain! Domain, out Poly.DomainModeling.Analysis.DomainTypeLookupMetadata! Types, out Poly.DomainModeling.Analysis.RelationshipLookupMetadata! Relationships, out Poly.DomainModeling.Analysis.MutationTargetIndexMetadata! Index, out System.Collections.Generic.IReadOnlyDictionary<string!, Poly.DomainModeling.Analysis.ActionResolutionMetadata!>! ActionsByEntityName) -> void
+Poly.DomainModeling.Analysis.DomainCatalogMetadata.Domain.get -> Poly.DomainModeling.Ontology.Domain!
+Poly.DomainModeling.Analysis.DomainCatalogMetadata.Domain.init -> void
+Poly.DomainModeling.Analysis.DomainCatalogMetadata.DomainCatalogMetadata(Poly.DomainModeling.Ontology.Domain! Domain, Poly.DomainModeling.Analysis.DomainTypeLookupMetadata! Types, Poly.DomainModeling.Analysis.RelationshipLookupMetadata! Relationships, Poly.DomainModeling.Analysis.MutationTargetIndexMetadata! Index, System.Collections.Generic.IReadOnlyDictionary<string!, Poly.DomainModeling.Analysis.ActionResolutionMetadata!>! ActionsByEntityName) -> void
+Poly.DomainModeling.Analysis.DomainCatalogMetadata.Equals(Poly.DomainModeling.Analysis.DomainCatalogMetadata? other) -> bool
+Poly.DomainModeling.Analysis.DomainCatalogMetadata.Index.get -> Poly.DomainModeling.Analysis.MutationTargetIndexMetadata!
+Poly.DomainModeling.Analysis.DomainCatalogMetadata.Index.init -> void
+Poly.DomainModeling.Analysis.DomainCatalogMetadata.Relationships.get -> Poly.DomainModeling.Analysis.RelationshipLookupMetadata!
+Poly.DomainModeling.Analysis.DomainCatalogMetadata.Relationships.init -> void
+Poly.DomainModeling.Analysis.DomainCatalogMetadata.Types.get -> Poly.DomainModeling.Analysis.DomainTypeLookupMetadata!
+Poly.DomainModeling.Analysis.DomainCatalogMetadata.Types.init -> void
+Poly.DomainModeling.Analysis.DomainTypeModelMetadata
+Poly.DomainModeling.Analysis.DomainTypeModelMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.DomainTypeModelMetadata!
+Poly.DomainModeling.Analysis.DomainTypeModelMetadata.Equals(Poly.DomainModeling.Analysis.DomainTypeModelMetadata? other) -> bool
+Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata
+Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata!
+Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata.Constraints.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>!
+Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata.Constraints.init -> void
+Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>! Constraints) -> void
+Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata.DownstreamConstraintsMetadata(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>! Constraints) -> void
+Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata.Equals(Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata? other) -> bool
+Poly.DomainModeling.Analysis.MatchTargetMetadata
+Poly.DomainModeling.Analysis.MatchTargetMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.MatchTargetMetadata!
+Poly.DomainModeling.Analysis.MatchTargetMetadata.Equals(Poly.DomainModeling.Analysis.MatchTargetMetadata? other) -> bool
+Poly.DomainModeling.Analysis.MatchTypingMetadata
+Poly.DomainModeling.Analysis.MatchTypingMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.MatchTypingMetadata!
+Poly.DomainModeling.Analysis.MatchTypingMetadata.Equals(Poly.DomainModeling.Analysis.MatchTypingMetadata? other) -> bool
+Poly.DomainModeling.Analysis.PathRootMetadata
+Poly.DomainModeling.Analysis.PathRootMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.PathRootMetadata!
+Poly.DomainModeling.Analysis.PathRootMetadata.Deconstruct(out string? ParameterName, out string? TargetEntityName) -> void
+Poly.DomainModeling.Analysis.PathRootMetadata.Equals(Poly.DomainModeling.Analysis.PathRootMetadata? other) -> bool
+Poly.DomainModeling.Analysis.PathRootMetadata.ParameterName.get -> string?
+Poly.DomainModeling.Analysis.PathRootMetadata.ParameterName.init -> void
+Poly.DomainModeling.Analysis.PathRootMetadata.PathRootMetadata(string? ParameterName, string? TargetEntityName) -> void
+Poly.DomainModeling.Analysis.PathRootMetadata.TargetEntityName.get -> string?
+Poly.DomainModeling.Analysis.PathRootMetadata.TargetEntityName.init -> void
+Poly.DomainModeling.Analysis.PolicyReferenceMetadata
+Poly.DomainModeling.Analysis.PolicyReferenceMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.PolicyReferenceMetadata!
+Poly.DomainModeling.Analysis.PolicyReferenceMetadata.Deconstruct(out Poly.DomainModeling.Ontology.Policy! Policy, out Poly.DomainModeling.Ontology.Entity! Owner) -> void
+Poly.DomainModeling.Analysis.PolicyReferenceMetadata.Equals(Poly.DomainModeling.Analysis.PolicyReferenceMetadata? other) -> bool
+Poly.DomainModeling.Analysis.PolicyReferenceMetadata.Owner.get -> Poly.DomainModeling.Ontology.Entity!
+Poly.DomainModeling.Analysis.PolicyReferenceMetadata.Owner.init -> void
+Poly.DomainModeling.Analysis.PolicyReferenceMetadata.Policy.get -> Poly.DomainModeling.Ontology.Policy!
+Poly.DomainModeling.Analysis.PolicyReferenceMetadata.Policy.init -> void
+Poly.DomainModeling.Analysis.PolicyReferenceMetadata.PolicyReferenceMetadata(Poly.DomainModeling.Ontology.Policy! Policy, Poly.DomainModeling.Ontology.Entity! Owner) -> void
+Poly.DomainModeling.Analysis.StageCapabilityMetadata
+Poly.DomainModeling.Analysis.StageCapabilityMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.StageCapabilityMetadata!
+Poly.DomainModeling.Analysis.StageCapabilityMetadata.Deconstruct(out Poly.DomainModeling.Analysis.StageCapabilityView! View) -> void
+Poly.DomainModeling.Analysis.StageCapabilityMetadata.Equals(Poly.DomainModeling.Analysis.StageCapabilityMetadata? other) -> bool
+Poly.DomainModeling.Analysis.StageCapabilityMetadata.StageCapabilityMetadata(Poly.DomainModeling.Analysis.StageCapabilityView! View) -> void
+Poly.DomainModeling.Analysis.StageCapabilityMetadata.View.get -> Poly.DomainModeling.Analysis.StageCapabilityView!
+Poly.DomainModeling.Analysis.StageCapabilityMetadata.View.init -> void
+Poly.DomainModeling.Analysis.TypedExpressionMetadata
+Poly.DomainModeling.Analysis.TypedExpressionMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.TypedExpressionMetadata!
+Poly.DomainModeling.Analysis.TypedExpressionMetadata.Equals(Poly.DomainModeling.Analysis.TypedExpressionMetadata? other) -> bool
+Poly.DomainModeling.Analysis.UntypedSitesMetadata
+Poly.DomainModeling.Analysis.UntypedSitesMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.UntypedSitesMetadata!
+Poly.DomainModeling.Analysis.UntypedSitesMetadata.Equals(Poly.DomainModeling.Analysis.UntypedSitesMetadata? other) -> bool
+Poly.DomainModeling.Analysis.WriteVerificationFacts
+Poly.DomainModeling.Analysis.WriteVerificationFacts.<Clone>$() -> Poly.DomainModeling.Analysis.WriteVerificationFacts!
+Poly.DomainModeling.Analysis.WriteVerificationFacts.Equals(Poly.DomainModeling.Analysis.WriteVerificationFacts? other) -> bool
+Poly.DomainModeling.Analysis.WriteVerificationFacts.WriteVerificationFacts() -> void
+override Poly.DomainModeling.Analysis.ActionPostconditionMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ActionPostconditionMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.ActionPostconditionMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.DirectRelationshipMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.DirectRelationshipMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.DirectRelationshipMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.DomainCatalogMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.DomainCatalogMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.DomainCatalogMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.DomainTypeModelMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.DomainTypeModelMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.DomainTypeModelMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.MatchTargetMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.MatchTargetMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.MatchTargetMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.MatchTypingMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.MatchTypingMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.MatchTypingMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.PathRootMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.PathRootMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.PathRootMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.PolicyReferenceMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.PolicyReferenceMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.PolicyReferenceMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.StageCapabilityMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.StageCapabilityMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.StageCapabilityMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.TypedExpressionMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.TypedExpressionMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.TypedExpressionMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.UntypedSitesMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.UntypedSitesMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.UntypedSitesMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.WriteVerificationFacts.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.WriteVerificationFacts.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.WriteVerificationFacts.ToString() -> string!
+static Poly.DomainModeling.Analysis.ActionPostconditionMetadata.operator !=(Poly.DomainModeling.Analysis.ActionPostconditionMetadata? left, Poly.DomainModeling.Analysis.ActionPostconditionMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.ActionPostconditionMetadata.operator ==(Poly.DomainModeling.Analysis.ActionPostconditionMetadata? left, Poly.DomainModeling.Analysis.ActionPostconditionMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.DirectRelationshipMetadata.operator !=(Poly.DomainModeling.Analysis.DirectRelationshipMetadata? left, Poly.DomainModeling.Analysis.DirectRelationshipMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.DirectRelationshipMetadata.operator ==(Poly.DomainModeling.Analysis.DirectRelationshipMetadata? left, Poly.DomainModeling.Analysis.DirectRelationshipMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.DomainCatalogMetadata.operator !=(Poly.DomainModeling.Analysis.DomainCatalogMetadata? left, Poly.DomainModeling.Analysis.DomainCatalogMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.DomainCatalogMetadata.operator ==(Poly.DomainModeling.Analysis.DomainCatalogMetadata? left, Poly.DomainModeling.Analysis.DomainCatalogMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.DomainTypeModelMetadata.operator !=(Poly.DomainModeling.Analysis.DomainTypeModelMetadata? left, Poly.DomainModeling.Analysis.DomainTypeModelMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.DomainTypeModelMetadata.operator ==(Poly.DomainModeling.Analysis.DomainTypeModelMetadata? left, Poly.DomainModeling.Analysis.DomainTypeModelMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata.operator !=(Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata? left, Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata.operator ==(Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata? left, Poly.DomainModeling.Analysis.DownstreamConstraintsMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.MatchTargetMetadata.operator !=(Poly.DomainModeling.Analysis.MatchTargetMetadata? left, Poly.DomainModeling.Analysis.MatchTargetMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.MatchTargetMetadata.operator ==(Poly.DomainModeling.Analysis.MatchTargetMetadata? left, Poly.DomainModeling.Analysis.MatchTargetMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.MatchTypingMetadata.operator !=(Poly.DomainModeling.Analysis.MatchTypingMetadata? left, Poly.DomainModeling.Analysis.MatchTypingMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.MatchTypingMetadata.operator ==(Poly.DomainModeling.Analysis.MatchTypingMetadata? left, Poly.DomainModeling.Analysis.MatchTypingMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.PathRootMetadata.operator !=(Poly.DomainModeling.Analysis.PathRootMetadata? left, Poly.DomainModeling.Analysis.PathRootMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.PathRootMetadata.operator ==(Poly.DomainModeling.Analysis.PathRootMetadata? left, Poly.DomainModeling.Analysis.PathRootMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.PolicyReferenceMetadata.operator !=(Poly.DomainModeling.Analysis.PolicyReferenceMetadata? left, Poly.DomainModeling.Analysis.PolicyReferenceMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.PolicyReferenceMetadata.operator ==(Poly.DomainModeling.Analysis.PolicyReferenceMetadata? left, Poly.DomainModeling.Analysis.PolicyReferenceMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.StageCapabilityMetadata.operator !=(Poly.DomainModeling.Analysis.StageCapabilityMetadata? left, Poly.DomainModeling.Analysis.StageCapabilityMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.StageCapabilityMetadata.operator ==(Poly.DomainModeling.Analysis.StageCapabilityMetadata? left, Poly.DomainModeling.Analysis.StageCapabilityMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.TypedExpressionMetadata.operator !=(Poly.DomainModeling.Analysis.TypedExpressionMetadata? left, Poly.DomainModeling.Analysis.TypedExpressionMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.TypedExpressionMetadata.operator ==(Poly.DomainModeling.Analysis.TypedExpressionMetadata? left, Poly.DomainModeling.Analysis.TypedExpressionMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.UntypedSitesMetadata.operator !=(Poly.DomainModeling.Analysis.UntypedSitesMetadata? left, Poly.DomainModeling.Analysis.UntypedSitesMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.UntypedSitesMetadata.operator ==(Poly.DomainModeling.Analysis.UntypedSitesMetadata? left, Poly.DomainModeling.Analysis.UntypedSitesMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.WriteVerificationFacts.operator !=(Poly.DomainModeling.Analysis.WriteVerificationFacts? left, Poly.DomainModeling.Analysis.WriteVerificationFacts? right) -> bool
+static Poly.DomainModeling.Analysis.WriteVerificationFacts.operator ==(Poly.DomainModeling.Analysis.WriteVerificationFacts? left, Poly.DomainModeling.Analysis.WriteVerificationFacts? right) -> bool

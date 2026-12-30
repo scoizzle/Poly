@@ -13,6 +13,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class DirectRelationshipAnalyzer : INodeAnalyzer {
     public const string Id = "DomainDirectRelationshipAnalyzer";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [];
+    public IReadOnlyList<Type> Produces => [typeof(DirectRelationshipMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is Domain domain) {

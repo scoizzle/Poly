@@ -11,6 +11,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class ConstraintQualityAnalyzer : INodeAnalyzer {
     public const string Id = "DomainConstraintQualityAnalyzer";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DirectRelationshipMetadata), typeof(ResolvedTypeReferenceMetadata)];
+    public IReadOnlyList<Type> Produces => [];
     // Reads DomainTypeLookupMetadata / ResolvedTypeReferenceMetadata.
     public void Analyze(AnalysisContext context, Node node) {
 

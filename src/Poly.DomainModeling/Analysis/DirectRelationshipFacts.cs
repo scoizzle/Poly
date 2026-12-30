@@ -22,8 +22,12 @@ internal sealed record DerivedRelationshipKey(
 /// relationship maps to the key property Poly derives for it. An invalid, owned, collection or
 /// colliding relationship publishes no entry. Always published on every entity (possibly empty).
 /// </summary>
-internal sealed record DirectRelationshipMetadata(IReadOnlyList<DerivedRelationshipKey> Derived) : IAnalysisMetadata {
-    public DerivedRelationshipKey? Find(Relationship relationship) {
+public sealed record DirectRelationshipMetadata : IAnalysisMetadata {
+    internal DirectRelationshipMetadata(IReadOnlyList<DerivedRelationshipKey> derived) => Derived = derived;
+
+    internal IReadOnlyList<DerivedRelationshipKey> Derived { get; init; }
+
+    internal DerivedRelationshipKey? Find(Relationship relationship) {
         foreach (var entry in Derived) {
             if (ReferenceEquals(entry.Relationship, relationship))
                 return entry;

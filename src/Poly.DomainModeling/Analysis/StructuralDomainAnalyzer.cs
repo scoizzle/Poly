@@ -13,6 +13,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
     public const string Id = "DomainStructuralDomainAnalyzer";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DirectRelationshipMetadata)];
+    public IReadOnlyList<Type> Produces => [];
 
     public void Analyze(AnalysisContext context, Node node) {
         switch (node) {

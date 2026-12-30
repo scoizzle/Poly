@@ -33,4 +33,16 @@ public sealed record AnalysisResult(
     /// Gets metadata of the specified type published for the analyzed tree as a whole, or null.
     /// </summary>
     public TMetadata? GetModuleMetadata<TMetadata>() where TMetadata : class, IAnalysisMetadata => Metadata.GetModuleMetadata<TMetadata>();
+
+    /// <summary>Gets metadata for <paramref name="node"/> or throws naming the missing bag.</summary>
+    public TMetadata RequireMetadata<TMetadata>(Node node) where TMetadata : class, IAnalysisMetadata {
+        ArgumentNullException.ThrowIfNull(node);
+        return Metadata.GetMetadata<TMetadata>(node)
+            ?? throw MetadataRequirements.MissingNode<TMetadata>(node);
+    }
+
+    /// <summary>Gets module metadata or throws naming the missing bag.</summary>
+    public TMetadata RequireModuleMetadata<TMetadata>() where TMetadata : class, IAnalysisMetadata =>
+        Metadata.GetModuleMetadata<TMetadata>()
+        ?? throw MetadataRequirements.MissingModule<TMetadata>();
 }

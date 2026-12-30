@@ -17,6 +17,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class DomainCatalogPass : INodeAnalyzer {
     public const string Id = "DomainCatalogPass";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [];
+    public IReadOnlyList<Type> Produces => [typeof(DomainCatalogMetadata), typeof(DomainTypeLookupMetadata), typeof(RelationshipLookupMetadata), typeof(ResolvedTypeReferenceMetadata), typeof(OwnerEntityMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
         switch (node) {

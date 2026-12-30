@@ -18,6 +18,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class EffectTopologyPass : INodeAnalyzer {
     public const string Id = "EffectTopologyPass";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [];
+    public IReadOnlyList<Type> Produces => [typeof(EffectTopologyMetadata)];
     // Pure domain-tree scan; no upstream analysis bags.
 
     public void Analyze(AnalysisContext context, Node node) {

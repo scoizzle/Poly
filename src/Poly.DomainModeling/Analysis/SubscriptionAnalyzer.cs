@@ -13,6 +13,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
     public const string Id = "DomainSubscriptionAnalyzer";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DirectRelationshipMetadata), typeof(DomainCatalogMetadata), typeof(DomainTypeLookupMetadata), typeof(RelationshipLookupMetadata), typeof(ActionCapabilityMetadata)];
+    public IReadOnlyList<Type> Produces => [];
     // DomainTypeLookupMetadata (Semantic) + ActionCapabilityMetadata (Capability)
     // for causality edges filtered to transitions that can produce cycles.
 

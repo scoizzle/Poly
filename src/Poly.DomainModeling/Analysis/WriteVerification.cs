@@ -250,15 +250,15 @@ internal sealed record UnverifiedWrite(
 /// when every stage context is Satisfied, so <see cref="Unverified"/> holds one entry per write that
 /// was not; V-04 must never report "proven" while it is non-empty.
 /// </summary>
-internal sealed record WriteVerificationFacts : IAnalysisMetadata {
+public sealed record WriteVerificationFacts : IAnalysisMetadata {
     /// <summary>Writes that could not be proven inside their constraint, with the reason.</summary>
-    public ImmutableList<UnverifiedWrite> Unverified { get; init; } = [];
+    internal ImmutableList<UnverifiedWrite> Unverified { get; init; } = [];
 
     /// <summary>Writes proven entirely outside their constraint (the definite DMEFF008 errors).</summary>
-    public ImmutableList<UnverifiedWrite> Violations { get; init; } = [];
+    internal ImmutableList<UnverifiedWrite> Violations { get; init; } = [];
 
     /// <summary>Count of writes proven inside every stage context's constraint.</summary>
-    public int Verified { get; init; }
+    internal int Verified { get; init; }
 }
 
 /// <summary>

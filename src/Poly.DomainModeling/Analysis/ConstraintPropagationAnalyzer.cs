@@ -10,7 +10,7 @@ using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.DomainModeling.Analysis;
 
-internal sealed record DownstreamConstraintsMetadata(IReadOnlyList<Constraint> Constraints) : IAnalysisMetadata;
+public sealed record DownstreamConstraintsMetadata(IReadOnlyList<Constraint> Constraints) : IAnalysisMetadata;
 
 /// <summary>
 /// Publishes <see cref="DownstreamConstraintsMetadata"/> from the effect tree.
@@ -18,6 +18,8 @@ internal sealed record DownstreamConstraintsMetadata(IReadOnlyList<Constraint> C
 internal sealed class ConstraintPropagationAnalyzer : INodeAnalyzer {
     public const string Id = "DomainConstraintPropagationAnalyzer";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DirectRelationshipMetadata), typeof(DomainCatalogMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(DownstreamConstraintsMetadata)];
     public void Analyze(AnalysisContext context, Node node) {
 
         if (node is Domain domain) {

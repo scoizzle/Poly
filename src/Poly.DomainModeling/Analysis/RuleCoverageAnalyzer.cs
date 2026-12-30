@@ -11,6 +11,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class RuleCoverageAnalyzer : INodeAnalyzer {
     public const string Id = "DomainRuleCoverageAnalyzer";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(RequiredPropertiesMetadata)];
+    public IReadOnlyList<Type> Produces => [];
     // Reads RequiredPropertiesMetadata published by RequiredPropertiesPass.
     public void Analyze(AnalysisContext context, Node node) {
 

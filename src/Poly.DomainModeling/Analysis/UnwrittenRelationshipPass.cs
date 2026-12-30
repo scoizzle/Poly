@@ -30,6 +30,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class UnwrittenRelationshipPass : INodeAnalyzer {
     public const string Id = "UnwrittenRelationshipPass";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(EffectTopologyMetadata), typeof(OwnershipAggregateMetadata)];
+    public IReadOnlyList<Type> Produces => [];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is not Domain domain) return;

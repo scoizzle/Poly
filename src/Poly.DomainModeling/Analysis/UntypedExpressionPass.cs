@@ -17,9 +17,13 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed record UntypedSite(DomainExpression? Expression, Node Consumer, string? TypeName, string Reason, bool UnknownName = false);
 
 /// <summary>The untyped sites <see cref="ExpressionTypeAnalyzer"/> stamped in this run, on the <see cref="Domain"/> node.</summary>
-internal sealed record UntypedSitesMetadata(ImmutableList<UntypedSite> Sites) : IAnalysisMetadata {
+public sealed record UntypedSitesMetadata : IAnalysisMetadata {
+    internal UntypedSitesMetadata(ImmutableList<UntypedSite> sites) => Sites = sites;
+
+    internal ImmutableList<UntypedSite> Sites { get; init; }
+
     /// <summary>Stamps <paramref name="site"/>, once per (expression, consumer).</summary>
-    public static void Add(AnalysisContext context, Domain domain, UntypedSite site) {
+    internal static void Add(AnalysisContext context, Domain domain, UntypedSite site) {
         var sites = context.GetMetadata<UntypedSitesMetadata>(domain)?.Sites ?? [];
         if (!sites.Any(seen => Equals(seen.Expression, site.Expression) && Equals(seen.Consumer, site.Consumer)))
             context.SetMetadata(domain, new UntypedSitesMetadata(sites.Add(site)));
@@ -37,6 +41,8 @@ internal sealed record UntypedSitesMetadata(ImmutableList<UntypedSite> Sites) : 
 internal sealed class UntypedExpressionPass : INodeAnalyzer {
     public const string Id = "UntypedExpression";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(UntypedSitesMetadata)];
+    public IReadOnlyList<Type> Produces => [];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is not Domain domain) return;

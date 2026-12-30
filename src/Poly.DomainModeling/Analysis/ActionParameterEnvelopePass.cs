@@ -50,6 +50,8 @@ public static class ActionParameterEnvelopeExtensions {
 internal sealed class ActionParameterEnvelopePass : INodeAnalyzer {
     public const string Id = "DomainActionParameterEnvelopePass";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DomainCatalogMetadata), typeof(DomainTypeLookupMetadata), typeof(DirectRelationshipMetadata), typeof(ActionInvariantMetadata), typeof(EntityStructureMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(ActionParameterEnvelopeMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is Domain domain) {

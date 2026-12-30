@@ -17,6 +17,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
     public const string Id = "DomainPolicyConstraint";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DirectRelationshipMetadata), typeof(DomainCatalogMetadata), typeof(DomainTypeLookupMetadata), typeof(RelationshipLookupMetadata)];
+    public IReadOnlyList<Type> Produces => [];
     // Lint-only: reads DomainTypeLookupMetadata; publishes no bags others read.
     public void Analyze(AnalysisContext context, Node node) {
 

@@ -27,7 +27,7 @@ public sealed record StageCapabilityView(
     IReadOnlyList<Policy> EffectivePolicies);
 
 public sealed record ActionCapabilityMetadata(ActionCapabilityView View) : IAnalysisMetadata;
-internal sealed record StageCapabilityMetadata(StageCapabilityView View) : IAnalysisMetadata;
+public sealed record StageCapabilityMetadata(StageCapabilityView View) : IAnalysisMetadata;
 
 /// <summary>
 /// Publishes the canonical capability surface: per-action transition targets
@@ -37,6 +37,8 @@ internal sealed record StageCapabilityMetadata(StageCapabilityView View) : IAnal
 internal sealed class CapabilityAnalyzer : INodeAnalyzer {
     public const string Id = "DomainCapabilityAnalyzer";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DomainCatalogMetadata), typeof(DomainTypeLookupMetadata), typeof(OwnerEntityMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(ActionCapabilityMetadata), typeof(StageCapabilityMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
 

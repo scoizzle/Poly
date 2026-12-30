@@ -7,9 +7,9 @@ using ModelContextProtocol.Server;
 namespace Poly.Mcp.Surface;
 
 /// <summary>
-/// <c>poly_conversions</c>, the tool a host adds when it is started with a code root. It is not one of
-/// <see cref="PolySurfaceTools"/>' seven: it needs no workspace, and its <c>structuredContent</c> is the <c>poly conversions</c>
-/// command's JSON with a <c>page</c>, not the envelope. A refusal is the envelope.
+/// Temporary compatibility shim: <c>PolyMcpHost</c> on this slice branch still registers <c>poly_conversions</c> until the
+/// slice that removes that wiring lands. It is not part of the final MCP surface; delete it when <c>PolyMcpHost</c> stops
+/// referencing it.
 /// </summary>
 internal static class ConversionsMcpTool {
     internal const string Name = "poly_conversions";

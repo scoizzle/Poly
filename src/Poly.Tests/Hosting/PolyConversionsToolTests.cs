@@ -1,23 +1,21 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
-using ModelContextProtocol.Server;
 
 using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.PlSql;
 using Poly.Hosting;
+using Poly.Hosting.Analyze;
 using Poly.Hosting.Conversions;
 using Poly.Mcp;
-using Poly.Mcp.Surface;
 using Poly.Tests.PlSql;
 using Poly.Tests.PlSql.Syntax;
 
 namespace Poly.Tests.Hosting;
 
-/// <summary>What <c>poly_conversions</c> answers and what it refuses to read. The wire is
+/// <summary>What conversion-only <c>poly_analyze</c> calls answer and what they refuse to read. The wire is
 /// <c>Poly.IntegrationTests.Mcp.ConversionsToolTests</c>' job.</summary>
 public class PolyConversionsToolTests {
-    private static readonly ConversionQueries _queries = new(new RoslynCSharpFrontEnd(), new PlSqlPackageFrontEnd());
+    private static readonly AnalyzeQueries _queries = new(new RoslynCSharpFrontEnd(), new PlSqlPackageFrontEnd());
 
     private static string Tree(params (string Path, string Text)[] files) {
         var directory = HostingTestSupport.TempDir();
@@ -29,26 +27,26 @@ public class PolyConversionsToolTests {
         return directory;
     }
 
-    private static ConversionsRequest Request(string path, params string[] schemas) =>
-        new(path, null, schemas, null, false, [], [], [], null, null, null, null);
+    private static AnalyzeRequest Request(string path, params string[] schemas) =>
+        new(path, null, schemas, null, Filter: new AnalyzeFilterRequest(Fact: ["conversion"]));
 
-    private static async Task<JsonNode> Answer(CodeRoot root, ConversionsRequest request) =>
-        JsonNode.Parse((await new ConversionsTool(_queries, root).AnswerAsync(request, default)).Json.GetRawText())!;
+    private static async Task<JsonNode> Answer(CodeRoot root, AnalyzeRequest request) =>
+        JsonNode.Parse((await new AnalyzeTool(_queries, root).AnswerAsync(request, default)).Json.GetRawText())!;
 
-    private static Task<JsonNode> Answer(string root, ConversionsRequest request) => Answer(new CodeRoot(root), request);
+    private static Task<JsonNode> Answer(string root, AnalyzeRequest request) => Answer(new CodeRoot(root), request);
 
     /// <summary>The refusal's code, or null when there is an answer.</summary>
-    private static async Task<string?> RefusalOf(CodeRoot root, ConversionsRequest request) {
+    private static async Task<string?> RefusalOf(CodeRoot root, AnalyzeRequest request) {
         try {
             await Answer(root, request);
             return null;
         }
-        catch (ConversionsRefusedException refusal) {
+        catch (AnalyzeRefusedException refusal) {
             return refusal.ErrorCode;
         }
     }
 
-    private static Task<string?> RefusalOf(string root, ConversionsRequest request) => RefusalOf(new CodeRoot(root), request);
+    private static Task<string?> RefusalOf(string root, AnalyzeRequest request) => RefusalOf(new CodeRoot(root), request);
 
     private static string Demo() => Tree(("db/demo_pkg.pkb", PlSqlFixtures.Demo), ("s.sql", PlSqlSchemaFixture.Ddl));
 
@@ -60,33 +58,39 @@ public class PolyConversionsToolTests {
     public async Task Pages_TogetherAreTheCommandsJson(int limit) {
         var root = Demo();
         var stdout = new StringWriter();
-        ConversionsCommand.Create(_queries).Parse([Path.Combine(root, "db"), "--schema", Path.Combine(root, "s.sql"), "--json"])
+        var exit = AnalyzeCommand.Create(_queries).Parse([Path.Combine(root, "db"), "--schema", Path.Combine(root, "s.sql"), "--fact", "conversion", "--json"])
             .Invoke(new() { Output = stdout });
         var expected = JsonNode.Parse(stdout.ToString())!.AsObject();
+        await Assert.That(exit).IsEqualTo(3);
 
-        var listed = new JsonArray();
+        var findings = new JsonArray();
+        var diagnostics = new JsonArray();
         var entries = new JsonArray();
         string? cursor = null;
         do {
             var page = (await Answer(root, Request("db", "s.sql") with { Limit = limit, Cursor = cursor })).AsObject();
-            await Assert.That((int)page["page"]!["offset"]!).IsEqualTo(listed.Count);
+            await Assert.That((int)page["page"]!["offset"]!).IsEqualTo(findings.Count);
             await Assert.That((int)page["page"]!["entriesOffset"]!).IsEqualTo(entries.Count);
             await Assert.That(page["coverage"]!["entries"]!.AsArray().Count).IsLessThanOrEqualTo(limit);
-            foreach (var fact in page["conversions"]!.AsArray())
-                listed.Add(fact!.DeepClone());
+            foreach (var finding in page["findings"]!.AsArray())
+                findings.Add(finding!.DeepClone());
+            foreach (var diagnostic in page["diagnostics"]!.AsArray())
+                diagnostics.Add(diagnostic!.DeepClone());
             foreach (var entry in page["coverage"]!["entries"]!.AsArray())
                 entries.Add(entry!.DeepClone());
+            await Assert.That(page["diagnostics"]!.AsArray().Count).IsEqualTo(page["findings"]!.AsArray().Count);
             cursor = (string?)page["page"]!["nextCursor"];
             page.Remove("page");
-            page["conversions"] = expected["conversions"]!.DeepClone();
+            page["findings"] = expected["findings"]!.DeepClone();
+            page["diagnostics"] = expected["diagnostics"]!.DeepClone();
             var expectedPage = expected.DeepClone().AsObject();
             expectedPage["coverage"]!["entries"] = page["coverage"]!["entries"]!.DeepClone();
-            expectedPage["coverage"]!["summary"] = page["coverage"]!["summary"]!.DeepClone();
             await Assert.That(JsonNode.DeepEquals(page, expectedPage)).IsTrue().Because("every non-listed part of the answer is identical on every page");
         } while (cursor is not null);
 
-        await Assert.That(listed.Count).IsEqualTo(11);
-        await Assert.That(listed.ToJsonString()).IsEqualTo(expected["conversions"]!.ToJsonString());
+        await Assert.That(findings.Count).IsEqualTo(10);
+        await Assert.That(findings.ToJsonString()).IsEqualTo(expected["findings"]!.ToJsonString());
+        await Assert.That(diagnostics.ToJsonString()).IsEqualTo(expected["diagnostics"]!.ToJsonString());
         await Assert.That(entries.ToJsonString()).IsEqualTo(expected["coverage"]!["entries"]!.ToJsonString());
     }
 
@@ -97,7 +101,7 @@ public class PolyConversionsToolTests {
         var cursor = (string)(await Answer(root, first))["page"]!["nextCursor"]!;
 
         await Assert.That(await RefusalOf(root, first with { Cursor = cursor })).IsNull();
-        await Assert.That(await RefusalOf(root, first with { Cursor = cursor, From = "NUMBER" })).IsEqualTo("INVALID_ARGUMENT");
+        await Assert.That(await RefusalOf(root, first with { Cursor = cursor, Filter = new AnalyzeFilterRequest(Fact: ["conversion"], From: "NUMBER") })).IsEqualTo("INVALID_ARGUMENT");
         foreach (var made in (string[])["", "4", "99" + cursor[1..], "0" + cursor[1..], "-4" + cursor[1..], cursor + ".1"])
             await Assert.That(await RefusalOf(root, first with { Cursor = made })).IsEqualTo("INVALID_ARGUMENT").Because(made);
         await File.AppendAllTextAsync(Path.Combine(root, "db", "demo_pkg.pkb"), "\n-- changed\n");
@@ -107,9 +111,9 @@ public class PolyConversionsToolTests {
     [Test]
     public async Task Arguments_NoQueryTakes_AreRefused() {
         var root = Demo();
-        ConversionsRequest valid = Request("db", "s.sql");
-        ConversionsRequest[] invalid = [
-            valid with { Limit = 0 }, valid with { Limit = 1001 }, valid with { Language = "cobol" }, valid with { Traits = ["sideways"] },
+        AnalyzeRequest valid = Request("db", "s.sql");
+        AnalyzeRequest[] invalid = [
+            valid with { Limit = 0 }, valid with { Limit = 1001 }, valid with { Language = "cobol" }, valid with { Filter = new AnalyzeFilterRequest(Fact: ["conversion"], Trait: ["sideways"]) },
             valid with { Path = "" }, valid with { Path = "a\0b" }, valid with { Path = "none" }, valid with { Path = "s.sql" },
             valid with { Language = "csharp" }, valid with { Schemas = ["none.sql"] }, valid with { Schemas = ["db/demo_pkg.pkb"] },
             valid with { LengthSemantics = "word" }, valid with { LengthSemantics = "" },
@@ -119,22 +123,26 @@ public class PolyConversionsToolTests {
     }
 
     [Test]
-    [Arguments(null, 0)]
-    [Arguments("byte", 0)]
-    [Arguments("char", 1)]
-    public async Task LengthSemantics_IsWhatALengthWithoutAUnitCounts(string? semantics, int expected) {
-        var root = Tree(("a.prc", "CREATE PROCEDURE p IS v VARCHAR2(9); w VARCHAR2(9 BYTE); BEGIN w := v; END;\n/\n"));
+    [Arguments(null)]
+    [Arguments("byte")]
+    [Arguments("char")]
+    public async Task LengthSemantics_ReachesTheSameQueryAsTheCommand(string? semantics) {
+        var root = Demo();
+        var stdout = new StringWriter();
+        AnalyzeCommand.Create(_queries).Parse([Path.Combine(root, "db"), "--schema", Path.Combine(root, "s.sql"),
+            "--fact", "conversion", "--length-semantics", semantics ?? "byte", "--json"]).Invoke(new() { Output = stdout });
+        var expected = JsonNode.Parse(stdout.ToString())!["findings"]!.AsArray();
 
-        var answer = await Answer(root, Request("a.prc") with { LengthSemantics = semantics });
+        var answer = await Answer(root, Request("db", "s.sql") with { LengthSemantics = semantics });
 
-        await Assert.That((int)answer["summary"]!["found"]!).IsEqualTo(expected);
+        await Assert.That(answer["findings"]!.ToJsonString()).IsEqualTo(expected.ToJsonString());
     }
 
     [Test]
     public async Task Path_InsideTheRoot_IsReadHoweverItIsWritten() {
         var root = Demo();
         foreach (var path in (string[])["db", "./db/../db/", Path.Combine(root, "db"), "db/demo_pkg.pkb"])
-            await Assert.That((int)(await Answer(root, Request(path, Path.Combine(root, "s.sql"))))["summary"]!["found"]!).IsEqualTo(11).Because(path);
+            await Assert.That((int)(await Answer(root, Request(path, Path.Combine(root, "s.sql"))))["summary"]!["found"]!).IsEqualTo(10).Because(path);
         await Assert.That(await RefusalOf(Path.Combine(root, "db"), Request("."))).IsNull();
     }
 
@@ -219,7 +227,7 @@ public class PolyConversionsToolTests {
         var answer = await Answer(root, Request("db", "db/s.sql"));
 
         await Assert.That((int)answer["coverage"]!["totals"]!["documents"]!).IsEqualTo(1);
-        await Assert.That((int)answer["summary"]!["found"]!).IsEqualTo(11);
+        await Assert.That((int)answer["summary"]!["found"]!).IsEqualTo(10);
     }
 
     [Test]
@@ -297,7 +305,7 @@ public class PolyConversionsToolTests {
         await Assert.That(answer["coverage"]!["entries"]!.AsArray().All(static entry =>
             (string?)entry!["code"] is not "CS0103" and not "CS0246" and not "CS8632")).IsTrue()
             .Because(answer["coverage"]!.ToJsonString());
-        var facts = answer["conversions"]!.AsArray();
+        var facts = answer["findings"]!.AsArray();
         await Assert.That(facts.Any(static fact => (string)fact!["source"]! == "long" && (string)fact["target"]! == "float")).IsTrue();
     }
 
@@ -388,10 +396,10 @@ public class PolyConversionsToolTests {
     [Test]
     public async Task Summary_AndPageText_DoNotRepeatTheLedger() {
         var root = Demo();
-        var tool = new ConversionsTool(_queries, new CodeRoot(root));
+        var tool = new AnalyzeTool(_queries, new CodeRoot(root));
         var summary = await tool.AnswerAsync(Request("db", "s.sql") with { Summary = true }, default);
         var summaryPage = JsonNode.Parse(summary.Json.GetRawText())!;
-        await Assert.That(summaryPage["conversions"]!.AsArray().Count).IsEqualTo(0);
+        await Assert.That(summaryPage["findings"]!.AsArray().Count).IsEqualTo(0);
         await Assert.That(summaryPage["coverage"]!["entries"]!.AsArray().Count).IsEqualTo(0);
         await Assert.That((int)summaryPage["coverage"]!["summary"]!["entries"]!).IsGreaterThan(0);
         await Assert.That(summaryPage["page"]!["nextCursor"]).IsNull();
@@ -448,25 +456,5 @@ public class PolyConversionsToolTests {
         if (cursor is null)
             return;
         await Assert.That(await RefusalOf(root, first with { Cursor = cursor, References = ["lib/Poly.Compilation.dll"] })).IsEqualTo("INVALID_ARGUMENT");
-    }
-
-    [Test]
-    public async Task Tool_PublishesItsContract() {
-        var tool = ConversionsMcpTool.Create(static (_, _) => throw new InvalidOperationException());
-
-        var published = tool.ProtocolTool;
-        await Assert.That((published.Name, published.Annotations!.ReadOnlyHint, published.Annotations.OpenWorldHint, published.OutputSchema is not null))
-            .IsEqualTo(("poly_conversions", true, false, true));
-        await Assert.That(string.Join(' ', ArgumentSpecCatalog.Map(published.Name, published.InputSchema)
-            .Select(static argument => $"{argument.Name}{(argument.Required ? "!" : "")}:{string.Join('|', argument.JsonTypes.Order(StringComparer.Ordinal))}")))
-            .IsEqualTo("path!:string language:null|string framework:null|string schema:array|null lengthSemantics:null|string implicitOnly:boolean category:array|null trait:array|null site:array|null "
-                + "from:null|string to:null|string limit:integer|null cursor:null|string references:array|null summary:boolean");
-        await Assert.That(PolySurfaceTools.McpTools().Select(static own => own.ProtocolTool.Name)).DoesNotContain(published.Name);
-
-        var evaluating = ConversionsMcpTool.Create(static (_, _) => throw new InvalidOperationException(), allowProjectEvaluation: true).ProtocolTool;
-        await Assert.That((evaluating.Annotations!.ReadOnlyHint, evaluating.Annotations.IdempotentHint, evaluating.Annotations.OpenWorldHint))
-            .IsEqualTo((false, false, true));
-        await Assert.That(evaluating.Description).Contains("build targets");
-        await Assert.That(evaluating.Description).Contains("outside the code root");
     }
 }

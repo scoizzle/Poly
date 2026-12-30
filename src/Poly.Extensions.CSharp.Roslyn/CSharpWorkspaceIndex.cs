@@ -265,12 +265,22 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         var metadataTarget = false;
         if (matches.Count == 0) {
             var (metadataMatches, metadataProject) = ResolveMetadataSymbol(query, cancellationToken);
-            if (metadataMatches.Count == 0)
+            if (metadataMatches.Count == 0) {
+                if (TextMatchesUnbound(tokens, out var textFile)) {
+                    var coverage = CoverageFor(query, tokens, cancellationToken: cancellationToken).ToList();
+                    coverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ReferenceUnresolved, "symbol", "unresolved", textFile));
+                    return new CSharpReferenceAnswer(query, query, "", []) {
+                        Status = "unresolved",
+                        Candidates = candidatesForMiss,
+                        Coverage = new CoverageLedger(coverage).Entries,
+                    };
+                }
                 return new CSharpReferenceAnswer(query, query, "", []) {
                     Status = "notFound",
                     Candidates = candidatesForMiss,
                     Coverage = CoverageFor(query, tokens, cancellationToken: cancellationToken),
                 };
+            }
             var collapsedMetadata = CSharpReviewQueries.CollapseTypeWithItsConstructors(metadataMatches);
             if (collapsedMetadata is null && metadataMatches.Count > 1) {
                 var metadataDisplays = CandidateDisplays(metadataMatches.Select(static item =>
@@ -311,9 +321,13 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         }
         foreach (var declaration in target.DeclaringSyntaxReferences) {
             cancellationToken.ThrowIfCancellationRequested();
-            var location = declaration.GetSyntax(cancellationToken).GetLocation();
+            var syntax = declaration.GetSyntax(cancellationToken);
+            var location = syntax.GetLocation();
             AddWorkspaceHit(hitList, location, "declaration", target.Name,
                 CSharpReviewQueries.EnclosingMember(GetCompilation(declaringProject!), location), declaringProject);
+            if (CSharpReviewQueries.DeclarationWriteLocation(syntax, target) is { } writeLocation)
+                AddWorkspaceHit(hitList, writeLocation, "write", target.Name,
+                    CSharpReviewQueries.EnclosingMember(GetCompilation(declaringProject!), writeLocation), declaringProject);
         }
         var names = CSharpReviewQueries.BindableNames(target, target.DeclaringSyntaxReferences
             .Select(static reference => reference.SyntaxTree)
@@ -370,6 +384,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                             if (!BoundSymbols(info).Any(found => MatchesTarget(found, identity)))
                                 break;
                             var kind = IsCallSiteFor(name, target) ? "call"
+                                : CSharpReviewQueries.IsWriteSite(name, target) ? "write"
                                 : target is ITypeSymbol or INamespaceSymbol ? "type"
                                 : "reference";
                             AddWorkspaceHit(hitList, name.GetLocation(), kind, name.ToString(),
@@ -454,7 +469,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             Status = "resolved",
             DeclaringProject = declaringProject,
             DependentProjects = dependentProjects,
-            Coverage = CoverageFor(query, tokens, searchable, names, targetNames, cancellationToken),
+            Coverage = CoverageFor(query, tokens, searchable, names, targetNames, target, cancellationToken),
         };
 
         static string? Enclosing(SemanticModel model, Location location) =>
@@ -585,12 +600,29 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         if (matches.Count == 0 && query.Contains('.')) {
             var pool = new List<ISymbol>();
             var poolSeen = new HashSet<string>(StringComparer.Ordinal);
+            var extraDisplays = new List<string>();
+            var extraSeen = new HashSet<string>(StringComparer.Ordinal);
             var poolTokens = Regex.Matches(query, "[A-Za-z_][A-Za-z0-9_]*")
                 .Select(static match => match.Value).Where(static token => !_keywords.Contains(token))
                 .Distinct(StringComparer.Ordinal).ToList();
             foreach (var project in _projects) {
                 cancellationToken.ThrowIfCancellationRequested();
                 var state = _states[project.Name];
+                foreach (var skipped in state.Skipped) {
+                    if (!ContainsAnyToken(skipped.Document.Text, poolTokens))
+                        continue;
+                    foreach (var node in skipped.Tree.GetRoot(cancellationToken).DescendantNodes()) {
+                        if (!CSharpReviewQueries.MayDeclareNode(node))
+                            continue;
+                        var name = CSharpReviewQueries.DeclaredName(node) ?? CSharpReviewQueries.DeclarationSyntaxName(node);
+                        if (string.IsNullOrEmpty(name))
+                            continue;
+                        var container = SyntaxContainer(node);
+                        var display = container is null ? name : $"{container}.{name}";
+                        if (extraSeen.Add(display))
+                            extraDisplays.Add(display);
+                    }
+                }
                 if (!state.Documents.Any(document => ContainsAnyToken(document.Text, poolTokens)))
                     continue;
                 var compilation = GetCompilation(project.Name, cancellationToken);
@@ -609,9 +641,32 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                     }
                 }
             }
-            candidates = CSharpReviewQueries.MissingSymbolCandidates(query, pool);
+            candidates = CSharpReviewQueries.MissingSymbolCandidates(query, pool, extraDisplays);
         }
         return (matches, matchedProjects, candidates);
+    }
+
+    private static string? SyntaxContainer(SyntaxNode node) {
+        var parts = new List<string>();
+        for (var current = node.Parent; current is not null; current = current.Parent) {
+            switch (current) {
+                case BaseNamespaceDeclarationSyntax ns:
+                    var name = ns.Name.ToString();
+                    if (name.Length > 0)
+                        parts.Add(name);
+                    break;
+                case BaseTypeDeclarationSyntax type:
+                    parts.Add(type.Identifier.ValueText);
+                    break;
+                case DelegateDeclarationSyntax @delegate:
+                    parts.Add(@delegate.Identifier.ValueText);
+                    break;
+            }
+        }
+        if (parts.Count == 0)
+            return null;
+        parts.Reverse();
+        return string.Join('.', parts);
     }
 
     private static List<SyntaxTree> MatchingDocuments(
@@ -1001,13 +1056,15 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     /// <summary>
     /// The workspace's gaps that could affect this lookup. A document refused as too complex is reported only when
     /// its text could declare the queried symbol or, in a project the lookup searches, reference the resolved target
-    /// (directly or through an alias). A skipped document that cannot mention the symbol is not a gap for this query.
+    /// (directly, through an alias, or implicitly through a foreach/using/deconstruction/await/collection-initializer/
+    /// conversion). A skipped document that cannot mention the symbol is not a gap for this query.
     /// </summary>
     private IReadOnlyList<CoverageLedgerEntry> CoverageFor(
         string query, IReadOnlyList<string> tokens, List<string>? searchable = null,
         IReadOnlyCollection<string>? names = null, HashSet<string>? targetNames = null,
-        CancellationToken cancellationToken = default) {
+        ISymbol? target = null, CancellationToken cancellationToken = default) {
         var entries = new List<CoverageLedgerEntry>(_coverage);
+        var implicitCallable = IsImplicitCallable(target);
         foreach (var state in _states.Values) {
             if (state.Skipped.Count == 0)
                 continue;
@@ -1021,7 +1078,13 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                     entries.Add(skipped.Entry);
                     continue;
                 }
-                if (!inSearchableClosure || names is null || targetNames is null)
+                if (!inSearchableClosure)
+                    continue;
+                if (implicitCallable) {
+                    entries.Add(skipped.Entry);
+                    continue;
+                }
+                if (names is null || targetNames is null)
                     continue;
                 var documentNames = new HashSet<string>(names, StringComparer.Ordinal);
                 AddMatchingAliases(documentNames, state.GlobalAliases!, targetNames);
@@ -1033,6 +1096,48 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         }
         return new CoverageLedger(entries).Entries;
     }
+
+    private bool TextMatchesUnbound(IReadOnlyList<string> tokens, out string? file) {
+        file = null;
+        if (tokens.Count == 0)
+            return false;
+        var last = tokens[^1];
+        foreach (var state in _states.Values) {
+            var skippedFiles = state.Skipped.Select(static skipped => skipped.Document.File).ToHashSet(StringComparer.Ordinal);
+            foreach (var document in state.Documents) {
+                if (skippedFiles.Contains(document.File))
+                    continue;
+                if (!ContainsIdentifier(document.Text, last))
+                    continue;
+                file = document.File;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool ContainsIdentifier(string text, string name) {
+        var index = 0;
+        while ((index = text.IndexOf(name, index, StringComparison.Ordinal)) >= 0) {
+            var before = index == 0 || !IsIdentifierPart(text[index - 1]);
+            var afterIndex = index + name.Length;
+            var after = afterIndex >= text.Length || !IsIdentifierPart(text[afterIndex]);
+            if (before && after)
+                return true;
+            index += name.Length;
+        }
+        return false;
+    }
+
+    private static bool IsIdentifierPart(char value) => char.IsLetterOrDigit(value) || value == '_';
+
+    private static bool IsImplicitCallable(ISymbol? target) => target switch {
+        IMethodSymbol { MethodKind: MethodKind.Conversion or MethodKind.UserDefinedOperator } => true,
+        IMethodSymbol method => method.Name is "GetEnumerator" or "MoveNext" or "Current" or "Dispose" or "DisposeAsync"
+            or "Deconstruct" or "GetAwaiter" or "IsCompleted" or "GetResult" or "Add" or "GetPinnableReference",
+        IPropertySymbol property => property.Name is "Current",
+        _ => false,
+    };
 
     public void Dispose() {
         _referenceByPath.Clear();

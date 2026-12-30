@@ -8,9 +8,8 @@ public sealed record ImpactRequest(
     string Path,
     string? Framework,
     IReadOnlyList<string> References,
-    string? LangVersion,
-    IReadOnlyList<string> Defines,
-    bool Callers = false);
+    string Sites = "all",
+    bool IncludeTests = true);
 
 /// <summary>The impact answer's JSON and its text rendering.</summary>
 public sealed record ImpactAnswer(JsonElement Json, string Text);

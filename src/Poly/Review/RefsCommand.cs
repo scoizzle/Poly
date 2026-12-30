@@ -50,7 +50,8 @@ internal static class RefsCommand {
                     parseResult.GetValue(references) ?? [],
                     PolyCommand.LastValue(parseResult, langVersion),
                     parseResult.GetValue(defines) ?? [],
-                    parseResult.GetValue(callers));
+                    parseResult.GetValue(callers) ? "callers" : "all",
+                    IncludeTests: true);
                 var result = await new ImpactQueries().RunAsync(request, cancellationToken);
                 var json = ReviewCommandSupport.Format(parseResult, format) == ReviewCommandSupport.JsonFormat;
                 if (result.Status != "resolved") {

@@ -132,6 +132,11 @@ public sealed partial class DomainDslPrinter {
             _sb.AppendLine();
         }
 
+        foreach (var port in domain.Ports) {
+            PrintPort(port);
+            _sb.AppendLine();
+        }
+
         foreach (var function in domain.Functions) {
             PrintFunction(function);
             _sb.AppendLine();

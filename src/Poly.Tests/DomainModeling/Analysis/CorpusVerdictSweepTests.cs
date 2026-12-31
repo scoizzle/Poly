@@ -156,6 +156,7 @@ guide fence public value SaveDraftRequest { = skip (illustration)
 guide fence domain Shop = ok
 guide fence Color: enum { Red, Green, Blue } = ok
 guide fence public DocumentHub: hub "/hubs/documents" { = skip (illustration)
+guide fence public value CheckRequest { = skip (illustration)
 guide fence Token: entity { = ok
 guide fence Item: entity table("INVENTORY") { = ok
 guide fence Color: enum iri("https://example.com/Color") { = ok

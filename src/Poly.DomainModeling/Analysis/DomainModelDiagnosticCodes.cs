@@ -208,6 +208,20 @@ internal static class DomainModelDiagnosticCodes {
     /// <summary>A presence declaration does not have the key field plus Text actorName and Boolean proposing.</summary>
     public const string HubPresenceShape = "DMHUB005";
 
+    // In-process port operations (#1826 / #1868).
+
+    /// <summary>A port declaration is malformed, duplicated, persistent, missing http, or names an invalid operation/route.</summary>
+    public const string PortInvalid = "DMPORT001";
+
+    /// <summary>A port operation parameter/path binding is duplicated, undeclared, or has an unsupported type.</summary>
+    public const string PortInvalidParameter = "DMPORT002";
+
+    /// <summary>A port operation request body or result must be a local value type, and at most one request body is allowed.</summary>
+    public const string PortUnsupportedType = "DMPORT003";
+
+    /// <summary>A port request body field uses a constraint the modeled port validator cannot check faithfully.</summary>
+    public const string PortUnsupportedConstraint = "DMPORT004";
+
     public const string SemanticTypeCompatibility = "DMSEM003";
     public const string SemanticConstraintMismatch = "DMSEM004";
     public const string SemanticReferenceResolution = "DMSEM005";

@@ -182,6 +182,10 @@ public sealed partial class DomainResolver : DslCursor {
                     ParsePublicHub(changes);
                     continue;
                 }
+                if (Peek(1).Kind == TokenKind.Identifier && Peek(1).TextEquals("port") && Peek(2).Kind == TokenKind.Identifier) {
+                    ParsePublicPort(changes);
+                    continue;
+                }
                 if (Peek(1).Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.Colon) {
                     if (Peek(3).Kind == TokenKind.Identifier && Peek(3).TextEquals("view")) {
                         Advance(); // 'public'
@@ -191,6 +195,11 @@ public sealed partial class DomainResolver : DslCursor {
                     if (Peek(3).Kind == TokenKind.Identifier && Peek(3).TextEquals("hub")) {
                         Advance(); // 'public'
                         ParseHub(changes, Visibility.Public);
+                        continue;
+                    }
+                    if (Peek(3).Kind == TokenKind.Identifier && Peek(3).TextEquals("port")) {
+                        Advance(); // 'public'
+                        ParsePort(changes, Visibility.Public);
                         continue;
                     }
                     Advance(); // 'public'
@@ -307,7 +316,7 @@ public sealed partial class DomainResolver : DslCursor {
                 && second.Kind == TokenKind.Identifier
                 && third.Kind == TokenKind.Colon) {
                 if (!(i + 3 < tokens.Count && tokens[i + 3].Kind == TokenKind.Identifier
-                    && (tokens[i + 3].TextEquals("view") || tokens[i + 3].TextEquals("hub")))) {
+                    && (tokens[i + 3].TextEquals("view") || tokens[i + 3].TextEquals("hub") || tokens[i + 3].TextEquals("port")))) {
                     _namedTypeNames.Add(second.Name());
                     _valueTypeNames.Add(second.Name());
                 }
@@ -334,7 +343,7 @@ public sealed partial class DomainResolver : DslCursor {
                         && !third.TextEquals("value") && !third.TextEquals("contract")
                         && !third.TextEquals("bind") && !third.TextEquals("event")
                         && !third.TextEquals("function") && !third.TextEquals("view")
-                        && !third.TextEquals("hub"))) {
+                        && !third.TextEquals("hub") && !third.TextEquals("port"))) {
                     _namedTypeNames.Add(head.Name());
                     _valueTypeNames.Add(head.Name());
                 }

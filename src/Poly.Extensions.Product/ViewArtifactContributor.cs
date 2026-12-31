@@ -47,14 +47,15 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
         ArgumentNullException.ThrowIfNull(catalog);
 
         var routedActions = RoutedActions(domain);
-        if (domain.Views.Count == 0 && routedActions.Count == 0 && domain.Hubs.Count == 0)
+        if (domain.Views.Count == 0 && routedActions.Count == 0 && domain.Hubs.Count == 0 && domain.Ports.Count == 0)
             return ArtifactContribution.From([]);
 
         if (analysis.GetMetadata<StorageMappingMetadata>(domain) is not null) {
             var firstView = domain.Views.FirstOrDefault();
             var owner = firstView is not null ? $"view '{firstView.Name}'"
                 : routedActions.Count > 0 ? $"action route '{routedActions[0].Action.Name}'"
-                : $"hub '{domain.Hubs[0].Name}'";
+                : domain.Hubs.Count > 0 ? $"hub '{domain.Hubs[0].Name}'"
+                : $"port '{domain.Ports[0].Name}'";
             return ArtifactContribution.Refused(new ArtifactRefusal(
                 $"Domain '{domain.Name}' declares {owner} alongside storage metadata; "
                 + "composition domains must not declare persistence or a storage provider.",
@@ -408,6 +409,71 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
                 [.. actionCodes]) {
                 Failures = OrderedFailures(actionFailures),
             });
+        }
+
+        foreach (var port in domain.Ports) {
+            foreach (var operation in port.Operations) {
+                var placeholders = ExtractPlaceholders(operation.Path);
+                var pathParameters = new List<HttpContractParameter>();
+                foreach (var placeholder in placeholders) {
+                    var parameter = operation.Parameters.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, placeholder, StringComparison.Ordinal));
+                    if (parameter is null)
+                        continue;
+                    pathParameters.Add(new HttpContractParameter(
+                        placeholder, HttpScalarType(parameter.Type.TypeName)));
+                }
+                var body = operation.Parameters.FirstOrDefault(parameter =>
+                    !placeholders.Contains(parameter.Name, StringComparer.Ordinal));
+                string? requestType = null;
+                if (body is not null) {
+                    requestType = HttpFieldTypeForType(body.Type.TypeName);
+                    Enqueue(null, body.Type.TypeName);
+                }
+                var responseType = HttpFieldTypeForType(operation.ResultType.TypeName);
+                Enqueue(null, operation.ResultType.TypeName);
+                var failureCodes = new SortedSet<string>(StringComparer.Ordinal) {
+                    $"{domain.Name}.{port.Name}.{operation.Name}.MissingHandler",
+                };
+                if (body is not null) {
+                    failureCodes.Add($"{domain.Name}.{port.Name}.{operation.Name}.Required");
+                    var bodyType = domain.Types.OfType<ValueType>().First(type =>
+                        string.Equals(type.Name, body.Type.TypeName, StringComparison.Ordinal));
+                    foreach (var property in bodyType.Properties) {
+                        var clrType = ContractValueShape.IsBuiltInClrType(property.Type.TypeName)
+                            ? ContractValueShape.ClrTypeName(property.Type.TypeName)
+                            : property.Type.TypeName;
+                        var propertyCode = $"{domain.Name}.{port.Name}.{operation.Name}.{property.Name}";
+                        if (clrType is "string" or "byte[]")
+                            failureCodes.Add($"{propertyCode}.Required");
+                        foreach (var constraint in property.Constraints) {
+                            switch (constraint) {
+                                case LengthConstraint:
+                                    failureCodes.Add($"{propertyCode}.Length");
+                                    break;
+                                case PatternConstraint:
+                                    failureCodes.Add($"{propertyCode}.Pattern");
+                                    break;
+                                case RangeConstraint:
+                                    failureCodes.Add($"{propertyCode}.Range");
+                                    break;
+                            }
+                        }
+                    }
+                }
+                operations.Add(new HttpContractOperation(
+                    $"{DomainStem(domain.Name)}{DomainTypeMapping.ToPascalCase(port.Name)}{DomainTypeMapping.ToPascalCase(operation.Name)}Async",
+                    operation.Method,
+                    operation.Path,
+                    pathParameters,
+                    requestType,
+                    responseType,
+                    200,
+                    null,
+                    [.. failureCodes]) {
+                    Failures = [.. failureCodes.Select(code => new HttpContractFailure(code))],
+                });
+            }
         }
 
         var hubs = new List<HttpContractHub>();

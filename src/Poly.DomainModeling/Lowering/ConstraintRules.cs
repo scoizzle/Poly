@@ -45,6 +45,12 @@ public static class ConstraintRules {
     /// not anchored at both ends is wrapped to preserve search semantics, with a trailing unescaped
     /// <c>$</c> rewritten to absolute end (matching <see cref="PatternSemantics"/>).
     /// </summary>
+    /// <summary>The authored pattern with the shared absolute-end anchor meaning used by guards and hosts.</summary>
+    public static string DomainPattern(string pattern) {
+        ArgumentNullException.ThrowIfNull(pattern);
+        return PatternSemantics.EndAnchored(pattern);
+    }
+
     public static string RegularExpressionAttributePattern(string pattern) {
         ArgumentNullException.ThrowIfNull(pattern);
         if (IsStartAnchored(pattern) && IsEndAnchored(pattern) && !HasTopLevelAlternation(pattern))

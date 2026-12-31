@@ -774,7 +774,7 @@ public class UnverifiedWriteTests {
         // #1040 gave `/` a row; a call is still unmodelled.)
         var result = Parse("""
             domain Test
-            function Bump(n: Number): Number = n + 1
+            Bump: function (n: Number) -> Number = n + 1
             Box: entity {
               Q: Number range(0, 100)
               T: Number range(0, 10)

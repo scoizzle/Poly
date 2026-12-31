@@ -15,10 +15,10 @@ public sealed class CompositeKeyIntegrationTests {
         domain Decomposition
         uses sqlite
 
-        CrossDomainReferenceLedger: entity key(Id) {
+        CrossDomainReferenceLedger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           references: many CrossDomainReference
-          Record: action (
+          Record: public action (
               callerDocumentId: Text,
               calleeName: Text,
               repository: Text,
@@ -39,7 +39,7 @@ public sealed class CompositeKeyIntegrationTests {
           }
         }
 
-        CrossDomainReference: entity key(callerDocumentId, calleeName, repository, path, startLine, endLine, commitSha) {
+        CrossDomainReference: public entity key(callerDocumentId, calleeName, repository, path, startLine, endLine, commitSha) {
           callerDocumentId: Text length(1, 128)
           calleeName: Text length(1, 1024)
           repository: Text length(1, 512)
@@ -54,10 +54,10 @@ public sealed class CompositeKeyIntegrationTests {
         domain DeclaredKey
         uses sqlite
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text length(1, 64)
           refs: many Ref
-          Record: action (callerText: Text, calleeText: Text) -> Ref {
+          Record: public action (callerText: Text, calleeText: Text) -> Ref {
             create in refs {
               caller: callerText
               callee: calleeText
@@ -65,7 +65,7 @@ public sealed class CompositeKeyIntegrationTests {
           }
         }
 
-        Ref: entity key(caller, callee) {
+        Ref: public entity key(caller, callee) {
           caller: Text length(1, 64)
           callee: Text length(1, 64)
         }
@@ -75,15 +75,15 @@ public sealed class CompositeKeyIntegrationTests {
         domain KeyIndexes
         uses sqlite
 
-        Composite: entity key(Second, First) {
+        Composite: public entity key(Second, First) {
           First: Text length(1, 20)
           Second: Text length(1, 20)
           Note: Text
         }
-        SingleUnique: entity key(Code) {
+        SingleUnique: public entity key(Code) {
           Code: Text unique length(1, 20)
         }
-        SingleKeyOnly: entity key(Code) {
+        SingleKeyOnly: public entity key(Code) {
           Code: Text length(1, 20)
         }
         """;
@@ -92,11 +92,11 @@ public sealed class CompositeKeyIntegrationTests {
         domain Fallback
         uses sqlite
 
-        Item: entity key(Id) {
+        Item: public entity key(Id) {
           Id: Text unique prefixed("item_")
           Code: Text
         }
-        Pair: entity key(Left, Right) {
+        Pair: public entity key(Left, Right) {
           Left: Text length(1, 10)
           Right: Text length(1, 10)
         }

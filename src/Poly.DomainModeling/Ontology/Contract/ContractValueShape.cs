@@ -85,15 +85,16 @@ public static class ContractValueShape {
 
     /// <summary>
     /// True when <paramref name="typeName"/> is emitted into the workspace <c>Contracts</c> project as a
-    /// value/reference record (a public local value type, or an imported contract value/entity-reference type).
-    /// Those are value structs and non-nullable at action entries; internal local value types remain classes.
+    /// value/reference record (an internal or public local value type on the family surface, or an imported
+    /// contract value/entity-reference type). Those are value structs and non-nullable at action entries;
+    /// private local value types remain classes.
     /// </summary>
     public static bool IsWorkspaceContractValueType(Domain domain, string typeName) {
         ArgumentNullException.ThrowIfNull(domain);
         if (!DomainAccess.WorkspaceDomainApi(domain))
             return false;
         if (domain.Types.OfType<ValueType>().Any(type =>
-                type.Visibility == Visibility.Public && string.Equals(type.Name, typeName, StringComparison.Ordinal)))
+                type.Visibility >= Visibility.Internal && string.Equals(type.Name, typeName, StringComparison.Ordinal)))
             return true;
         return domain.ImportedContracts.Any(contract =>
             contract.Types.Any(type => string.Equals(type.Name, typeName, StringComparison.Ordinal))

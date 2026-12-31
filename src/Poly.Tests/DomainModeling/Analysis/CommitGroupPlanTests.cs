@@ -258,10 +258,10 @@ public sealed class CommitGroupPlanTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -302,18 +302,18 @@ public sealed class CommitGroupPlanTests {
         const string producer = """
             domain Producer
 
-            public entity Container key(Id) {
+            Container: public entity key(Id) {
               Id: Text
               Ready: Boolean
-              public action CheckReady (sliceNameText: Text) { }
-              public action Touch { assign Ready to true }
+              CheckReady: public action (sliceNameText: Text) { }
+              Touch: public action { assign Ready to true }
             }
             """;
         const string consumer = """
             domain Consumer
             uses producer
 
-            public entity Holder key(Id) {
+            Holder: internal entity key(Id) {
               Id: Text
               Flag: Boolean default(false)
               CheckOnly: action (container: ContainerRef) {

@@ -18,8 +18,8 @@ public class DbContextDefaultValueTests {
         uses sqlite
         uses http
 
-        public enum CoverageState { Modelled, Unmapped }
-        public entity Carrier {
+        CoverageState: public enum { Modelled, Unmapped }
+        Carrier: public entity {
           Name: Text unique length(2, 80)
           Active: Boolean default(true)
           State: CoverageState default(Unmapped)

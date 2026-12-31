@@ -13,10 +13,10 @@ public sealed class ActionRouteDslTests {
     private const string Authoring = """
         domain Authoring
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           Title: Text length(1, 80)
-          public action Rename (title: Text) { assign Title to title }
+          Rename: public action (title: Text) { assign Title to title }
         }
         """;
 
@@ -26,20 +26,20 @@ public sealed class ActionRouteDslTests {
         uses authoring
         uses http
 
-        public DraftView: view (docId: Document.Id) {
+        DraftView: public view (docId: Document.Id) {
           route GET "/api/documents/{docId}/draft"
           document: Document where Id == docId
           id: document.Id
           title: document.Title
         }
 
-        public value SaveRequest {
+        SaveRequest: public value {
           text: Document.Title
         }
 
-        public entity Ops {
+        Ops: public entity {
           doc: Document
-          public action Save (request: SaveRequest) -> DraftView {
+          Save: public action (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{docId}/draft"
             invoke doc.Rename(title: request.text)
           }
@@ -67,18 +67,18 @@ public sealed class ActionRouteDslTests {
         uses authoring
         uses http
 
-        public DraftView: view (docId: Document.Id) {
+        DraftView: public view (docId: Document.Id) {
           route GET "/api/documents/{docId}"
           document: Document where Id == docId
           id: document.Id
           title: document.Title
         }
 
-        public value SaveRequest {
+        SaveRequest: public value {
           text: Document.Title
         }
 
-        public entity Ops {
+        Ops: public entity {
           doc: Document
           {{action}}
         }
@@ -107,7 +107,7 @@ public sealed class ActionRouteDslTests {
     [Test]
     public async Task Parse_RouteHeaderFormBeforeBody_IsAccepted() {
         var consumer = Consumer("""
-            public action Save (request: SaveRequest) -> DraftView
+            Save: public action (request: SaveRequest) -> DraftView
               route PUT "/api/documents/{docId}"
             {
               invoke doc.Rename(title: "x")
@@ -123,19 +123,19 @@ public sealed class ActionRouteDslTests {
     [Test]
     public async Task Analyze_BadActionRoutes_ReportDiagnostics() {
         var unknownPlaceholder = Consumer("""
-            public action Save (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route PUT "/api/documents/{missing}"
               invoke doc.Rename(title: "x")
             }
             """);
         var duplicateWithView = Consumer("""
-            public action Save (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route GET "/api/documents/{docId}"
               invoke doc.Rename(title: "x")
             }
             """);
         var viewMismatch = Consumer("""
-            public action Save (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route PUT "/api/items/{otherId}"
               invoke doc.Rename(title: "x")
             }
@@ -145,10 +145,10 @@ public sealed class ActionRouteDslTests {
             uses sqlite
             uses authoring
 
-            public entity Ops key(Id) {
+            Ops: public entity key(Id) {
               Id: Text
               doc: Document
-              public action Save (request: Text) {
+              Save: public action (request: Text) {
                 route PUT "/api/documents/{docId}"
               }
             }
@@ -174,7 +174,7 @@ public sealed class ActionRouteDslTests {
     [Test]
     public async Task Analyze_MultipleBodyParametersAndStageRoute_ReportUnsupportedShape() {
         var twoBodies = Consumer("""
-            public action Save (first: SaveRequest, second: SaveRequest) -> DraftView {
+            Save: public action (first: SaveRequest, second: SaveRequest) -> DraftView {
               route PUT "/api/documents/{docId}"
               invoke doc.Rename(title: "x")
             }
@@ -188,15 +188,15 @@ public sealed class ActionRouteDslTests {
             uses authoring
             uses http
 
-            public value SaveRequest {
+            SaveRequest: public value {
               text: Document.Title
             }
 
-            public entity Ops {
+            Ops: public entity {
               doc: Document
               Draft: stage { }
               Later: stage {
-                public action Save (request: SaveRequest) {
+                Save: public action (request: SaveRequest) {
                   route PUT "/api/documents/{docId}"
                 }
               }
@@ -213,9 +213,9 @@ public sealed class ActionRouteDslTests {
             domain Bff
             uses authoring
 
-            public entity Ops {
+            Ops: public entity {
               doc: Document
-              public action Touch {
+              Touch: public action {
                 route POST "/api/documents/{docId}"
               }
             }
@@ -229,9 +229,9 @@ public sealed class ActionRouteDslTests {
             uses authoring
             uses http
 
-            public entity Ops {
+            Ops: public entity {
               doc: Document
-              public action Touch {
+              Touch: public action {
                 route HEAD "/api/documents/{docId}"
               }
             }
@@ -248,15 +248,15 @@ public sealed class ActionRouteDslTests {
             uses authoring
             uses http
 
-            public entity First {
+            First: public entity {
               doc: Document
-              public action Save (title: Document.Title) {
+              Save: public action (title: Document.Title) {
                 route POST "/api/documents/{docId}"
               }
             }
-            public entity Second {
+            Second: public entity {
               document: Document
-              public action Save (title: Document.Title) {
+              Save: public action (title: Document.Title) {
                 route POST "/api/documents/{documentId}"
               }
             }
@@ -269,7 +269,7 @@ public sealed class ActionRouteDslTests {
     [Test]
     public async Task ParseThenPrint_ModeledFailureMappings_RoundTrip() {
         var consumer = Consumer("""
-            public action Save (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route PUT "/api/documents/{docId}/draft"
               failure Authoring.Document.Title.Required status 422 alias "bff.missing_title"
               failure MissingTarget status 404 alias "bff.not_found"
@@ -295,7 +295,7 @@ public sealed class ActionRouteDslTests {
     [Test]
     public async Task Analyze_InvalidFailureMappings_ReportDmact007() {
         var badStatus = Consumer("""
-            public action Save (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route PUT "/api/documents/{docId}/draft"
               failure MissingTarget status 200 alias "bff.not_found"
               invoke doc.Rename(title: "x")
@@ -305,14 +305,14 @@ public sealed class ActionRouteDslTests {
         await Assert.That(File(badStatusResult, "bff.poly").Succeeded).IsFalse();
         await Assert.That(ErrorCodes(badStatusResult)).Contains("DSL0001").Because(Diagnostics(badStatusResult));
         var badCode = Consumer("""
-            public action Save (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route PUT "/api/documents/{docId}/draft"
               failure NotAKind status 404 alias "bff.not_found"
               invoke doc.Rename(title: "x")
             }
             """);
         var duplicate = Consumer("""
-            public action Save (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route PUT "/api/documents/{docId}/draft"
               failure MissingTarget status 404 alias "bff.first"
               failure MissingTarget status 404 alias "bff.second"
@@ -320,7 +320,7 @@ public sealed class ActionRouteDslTests {
             }
             """);
         var unknownCode = Consumer("""
-            public action Save (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route PUT "/api/documents/{docId}/draft"
               failure Bff.Ops.Save.Typo status 409 alias "bff.typo"
               invoke doc.Rename(title: "x")

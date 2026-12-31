@@ -17,12 +17,12 @@ public sealed class WorkspaceCodegenWave3Tests {
     private const string Billing = """
         domain Billing
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Limit: Number
           Used: Number
           WithinLimit: policy { Used <= Limit }
-          public action CheckUsage (quantity: Number) require WithinLimit { }
+          CheckUsage: public action (quantity: Number) require WithinLimit { }
         }
         """;
 
@@ -125,12 +125,12 @@ public sealed class WorkspaceCodegenWave3Tests {
         const string billing = """
             domain Billing
 
-            public entity Entitlement key(Id) {
+            Entitlement: public entity key(Id) {
               Id: Text
               Limit: Number
               lastQuantity: Number default(0)
               WithinLimit: policy { Limit > 0 }
-              public action CheckUsage (quantity: Number) require WithinLimit {
+              CheckUsage: public action (quantity: Number) require WithinLimit {
                 assign lastQuantity to quantity
               }
             }
@@ -140,14 +140,14 @@ public sealed class WorkspaceCodegenWave3Tests {
             uses billing
             uses persistence
 
-            public entity Shard key(Id) {
+            Shard: internal entity key(Id) {
               Id: Text
               blocked: Boolean default(false)
               divisor: Number default(1)
               NotBlocked: policy { not blocked and divisor * 2 > 0 }
             }
 
-            public entity ShardDocument key(Id) {
+            ShardDocument: internal entity key(Id) {
               Id: Text
               documentId: Text
               formatVersion: Number default(1)
@@ -173,7 +173,7 @@ public sealed class WorkspaceCodegenWave3Tests {
 
             ContradictionStatus: enum { Open, Resolved, Withdrawn }
 
-            public entity Contradiction key(Id) {
+            Contradiction: public entity key(Id) {
               Id: Text
               status: ContradictionStatus default(Open)
               lastReason: Text default("")
@@ -191,7 +191,7 @@ public sealed class WorkspaceCodegenWave3Tests {
         const string policies = """
             domain Policies
 
-            public entity Ledger key(Id) {
+            Ledger: public entity key(Id) {
               Id: Text
               name: Text default("name")
               enabled: Boolean default(true)

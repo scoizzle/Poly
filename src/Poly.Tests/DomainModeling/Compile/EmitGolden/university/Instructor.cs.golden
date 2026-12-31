@@ -6,13 +6,13 @@ using Poly.Runtime;
 
 namespace University;
 
-internal enum InstructorStage
+public enum InstructorStage
 {
     Ready = 0,
     Leave = 1
 }
 
-internal class Instructor
+public class Instructor
 {
     private Instructor() { }
     private Instructor(string name, string email)
@@ -24,7 +24,7 @@ internal class Instructor
     public string Name { get; private set; } = default!;
     public string Email { get; private set; } = default!;
     public InstructorStage CurrentStage { get; private set; }
-    internal DomainResult GoOnLeave()
+    public DomainResult GoOnLeave()
     {
         if (this.CurrentStage != InstructorStage.Ready)
         {
@@ -33,7 +33,7 @@ internal class Instructor
         this.CurrentStage = InstructorStage.Leave;
         return DomainResult.Success();
     }
-    internal DomainResult Return()
+    public DomainResult Return()
     {
         if (this.CurrentStage != InstructorStage.Leave)
         {
@@ -42,7 +42,7 @@ internal class Instructor
         this.CurrentStage = InstructorStage.Ready;
         return DomainResult.Success();
     }
-    internal static DomainResult<Instructor> Create(string name, string email)
+    public static DomainResult<Instructor> Create(string name, string email)
     {
         if (name == null)
         {

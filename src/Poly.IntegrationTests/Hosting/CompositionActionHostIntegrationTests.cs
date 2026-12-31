@@ -16,11 +16,11 @@ public sealed class CompositionActionHostIntegrationTests {
         uses sqlite
         uses http
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           Title: Text
           Tick: Number default(0)
-          public action Rename (title: Text) { assign Title to title }
+          Rename: public action (title: Text) { assign Title to title }
         }
         """;
 
@@ -28,12 +28,12 @@ public sealed class CompositionActionHostIntegrationTests {
         domain Zeta
         uses sqlite
 
-        public entity Counter key(Id) {
+        Counter: internal entity key(Id) {
           Id: Text
           Total: Number default(0)
           Empty: policy { Total < 1 }
-          public action Bump { assign Total to Total + 1 }
-          public action Blocked require Empty { assign Total to Total + 1 }
+          Bump: internal action { assign Total to Total + 1 }
+          Blocked: internal action require Empty { assign Total to Total + 1 }
         }
         """;
 
@@ -43,7 +43,7 @@ public sealed class CompositionActionHostIntegrationTests {
         uses zeta
         uses http
 
-        public DraftView: view (docId: Document.Id) {
+        DraftView: public view (docId: Document.Id) {
           route GET "/api/documents/{docId}/draft"
           notFoundNull "bff.draft_not_found"
           document: Document where Id == docId
@@ -51,25 +51,25 @@ public sealed class CompositionActionHostIntegrationTests {
           title: document.Title
         }
 
-        public value SaveRequest {
+        SaveRequest: public value {
           text: Document.Title
         }
 
-        Ops: entity {
+        Ops: public entity {
           doc: Document
           counter: Counter
-          Save: action (request: SaveRequest) -> DraftView {
+          Save: public action (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{docId}/counters/{counterId}/save"
             invoke doc.Rename(title: request.text)
             invoke counter.Bump
           }
-          SaveBlocked: action (request: SaveRequest) -> DraftView {
+          SaveBlocked: public action (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{docId}/counters/{counterId}/blocked"
             failure Zeta.Counter.Blocked.Empty status 409 alias "bff.empty"
             invoke doc.Rename(title: request.text)
             invoke counter.Blocked
           }
-          GhostSave: action -> DraftView {
+          GhostSave: public action -> DraftView {
             route PUT "/api/documents/{docId}/counters/{counterId}/ghost"
             invoke counter.Bump
           }

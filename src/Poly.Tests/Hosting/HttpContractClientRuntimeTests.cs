@@ -19,17 +19,17 @@ public sealed class HttpContractClientRuntimeTests {
     private const string Billing = """
         domain Billing
 
-        public enum Meter { Documents, Writes }
+        Meter: public enum { Documents, Writes }
 
-        public value UsageCharge {
+        UsageCharge: public value {
           Meter: Meter
           Quantity: Number
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Limit: Number default(0)
-          public action View (request: UsageCharge) { assign Limit to request.Quantity }
+          View: public action (request: UsageCharge) { assign Limit to request.Quantity }
         }
         """;
 
@@ -39,19 +39,19 @@ public sealed class HttpContractClientRuntimeTests {
         uses http
         uses billing
 
-        public entity Order key(Id) {
+        Order: public entity key(Id) {
           Id: Text
           Label: Text
           Level: Meter default(Documents)
           entitlement: Entitlement optional
           lines: many Line
           Counter: Number default(0)
-          public action Record (charge: UsageCharge) { assign Counter to charge.Quantity }
-          public action Freeze { assign Label to "frozen" }
-          public action AddLine (q: Number) -> Line { create in lines { Qty: q } }
+          Record: public action (charge: UsageCharge) { assign Counter to charge.Quantity }
+          Freeze: public action { assign Label to "frozen" }
+          AddLine: public action (q: Number) -> Line { create in lines { Qty: q } }
         }
 
-        public entity Line key(Id) {
+        Line: public entity key(Id) {
           Id: Text unique prefixed("line_")
           Qty: Number
           order: Order
@@ -65,7 +65,7 @@ public sealed class HttpContractClientRuntimeTests {
         uses billing
         uses http
 
-        public EntitlementView: view (entitlementId: Entitlement.Id) {
+        EntitlementView: public view (entitlementId: Entitlement.Id) {
           route GET "/api/entitlements/{entitlementId}"
           notFoundNull "bff.entitlement_not_found"
           entitlement: Entitlement where Id == entitlementId

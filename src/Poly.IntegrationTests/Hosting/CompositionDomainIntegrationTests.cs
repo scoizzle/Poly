@@ -13,12 +13,12 @@ public sealed class CompositionDomainIntegrationTests {
         domain Authoring
         uses sqlite
 
-        public entity Document key(Id) {
+        Document: internal entity key(Id) {
           Id: Text
           Count: Number default(0)
           Empty: policy { Count < 1 }
-          public action First { assign Count to Count + 1 }
-          public action Second require Empty { assign Count to Count + 1 }
+          First: internal action { assign Count to Count + 1 }
+          Second: internal action require Empty { assign Count to Count + 1 }
         }
         """;
 
@@ -26,12 +26,12 @@ public sealed class CompositionDomainIntegrationTests {
         domain Bff
         uses authoring
 
-        Ops: entity {
-          Run: action (d: DocumentRef) {
+        Ops: public entity {
+          Run: public action (d: DocumentRef) {
             invoke d.First
             invoke d.Second
           }
-          FirstOnly: action (d: DocumentRef) {
+          FirstOnly: public action (d: DocumentRef) {
             invoke d.First
           }
         }

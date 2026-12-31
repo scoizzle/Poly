@@ -17,7 +17,7 @@ public class DslCompilerSqliteOracleTests {
     private const string SampleDomain = """
         domain Catalog
 
-        public entity Item {
+        Item: public entity {
           Name: Text
           Qty: Number
           Active: Boolean
@@ -55,7 +55,7 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain OptionalHost
-            public entity Item {
+            Item: public entity {
               Name: Text
               Note: Text optional
               Qty: Number optional
@@ -209,8 +209,8 @@ public class DslCompilerSqliteOracleTests {
         var compiler = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds);
         var result = compiler.Compile("""
             domain Demo
-            public enum Color { Red, Green }
-            public entity Item { Name: Text Color: Color }
+            Color: public enum { Red, Green }
+            Item: public entity { Name: Text Color: Color }
             """, CompileMode.Entities);
         await Assert.That(result.Success).IsTrue();
 
@@ -251,8 +251,8 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            public entity Token { Kind: Text }
-            public entity Box {
+            Token: public entity { Kind: Text }
+            Box: public entity {
               Name: Text
               tokens: many Token
             }
@@ -274,8 +274,8 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            public enum Genre { Fiction, NonFiction }
-            public entity Book {
+            Genre: public enum { Fiction, NonFiction }
+            Book: public entity {
               Title: Text
               Genre: Genre
             }
@@ -309,10 +309,10 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            public entity Book {
+            Book: public entity {
               Stock: Number range(0, 1000)
 
-              public action Restock (amount: Number) {
+              Restock: public action (amount: Number) {
                 assign Stock to amount
               }
             }
@@ -326,10 +326,10 @@ public class DslCompilerSqliteOracleTests {
         var compiler2 = CompilerWithHttpHost();
         var result2 = compiler2.Compile("""
             domain Demo
-            public entity Book {
+            Book: public entity {
               Title: Text
 
-              public action Rename (value: Text) {
+              Rename: public action (value: Text) {
                 assign Title to value
               }
             }
@@ -349,16 +349,16 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            public entity Book {
+            Book: public entity {
               Title: Text length(2, 50)
               Code: Text pattern("^[A-Z]{2}-[0-9]{3}$")
               Pages: Number range(1, 10000)
 
-              public action Rename (value: Text) {
+              Rename: public action (value: Text) {
                 assign Title to value
               }
 
-              public action SetCode (value: Text) {
+              SetCode: public action (value: Text) {
                 assign Code to value
               }
             }
@@ -383,11 +383,11 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            public enum Genre { Fiction, NonFiction }
-            public entity Book {
+            Genre: public enum { Fiction, NonFiction }
+            Book: public entity {
               Genre: Genre
 
-              public action Categorize (genre: Genre) {
+              Categorize: public action (genre: Genre) {
                 assign Genre to genre
               }
             }
@@ -403,7 +403,7 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            public entity Item { Name: Text Qty: Number }
+            Item: public entity { Name: Text Qty: Number }
             """, CompileMode.All, DbmsPack.Generic);
         await Assert.That(result.Success).IsTrue();
 
@@ -421,7 +421,7 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            public entity Item { Qty: Number range(0, ) }
+            Item: public entity { Qty: Number range(0, ) }
             """, CompileMode.All, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue();
 
@@ -444,11 +444,11 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            public entity Book {
+            Book: public entity {
               Stock: Number range(0, 1000)
               Bonus: Number range(0, 10)
 
-              public action Adjust (amount: Number, vip: Number) {
+              Adjust: public action (amount: Number, vip: Number) {
                 if (vip == 1) {
                   assign Bonus to amount
                 }
@@ -472,14 +472,14 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            public entity Order {
+            Order: public entity {
               lines: many Line
 
-              public action AddLine (qty: Number) {
+              AddLine: public action (qty: Number) {
                 create in lines { Qty: qty }
               }
             }
-            public entity Line { Qty: Number range(1, 50) }
+            Line: public entity { Qty: Number range(1, 50) }
             """, CompileMode.All, DbmsPack.Generic);
         await Assert.That(result.Success).IsTrue();
 

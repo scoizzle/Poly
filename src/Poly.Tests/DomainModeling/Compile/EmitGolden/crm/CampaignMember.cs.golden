@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal class CampaignMember
+public class CampaignMember
 {
     private CampaignMember() { }
     private CampaignMember(Crm.Contact contact)

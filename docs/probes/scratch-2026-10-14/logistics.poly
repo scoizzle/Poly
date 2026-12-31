@@ -3,38 +3,38 @@ uses temporal
 uses http
 uses persistence
 
-public entity Address {
+Address: public entity {
   Line1: Text
   City: Text
   Zip: Text pattern("^\d{5}$")
 }
 
-public entity Courier {
+Courier: public entity {
   Name: Text
   Capacity: Number range(1, 200)
   stops: many Stop
   Available: stage {
-    public action Assign (order: Order) -> Stop {
+    Assign: public action (order: Order) -> Stop {
       create in stops { order: order }
     }
-    public action Suspend { transition to Suspended }
+    Suspend: public action { transition to Suspended }
   }
   Suspended: stage {
-    public action Reinstate { transition to Available }
+    Reinstate: public action { transition to Available }
   }
 }
 
-public entity Customer {
+Customer: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   Status: Text default("open")
   address: owned Address optional
   orders: many Order via customer
   Active: stage {
-    public action Place (total: Number) -> Order {
+    Place: public action (total: Number) -> Order {
       create in orders { Total: total }
     }
-    public action SetAddress (line1: Text, city: Text, zip: Text) -> Address {
+    SetAddress: public action (line1: Text, city: Text, zip: Text) -> Address {
       create in address { Line1: line1 City: city Zip: zip }
     }
   }
@@ -43,27 +43,27 @@ public entity Customer {
   }
 }
 
-public entity Order {
+Order: public entity {
   Total: Number range(0, 100000)
   customer: Customer
   stops: many Stop
   Placed: stage {
-    public action Ship { transition to Shipped }
-    public action Cancel { transition to Cancelled }
+    Ship: public action { transition to Shipped }
+    Cancel: public action { transition to Cancelled }
   }
   Shipped: stage {
-    public action Deliver { transition to Delivered }
-    public action Cancel { transition to Cancelled }
+    Deliver: public action { transition to Delivered }
+    Cancel: public action { transition to Cancelled }
   }
   Delivered: stage { }
   Cancelled: stage { }
 }
 
-public entity Stop {
+Stop: public entity {
   courier: Courier
   order: Order
   Planned: stage {
-    public action Complete { transition to Done }
+    Complete: public action { transition to Done }
   }
   Done: stage { }
 }

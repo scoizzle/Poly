@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace Hotel;
 
-internal enum ReservationStage
+public enum ReservationStage
 {
     Requested = 0,
     Confirmed = 1,
@@ -17,7 +17,7 @@ internal enum ReservationStage
     NoShow = 5
 }
 
-internal class Reservation
+public class Reservation
 {
     private int _notifyDepth;
     private Reservation() { }
@@ -67,7 +67,7 @@ internal class Reservation
     {
         this.Room = child;
     }
-    internal DomainResult Confirm()
+    public DomainResult Confirm()
     {
         if (this.CurrentStage != ReservationStage.Requested)
         {
@@ -88,7 +88,7 @@ internal class Reservation
         this.CurrentStage = ReservationStage.Confirmed;
         return DomainResult.Success();
     }
-    internal DomainResult Cancel()
+    public DomainResult Cancel()
     {
         if (this.CurrentStage == ReservationStage.Requested || this.CurrentStage == ReservationStage.Confirmed)
         {
@@ -102,7 +102,7 @@ internal class Reservation
         }
         return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'Reservation'.", "Reservation.Cancel", null, "Hotel.Reservation.Cancel.Stage"));
     }
-    internal DomainResult CheckIn()
+    public DomainResult CheckIn()
     {
         if (this.CurrentStage != ReservationStage.Confirmed)
         {
@@ -135,7 +135,7 @@ internal class Reservation
         }
         return DomainResult.Success();
     }
-    internal DomainResult MarkNoShow()
+    public DomainResult MarkNoShow()
     {
         if (this.CurrentStage != ReservationStage.Confirmed)
         {
@@ -149,7 +149,7 @@ internal class Reservation
         }
         return DomainResult.Success();
     }
-    internal DomainResult PostStayCharge()
+    public DomainResult PostStayCharge()
     {
         if (this.CurrentStage != ReservationStage.InHouse)
         {
@@ -172,7 +172,7 @@ internal class Reservation
         }
         return DomainResult.Success();
     }
-    internal DomainResult CheckOut()
+    public DomainResult CheckOut()
     {
         if (this.CurrentStage != ReservationStage.InHouse)
         {

@@ -150,7 +150,7 @@ public class PolyMcpTests {
     public async Task PolyExport_DefaultNoUsesDomainWithPolicy_MarkdownAndHtmlSucceed() {
         const string poly = """
             domain Clinic
-            Patient: entity {
+            Patient: public entity {
               Age: Number range(0, 150)
               Email: Text unique
               Adult: policy { Age >= 18 }

@@ -160,6 +160,7 @@ public static class DslGrammar {
         DslTokenKind.Exit => "exit",
         DslTokenKind.As => "as",
         DslTokenKind.Public => "public",
+        DslTokenKind.Internal => "internal",
         _ => null,
     };
 
@@ -231,23 +232,27 @@ public static class DslGrammar {
                 .Run(ContinuesUsePin, "version").Commit()
         .Define("visibility")
             .Pattern("public").Kind(DslTokenKind.Public).Commit()
+            .Pattern("internal").Kind(DslTokenKind.Internal).Commit()
         // A marked top-level declaration: once the visibility has matched the row is committed, so a wrong
         // second word is reported by the table ('entity' or 'value' after 'public'), not by a hand check.
         .Define("marked-top")
             .Pattern("entity")
+                .Value(DslTokenKind.Identifier, "name")
+                .Kind(DslTokenKind.Colon)
                 .Ref("visibility").Cut()
                 .Kind(DslTokenKind.Entity).Expect("'entity'", "Expected {expected} after 'public', got '{got}'")
-                .Value(DslTokenKind.Identifier, "name").Expect("entity name")
                 .Commit()
             .Pattern("value")
+                .Value(DslTokenKind.Identifier, "name")
+                .Kind(DslTokenKind.Colon)
                 .Ref("visibility").Cut()
                 .Word("value")
-                .Value(DslTokenKind.Identifier, "name").Expect("value type name")
                 .Commit()
             .Pattern("enum")
+                .Value(DslTokenKind.Identifier, "name")
+                .Kind(DslTokenKind.Colon)
                 .Ref("visibility").Cut()
                 .Kind(DslTokenKind.Enum).Expect("'enum'", "Expected {expected} after 'public', got '{got}'")
-                .Value(DslTokenKind.Identifier, "name").Expect("enum type name")
                 .Commit()
         .Define("top")
             .Pattern("enum")
@@ -264,7 +269,8 @@ public static class DslGrammar {
                 .Value(DslTokenKind.Identifier).Kind(DslTokenKind.Colon).Kind(DslTokenKind.Stage)
                 .Commit()
             .Pattern("marked-action", priority: 2)
-                .Ref("visibility").Kind(DslTokenKind.Action).Value(DslTokenKind.Identifier, "name")
+                .Kind(DslTokenKind.Identifier).Kind(DslTokenKind.Colon)
+                .Ref("visibility").Kind(DslTokenKind.Action)
                 .Commit()
             .Pattern("action")
                 .Value(DslTokenKind.Identifier).Kind(DslTokenKind.Colon).Kind(DslTokenKind.Action)
@@ -304,7 +310,8 @@ public static class DslGrammar {
                 .Kind(DslTokenKind.When).Value(DslTokenKind.Identifier)
                 .Commit()
             .Pattern("marked-stage-action", priority: 2)
-                .Ref("visibility").Kind(DslTokenKind.Action).Value(DslTokenKind.Identifier, "name")
+                .Kind(DslTokenKind.Identifier).Kind(DslTokenKind.Colon)
+                .Ref("visibility").Kind(DslTokenKind.Action)
                 .Commit()
             .Pattern("stage-action")
                 .Value(DslTokenKind.Identifier)

@@ -330,11 +330,11 @@ public sealed class SubscriberObservableAnalysisTests {
     private const string Producer = """
         domain Authoring
 
-        public entity Proposal key(Id) {
+        Proposal: public entity key(Id) {
           Id: Text
           Title: Text
           Draft: stage {
-            public action Publish { transition to Published }
+            Publish: public action { transition to Published }
           }
           Published: stage { }
         }
@@ -556,10 +556,10 @@ public sealed class SubscriberObservableAnalysisTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }

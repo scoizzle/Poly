@@ -3,28 +3,28 @@ uses temporal
 uses http
 uses persistence
 
-public enum TaskState { Todo, Done, Skipped }
+TaskState: public enum { Todo, Done, Skipped }
 
-public entity Vehicle {
+Vehicle: public entity {
   Vin: Text unique length(11, 17)
   Odometer: Number range(0, 2000000) default(0)
   LastServiceAt: Number range(0, 2000000) default(0)
   workOrders: many WorkOrder
   DueForService: policy { Odometer - LastServiceAt > 5000 }
   Active: stage {
-    public action Open (note: Text) -> WorkOrder {
+    Open: public action (note: Text) -> WorkOrder {
       create in workOrders { Note: note }
     }
-    public action Drive (km: Number) {
+    Drive: public action (km: Number) {
       assign Odometer to Odometer + km
     }
-    public action Serviced {
+    Serviced: public action {
       assign LastServiceAt to Odometer
     }
   }
 }
 
-public entity WorkOrder {
+WorkOrder: public entity {
   Note: Text
   DoneCount: Number default(0)
   AnyCount: Number default(0)
@@ -33,14 +33,14 @@ public entity WorkOrder {
   jobs: many Job via workOrder
   Open: stage {
     entry { assign DoneCount to 0 }
-    public action AddJob (label: Text) -> Job {
+    AddJob: public action (label: Text) -> Job {
       create in jobs { Label: label }
     }
-    public action CompleteAll {
+    CompleteAll: public action {
       for jobs as t where t in Todo
         invoke t.Complete
     }
-    public action Close { transition to Closed }
+    Close: public action { transition to Closed }
   }
   Closed: stage {
     exit { assign DoneCount to DoneCount }
@@ -56,12 +56,12 @@ public entity WorkOrder {
   }
 }
 
-public entity Job {
+Job: public entity {
   Label: Text
   workOrder: WorkOrder
   Todo: stage {
-    public action Complete { transition to Done }
-    public action Skip { transition to Skipped }
+    Complete: public action { transition to Done }
+    Skip: public action { transition to Skipped }
   }
   Done: stage { }
   Skipped: stage { }

@@ -16,7 +16,7 @@ public sealed class CompositionViewGenerationTests {
         domain Authoring
         uses sqlite
 
-        public entity Document key(Id) {
+        Document: internal entity key(Id) {
           Id: Text
           Title: Text
           Revision: Number
@@ -28,7 +28,7 @@ public sealed class CompositionViewGenerationTests {
         uses authoring
         uses http
 
-        public DocumentView: view (documentId: Document.Id) {
+        DocumentView: public view (documentId: Document.Id) {
           route GET "/api/documents/{documentId}"
           notFoundNull "bff.draft_not_found"
           document: Document where Id == documentId
@@ -41,7 +41,7 @@ public sealed class CompositionViewGenerationTests {
         domain Alpha
         uses sqlite
 
-        public entity Item key(Id) {
+        Item: internal entity key(Id) {
           Id: Text
           Label: Text
         }
@@ -51,7 +51,7 @@ public sealed class CompositionViewGenerationTests {
         domain Zeta
         uses sqlite
 
-        public entity Doc key(Id) {
+        Doc: internal entity key(Id) {
           Id: Text
           Count: Number
         }
@@ -63,7 +63,7 @@ public sealed class CompositionViewGenerationTests {
         uses zeta
         uses http
 
-        public CombinedView: view (itemKey: Item.Id, docKey: Doc.Id) {
+        CombinedView: public view (itemKey: Item.Id, docKey: Doc.Id) {
           route GET "/api/items/{itemKey}/docs/{docKey}"
           item: Item where Id == itemKey
           doc: Doc where Id == docKey

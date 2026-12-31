@@ -10,7 +10,7 @@ public partial class MinimalApiGeneratorTests {
     public async Task CreateRoute_RequiredValueTypeMember_GuardsNullAndPassesValue() {
         var host = RenderHost("""
             domain Lab
-            public entity Note {
+            Note: public entity {
               Title: Text
               Qty: Number
             }

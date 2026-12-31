@@ -14,7 +14,7 @@ public sealed class ViewDslTests {
     private const string Authoring = """
         domain Authoring
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           Title: Text
           Revision: Number
@@ -27,7 +27,7 @@ public sealed class ViewDslTests {
         uses authoring
         uses http
 
-        public DocumentView: view (documentId: Document.Id) {
+        DocumentView: public view (documentId: Document.Id) {
           route GET "/api/documents/{documentId}"
           notFoundNull "bff.draft_not_found"
           document: Document where Id == documentId
@@ -87,7 +87,7 @@ public sealed class ViewDslTests {
             .IsEquivalentTo(new[] { ("id", "document", "Id"), ("title", "document", "Title") });
 
         var printed = new DomainDslPrinter().Print(domain);
-        await Assert.That(printed).Contains("public DocumentView: view (documentId: Document.Id) {");
+        await Assert.That(printed).Contains("DocumentView: public view (documentId: Document.Id) {");
         await Assert.That(printed).Contains("  route GET \"/api/documents/{documentId}\"");
         await Assert.That(printed).Contains("  notFoundNull \"bff.draft_not_found\"");
         await Assert.That(printed).Contains("  document: Document where Id == documentId");
@@ -119,7 +119,7 @@ public sealed class ViewDslTests {
 
             uses authoring
 
-            public view DocumentView (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -136,19 +136,19 @@ public sealed class ViewDslTests {
         var keywordDomain = File(keywordResult, "bff.poly").Domain!;
         await Assert.That(keywordDomain.Views.Single().Visibility).IsEqualTo(Visibility.Public);
         await Assert.That(new DomainDslPrinter().Print(keywordDomain))
-            .Contains("public DocumentView: view (documentId: Text) {");
+            .Contains("DocumentView: public view (documentId: Text) {");
     }
 
     [Test]
     public async Task Analyze_DuplicateViewName_ReportsDmview001() {
         var consumer = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/a/{documentId}"
               document: Document where Id == documentId
               id: document.Id
             }
 
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/b/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -162,7 +162,7 @@ public sealed class ViewDslTests {
     [Test]
     public async Task Analyze_DuplicateParameter_ReportsDmview002() {
         var consumer = Consumer("""
-            public DocumentView: view (documentId: Text, documentId: Text) {
+            DocumentView: public view (documentId: Text, documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -176,7 +176,7 @@ public sealed class ViewDslTests {
     [Test]
     public async Task Analyze_DuplicateAndCollidingMembers_ReportDmview003() {
         var duplicateSource = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               document: Document where Id == documentId
@@ -184,7 +184,7 @@ public sealed class ViewDslTests {
             }
             """);
         var duplicateField = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -192,7 +192,7 @@ public sealed class ViewDslTests {
             }
             """);
         var collidingSource = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               documentId: Document where Id == documentId
               id: document.Id
@@ -208,21 +208,21 @@ public sealed class ViewDslTests {
     [Test]
     public async Task Analyze_BadRoutePlaceholders_ReportDmview004() {
         var unknownPlaceholder = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{other}"
               document: Document where Id == documentId
               id: document.Id
             }
             """);
         var unusedParameter = Consumer("""
-            public DocumentView: view (documentId: Text, unused: Text) {
+            DocumentView: public view (documentId: Text, unused: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               id: document.Id
             }
             """);
         var malformed = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId"
               document: Document where Id == documentId
               id: document.Id
@@ -240,7 +240,7 @@ public sealed class ViewDslTests {
         const string poly = """
             domain Bff
 
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route POST "/api/documents/{documentId}"
             }
             """;
@@ -256,7 +256,7 @@ public sealed class ViewDslTests {
         const string poly = """
             domain Bff
 
-            public DocumentView: view (documentId: Text optional) {
+            DocumentView: public view (documentId: Text optional) {
               route GET "/api/documents/{documentId}"
             }
             """;
@@ -267,19 +267,19 @@ public sealed class ViewDslTests {
     [Test]
     public async Task Analyze_UnknownParameterAndSource_ReportViewCodes() {
         var unknownParameter = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == missingParam
             }
             """);
         var unknownSource = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               id: missing.Id
             }
             """);
         var unknownSourceEntity = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Missing where Id == documentId
             }
@@ -298,7 +298,7 @@ public sealed class ViewDslTests {
     [Test]
     public async Task Analyze_UnknownField_ReportsDmview009() {
         var consumer = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               missing: document.Nope
@@ -314,13 +314,13 @@ public sealed class ViewDslTests {
         const string compositeAuthoring = """
             domain Authoring
 
-            public entity Document key(Tenant, Id) {
+            Document: public entity key(Tenant, Id) {
               Tenant: Text
               Id: Text
             }
             """;
         var consumer = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -334,7 +334,7 @@ public sealed class ViewDslTests {
     [Test]
     public async Task Analyze_KeyFieldMismatch_ReportsDmview007() {
         var consumer = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Title == documentId
               id: document.Id
@@ -348,7 +348,7 @@ public sealed class ViewDslTests {
     [Test]
     public async Task Analyze_WrongParameterKeyType_ReportsDmview008() {
         var consumer = Consumer("""
-            public DocumentView: view (documentId: Number) {
+            DocumentView: public view (documentId: Number) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -362,7 +362,7 @@ public sealed class ViewDslTests {
     [Test]
     public async Task Analyze_BlankNotFoundNullCode_ReportsDmview010() {
         var consumer = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               notFoundNull "   "
               document: Document where Id == documentId
@@ -424,7 +424,7 @@ public sealed class ViewDslTests {
             uses authoring
             uses http
 
-            public DocumentView: view (documentId: Document.Id) {
+            DocumentView: public view (documentId: Document.Id) {
               route GET "/api/documents/{documentId}"
               notFoundNull
               failure Bff.DocumentView.NotFound status 404 alias "bff.not_found"
@@ -455,7 +455,7 @@ public sealed class ViewDslTests {
             uses authoring
             uses http
 
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               failure MissingTarget status 404 alias "   "
               document: Document where Id == documentId
@@ -471,7 +471,7 @@ public sealed class ViewDslTests {
             uses authoring
             uses http
 
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               notFoundNull
               failure Bff.DocumentView.NotFound status 404 alias "bff.first"
@@ -493,7 +493,7 @@ public sealed class ViewDslTests {
             uses authoring
             uses http
 
-            public DocumentView: view (documentId: Document.Id) {
+            DocumentView: public view (documentId: Document.Id) {
               route GET "/api/documents/{documentId}"
               notFoundNull
               failure Bff.DocumentView.NotFound alias "bff.x"
@@ -523,7 +523,7 @@ public sealed class ViewDslTests {
             uses authoring
             uses http
 
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               failure Bff.DocumentView.NotFound alias "bff.missing"
               document: Document where Id == documentId
@@ -539,7 +539,7 @@ public sealed class ViewDslTests {
             uses authoring
             uses http
 
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               notFoundNull
               failure Bff.DocumentView.NotFound status 410 alias "bff.gone"
@@ -556,7 +556,7 @@ public sealed class ViewDslTests {
             uses authoring
             uses http
 
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               notFoundNull
               failure MissingTarget status 404 alias "bff.missing"

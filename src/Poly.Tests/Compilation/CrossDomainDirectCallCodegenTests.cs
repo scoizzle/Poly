@@ -15,20 +15,20 @@ public sealed class CrossDomainDirectCallCodegenTests {
         domain Billing
         uses sqlite
 
-        public enum Meter { Documents, Writes }
+        Meter: internal enum { Documents, Writes }
 
-        public value UsageCharge {
+        UsageCharge: internal value {
           Meter: Meter
           Quantity: Number
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: internal entity key(Id) {
           Id: Text
           Limit: Number default(0)
           Title: Text default("")
           Positive: policy { Limit > 0 }
-          public action View (request: UsageCharge) { }
-          public action Bump { assign Limit to Limit + 1 }
+          View: internal action (request: UsageCharge) { }
+          Bump: internal action { assign Limit to Limit + 1 }
         }
         """;
 
@@ -177,13 +177,13 @@ public sealed class CrossDomainDirectCallCodegenTests {
         const string Billing = """
             domain Billing
 
-            public value ChargeRequest {
+            ChargeRequest: public value {
               Amount: Number
             }
 
-            public entity Ledger key(Id) {
+            Ledger: public entity key(Id) {
               Id: Text
-              public action Charge (request: ChargeRequest) { }
+              Charge: public action (request: ChargeRequest) { }
             }
             """;
         const string Shop = """
@@ -227,10 +227,10 @@ public sealed class CrossDomainDirectCallCodegenTests {
             uses http
             uses billing
 
-            public entity Quota {
+            Quota: public entity {
               Id: Text
               entitlement: Entitlement optional
-              public action Mutate { invoke entitlement.Bump }
+              Mutate: public action { invoke entitlement.Bump }
             }
             """;
         var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
@@ -265,10 +265,10 @@ public sealed class CrossDomainDirectCallCodegenTests {
             domain Ledger
             uses sqlite
 
-            public entity Account key(Id) {
+            Account: internal entity key(Id) {
               Id: Text
               Total: Number default(0)
-              public action Add { assign Total to Total + 1 }
+              Add: internal action { assign Total to Total + 1 }
             }
             """;
         const string billing = """
@@ -276,10 +276,10 @@ public sealed class CrossDomainDirectCallCodegenTests {
             uses sqlite
             uses ledger
 
-            public entity Entitlement key(Id) {
+            Entitlement: internal entity key(Id) {
               Id: Text
               account: Account optional
-              public action Bump { invoke account.Add }
+              Bump: internal action { invoke account.Add }
             }
             """;
         const string mcp = """
@@ -288,10 +288,10 @@ public sealed class CrossDomainDirectCallCodegenTests {
             uses http
             uses billing
 
-            public entity Quota {
+            Quota: public entity {
               Id: Text
               entitlement: Entitlement optional
-              public action Mutate { invoke entitlement.Bump }
+              Mutate: public action { invoke entitlement.Bump }
             }
             """;
         var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
@@ -385,15 +385,15 @@ public sealed class CrossDomainDirectCallCodegenTests {
             domain Producer
             uses sqlite
 
-            public entity Seat key(Org, Num) {
+            Seat: internal entity key(Org, Num) {
               Org: Text
               Num: Text
               Used: Number default(0)
               Available: policy { Used < 5 }
-              public action Use { assign Used to Used + 1 }
+              Use: internal action { assign Used to Used + 1 }
             }
 
-            public entity RefDoc key(A, B) {
+            RefDoc: internal entity key(A, B) {
               A: Text
               B: Text
               Sha: Text default("")

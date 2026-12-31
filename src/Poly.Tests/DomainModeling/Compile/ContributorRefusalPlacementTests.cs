@@ -14,7 +14,7 @@ public class ContributorRefusalPlacementTests {
         domain Bin
         uses sqlite
         uses http
-        public entity A {
+        A: public entity {
           B: Binary unique
         }
         """;

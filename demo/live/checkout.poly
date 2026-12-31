@@ -1,8 +1,8 @@
 domain Checkout
 
-Order: entity {
+Order: public entity {
   Total: Number
-  Pay: action (request: ChargeRequest) {
+  Pay: public action (request: ChargeRequest) {
     assign Total to Total
   }
 }

@@ -18,10 +18,10 @@ public sealed class CrossDomainDirectCallAtomicityIntegrationTests {
         domain Ledger
         uses sqlite
 
-        public entity Account key(Id) {
+        Account: internal entity key(Id) {
           Id: Text
           Total: Number default(0)
-          public action Add { assign Total to Total + 1 }
+          Add: internal action { assign Total to Total + 1 }
         }
         """;
 
@@ -30,17 +30,17 @@ public sealed class CrossDomainDirectCallAtomicityIntegrationTests {
         uses sqlite
         uses ledger
 
-        public entity Entitlement key(Id) {
+        Entitlement: internal entity key(Id) {
           Id: Text
           Limit: Number default(0)
           account: Account optional
           Never: policy { Limit < 0 }
-          public action Bump { assign Limit to Limit + 1 }
-          public action BumpAccount {
+          Bump: internal action { assign Limit to Limit + 1 }
+          BumpAccount: internal action {
             assign Limit to Limit + 2
             invoke account.Add
           }
-          public action Fail require Never { assign Limit to Limit + 1 }
+          Fail: internal action require Never { assign Limit to Limit + 1 }
         }
         """;
 
@@ -50,28 +50,28 @@ public sealed class CrossDomainDirectCallAtomicityIntegrationTests {
         uses billing
         uses ledger
 
-        Quota: entity {
+        Quota: public entity {
           Id: Text
           entitlement: Entitlement optional
           account: Account optional
           Count: Number default(0)
           Never: policy { Count < 0 }
-          DifferentOnly: action {
+          DifferentOnly: public action {
             assign Count to 3
             invoke entitlement.Bump
           }
-          NestedEntry: action { invoke entitlement.BumpAccount }
-          SameThenDifferentFail: action {
+          NestedEntry: public action { invoke entitlement.BumpAccount }
+          SameThenDifferentFail: public action {
             assign Count to 2
             invoke account.Add
             invoke entitlement.Bump
             invoke LocalFail
           }
-          SameTargetOnly: action {
+          SameTargetOnly: public action {
             assign Count to 4
             invoke account.Add
           }
-          LocalFail: action require Never { assign Count to 1 }
+          LocalFail: public action require Never { assign Count to 1 }
         }
         """;
 

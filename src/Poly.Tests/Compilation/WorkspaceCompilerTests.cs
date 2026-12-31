@@ -21,16 +21,16 @@ public sealed class WorkspaceCompilerTests {
 
         Color: enum { Red, Green }
 
-        public value ChargeRequest {
+        ChargeRequest: public value {
           Amount: Number
           Currency: Text
         }
 
-        public entity Ledger key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text
-          public action Charge (request: ChargeRequest) {
+          Charge: public action (request: ChargeRequest) {
           }
-          public action Paint (color: Color) {
+          Paint: public action (color: Color) {
           }
         }
         """;
@@ -109,8 +109,8 @@ public sealed class WorkspaceCompilerTests {
         const string Alpha = """
             domain Alpha
 
-            public entity Thing {
-              public action Do (request: Number) {
+            Thing: public entity {
+              Do: public action (request: Number) {
               }
             }
             """;
@@ -118,8 +118,8 @@ public sealed class WorkspaceCompilerTests {
             domain Beta
             uses alpha
 
-            public entity Other {
-              public action Do (request: Number) {
+            Other: internal entity {
+              Do: internal action (request: Number) {
               }
             }
             """;
@@ -327,9 +327,9 @@ public sealed class WorkspaceCompilerTests {
         var result = Compile(("orders.poly", """
             domain Orders
 
-            public entity Order {
+            Order: public entity {
               Total: Number
-              public action Adjust (a: Number, b: Number) { }
+              Adjust: public action (a: Number, b: Number) { }
             }
             """));
 
@@ -344,8 +344,8 @@ public sealed class WorkspaceCompilerTests {
 
             Color: enum { Red, Green }
 
-            public entity Ledger {
-              public action Paint (color: Color) { }
+            Ledger: public entity {
+              Paint: public action (color: Color) { }
             }
             """;
         const string McpWithLocalEnum = """
@@ -376,20 +376,20 @@ public sealed class WorkspaceCompilerTests {
         const string Alpha = """
             domain Alpha
 
-            public value Req {
+            Req: public value {
               Amount: Number
             }
 
-            public entity Source {
-              public action Submit (request: Req) { }
+            Source: public entity {
+              Submit: public action (request: Req) { }
             }
             """;
         const string Beta = """
             domain Beta
             uses alpha
 
-            public entity Box {
-              public action Relay (request: Req) { }
+            Box: internal entity {
+              Relay: internal action (request: Req) { }
             }
             """;
         const string Gamma = """

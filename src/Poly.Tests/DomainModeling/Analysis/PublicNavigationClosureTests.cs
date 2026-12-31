@@ -32,7 +32,7 @@ public sealed class PublicNavigationClosureTests {
               Qty: Number default(1)
             }
 
-            public entity Order {
+            Order: public entity {
               Total: Number default(0)
               lines: many Line
             }
@@ -51,7 +51,7 @@ public sealed class PublicNavigationClosureTests {
               Name: Text
             }
 
-            public entity Pet {
+            Pet: public entity {
               Name: Text
               owner: Owner
             }
@@ -81,11 +81,11 @@ public sealed class PublicNavigationClosureTests {
         await Assert.That(Errors("""
             domain Test
 
-            public entity Line {
+            Line: public entity {
               Qty: Number default(1)
             }
 
-            public entity Order {
+            Order: public entity {
               lines: many Line
             }
             """)).IsEmpty();
@@ -96,7 +96,7 @@ public sealed class PublicNavigationClosureTests {
         await Assert.That(Errors("""
             domain Test
 
-            public entity Line {
+            Line: public entity {
               Qty: Number default(1)
             }
 
@@ -111,7 +111,7 @@ public sealed class PublicNavigationClosureTests {
     // persisted property internal (no silent-loss shape exists).
     [Test]
     [Arguments("Money: value {")]
-    [Arguments("public value Money {")]
+    [Arguments("Money: public value {")]
     public async Task Analyze_WhenPublicEntityPropertyIsValueType_IsRejectedAsDMSTR006(string valueHeader) {
         var diagnostics = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser($$"""
@@ -121,7 +121,7 @@ public sealed class PublicNavigationClosureTests {
                   Amount: Number
                 }
 
-                public entity Order {
+                Order: public entity {
                   Price: Money
                 }
                 """).Parse())
@@ -158,10 +158,10 @@ public sealed class PublicNavigationClosureTests {
               Code: Text
             }
 
-            public entity Order {
+            Order: public entity {
               receipts: many Receipt
               A: stage {
-                public action Close { transition to B }
+                Close: public action { transition to B }
               }
               B: stage {
                 Close: action -> Receipt {
@@ -187,7 +187,7 @@ public sealed class PublicNavigationClosureTests {
               Code: Text
             }
 
-            public entity Order {
+            Order: public entity {
               receipts: many Receipt
               Close: action -> Receipt {
                 create in receipts { Code: "x" }
@@ -206,7 +206,7 @@ public sealed class PublicNavigationClosureTests {
               Qty: Number default(1)
             }
 
-            public entity Order {
+            Order: public entity {
               Total: Number default(0)
               lines: many Line
             }
@@ -276,7 +276,7 @@ public sealed class PublicNavigationClosureTests {
 
             Tier: enum { Gold, Silver }
 
-            public entity Member {
+            Member: public entity {
               Level: Tier
             }
             """)).IsEmpty();

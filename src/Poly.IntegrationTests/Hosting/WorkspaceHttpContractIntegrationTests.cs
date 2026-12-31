@@ -15,17 +15,17 @@ public class WorkspaceHttpContractIntegrationTests {
     private const string Billing = """
         domain Billing
 
-        public enum Meter { Documents, Writes }
+        Meter: public enum { Documents, Writes }
 
-        public value UsageCharge {
+        UsageCharge: public value {
           Meter: Meter
           Quantity: Number
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Limit: Number default(0)
-          public action View (request: UsageCharge) { assign Limit to request.Quantity }
+          View: public action (request: UsageCharge) { assign Limit to request.Quantity }
         }
         """;
 
@@ -35,12 +35,12 @@ public class WorkspaceHttpContractIntegrationTests {
         uses http
         uses billing
 
-        Order: entity key(Id) {
+        Order: public entity key(Id) {
           Id: Text
           Label: Text
           entitlement: Entitlement optional
           Counter: Number default(0)
-          Record: action (charge: UsageCharge) { assign Counter to charge.Quantity }
+          Record: public action (charge: UsageCharge) { assign Counter to charge.Quantity }
         }
         """;
 
@@ -95,9 +95,9 @@ public class WorkspaceHttpContractIntegrationTests {
             uses sqlite
             uses http
 
-            Sku: Text length(2, 12) pattern("^[A-Z0-9-]+$")
+            Sku: public Text length(2, 12) pattern("^[A-Z0-9-]+$")
 
-            Item: entity key(Id) {
+            Item: public entity key(Id) {
               Id: Text
               Sku: Sku
               Alt: Sku optional

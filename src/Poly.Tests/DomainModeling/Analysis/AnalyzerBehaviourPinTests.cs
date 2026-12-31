@@ -370,9 +370,9 @@ public class AnalyzerBehaviourPinTests {
     [Arguments("a nested Decimal into Decimal", "T: Decimal default(0)",
         "assign T to match { Flag -> match { Qty > 1 -> 1.5, else -> Qty }, else -> 2 }", "", "ok")]
     [Arguments("a Decimal-typed argument", "T: Decimal default(0)", "assign T to UnifTwice(match { Flag -> Qty, else -> 1.5 })",
-        "function UnifTwice(v: Decimal): Decimal = v * 2", "ok")]
+        "UnifTwice: function (v: Decimal) -> Decimal = v * 2", "ok")]
     [Arguments("a Number-typed argument, Number first", "T: Number default(0)", "assign T to UnifId(match { Flag -> Qty, else -> 1.5 })",
-        "function UnifId(v: Number): Number = v", "DMFUN003")]
+        "UnifId: function (v: Number) -> Number = v", "DMFUN003")]
     [Arguments("Date with DateTime into DateTime", "T: DateTime optional", "assign T to match { Flag -> When, else -> Stamp }", "", "DMMAT002")]
     [Arguments("DateTime with Date into DateTime", "T: DateTime optional", "assign T to match { Flag -> Stamp, else -> When }", "", "DMMAT002")]
     [Arguments("Date with DateTime into Date", "T: Date optional", "assign T to match { Flag -> When, else -> Stamp }", "", "DMMAT002")]

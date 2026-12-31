@@ -1,7 +1,7 @@
 domain RateLimit
 uses temporal
 
-ApiKey: entity {
+ApiKey: public entity {
   Key: Text unique
   Limit: Number range(0, ) default(100)
   Enabled: Boolean default(true)
@@ -10,7 +10,7 @@ ApiKey: entity {
   EnabledPolicy: policy { Enabled is true }
   OverLimit: policy { count requests where SeenAt > Now - 60 Minutes >= Limit }
 
-  Allow: action
+  Allow: public action
     require EnabledPolicy
     require not OverLimit
   {
@@ -18,6 +18,6 @@ ApiKey: entity {
   }
 }
 
-Request: entity {
+Request: public entity {
   SeenAt: DateTime
 }

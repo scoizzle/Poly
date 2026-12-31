@@ -17,21 +17,21 @@ public sealed class Wave9GuardOrderIntegrationTests {
         domain PayloadOrder
         uses sqlite
 
-        Window: value {
+        Window: public value {
           Start: Number range(0, 10)
         }
 
-        Entry: entity key(Id) {
+        Entry: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           code: Text default("")
           ledger: Ledger
         }
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           entries: many Entry
 
-          Add: action (window: Window, label: Text)
+          Add: public action (window: Window, label: Text)
             require Length(label) > 0
             require none entries where code == label
           {
@@ -44,22 +44,22 @@ public sealed class Wave9GuardOrderIntegrationTests {
         domain PayloadOrderState
         uses sqlite
 
-        Window: value {
+        Window: public value {
           Start: Number range(0, 10)
         }
 
-        Entry: entity key(Id) {
+        Entry: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           code: Text default("")
           ledger: Ledger
         }
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           status: Text default("open")
           entries: many Entry
 
-          Add: action (window: Window, label: Text)
+          Add: public action (window: Window, label: Text)
             require status is "closed"
             require Length(label) > 0
             require none entries where code == label
@@ -137,18 +137,18 @@ public sealed class Wave9GuardOrderIntegrationTests {
         domain MissingRowGuard
         uses sqlite
 
-        Entry: entity key(Id) {
+        Entry: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           code: Text default("")
           ledger: Ledger
         }
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           status: Text default("open")
           entries: many Entry
 
-          Add: action (label: Text)
+          Add: public action (label: Text)
             require Length(label) > 0
             require status is "open"
             require none entries where code == label

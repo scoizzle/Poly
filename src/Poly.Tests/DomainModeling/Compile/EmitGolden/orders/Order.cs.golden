@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace Logistics;
 
-internal enum OrderStage
+public enum OrderStage
 {
     Pending = 0,
     Paid = 1,
@@ -16,7 +16,7 @@ internal enum OrderStage
     Cancelled = 4
 }
 
-internal class Order
+public class Order
 {
     private Order() { }
     private Order(decimal total, decimal discount, OrderState state, string cancelReason)
@@ -56,7 +56,7 @@ internal class Order
         }
         return null;
     }
-    internal DomainResult Cancel(string reason)
+    public DomainResult Cancel(string reason)
     {
         var __validationFailure0 = Order.__ValidateCancel(reason);
         if (__validationFailure0 != null)
@@ -73,7 +73,7 @@ internal class Order
         this.State = OrderState.Cancelled;
         return DomainResult.Success();
     }
-    internal DomainResult ApplyDiscount(long amount)
+    public DomainResult ApplyDiscount(long amount)
     {
         var __assignValue0 = amount;
         if (__assignValue0 < 0m)
@@ -87,7 +87,7 @@ internal class Order
         this.Discount = __assignValue0;
         return DomainResult.Success();
     }
-    internal DomainResult Pay()
+    public DomainResult Pay()
     {
         if (this.CurrentStage != OrderStage.Pending)
         {
@@ -97,7 +97,7 @@ internal class Order
         this.State = OrderState.Paid;
         return DomainResult.Success();
     }
-    internal DomainResult Ship()
+    public DomainResult Ship()
     {
         if (this.CurrentStage != OrderStage.Paid)
         {

@@ -21,13 +21,13 @@ public sealed class Wave11RootCreateEntityReferenceIntegrationTests {
         domain ParityRootCreate
         uses sqlite
 
-        ProcedureSeed: entity key(Id) {
+        ProcedureSeed: public entity key(Id) {
           Id: Text unique prefixed("seed_")
           procedureName: Text length(1, 1024)
           note: Text optional
         }
 
-        ExtractedAction: entity key(Id) {
+        ExtractedAction: public entity key(Id) {
           Id: Text unique prefixed("xact_")
           proposalKey: Text unique length(1, 128)
           procedureName: Text length(1, 1024)
@@ -40,12 +40,12 @@ public sealed class Wave11RootCreateEntityReferenceIntegrationTests {
         uses sqlite
         uses http
 
-        ProcedureSeed: entity key(Id) {
+        ProcedureSeed: public entity key(Id) {
           Id: Text unique length(1, 64)
           procedureName: Text length(1, 1024)
         }
 
-        ExtractedAction: entity key(Id) {
+        ExtractedAction: public entity key(Id) {
           Id: Text unique length(1, 64)
           proposalKey: Text unique length(1, 128)
           procedureName: Text length(1, 1024)
@@ -60,25 +60,25 @@ public sealed class Wave11RootCreateEntityReferenceIntegrationTests {
         domain ParityCyclicRootCreate
         uses sqlite
 
-        Zone: entity key(Id) {
+        Zone: public entity key(Id) {
           Id: Text unique prefixed("zone_")
           name: Text length(1, 64)
         }
 
-        Carrier: entity key(Id) {
+        Carrier: public entity key(Id) {
           Id: Text unique prefixed("car_")
           name: Text length(1, 64)
           zone: Zone optional
         }
 
-        Shipment: entity key(Id) {
+        Shipment: public entity key(Id) {
           Id: Text unique prefixed("ship_")
           code: Text unique length(1, 64)
           carrier: Carrier optional
           holds: many Hold
         }
 
-        Hold: entity key(Id) {
+        Hold: public entity key(Id) {
           Id: Text unique prefixed("hold_")
           code: Text unique length(1, 64)
           qty: Number
@@ -86,7 +86,7 @@ public sealed class Wave11RootCreateEntityReferenceIntegrationTests {
           DeepCheck: policy { shipment carrier zone name is "z" }
         }
 
-        Audit: entity key(Id) {
+        Audit: public entity key(Id) {
           Id: Text unique prefixed("aud_")
           code: Text unique length(1, 64)
           hold: Hold

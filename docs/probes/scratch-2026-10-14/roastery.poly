@@ -3,21 +3,21 @@ uses temporal
 uses http
 uses persistence
 
-public enum RoastLevel { Light, Medium, Dark }
+RoastLevel: public enum { Light, Medium, Dark }
 
-public entity Bean {
+Bean: public entity {
   Name: Text unique length(2, 40)
   Roast: RoastLevel default(Medium)
   Stock: Number range(0, 100000) default(0)
   batches: many Batch via bean
   Open: stage {
-    public action Plan (kg: Number, code: Text) -> Batch {
+    Plan: public action (kg: Number, code: Text) -> Batch {
       create in batches {
         Kg: kg
         Code: code
       }
     }
-    public action Retire { transition to Retired }
+    Retire: public action { transition to Retired }
   }
   Retired: stage { }
   when batches Roasted as batch {
@@ -25,37 +25,37 @@ public entity Bean {
   }
 }
 
-public entity Batch {
+Batch: public entity {
   Code: Text unique
   Kg: Number range(1, 100)
   bean: Bean
   Planned: stage {
-    public action Roast { transition to Roasted }
-    public action Discard { transition to Discarded }
+    Roast: public action { transition to Roasted }
+    Discard: public action { transition to Discarded }
   }
   Roasted: stage { }
   Discarded: stage { }
 }
 
-public entity Order {
+Order: public entity {
   Reference: Text unique
   lines: many Line
   Open: stage {
-    public action AddLine (bean: Bean, kg: Number) -> Line {
+    AddLine: public action (bean: Bean, kg: Number) -> Line {
       create in lines {
         Kg: kg
         bean: bean
       }
     }
-    public action Confirm { transition to Confirmed }
+    Confirm: public action { transition to Confirmed }
   }
   Confirmed: stage {
-    public action Fulfill { transition to Fulfilled }
+    Fulfill: public action { transition to Fulfilled }
   }
   Fulfilled: stage { }
 }
 
-public entity Line {
+Line: public entity {
   Kg: Number range(1, 1000)
   order: Order
   bean: Bean

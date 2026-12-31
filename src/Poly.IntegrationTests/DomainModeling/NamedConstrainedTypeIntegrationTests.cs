@@ -27,16 +27,16 @@ public sealed class NamedConstrainedTypeIntegrationTests {
         uses sqlite
         uses http
 
-        ProjectName: Text length(1, 256)
-        public PublicCode: Text length(2, 12)
+        ProjectName: public Text length(1, 256)
+        PublicCode: public Text length(2, 12)
 
-        Project: entity key(Id) {
+        Project: public entity key(Id) {
           Id: Text unique
           Name: ProjectName
           Copy: Project.Name
           Code: PublicCode
           Note: ProjectName optional
-          Rename: action (nameText: Project.Name)
+          Rename: public action (nameText: Project.Name)
             require Length(nameText) <= 256
           {
             assign Name to nameText
@@ -49,28 +49,28 @@ public sealed class NamedConstrainedTypeIntegrationTests {
         uses sqlite
         uses http
 
-        ProjectName: Text length(1, 20)
+        ProjectName: public Text length(1, 20)
 
-        Project: entity key(Id) {
+        Project: public entity key(Id) {
           Id: Text unique length(1, 40)
           Name: ProjectName
           Copy: Project.Name
           Short: Project.Name length(1, 5)
           Note: ProjectName optional
-          Rename: action (nameText: Project.Name)
+          Rename: public action (nameText: Project.Name)
             require Length(nameText) <= 20
           {
             assign Name to nameText
           }
-          SetNote: action (noteText: ProjectName) {
+          SetNote: public action (noteText: ProjectName) {
             assign Note to noteText
           }
-          SetMemoGuarded: action (memo: Project.Name optional)
+          SetMemoGuarded: public action (memo: Project.Name optional)
             require memo != null
           {
             assign Note to memo
           }
-          SetMemoPlain: action (memo: Project.Name optional) {
+          SetMemoPlain: public action (memo: Project.Name optional) {
             assign Note to memo
           }
         }
@@ -241,18 +241,18 @@ public sealed class NamedConstrainedTypeIntegrationTests {
         const string billing = """
             domain Billing
 
-            public ProjectCode: Text length(2, 12)
+            ProjectCode: public Text length(2, 12)
 
-            public entity Project {
+            Project: public entity {
               Name: Text length(1, 256)
-              public action Post (project: ProjectCode) { }
+              Post: public action (project: ProjectCode) { }
             }
             """;
         const string mcp = """
             domain Mcp
             uses billing
 
-            Order: entity {
+            Order: public entity {
               nameText: Project.Name
               code: ProjectCode
             }
@@ -293,19 +293,19 @@ public sealed class NamedConstrainedTypeIntegrationTests {
             uses sqlite
             uses http
 
-            ProjectCode: Text length(1, 20)
-            CountNum: Number range(1, 999)
+            ProjectCode: public Text length(1, 20)
+            CountNum: public Number range(1, 999)
 
-            Project: entity key(Code) {
+            Project: public entity key(Code) {
               Code: ProjectCode unique
               Name: Text
-              Rename: action (name: Text) { assign Name to name }
+              Rename: public action (name: Text) { assign Name to name }
             }
 
-            Counter: entity key(Num) {
+            Counter: public entity key(Num) {
               Num: CountNum unique
               Label: Text
-              Relabel: action (label: Text) { assign Label to label }
+              Relabel: public action (label: Text) { assign Label to label }
             }
             """;
         var fixture = new PackOracleDomain("NamedKey", fixtureDsl, "/api/projects");
@@ -351,11 +351,11 @@ public sealed class NamedConstrainedTypeIntegrationTests {
             uses sqlite
             uses http
 
-            ScoreValue: Number range(0, 100)
-            StatusKind: enum { Open, Closed }
-            StatusValue: StatusKind
+            ScoreValue: public Number range(0, 100)
+            StatusKind: public enum { Open, Closed }
+            StatusValue: public StatusKind
 
-            Ticket: entity key(Id) {
+            Ticket: public entity key(Id) {
               Id: Text unique length(1, 40)
               Score: ScoreValue default(5)
               Status: StatusValue default(Closed)
@@ -396,16 +396,16 @@ public sealed class NamedConstrainedTypeIntegrationTests {
     public async Task CycleAndUnknownTypeReferences_AreDiagnosedAtCompile() {
         const string cycle = """
             domain Cycle
-            A: entity {
+            A: public entity {
               x: B.y
             }
-            B: entity {
+            B: public entity {
               y: A.x
             }
             """;
         const string unknown = """
             domain Unknown
-            A: entity {
+            A: public entity {
               x: Missing.y
             }
             """;

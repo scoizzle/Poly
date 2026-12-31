@@ -124,6 +124,8 @@ public sealed partial class DomainResolver {
         Expect(TokenKind.LBrace);
 
         while (Current.Kind != TokenKind.RBrace) {
+            if (Current.Kind is TokenKind.Public or TokenKind.Internal)
+                throw LeadingPublicMemberError();
             if (Current.Kind == TokenKind.Relationship) {
                 throw N2RelationshipNotSupported();
             }
@@ -145,11 +147,13 @@ public sealed partial class DomainResolver {
                         }
 
                     case "marked-action": {
-                            Expect(TokenKind.Public);
-                            Expect(TokenKind.Action);
                             var name = ExpectIdentifier(TokenKind.Identifier, "action name");
+                            Expect(TokenKind.Colon);
+                            var actionVisibility = TryGetVisibilityModifier(Current, out var markedVisibility) ? markedVisibility : Visibility.Private;
+                            Expect(Current.Kind);
+                            Expect(TokenKind.Action);
                             NoteMember(EntityMemberKind.Action, name);
-                            ParseActionBody(name, changes, stageName: null, preParsedParams: null, Visibility.Public);
+                            ParseActionBody(name, changes, stageName: null, preParsedParams: null, actionVisibility);
                             continue;
                         }
 

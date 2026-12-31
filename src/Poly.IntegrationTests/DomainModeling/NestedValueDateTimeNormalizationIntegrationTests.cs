@@ -18,15 +18,15 @@ public sealed class NestedValueDateTimeNormalizationIntegrationTests {
         uses temporal
         uses persistence
 
-        Inner: value { At: DateTime }
-        Stamp: value { Inner: Inner Label: Text }
+        Inner: public value { At: DateTime }
+        Stamp: public value { Inner: Inner Label: Text }
 
-        ClockRecord: entity key(Id) {
+        ClockRecord: public entity key(Id) {
           Id: Text unique prefixed("clk_")
           StoredAt: DateTime
-          Store: action (request: Stamp) { assign StoredAt to request.Inner.At }
-          SameRecord: action (first: Stamp, second: Stamp) require first == second { }
-          SameInstant: action (request: Stamp) require request.Inner.At == StoredAt { }
+          Store: public action (request: Stamp) { assign StoredAt to request.Inner.At }
+          SameRecord: public action (first: Stamp, second: Stamp) require first == second { }
+          SameInstant: public action (request: Stamp) require request.Inner.At == StoredAt { }
         }
         """;
 
@@ -81,11 +81,11 @@ public sealed class NestedValueDateTimeNormalizationIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               At: DateTime
               Draft: stage {
-                public action Touch { transition to Touched }
+                Touch: internal action { transition to Touched }
               }
               Touched: stage { }
             }
@@ -95,7 +95,7 @@ public sealed class NestedValueDateTimeNormalizationIntegrationTests {
             uses sqlite
             uses producer
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text
               run: Run optional
               SeenAt: DateTime

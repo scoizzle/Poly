@@ -1,30 +1,30 @@
 domain Disputes
 uses temporal
 
-Outcome: enum {
+Outcome: public enum {
   Pending
   Won
   Lost
 }
 
-Money: value {
+Money: public value {
   Amount: Number
   Currency: Text
 }
 
-Customer: entity {
+Customer: public entity {
   Name: Text
   disputes: many Dispute
 
   NoLost: policy { none disputes where Outcome == "Lost" }
   FraudCount: policy { count disputes where Reason == "fraud" >= 1 }
 
-  OpenDispute: action (reason: Text, disputed: Money) -> Dispute {
+  OpenDispute: public action (reason: Text, disputed: Money) -> Dispute {
     create in disputes { Reason: reason Disputed: disputed Outcome: Pending }
   }
 }
 
-Dispute: entity {
+Dispute: public entity {
   Reason: Text
   Disputed: Money
   Outcome: Outcome default(Pending)
@@ -32,7 +32,7 @@ Dispute: entity {
   NotPending: policy { Outcome == "Won" or Outcome == "Lost" }
 
   Open: stage {
-    Resolve: action (won: Boolean) {
+    Resolve: public action (won: Boolean) {
       if (won is true) {
         assign Outcome to Won
       } else {

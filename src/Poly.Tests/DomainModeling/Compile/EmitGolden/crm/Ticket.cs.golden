@@ -6,14 +6,14 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal enum TicketStage
+public enum TicketStage
 {
     New = 0,
     Working = 1,
     Closed = 2
 }
 
-internal class Ticket
+public class Ticket
 {
     private int _notifyDepth;
     private Ticket() { }
@@ -30,7 +30,7 @@ internal class Ticket
     {
         this.Account = child;
     }
-    internal DomainResult Work()
+    public DomainResult Work()
     {
         if (this.CurrentStage != TicketStage.New)
         {
@@ -39,7 +39,7 @@ internal class Ticket
         this.CurrentStage = TicketStage.Working;
         return DomainResult.Success();
     }
-    internal DomainResult Close()
+    public DomainResult Close()
     {
         if (this.CurrentStage == TicketStage.New || this.CurrentStage == TicketStage.Working)
         {

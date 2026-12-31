@@ -653,13 +653,13 @@ public class PolyDslRoundTripTests {
         var source = Apply("""
             domain billing
 
-            public value ChargeRequest {
+            ChargeRequest: public value {
               Amount: Number
               Currency: Text
             }
 
-            public entity Ledger {
-              public action Charge (request: ChargeRequest) {
+            Ledger: public entity {
+              Charge: public action (request: ChargeRequest) {
               }
             }
             """);

@@ -16,20 +16,20 @@ public sealed class QueryCostIntegrationTests {
         domain Parity
         uses sqlite
 
-        ParityRow: entity key(Id) {
+        ParityRow: public entity key(Id) {
           Id: Text unique prefixed("row_")
           label: Text default("")
           report: ParityReport
         }
 
-        ParityReport: entity key(Id) {
+        ParityReport: public entity key(Id) {
           Id: Text unique prefixed("parity_")
           completed: Boolean default(false)
           rows: many ParityRow
-          AddRow: action (label: Text) -> ParityRow {
+          AddRow: public action (label: Text) -> ParityRow {
             create in rows { label: label }
           }
-          Complete: action (rowCount: Number)
+          Complete: public action (rowCount: Number)
             require not completed
             require rowCount >= 0
             require rowCount == count rows
@@ -43,19 +43,19 @@ public sealed class QueryCostIntegrationTests {
         domain Deployment
         uses sqlite
 
-        IssuePrecondition: entity key(Id) {
+        IssuePrecondition: public entity key(Id) {
           Id: Text unique prefixed("pre_")
           issue: Text default("")
           profile: DeploymentProfile
         }
 
-        ReadinessProbe: entity key(Id) {
+        ReadinessProbe: public entity key(Id) {
           Id: Text unique prefixed("probe_")
           active: Boolean default(false)
           profile: DeploymentProfile
         }
 
-        DeploymentProfile: entity key(Id) {
+        DeploymentProfile: public entity key(Id) {
           Id: Text unique prefixed("prof_")
           evaluated: Boolean default(false)
           preconditions: many IssuePrecondition
@@ -66,15 +66,15 @@ public sealed class QueryCostIntegrationTests {
             and count probes where active == true == 1
           }
 
-          AddPrecondition: action (issueText: Text) -> IssuePrecondition {
+          AddPrecondition: public action (issueText: Text) -> IssuePrecondition {
             create in preconditions { issue: issueText }
           }
 
-          AddProbe: action (activeValue: Boolean) -> ReadinessProbe {
+          AddProbe: public action (activeValue: Boolean) -> ReadinessProbe {
             create in probes { active: activeValue }
           }
 
-          Evaluate: action ()
+          Evaluate: public action ()
             require count preconditions > 0
             require count probes > 0
             require Ready
@@ -88,7 +88,7 @@ public sealed class QueryCostIntegrationTests {
         domain DurableStorage
         uses sqlite
 
-        Shard: entity key(Id) {
+        Shard: public entity key(Id) {
           Id: Text unique prefixed("shard_")
           blocked: Boolean default(false)
           deleted: Boolean default(false)
@@ -96,21 +96,21 @@ public sealed class QueryCostIntegrationTests {
           NotBlocked: policy { not blocked }
           NotDeleted: policy { not deleted }
 
-          AddDocument: action (version: Number) -> ShardDocument
+          AddDocument: public action (version: Number) -> ShardDocument
             require version >= 1
           {
             create in documents { formatVersion: version }
           }
         }
 
-        FormatLedgerEntry: entity key(Id) {
+        FormatLedgerEntry: public entity key(Id) {
           Id: Text unique prefixed("fled_")
           step: Text default("")
           detail: Text default("")
           document: ShardDocument
         }
 
-        ShardDocument: entity key(Id) {
+        ShardDocument: public entity key(Id) {
           Id: Text unique prefixed("doc_")
           formatVersion: Number range(1,) default(1)
           blocked: Boolean default(false)
@@ -119,7 +119,7 @@ public sealed class QueryCostIntegrationTests {
           formatLedger: many FormatLedgerEntry
           NotBlocked: policy { not blocked }
 
-          ApplyFormatMigration: action (stepFrom: Number, stepTo: Number, stepName: Text)
+          ApplyFormatMigration: public action (stepFrom: Number, stepTo: Number, stepName: Text)
             require NotBlocked
             require shard NotBlocked
             require shard NotDeleted
@@ -129,7 +129,7 @@ public sealed class QueryCostIntegrationTests {
             create in formatLedger { step: stepName }
           }
 
-          FailFormatMigration: action (stepFrom: Number, stepTo: Number, stepName: Text, reasonText: Text)
+          FailFormatMigration: public action (stepFrom: Number, stepTo: Number, stepName: Text, reasonText: Text)
             require NotBlocked
             require shard NotBlocked
             require shard NotDeleted
@@ -142,7 +142,7 @@ public sealed class QueryCostIntegrationTests {
             }
           }
 
-          FailLoad: action (reasonText: Text)
+          FailLoad: public action (reasonText: Text)
             require NotBlocked
             require shard NotDeleted
           {
@@ -160,63 +160,63 @@ public sealed class QueryCostIntegrationTests {
         domain UniqueActions
         uses sqlite
 
-        ExtractedAction: entity key(Id) {
+        ExtractedAction: public entity key(Id) {
           Id: Text unique prefixed("xact_")
           proposalKey: Text unique length(1, 64)
           procedureName: Text length(1, 64)
         }
 
-        MappingReview: entity key(Id) {
+        MappingReview: public entity key(Id) {
           Id: Text unique prefixed("mrev_")
           proposalKey: Text unique length(1, 128)
           result: ProjectionResult
         }
 
-        ProjectionResult: entity key(Id) {
+        ProjectionResult: public entity key(Id) {
           Id: Text unique prefixed("proj_")
           reviews: many MappingReview
-          ApplyReview: action (proposalKeyText: Text) -> MappingReview {
+          ApplyReview: public action (proposalKeyText: Text) -> MappingReview {
             create in reviews { proposalKey: proposalKeyText }
           }
         }
 
-        BackupRecord: entity key(Id) {
+        BackupRecord: public entity key(Id) {
           Id: Text unique prefixed("bak_")
           destination: Text unique length(1, 128)
           shard: Shard
         }
 
-        Shard: entity key(Id) {
+        Shard: public entity key(Id) {
           Id: Text unique prefixed("shard_")
           backups: many BackupRecord
-          Backup: action (destinationText: Text) -> BackupRecord {
+          Backup: public action (destinationText: Text) -> BackupRecord {
             create in backups { destination: destinationText }
           }
         }
 
-        PublicApiEntry: entity key(Id) {
+        PublicApiEntry: public entity key(Id) {
           Id: Text unique prefixed("api_")
           member: Text unique length(1, 128)
           surface: PublicApiSurface
         }
 
-        PublicApiSurface: entity key(Id) {
+        PublicApiSurface: public entity key(Id) {
           Id: Text unique prefixed("surface_")
           entries: many PublicApiEntry
-          Declare: action (memberName: Text) -> PublicApiEntry {
+          Declare: public action (memberName: Text) -> PublicApiEntry {
             create in entries { member: memberName }
           }
         }
 
-        CrossDomainReference: entity key(callerDocumentId, calleeName) {
+        CrossDomainReference: public entity key(callerDocumentId, calleeName) {
           callerDocumentId: Text length(1, 128)
           calleeName: Text length(1, 128)
         }
 
-        CrossDomainReferenceLedger: entity key(Id) {
+        CrossDomainReferenceLedger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           references: many CrossDomainReference
-          Record: action (callerDocumentId: Text, calleeName: Text) -> CrossDomainReference {
+          Record: public action (callerDocumentId: Text, calleeName: Text) -> CrossDomainReference {
             create in references {
               callerDocumentId: callerDocumentId
               calleeName: calleeName
@@ -224,16 +224,16 @@ public sealed class QueryCostIntegrationTests {
           }
         }
 
-        IndexedDocument: entity key(Id) {
+        IndexedDocument: public entity key(Id) {
           Id: Text unique prefixed("idx_")
           documentId: Text unique length(1, 128)
           tenant: Tenant
         }
 
-        Tenant: entity key(Id) {
+        Tenant: public entity key(Id) {
           Id: Text unique prefixed("ten_")
           documents: many IndexedDocument
-          RegisterDocument: action (newDocumentId: Text) -> IndexedDocument {
+          RegisterDocument: public action (newDocumentId: Text) -> IndexedDocument {
             create in documents { documentId: newDocumentId }
           }
         }
@@ -243,27 +243,27 @@ public sealed class QueryCostIntegrationTests {
         domain NarrowCreate
         uses sqlite
 
-        Region: entity key(Id) {
+        Region: public entity key(Id) {
           Id: Text unique prefixed("reg_")
           name: Text length(1, 64)
         }
 
-        Note: entity key(Id) {
+        Note: public entity key(Id) {
           Id: Text unique prefixed("not_")
           body: Text default("")
           course: Course optional
         }
 
-        Course: entity key(Id) {
+        Course: public entity key(Id) {
           Id: Text unique prefixed("crs_")
           code: Text unique length(1, 64)
           count: Number default(0)
           region: Region
           notes: many Note
-          CountNotes: action { assign count to count notes }
+          CountNotes: public action { assign count to count notes }
         }
 
-        Section: entity key(Id) {
+        Section: public entity key(Id) {
           Id: Text unique prefixed("sec_")
           code: Text unique length(1, 64)
           label: Text default("")
@@ -274,7 +274,7 @@ public sealed class QueryCostIntegrationTests {
           }
         }
 
-        UnreadSection: entity key(Id) {
+        UnreadSection: public entity key(Id) {
           Id: Text unique prefixed("usec_")
           code: Text unique length(1, 64)
           course: Course

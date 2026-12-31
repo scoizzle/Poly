@@ -7,13 +7,13 @@ using Poly.Runtime;
 
 namespace Hotel;
 
-internal enum RoomStage
+public enum RoomStage
 {
     InService = 0,
     OutOfService = 1
 }
 
-internal class Room
+public class Room
 {
     private readonly List<Reservation> _stays = new List<Reservation>();
     private IReadOnlyList<Reservation>? _staysView;
@@ -50,7 +50,7 @@ internal class Room
         this._stays.Add(child);
         child.AttachRoom(this);
     }
-    internal DomainResult TakeOutOfService()
+    public DomainResult TakeOutOfService()
     {
         if (this.CurrentStage != RoomStage.InService)
         {
@@ -66,7 +66,7 @@ internal class Room
         this.CurrentStage = RoomStage.OutOfService;
         return DomainResult.Success();
     }
-    internal DomainResult Inspect()
+    public DomainResult Inspect()
     {
         if (this.CurrentStage != RoomStage.InService)
         {
@@ -75,7 +75,7 @@ internal class Room
         this.Dirty = false;
         return DomainResult.Success();
     }
-    internal DomainResult ReturnToService()
+    public DomainResult ReturnToService()
     {
         if (this.CurrentStage != RoomStage.OutOfService)
         {

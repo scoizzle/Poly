@@ -6949,12 +6949,14 @@ Poly.DomainModeling.Ontology.Domain.Seeds.get -> System.Collections.Generic.IRea
 Poly.DomainModeling.Ontology.Domain.Seeds.init -> void
 Poly.DomainModeling.Ontology.DomainSeed
 Poly.DomainModeling.Ontology.DomainSeed.<Clone>$() -> Poly.DomainModeling.Ontology.DomainSeed!
-Poly.DomainModeling.Ontology.DomainSeed.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.SeedRecord!>! Records) -> void
+Poly.DomainModeling.Ontology.DomainSeed.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.SeedRecord!>! Records, out Poly.DomainModeling.Ontology.Visibility Visibility) -> void
 Poly.DomainModeling.Ontology.DomainSeed.Equals(Poly.DomainModeling.Ontology.DomainSeed? other) -> bool
 Poly.DomainModeling.Ontology.DomainSeed.Name.get -> string!
 Poly.DomainModeling.Ontology.DomainSeed.Name.init -> void
 Poly.DomainModeling.Ontology.DomainSeed.Records.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.SeedRecord!>!
 Poly.DomainModeling.Ontology.DomainSeed.Records.init -> void
+Poly.DomainModeling.Ontology.DomainSeed.Visibility.get -> Poly.DomainModeling.Ontology.Visibility
+Poly.DomainModeling.Ontology.DomainSeed.Visibility.init -> void
 Poly.DomainModeling.Ontology.SeedField
 Poly.DomainModeling.Ontology.SeedField.<Clone>$() -> Poly.DomainModeling.Ontology.SeedField!
 Poly.DomainModeling.Ontology.SeedField.Deconstruct(out string! Name, out Poly.DomainModeling.Ontology.SeedValue! Value) -> void
@@ -7025,7 +7027,7 @@ static Poly.DomainModeling.Ontology.SeedRecord.operator !=(Poly.DomainModeling.O
 static Poly.DomainModeling.Ontology.SeedRecord.operator ==(Poly.DomainModeling.Ontology.SeedRecord? left, Poly.DomainModeling.Ontology.SeedRecord? right) -> bool
 static Poly.DomainModeling.Ontology.SeedValue.operator !=(Poly.DomainModeling.Ontology.SeedValue? left, Poly.DomainModeling.Ontology.SeedValue? right) -> bool
 static Poly.DomainModeling.Ontology.SeedValue.operator ==(Poly.DomainModeling.Ontology.SeedValue? left, Poly.DomainModeling.Ontology.SeedValue? right) -> bool
-Poly.DomainModeling.Ontology.DomainSeed.DomainSeed(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.SeedRecord!>! Records) -> void
+Poly.DomainModeling.Ontology.DomainSeed.DomainSeed(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.SeedRecord!>! Records, Poly.DomainModeling.Ontology.Visibility Visibility = Poly.DomainModeling.Ontology.Visibility.Private) -> void
 *REMOVED*Poly.DomainModeling.Evolution.AddActionChange.AddActionChange(string! EntityName, string! Name, Poly.DomainModeling.Ontology.Visibility Visibility = Poly.DomainModeling.Ontology.Visibility.Internal) -> void
 *REMOVED*Poly.DomainModeling.Evolution.AddActionToStageChange.AddActionToStageChange(string! EntityName, string! StageName, string! Name, Poly.DomainModeling.Ontology.Visibility visibility = Poly.DomainModeling.Ontology.Visibility.Internal) -> void
 *REMOVED*Poly.DomainModeling.Evolution.AddEntityChange.AddEntityChange(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Property!>! InitialProperties, Poly.DomainModeling.Ontology.Visibility Visibility = Poly.DomainModeling.Ontology.Visibility.Internal) -> void
@@ -7034,8 +7036,6 @@ Poly.DomainModeling.Ontology.DomainSeed.DomainSeed(string! Name, System.Collecti
 *REMOVED*Poly.DomainModeling.Ontology.Visibility.Internal = 0 -> Poly.DomainModeling.Ontology.Visibility
 Poly.DomainModeling.Ontology.Visibility.Private = 0 -> Poly.DomainModeling.Ontology.Visibility
 Poly.DomainModeling.Ontology.Visibility.Internal = 50 -> Poly.DomainModeling.Ontology.Visibility
-Poly.DomainModeling.Ontology.DomainSeed.Visibility.get -> Poly.DomainModeling.Ontology.Visibility
-Poly.DomainModeling.Ontology.DomainSeed.Visibility.init -> void
 Poly.DomainModeling.Ontology.DomainFunction.Visibility.get -> Poly.DomainModeling.Ontology.Visibility
 Poly.DomainModeling.Ontology.DomainFunction.Visibility.init -> void
 Poly.DomainModeling.Evolution.AddFunctionChange.Visibility.get -> Poly.DomainModeling.Ontology.Visibility

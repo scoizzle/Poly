@@ -6,13 +6,13 @@ using Poly.Runtime;
 
 namespace Hotel;
 
-internal enum FolioStage
+public enum FolioStage
 {
     Open = 0,
     Settled = 1
 }
 
-internal class Folio
+public class Folio
 {
     private Folio() { }
     private Folio(decimal balance)
@@ -22,7 +22,7 @@ internal class Folio
     }
     public decimal Balance { get; private set; }
     public FolioStage CurrentStage { get; private set; }
-    internal DomainResult PostRoomNight(decimal amount)
+    public DomainResult PostRoomNight(decimal amount)
     {
         if (this.CurrentStage != FolioStage.Open)
         {
@@ -46,7 +46,7 @@ internal class Folio
         this.Balance = __assignValue2;
         return DomainResult.Success();
     }
-    internal DomainResult PostCharge(long amount)
+    public DomainResult PostCharge(long amount)
     {
         if (this.CurrentStage != FolioStage.Open)
         {
@@ -70,7 +70,7 @@ internal class Folio
         this.Balance = __assignValue2;
         return DomainResult.Success();
     }
-    internal DomainResult Settle()
+    public DomainResult Settle()
     {
         if (this.CurrentStage != FolioStage.Open)
         {
@@ -86,7 +86,7 @@ internal class Folio
         this.CurrentStage = FolioStage.Settled;
         return DomainResult.Success();
     }
-    internal DomainResult CloseEmpty()
+    public DomainResult CloseEmpty()
     {
         if (this.CurrentStage != FolioStage.Open)
         {
@@ -103,7 +103,7 @@ internal class Folio
     }
     public bool HasBalance() => this.Balance > 0L;
     public bool IsSettled() => this.Balance == 0L;
-    internal static DomainResult<Folio> Create(Reservation reservation, decimal? balance = default)
+    public static DomainResult<Folio> Create(Reservation reservation, decimal? balance = default)
     {
         var __balance = balance ?? 0m;
         if (__balance < 0m)

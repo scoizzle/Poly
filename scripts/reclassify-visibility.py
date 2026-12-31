@@ -90,6 +90,9 @@ EXTERNAL_PART_PARTS = (
     "/Packs/PackOracle",
     "/CSharpExport",
     "/MemberVisibility",
+    "/docs/",
+    "/demo/",
+    "/Poly.RestApi/",
 )
 
 
@@ -139,46 +142,156 @@ def should_keep_public(path: Path, snippet: str, kind: str, name: str) -> bool:
     return True
 
 
+def normalize_leading_to_post_colon(segment: str, path: Path, report: list[str], line_base: int) -> tuple[str, int]:
+    """Convert the retired leading visibility forms to the #1909 post-colon spelling."""
+    changed = 0
+    # `public Name: view|Text|...` -> `Name: public view|Text|...` (seed/function marks dropped)
+    def named_colon(m: re.Match[str]) -> str:
+        nonlocal changed
+        lead, mark, name, kind, rest = m.group('lead'), m.group('mark'), m.group('name'), m.group('kind'), m.group('rest')
+        changed += 1
+        if kind in ('seed', 'function'):
+            return f"{lead}{name}: {kind}{rest}"
+        return f"{lead}{name}: {mark} {kind}{rest}"
+
+    def leading_named(m: re.Match[str]) -> str:
+        nonlocal changed
+        lead, mark, kind, name, rest = m.group('lead'), m.group('mark'), m.group('kind'), m.group('name'), m.group('rest')
+        changed += 1
+        return f"{lead}{name}: {mark} {kind}{rest}"
+
+    def leading(m: re.Match[str]) -> str:
+        nonlocal changed
+        lead, mark, kind, mid, rest = m.group('lead'), m.group('mark'), m.group('kind'), m.group('mid') or '', m.group('rest')
+        if kind == 'enum' and not re.search(r"^\s*domain\s+", segment, re.M) and 'uses ' not in segment:
+            # A C# `public enum` sample in a test literal, not a Poly declaration.
+            return m.group(0)
+        name = mid.strip()
+        if not name:
+            return m.group(0)
+        changed += 1
+        if kind in ('seed', 'function'):
+            return f"{lead}{name}: {kind}{rest}"
+        return f"{lead}{name}: {mark} {kind}{rest}"
+
+    out = LEADING_NAMED_COLON.sub(named_colon, segment)
+    out = LEADING_NAMED.sub(leading_named, out)
+    out = LEADING.sub(leading, out)
+    return out, changed
+
+
+ENTITY_HEAD = re.compile(r"^(?P<indent>[ \t]*)(?P<name>[A-Za-z_][A-Za-z0-9_.]*)[ \t]*:[ \t]*(?:(?P<vis>public|internal)[ \t]+)?entity\b(?P<rest>.*)$")
+
+
+UNMARKED_DECL = re.compile(
+    r"^(?P<indent>[ \t]*)(?P<name>[A-Za-z_][A-Za-z0-9_.]*)[ \t]*:[ \t]*"
+    r"(?P<kind>entity|enum|value|action|view|hub|port)\b(?P<rest>.*)$",
+    re.MULTILINE,
+)
+
+
+def add_public_to_unmarked_exposed(segment: str, path: Path, report: list[str], line_base: int) -> tuple[str, int]:
+    if not ("uses http" in segment or re.search(r"^\s*route\s+(GET|POST|PUT|PATCH|DELETE)\b", segment, re.M)):
+        return segment, 0
+    storage = any(re.search(r"^\s*uses\s+" + re.escape(id_) + r"\b", segment, re.M)
+                  for id_ in ("storage", "persistence", "sqlite", "sqlserver", "mysql"))
+    lines = segment.splitlines(keepends=True)
+    changed = 0
+    for i, raw in enumerate(lines):
+        body = raw.rstrip("\r\n")
+        m = UNMARKED_DECL.match(body)
+        if not m:
+            continue
+        kind = m.group("kind")
+        expose = kind in ("view", "hub", "port", "action") or (kind == "entity" and storage)
+        if not expose:
+            continue
+        new_body = f"{m.group('indent')}{m.group('name')}: public {kind}{m.group('rest')}"
+        lines[i] = new_body + raw[len(body):]
+        report.append(f"PUBLIC {path}:{line_base + i}: {new_body.strip()}")
+        changed += 1
+    return "".join(lines), changed
+
+
+def promote_public_action_owners(segment: str, path: Path, report: list[str], line_base: int) -> tuple[str, int]:
+    """D6: a public action needs a public owner. In an HTTP-exposed snippet, an entity that
+    owns a public action is part of the composition surface, so promote its mark to public."""
+    if not ("uses http" in segment or re.search(r"^\s*route\s+(GET|POST|PUT|PATCH|DELETE)\b", segment, re.M)):
+        return segment, 0
+    lines = segment.splitlines(keepends=True)
+    changed = 0
+    i = 0
+    while i < len(lines):
+        body = lines[i].rstrip("\r\n")
+        m = ENTITY_HEAD.match(body)
+        if not m:
+            i += 1
+            continue
+        depth = body.count("{") - body.count("}")
+        j = i + 1
+        if depth <= 0:
+            while j < len(lines) and depth <= 0:
+                b = lines[j].rstrip("\r\n")
+                depth += b.count("{") - b.count("}")
+                if depth <= 0 and "{" in b:
+                    j += 1
+                    break
+                j += 1
+        else:
+            while j < len(lines) and depth > 0:
+                b = lines[j].rstrip("\r\n")
+                depth += b.count("{") - b.count("}")
+                j += 1
+        body_block = "".join(lines[i:j])
+        if m.group("vis") != "public" and re.search(r":\s*public\s+action\b", body_block):
+            new_body = f"{m.group('indent')}{m.group('name')}: public entity{m.group('rest')}"
+            lines[i] = new_body + lines[i][len(body):]
+            report.append(f"OWNER-PUBLIC {path}:{line_base + i}: {lines[i].strip()}")
+            changed += 1
+        i = j
+    return "".join(lines), changed
+
+
 def process_file(path: Path, apply: bool, report: list[str]) -> tuple[int, int, int]:
     original = path.read_text(encoding="utf-8")
     text = original
     changed = kept_public = to_internal = 0
     for seg_start, seg_end in reversed(segments_for(path, original)):
         segment = original[seg_start:seg_end]
-        new_segment = segment
-        for pattern, form in (
-            (POST_COLON, "post"),
-            (LEADING, "leading"),
-            (LEADING_NAMED, "leading"),
-            (LEADING_NAMED_COLON, "leading"),
-        ):
-            matches = list(pattern.finditer(new_segment))
-            for match in reversed(matches):
-                line_start = new_segment.rfind("\n", 0, match.start()) + 1
-                line_end = new_segment.find("\n", match.end())
-                if line_end < 0:
-                    line_end = len(new_segment)
-                line = new_segment[line_start:line_end]
-                groups = match.groupdict()
-                kind, mark = groups["kind"], groups["mark"]
-                name = groups.get("name") or ""
-                if mark != "public":
-                    continue
-                snippet = segment
-                if kind in ("seed", "function"):
-                    new_line = remove_mark(form, line, kind)
-                    report.append(f"DROP {path}:{text.count(chr(10), 0, seg_start + line_start)+1}: {line.strip()}")
+        line_base = original.count('\n', 0, seg_start) + 1
+        new_segment, normalized = normalize_leading_to_post_colon(segment, path, report, line_base)
+        changed += normalized
+        segment_lower = segment
+        for match in reversed(list(POST_COLON.finditer(new_segment))):
+            line_start = new_segment.rfind("\n", 0, match.start()) + 1
+            line_end = new_segment.find("\n", match.end())
+            if line_end < 0:
+                line_end = len(new_segment)
+            line = new_segment[line_start:line_end]
+            groups = match.groupdict()
+            kind, mark = groups["kind"], groups["mark"]
+            name = groups.get("name") or ""
+            if mark != "public":
+                continue
+            snippet = segment_lower
+            if kind in ("seed", "function"):
+                new_line = remove_mark("post", line, kind)
+                report.append(f"DROP {path}:{line_base + new_segment.count(chr(10), 0, line_start)}: {line.strip()}")
+                changed += 1
+            elif should_keep_public(path, snippet, kind, name):
+                new_line = line
+                kept_public += 1
+            else:
+                new_line = mark_internal("post", line, kind)
+                if new_line != line:
+                    report.append(f"INTERNAL {path}:{line_base + new_segment.count(chr(10), 0, line_start)}: {line.strip()}")
                     changed += 1
-                elif should_keep_public(path, snippet, kind, name):
-                    new_line = line
-                    kept_public += 1
-                else:
-                    new_line = mark_internal(form, line, kind)
-                    if new_line != line:
-                        report.append(f"INTERNAL {path}:{text.count(chr(10), 0, seg_start + line_start)+1}: {line.strip()}")
-                        changed += 1
-                        to_internal += 1
-                new_segment = new_segment[:line_start] + new_line + new_segment[line_end:]
+                    to_internal += 1
+            new_segment = new_segment[:line_start] + new_line + new_segment[line_end:]
+        new_segment, exposed = add_public_to_unmarked_exposed(new_segment, path, report, line_base)
+        changed += exposed
+        new_segment, promoted = promote_public_action_owners(new_segment, path, report, line_base)
+        changed += promoted
         text = text[:seg_start] + new_segment + text[seg_end:]
     if apply and text != original:
         path.write_text(text, encoding="utf-8")
@@ -309,11 +422,12 @@ def main() -> int:
     files += sorted(root.glob("demo/**/*.poly"))
     files += [root / "src/Poly.Mcp/Docs/poly-dsl-guide.md"]
     files += sorted(root.glob("src/Poly.Tests/**/*.cs"))
+    files += sorted(root.glob("src/Poly.IntegrationTests/**/*.cs"))
 
     report: list[str] = []
     total_changed = kept_public = to_internal = 0
     for path in files:
-        if not path.exists():
+        if not path.exists() or any(part in path.parts for part in ("bin", "obj")):
             continue
         if args.transport_only:
             changed, added, dropped = process_transport_only(path, args.apply, report)

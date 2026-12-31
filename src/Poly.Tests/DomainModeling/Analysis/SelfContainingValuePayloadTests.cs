@@ -59,10 +59,10 @@ public sealed class SelfContainingValuePayloadTests {
           Charge: outbound operation ChargeRequest
         }
 
-        public entity Order {
+        Order: internal entity {
           Total: Number default(0)
           Paid: Boolean optional
-          public action Pay (request: ChargeRequest) {
+          Pay: internal action (request: ChargeRequest) {
             assign Paid to true
           }
         }

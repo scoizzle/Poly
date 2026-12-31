@@ -21,10 +21,10 @@ public sealed class DerivedStoredKeyGenerationTests {
         domain Producer
         uses sqlite
 
-        public entity Run key(Id) {
+        Run: internal entity key(Id) {
           Id: Text unique prefixed("run_")
           Draft: stage {
-            public action Fire (note: Text) { transition to Fired }
+            Fire: internal action (note: Text) { transition to Fired }
           }
           Fired: stage { }
         }
@@ -36,16 +36,16 @@ public sealed class DerivedStoredKeyGenerationTests {
         uses http
         uses producer
 
-        public entity Projection key(Id) {
+        Projection: public entity key(Id) {
           Id: Text unique prefixed("proj_")
           run: Run
           label: Text default("")
           fired: Boolean default(false)
           HasRun: policy { runId != "" }
-          public action Update (label: Text) require runId != "blocked" {
+          Update: public action (label: Text) require runId != "blocked" {
             assign label to label
           }
-          public action Mirror () {
+          Mirror: public action () {
             assign label to runId
           }
           when run Fired {
@@ -182,7 +182,7 @@ public sealed class DerivedStoredKeyGenerationTests {
             domain Producer
             uses sqlserver
 
-            public entity Run key(Id) {
+            Run: internal entity key(Id) {
               Id: Text unique length(1, 64) prefixed("run_")
             }
             """;
@@ -192,7 +192,7 @@ public sealed class DerivedStoredKeyGenerationTests {
             uses http
             uses producer
 
-            public entity Projection key(Id) {
+            Projection: public entity key(Id) {
               Id: Text unique length(1, 64) prefixed("proj_")
               run: Run
             }
@@ -232,7 +232,7 @@ public sealed class DerivedStoredKeyGenerationTests {
             domain Producer
             uses sqlserver
 
-            public entity Run key(Id) {
+            Run: internal entity key(Id) {
               Id: Text unique length(1, 64) prefixed("run_")
             }
             """;
@@ -242,7 +242,7 @@ public sealed class DerivedStoredKeyGenerationTests {
             uses http
             uses producer
 
-            public entity Projection key(Id) {
+            Projection: public entity key(Id) {
               Id: Text unique length(1, 64) prefixed("proj_")
               run: Run optional
             }

@@ -167,7 +167,7 @@ public class CalleeFrameIsolationTests {
     public static IEnumerable<MatchPosition> MatchPositions() {
         yield return new("assign", "", $"assign Dec to {ArmsMixed}", "", "Dec", "1.5", "3");
         yield return new("function argument", "", $"assign Dec to MxTwice({ArmsMixed})",
-            "function MxTwice(v: Decimal): Decimal = v * 2", "Dec", "3.0", "6");
+            "MxTwice: function (v: Decimal) -> Decimal = v * 2", "Dec", "3.0", "6");
         yield return new("invoke argument", "", $"invoke Take(x: {ArmsMixed})", "", "Dec", "1.5", "3");
         yield return new("create initializer", "boxes: many MxBox", $"create in boxes {{ W: {ArmsMixed} }}\n  assign Dec to sum boxes W",
             "MxBox: entity {\n  W: Decimal default(0)\n}", "Dec", "1.5", "3");
@@ -256,7 +256,7 @@ public class CalleeFrameIsolationTests {
     public async Task DecimalNumberMatch_AsAFunctionReturn_IsRefusedAsItWasOnTheBase() {
         var gate = GateParity.Check("""
             domain P
-            function MxPick(f: Boolean, q: Number): Decimal = match { f -> 1.5, else -> q }
+            MxPick: function (f: Boolean, q: Number) -> Decimal = match { f -> 1.5, else -> q }
             MxFn: entity {
               Qty: Number default(3)
               Dec: Decimal default(0)

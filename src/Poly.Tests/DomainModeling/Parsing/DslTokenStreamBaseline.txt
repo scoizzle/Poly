@@ -329,7 +329,7 @@ H	domain A\n\nuses http "v1"\n\nX: entity {\n  N: Number range(0.01, 1.0)\n  T: 
 	Optional	77	8	7	11	optional
 	RBrace	86	1	8	1	}
 	EndOfFile	88	0	9	1	
-H	domain uses entity stage action policy when require transition to assign and or not is true false null Text Number Boolean optional unique range length pattern enum default equals relationship from link unlink one many owned create in invoke for if else entry exit as public
+H	domain uses entity stage action policy when require transition to assign and or not is true false null Text Number Boolean optional unique range length pattern enum default equals relationship from link unlink one many owned create in invoke for if else entry exit as public internal
 	Domain	0	6	1	1	domain
 	Uses	7	4	1	8	uses
 	Entity	12	6	1	13	entity
@@ -376,8 +376,9 @@ H	domain uses entity stage action policy when require transition to assign and o
 	Exit	260	4	1	261	exit
 	As	265	2	1	266	as
 	Public	268	6	1	269	public
-	EndOfFile	274	0	1	275	
-H	Domain Uses Entity Stage Action Policy When Require Transition To Assign And Or Not Is True False Null text number boolean Optional Unique Range Length Pattern Enum Default Equals Relationship From Link Unlink One Many Owned Create In Invoke For If Else Entry Exit As Public
+	Internal	275	8	1	276	internal
+	EndOfFile	283	0	1	284	
+H	Domain Uses Entity Stage Action Policy When Require Transition To Assign And Or Not Is True False Null text number boolean Optional Unique Range Length Pattern Enum Default Equals Relationship From Link Unlink One Many Owned Create In Invoke For If Else Entry Exit As Public Internal
 	Identifier	0	6	1	1	Domain
 	Identifier	7	4	1	8	Uses
 	Identifier	12	6	1	13	Entity
@@ -424,8 +425,9 @@ H	Domain Uses Entity Stage Action Policy When Require Transition To Assign And O
 	Identifier	260	4	1	261	Exit
 	Identifier	265	2	1	266	As
 	Identifier	268	6	1	269	Public
-	EndOfFile	274	0	1	275	
-H	DOMAIN USES ENTITY STAGE ACTION POLICY WHEN REQUIRE TRANSITION TO ASSIGN AND OR NOT IS TRUE FALSE NULL TEXT NUMBER BOOLEAN OPTIONAL UNIQUE RANGE LENGTH PATTERN ENUM DEFAULT EQUALS RELATIONSHIP FROM LINK UNLINK ONE MANY OWNED CREATE IN INVOKE FOR IF ELSE ENTRY EXIT AS PUBLIC
+	Identifier	275	8	1	276	Internal
+	EndOfFile	283	0	1	284	
+H	DOMAIN USES ENTITY STAGE ACTION POLICY WHEN REQUIRE TRANSITION TO ASSIGN AND OR NOT IS TRUE FALSE NULL TEXT NUMBER BOOLEAN OPTIONAL UNIQUE RANGE LENGTH PATTERN ENUM DEFAULT EQUALS RELATIONSHIP FROM LINK UNLINK ONE MANY OWNED CREATE IN INVOKE FOR IF ELSE ENTRY EXIT AS PUBLIC INTERNAL
 	Identifier	0	6	1	1	DOMAIN
 	Identifier	7	4	1	8	USES
 	Identifier	12	6	1	13	ENTITY
@@ -472,7 +474,8 @@ H	DOMAIN USES ENTITY STAGE ACTION POLICY WHEN REQUIRE TRANSITION TO ASSIGN AND O
 	Identifier	260	4	1	261	EXIT
 	Identifier	265	2	1	266	AS
 	Identifier	268	6	1	269	PUBLIC
-	EndOfFile	274	0	1	275	
+	Identifier	275	8	1	276	INTERNAL
+	EndOfFile	283	0	1	284	
 H	Domain TEXT Number number text boolean BOOLEAN Default EQUALS
 	Identifier	0	6	1	1	Domain
 	Identifier	7	4	1	8	TEXT

@@ -1,6 +1,6 @@
 domain Library
 
-Patron: entity {
+Patron: public entity {
   Name: Text
   Status: Text default("Active")
   GoodStanding: policy { Status is "Active" }
@@ -11,28 +11,28 @@ Patron: entity {
     create in fines { Amount: (loan Amount) Reason: "Overdue" }
   }
 
-  CheckOut: action (book: Book) -> Loan
+  CheckOut: public action (book: Book) -> Loan
     require GoodStanding
   {
     create in loans { book: book }
   }
 }
 
-Book: entity {
+Book: public entity {
   Title: Text
   Isbn: Text unique
   Copies: Number range(0, 1000) default(1)
 }
 
-Loan: entity {
+Loan: public entity {
   book: Book
   patron: Patron via loans
   Amount: Number range(0, 500) default(0)
   Active: stage {
-    MarkOverdue: action { transition to Overdue }
+    MarkOverdue: public action { transition to Overdue }
   }
   Overdue: stage {
-    Return: action {
+    Return: public action {
       assign Amount to 0
       transition to Returned
     }
@@ -40,11 +40,11 @@ Loan: entity {
   Returned: stage {}
 }
 
-Fine: entity {
+Fine: public entity {
   Amount: Number range(0, 500) default(0)
   Reason: Text
   Resolved: stage {
-    Resolve: action { transition to Paid }
+    Resolve: public action { transition to Paid }
   }
   Paid: stage {}
 }

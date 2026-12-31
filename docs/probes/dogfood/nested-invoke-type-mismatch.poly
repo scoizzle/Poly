@@ -2,24 +2,24 @@ domain NestedInvokeTypeMismatch
 uses temporal
 uses storage
 
-Widget: entity {
+Widget: public entity {
   Used: Number default(0)
   Ready: stage {
-    Use: action (item: Widget) {
+    Use: public action (item: Widget) {
       assign Used to Used + 1
     }
   }
   Spent: stage { }
 }
 
-Gadget: entity {
+Gadget: public entity {
   Name: Text
 }
 
-Child: entity {
+Child: public entity {
   Flag: Number default(0)
   Draft: stage {
-    Submit: action {
+    Submit: public action {
       assign Flag to 1
       transition to Active
     }
@@ -27,17 +27,17 @@ Child: entity {
   Active: stage { }
 }
 
-Host: entity {
+Host: public entity {
   widget: Widget
   child: Child
   Open: stage {
-    Kick: action {
+    Kick: public action {
       invoke child.Submit
     }
-    Run: action (gadget: Gadget) {
+    Run: public action (gadget: Gadget) {
       invoke widget.Use(item: gadget)
     }
-    UseSelf: action {
+    UseSelf: public action {
       invoke widget.Use(item: widget)
     }
   }

@@ -22,7 +22,7 @@ public class PackOracleMatrixTests {
         await Assert.That(Uses(hotel.Poly).Count(u => u == "uses http")).IsEqualTo(1);
         await Assert.That(Uses(hotel.Poly).Count(u => u == "uses sqlite")).IsEqualTo(1);
         await Assert.That(Uses(hotel.Poly)).Contains("uses temporal");
-        await Assert.That(hotel.Poly).Contains("RoomType: entity");
+        await Assert.That(hotel.Poly).Contains("RoomType: public entity");
         await Assert.That(hotel.Name).IsEqualTo("golden-hotel");
     }
 

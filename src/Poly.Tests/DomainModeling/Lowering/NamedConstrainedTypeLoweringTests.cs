@@ -25,29 +25,29 @@ public sealed class NamedConstrainedTypeLoweringTests {
         uses sqlite
         uses http
 
-        public ProjectName: Text length(1, 256)
-        public PublicCode: Text length(2, 12)
+        ProjectName: public Text length(1, 256)
+        PublicCode: public Text length(2, 12)
 
-        public entity Project key(Id) {
+        Project: public entity key(Id) {
           Id: Text unique
           Name: ProjectName
           Copy: Project.Name
           Code: PublicCode
           Note: ProjectName optional
-          public action Rename (nameText: Project.Name)
+          Rename: public action (nameText: Project.Name)
             require Length(nameText) <= 256
           {
             assign Name to nameText
           }
-          public action RenameNamed (nameText: ProjectName) {
+          RenameNamed: public action (nameText: ProjectName) {
             assign Name to nameText
           }
-          public action Echo (x: PublicCode) {
+          Echo: public action (x: PublicCode) {
             assign Name to x
           }
         }
 
-        public entity Ledger key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique
           total: Number
           OwnerName: Project.Name
@@ -284,13 +284,13 @@ public sealed class NamedConstrainedTypeLoweringTests {
     public async Task OptionalNamedParameter_PresenceIsNotImplied_EntryValidationHasNoRequired_AndRuntimeAgrees() {
         const string poly = """
             domain Lab
-            public entity Project {
+            Project: public entity {
               Name: Text length(1, 20)
               Memo: Text optional length(1, 20)
-              public action SetMemo (memo: Project.Name optional)
+              SetMemo: public action (memo: Project.Name optional)
                 require memo != null
               { assign Memo to memo }
-              public action TryClear (memo: Project.Name optional) { assign Memo to memo }
+              TryClear: public action (memo: Project.Name optional) { assign Memo to memo }
             }
             """;
         var (domain, analysis) = EvolvedDomain.FromDsl(poly);
@@ -364,7 +364,7 @@ public sealed class NamedConstrainedTypeLoweringTests {
 
         var pattern = compiler.Compile("""
             domain Lab
-            public Unused: Text pattern("[")
+            Unused: public Text pattern("[")
             Item: entity { Name: Text }
             """, "BadPattern.poly");
         await Assert.That(pattern.Succeeded).IsFalse();

@@ -14,13 +14,13 @@ public sealed class GuardTextRenderingTests {
         uses sqlite
         uses http
 
-        public enum Kind { Create, Replace }
+        Kind: public enum { Create, Replace }
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text unique
           revision: Number default(1)
           code: Text default("")
-          public action Propose (baseRevision: Number, payloadKind: Kind, codeText: Text)
+          Propose: public action (baseRevision: Number, payloadKind: Kind, codeText: Text)
             require baseRevision == revision
             require payloadKind is Replace
             require codeText == code

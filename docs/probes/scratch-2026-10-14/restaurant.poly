@@ -2,35 +2,35 @@ domain Restaurant
 uses temporal
 uses persistence
 
-Zone: enum { Patio, Main, Bar }
-Course: enum { Starter, Main, Dessert }
+Zone: public enum { Patio, Main, Bar }
+Course: public enum { Starter, Main, Dessert }
 
-Money: value {
+Money: public value {
   Amount: Number
   Currency: Text
 }
 
-MenuItem: entity {
+MenuItem: public entity {
   Code: Text unique length(2, 12)
   Name: Text
   Price: Number range(0, 500)
   Course: Course default(Main)
 }
 
-DiningTable: entity {
+DiningTable: public entity {
   Code: Text unique
   Zone: Zone default(Main)
   Seats: Number range(1, 12)
   reservations: many Reservation
 }
 
-Guest: entity {
+Guest: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   Visits: Number default(0)
   reservations: many Reservation via guest
   Active: stage {
-    Book: action (table: DiningTable, size: Number, day: Date) -> Reservation {
+    Book: public action (table: DiningTable, size: Number, day: Date) -> Reservation {
       create in reservations {
         PartySize: size
         Day: day
@@ -43,7 +43,7 @@ Guest: entity {
   }
 }
 
-Reservation: entity {
+Reservation: public entity {
   PartySize: Number range(1, 20)
   Day: Date default(Today)
   ClosedAt: Date
@@ -52,19 +52,19 @@ Reservation: entity {
   orders: many Order
   FitsTable: policy { PartySize <= table Seats }
   Booked: stage {
-    Seat: action
+    Seat: public action
       require FitsTable
     {
       transition to Seated
     }
-    Cancel: action { transition to Cancelled }
-    NoShow: action { transition to NoShow }
+    Cancel: public action { transition to Cancelled }
+    NoShow: public action { transition to NoShow }
   }
   Seated: stage {
-    StartOrder: action -> Order {
+    StartOrder: public action -> Order {
       create in orders { }
     }
-    Finish: action { transition to Completed }
+    Finish: public action { transition to Completed }
   }
   Completed: stage {
     entry { assign ClosedAt to Today }
@@ -73,21 +73,21 @@ Reservation: entity {
   Cancelled: stage { }
 }
 
-Order: entity {
+Order: public entity {
   Total: Number range(0, 100000) default(0)
   PlacedAt: Date default(Today)
   Bill: Money
   reservation: Reservation
   lines: many OrderLine via order
   Placed: stage {
-    AddLine: action (item: MenuItem, qty: Number) -> OrderLine {
+    AddLine: public action (item: MenuItem, qty: Number) -> OrderLine {
       create in lines {
         Qty: qty
         UnitPrice: item Price
         menuItem: item
       }
     }
-    ServeAll: action {
+    ServeAll: public action {
       for lines as line where line in Placed
         invoke line.Serve
     }
@@ -98,14 +98,14 @@ Order: entity {
   }
 }
 
-OrderLine: entity {
+OrderLine: public entity {
   Qty: Number range(1, 20)
   UnitPrice: Number range(0, 500)
   menuItem: MenuItem
   order: Order
   Placed: stage {
-    Serve: action { transition to Served }
-    Void: action { transition to Voided }
+    Serve: public action { transition to Served }
+    Void: public action { transition to Voided }
   }
   Served: stage { }
   Voided: stage { }

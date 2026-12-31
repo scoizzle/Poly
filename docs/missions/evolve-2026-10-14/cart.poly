@@ -1,25 +1,25 @@
 domain Cart
 uses temporal
 
-Cart: entity {
+Cart: public entity {
   Name: Text
   Total: Number default(0)
   ItemCount: Number default(0)
   lines: many owned Line
 
-  AddItem: action (sku: Text, price: Number, qty: Number) {
+  AddItem: public action (sku: Text, price: Number, qty: Number) {
     create in lines { Sku: sku Price: price Qty: qty }
     assign Total to Total + price * qty
     assign ItemCount to ItemCount + 1
   }
 
   Active: stage {
-    Checkout: action { transition to CheckedOut }
+    Checkout: public action { transition to CheckedOut }
   }
   CheckedOut: stage { }
 }
 
-Line: entity {
+Line: public entity {
   Sku: Text
   Price: Number range(0, )
   Qty: Number range(1, )

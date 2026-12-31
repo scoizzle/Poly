@@ -199,10 +199,10 @@ public sealed class ActionReadPlanPassTests {
     public async Task CrossDomainReads_RecordInvokeAndMemberReadFacts() {
         const string producer = """
             domain Authoring
-            public entity Proposal key(Id) {
+            Proposal: public entity key(Id) {
               Id: Text
               Title: Text
-              public action Noop { }
+              Noop: public action { }
             }
             """;
         const string consumer = """

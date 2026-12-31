@@ -18,11 +18,11 @@ public sealed class CompositionDomainGenerationTests {
         domain Authoring
         uses sqlite
 
-        public entity Document key(Id) {
+        Document: internal entity key(Id) {
           Id: Text
           Count: Number default(0)
-          public action First { assign Count to Count + 1 }
-          public action Second { assign Count to Count + 1 }
+          First: internal action { assign Count to Count + 1 }
+          Second: internal action { assign Count to Count + 1 }
         }
         """;
 
@@ -42,9 +42,9 @@ public sealed class CompositionDomainGenerationTests {
         domain Authoring
         uses sqlite
 
-        public entity Document key(Id) {
+        Document: internal entity key(Id) {
           Id: Text
-          public action ReadOnly { }
+          ReadOnly: internal action { }
         }
         """;
 
@@ -63,12 +63,12 @@ public sealed class CompositionDomainGenerationTests {
         domain Authoring
         uses sqlite
 
-        public entity Document key(Id) {
+        Document: internal entity key(Id) {
           Id: Text
           Count: Number default(0)
           Empty: policy { Count < 1 }
-          public action First { assign Count to Count + 1 }
-          public action Second require Empty { assign Count to Count + 1 }
+          First: internal action { assign Count to Count + 1 }
+          Second: internal action require Empty { assign Count to Count + 1 }
         }
         """;
 
@@ -88,9 +88,9 @@ public sealed class CompositionDomainGenerationTests {
         domain Ledger
         uses sqlite
 
-        public entity Account key(Id) {
+        Account: internal entity key(Id) {
           Id: Text
-          public action Add { }
+          Add: internal action { }
         }
         """;
 
@@ -99,11 +99,11 @@ public sealed class CompositionDomainGenerationTests {
         uses sqlite
         uses ledger
 
-        public entity Entitlement key(Id) {
+        Entitlement: internal entity key(Id) {
           Id: Text
           Limit: Number default(0)
           account: Account optional
-          public action BumpAccount {
+          BumpAccount: internal action {
             assign Limit to Limit + 2
             invoke account.Add
           }
@@ -125,7 +125,7 @@ public sealed class CompositionDomainGenerationTests {
         domain Alpha
         uses sqlite
 
-        public entity Item key(Id) {
+        Item: internal entity key(Id) {
           Id: Text
           Active: Boolean default(true)
           Ok: policy { Active }
@@ -136,10 +136,10 @@ public sealed class CompositionDomainGenerationTests {
         domain Zeta
         uses sqlite
 
-        public entity Document key(Id) {
+        Document: internal entity key(Id) {
           Id: Text
           Count: Number default(0)
-          public action First { assign Count to Count + 1 }
+          First: internal action { assign Count to Count + 1 }
         }
         """;
 

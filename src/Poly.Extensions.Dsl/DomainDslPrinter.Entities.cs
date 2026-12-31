@@ -7,14 +7,8 @@ namespace Poly.Extensions.Dsl;
 // DomainDslPrinter partial: entity declaration printing (G-00b mechanical split).
 public sealed partial class DomainDslPrinter {
     private void PrintEntity(Entity entity) {
-        if (entity.Visibility == Visibility.Public) {
-            _sb.Append("public entity ");
-            _sb.Append(entity.Name);
-        }
-        else {
-            _sb.Append(entity.Name);
-            _sb.Append(": entity");
-        }
+        _sb.Append(entity.Name);
+        _sb.Append(VisibilityMark(entity.Visibility, "entity"));
 
         foreach (var facet in entity.Facets) {
             _sb.Append(' ');

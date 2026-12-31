@@ -23,12 +23,12 @@ public sealed class TokenLifetimeTests {
         uses temporal
         Status: enum { Open iri("http://e.org/open") term("open"), Closed }
         Money: value { Amount: Decimal range(0.01, 1000) Currency: Text length(3) }
-        function Twice(a: Number): Number = a * 2
+        Twice: function (a: Number) -> Number = a * 2
         Pay: contract external "https://pay.example/\"v\"" "2024-11-20" {
           Req: value { Amount: Number }
           Charge: outbound operation Req
         }
-        public entity Order key(Code) {
+        Order: public entity key(Code) {
           Code: Text pattern("^[A-Z]{3}$") label("code")
           Total: Number range(-5, 100) default(1)
           Due: Date optional

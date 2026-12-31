@@ -111,13 +111,13 @@ public class ReviewCommandTests {
         await Assert.That(items.Any(item => (string)item!["kind"]! == "property"
             && (string)item["signature"]! == "Never: Text optional")).IsTrue();
         await Assert.That(items.Any(item => (string)item!["kind"]! == "action"
-            && (string)item["signature"]! == "action Go()")).IsTrue();
+            && (string)item["signature"]! == "Go: action()")).IsTrue();
         await Assert.That(items.Any(item => (string)item!["kind"]! == "subscription"
             && (string)item["signature"]! == "when items Dead")).IsTrue();
 
         var text = Run(["outline", file]);
         await Assert.That(text.Exit).IsEqualTo(0);
-        await Assert.That(text.Out).Contains("entity  entity Owner");
+        await Assert.That(text.Out).Contains("entity  Owner: entity");
         await Assert.That(text.Out).Contains("stage  stage Ghost");
         await Assert.That(text.Out).DoesNotContain("primitive  primitive");
     }
@@ -128,9 +128,9 @@ public class ReviewCommandTests {
         Write(dir, "billing.poly", """
             domain Billing
 
-            public entity Ledger {
+            Ledger: public entity {
               Total: Number
-              public action Charge (request: Number) {
+              Charge: public action (request: Number) {
               }
             }
             """);
@@ -217,10 +217,10 @@ public class ReviewCommandTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -463,10 +463,10 @@ public class ReviewCommandTests {
             domain Producer
             uses sqlite
 
-            public entity Proposal key(Id) {
+            Proposal: internal entity key(Id) {
               Id: Text unique
               Title: Text
-              public action Noop { }
+              Noop: internal action { }
             }
             """);
         Write(dir, "consumer.poly", """

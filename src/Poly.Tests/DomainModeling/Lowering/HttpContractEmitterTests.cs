@@ -10,18 +10,18 @@ public sealed class HttpContractEmitterTests {
     private const string Billing = """
         domain Billing
 
-        public enum Meter { Documents, Writes }
+        Meter: public enum { Documents, Writes }
 
-        public value UsageCharge {
+        UsageCharge: public value {
           Meter: Meter
           Quantity: Number
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Limit: Number default(0)
-          public action View (request: UsageCharge) { assign Limit to request.Quantity }
-          public action Bump { assign Limit to Limit + 1 }
+          View: public action (request: UsageCharge) { assign Limit to request.Quantity }
+          Bump: public action { assign Limit to Limit + 1 }
         }
         """;
 
@@ -31,18 +31,18 @@ public sealed class HttpContractEmitterTests {
         uses http
         uses billing
 
-        public entity Order key(Id) {
+        Order: public entity key(Id) {
           Id: Text
           Label: Text
           entitlement: Entitlement optional
           lines: many Line
           Counter: Number default(0)
-          public action Record (charge: UsageCharge) { assign Counter to charge.Quantity }
-          public action Freeze { assign Label to "frozen" }
-          public action AddLine (q: Number) -> Line { create in lines { Qty: q } }
+          Record: public action (charge: UsageCharge) { assign Counter to charge.Quantity }
+          Freeze: public action { assign Label to "frozen" }
+          AddLine: public action (q: Number) -> Line { create in lines { Qty: q } }
         }
 
-        public entity Line key(Id) {
+        Line: public entity key(Id) {
           Id: Text unique prefixed("line_")
           Qty: Number
           order: Order
@@ -270,7 +270,7 @@ public sealed class HttpContractEmitterTests {
         const string billing = """
             domain Billing
 
-            public entity Entitlement key(Id) {
+            Entitlement: public entity key(Id) {
               Id: Text
             }
             """;
@@ -280,10 +280,10 @@ public sealed class HttpContractEmitterTests {
             uses http
             uses billing
 
-            public entity Order key(Id) {
+            Order: public entity key(Id) {
               Id: Text
               Active: stage {
-                public action Charge (entitlement: EntitlementRef) { transition to Archived }
+                Charge: public action (entitlement: EntitlementRef) { transition to Archived }
               }
               Archived: stage {}
             }
@@ -323,12 +323,12 @@ public sealed class HttpContractEmitterTests {
             uses sqlite
             uses http
 
-            public entity Draft key(Id) {
+            Draft: public entity key(Id) {
               Id: Text
               Revision: Number default(0)
               Ok: Boolean default(false)
               IsOk: policy { Ok is true }
-              public action Accept (expected: Number)
+              Accept: public action (expected: Number)
                 require IsOk
                 require Stale: expected == Revision
               { assign Revision to expected }
@@ -365,11 +365,11 @@ public sealed class HttpContractEmitterTests {
             uses sqlite
             uses http
 
-            public entity Entry key(Id) {
+            Entry: public entity key(Id) {
               Id: Text
               Value: Number default(0)
               Safe: policy { Value + 1 > 0 }
-              public action Check (value: Number)
+              Check: public action (value: Number)
                 require Safe
               { assign Value to value }
             }
@@ -422,9 +422,9 @@ public sealed class HttpContractEmitterTests {
             uses sqlite
             uses http
 
-            public ProjectName: Text length(1, 20)
+            ProjectName: public Text length(1, 20)
 
-            public entity Project key(Id) {
+            Project: public entity key(Id) {
               Id: Text unique
               Name: ProjectName
             }
@@ -445,9 +445,9 @@ public sealed class HttpContractEmitterTests {
             uses sqlite
             uses http
 
-            public Sku: Text length(2, 12) pattern("^[A-Z0-9-]+$")
+            Sku: public Text length(2, 12) pattern("^[A-Z0-9-]+$")
 
-            public entity Item key(Id) {
+            Item: public entity key(Id) {
               Id: Text
               Sku: Sku
               Alt: Sku optional
@@ -497,13 +497,13 @@ public sealed class HttpContractEmitterTests {
             uses sqlite
             uses http
 
-            public entity Task key(Id) {
+            Task: public entity key(Id) {
               Id: Text
               State: Text
-              public action Done { assign State to "done" }
+              Done: public action { assign State to "done" }
             }
 
-            public entity PolyApiClient key(Id) {
+            PolyApiClient: public entity key(Id) {
               Id: Text
             }
             """;
@@ -570,9 +570,9 @@ public sealed class HttpContractEmitterTests {
             uses sqlite
             uses http
 
-            public enum Tier { Basic, Pro }
+            Tier: public enum { Basic, Pro }
 
-            public entity Item key(Id) {
+            Item: public entity key(Id) {
               Id: Text length(3, 12) pattern("^[A-Z]+$")
               Name: Text length(2, 40)
               Code: Text pattern("^[A-Z]{2}-[0-9]+$")
@@ -582,7 +582,7 @@ public sealed class HttpContractEmitterTests {
               Note: Text default("none")
               Tier: Text default("tier")
               Level: Tier default(Basic)
-              public action Freeze { assign Name to "frozen" }
+              Freeze: public action { assign Name to "frozen" }
             }
             """;
         var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)

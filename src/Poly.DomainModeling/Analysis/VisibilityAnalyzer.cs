@@ -40,7 +40,7 @@ internal sealed class VisibilityAnalyzer : INodeAnalyzer {
         foreach (var entity in domain.Types.OfType<Entity>()) {
             foreach (var action in entity.Actions.Concat(entity.InitialStage?.Actions ?? [])) {
                 if (action.Route is not null && action.Visibility != Visibility.Public)
-                    ReportTransport(context, domain, $"Action '{entity.Name}.{action.Name}' declares an HTTP route but is {Kind(action.Visibility)}; mark it public.");
+                    context.ReportError(action, $"Action '{entity.Name}.{action.Name}' declares an HTTP route but is {Kind(action.Visibility)}; mark it public.", DomainModelDiagnosticCodes.VisibilityTransportExposure);
             }
         }
         foreach (var seed in domain.Seeds) {

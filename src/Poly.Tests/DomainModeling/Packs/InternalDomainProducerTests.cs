@@ -37,13 +37,13 @@ public sealed class InternalDomainProducerTests {
     private const string BillingDsl = """
         domain billing
 
-        public value ChargeRequest {
+        ChargeRequest: public value {
           Amount: Number
           Currency: Text
         }
 
-        public entity Ledger {
-          public action Charge (request: ChargeRequest) {
+        Ledger: public entity {
+          Charge: public action (request: ChargeRequest) {
           }
         }
         """;
@@ -68,7 +68,7 @@ public sealed class InternalDomainProducerTests {
         var contract = Produce(Parse("""
             domain billing
 
-            public entity Ledger {
+            Ledger: public entity {
               Total: Number
               Charge: action (request: Text) {
               }
@@ -86,7 +86,7 @@ public sealed class InternalDomainProducerTests {
             domain billing
 
             Ledger: entity {
-              public action Charge (request: Text) {
+              Charge: public action (request: Text) {
               }
             }
             """, analyze: false));
@@ -100,10 +100,10 @@ public sealed class InternalDomainProducerTests {
         var contract = Produce(Parse("""
             domain billing
 
-            public entity Ledger {
+            Ledger: public entity {
               Total: Number
               Active: stage {
-                public action Post (note: Text) {
+                Post: public action (note: Text) {
                 }
               }
             }
@@ -144,12 +144,12 @@ public sealed class InternalDomainProducerTests {
         var contract = Produce(Parse("""
             domain billing
 
-            public value Orphan {
+            Orphan: public value {
               Note: Text
             }
 
-            public entity Ledger {
-              public action Charge (request: Text) {
+            Ledger: public entity {
+              Charge: public action (request: Text) {
               }
             }
             """));
@@ -162,12 +162,12 @@ public sealed class InternalDomainProducerTests {
         var domain = Parse("""
             domain billing
 
-            public value Money {
+            Money: public value {
               Amount: Number
             }
 
-            public entity Ledger {
-              public action Charge (request: Money) {
+            Ledger: public entity {
+              Charge: public action (request: Money) {
               }
             }
             """);
@@ -195,8 +195,8 @@ public sealed class InternalDomainProducerTests {
               Blue,
             }
 
-            public entity Ledger {
-              public action Paint (color: Color) {
+            Ledger: public entity {
+              Paint: public action (color: Color) {
               }
             }
             """));
@@ -212,7 +212,7 @@ public sealed class InternalDomainProducerTests {
         var contract = Produce(Parse("""
             domain billing
 
-            public entity Ledger {
+            Ledger: public entity {
               Active: stage {
                 Post: action {
                 }
@@ -228,15 +228,15 @@ public sealed class InternalDomainProducerTests {
         var contract = Produce(Parse("""
             domain billing
 
-            public value LedgerLine {
+            LedgerLine: public value {
               Amount: Number
             }
 
-            public entity Ledger {
+            Ledger: public entity {
               Total: Number
               LowQty: policy { Total <= 80 }
               Active: stage {
-                public action Post (line: LedgerLine)
+                Post: public action (line: LedgerLine)
                   require LowQty
                 {
                 }
@@ -259,16 +259,16 @@ public sealed class InternalDomainProducerTests {
         var contract = Produce(Parse("""
             domain billing
 
-            public value Money {
+            Money: public value {
               Amount: Number
             }
 
-            public entity Ledger {
+            Ledger: public entity {
               Total: Number
               Charge: action (request: Money) {
               }
               Open: stage {
-                public action Charge {
+                Charge: public action {
                 }
               }
             }
@@ -315,17 +315,17 @@ public sealed class InternalDomainProducerTests {
         var domain = Parse("""
             domain billing
 
-            public value Money {
+            Money: public value {
               Amount: Number
             }
 
-            public entity Ledger {
-              public action Charge (request: Money) {
+            Ledger: public entity {
+              Charge: public action (request: Money) {
               }
             }
 
-            public entity Audit {
-              public action Charge (request: Money) {
+            Audit: public entity {
+              Charge: public action (request: Money) {
               }
             }
             """);
@@ -340,8 +340,8 @@ public sealed class InternalDomainProducerTests {
         var domain = Parse("""
             domain billing
 
-            public entity Ledger {
-              public action Bad (a: Number, b: Text) {
+            Ledger: public entity {
+              Bad: public action (a: Number, b: Text) {
               }
             }
             """);
@@ -359,8 +359,8 @@ public sealed class InternalDomainProducerTests {
         var domain = Parse("""
             domain billing
 
-            public entity Ledger {
-              public action Nop {
+            Ledger: public entity {
+              Nop: public action {
               }
             }
             """);
@@ -378,7 +378,7 @@ public sealed class InternalDomainProducerTests {
         var contract = Produce(Parse("""
             domain billing
 
-            public entity Ledger {
+            Ledger: public entity {
               Bad: action (a: Number, b: Text) {
               }
             }

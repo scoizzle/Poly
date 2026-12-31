@@ -343,10 +343,10 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Shop
             uses sqlite
 
-            public entity Item key(Id) {
+            Item: internal entity key(Id) {
               Id: Text
               Name: Text default("")
-              Rename: action (name: Text) { assign Name to name }
+              Rename: internal action (name: Text) { assign Name to name }
             }
             """;
         var compiled = Compile(("shop.poly", shop));
@@ -423,13 +423,13 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Shop
             uses sqlite
 
-            public entity Item key(Id) {
+            Item: internal entity key(Id) {
               Id: Text
               Name: Text default("")
               Limit: Number default(0)
               Positive: policy { Limit > 0 }
-              Rename: action (name: Text) { assign Name to name }
-              Guarded: action (name: Text) require Positive { assign Name to name }
+              Rename: internal action (name: Text) { assign Name to name }
+              Guarded: internal action (name: Text) require Positive { assign Name to name }
             }
             """;
         var compiled = Compile(("shop.poly", shop));
@@ -506,10 +506,10 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Billing
             uses sqlite
 
-            public entity Entitlement key(Id) {
+            Entitlement: internal entity key(Id) {
               Id: Text
               Limit: Number
-              public action Bump { assign Limit to Limit + 1 }
+              Bump: internal action { assign Limit to Limit + 1 }
             }
             """;
         const string mcp = """
@@ -517,11 +517,11 @@ public sealed class GeneratedAppTracingIntegrationTests {
             uses sqlite
             uses billing
 
-            Quota: entity key(Id) {
+            Quota: public entity key(Id) {
               Id: Text
               entitlement: Entitlement optional
               Count: Number default(0)
-              BumpLink: action {
+              BumpLink: public action {
                 assign Count to Count + 1
                 invoke entitlement.Bump
               }
@@ -626,11 +626,11 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -640,7 +640,7 @@ public sealed class GeneratedAppTracingIntegrationTests {
             uses sqlite
             uses producer
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text
               run: Run optional
               flag: Boolean default(false)
@@ -745,11 +745,11 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -759,7 +759,7 @@ public sealed class GeneratedAppTracingIntegrationTests {
             uses altstore
             uses producer
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text
               run: Run optional
               flag: Boolean default(false)
@@ -918,10 +918,10 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Shop
             uses sqlite
 
-            public entity Item key(Id) {
+            Item: internal entity key(Id) {
               Id: Text
               Name: Text default("")
-              Rename: action (name: Text) { assign Name to name }
+              Rename: internal action (name: Text) { assign Name to name }
             }
             """;
         var compiled = Compile(("shop.poly", shop));
@@ -990,10 +990,10 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Shop
             uses sqlite
 
-            public entity Item key(Id) {
+            Item: internal entity key(Id) {
               Id: Text
               Name: Text default("")
-              Rename: action (name: Text) { assign Name to name }
+              Rename: internal action (name: Text) { assign Name to name }
             }
             """;
         var compiled = Compile(("shop.poly", shop));
@@ -1060,11 +1060,11 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -1074,12 +1074,12 @@ public sealed class GeneratedAppTracingIntegrationTests {
             uses altstore
             uses producer
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text
               run: Run optional
               flag: Boolean default(false)
               Never: policy { not flag }
-              Blow: action require Never { }
+              Blow: public action require Never { }
               when run Published {
                 assign flag to true
                 invoke Blow
@@ -1215,10 +1215,10 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Shop
             uses sqlite
 
-            public entity Item key(Id) {
+            Item: internal entity key(Id) {
               Id: Text
               Name: Text default("")
-              Rename: action (name: Text) { assign Name to name }
+              Rename: internal action (name: Text) { assign Name to name }
             }
             """;
         var compiled = Compile(("shop.poly", shop));

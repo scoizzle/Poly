@@ -8,13 +8,13 @@ using Poly.Runtime;
 
 namespace Hotel;
 
-internal enum GuestStage
+public enum GuestStage
 {
     Active = 0,
     Blocked = 1
 }
 
-internal class Guest
+public class Guest
 {
     private readonly List<EventHold> _events = new List<EventHold>();
     private readonly List<Reservation> _reservations = new List<Reservation>();
@@ -66,7 +66,7 @@ internal class Guest
         }
         return null;
     }
-    internal DomainResult<Reservation> BookStay(Room room, long party, long nights, DateOnly arrive, DateOnly depart)
+    public DomainResult<Reservation> BookStay(Room room, long party, long nights, DateOnly arrive, DateOnly depart)
     {
         var __validationFailure0 = Guest.__ValidateBookStay(room);
         if (__validationFailure0 != null)
@@ -92,7 +92,7 @@ internal class Guest
         }
         return null;
     }
-    internal DomainResult<EventHold> BookHall(Hall hall, long party, DateOnly arrive, DateOnly depart)
+    public DomainResult<EventHold> BookHall(Hall hall, long party, DateOnly arrive, DateOnly depart)
     {
         var __validationFailure0 = Guest.__ValidateBookHall(hall);
         if (__validationFailure0 != null)
@@ -122,7 +122,7 @@ internal class Guest
         }
         return null;
     }
-    internal DomainResult<EventHold> BookSection(Section section, Hall hall, long party, DateOnly arrive, DateOnly depart)
+    public DomainResult<EventHold> BookSection(Section section, Hall hall, long party, DateOnly arrive, DateOnly depart)
     {
         var __validationFailure0 = Guest.__ValidateBookSection(section, hall);
         if (__validationFailure0 != null)
@@ -140,7 +140,7 @@ internal class Guest
         }
         return __create0;
     }
-    internal DomainResult Block()
+    public DomainResult Block()
     {
         if (this.CurrentStage != GuestStage.Active)
         {
@@ -149,7 +149,7 @@ internal class Guest
         this.CurrentStage = GuestStage.Blocked;
         return DomainResult.Success();
     }
-    internal DomainResult Reinstate()
+    public DomainResult Reinstate()
     {
         if (this.CurrentStage != GuestStage.Blocked)
         {
@@ -189,7 +189,7 @@ internal class Guest
         this.EventCount = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
-    internal static DomainResult<Guest> Create(string name, string email, string phone, long? stayCount = default, long? nightCount = default, long? eventCount = default)
+    public static DomainResult<Guest> Create(string name, string email, string phone, long? stayCount = default, long? nightCount = default, long? eventCount = default)
     {
         if (name == null)
         {

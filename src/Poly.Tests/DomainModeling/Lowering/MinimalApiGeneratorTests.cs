@@ -97,13 +97,13 @@ public partial class MinimalApiGeneratorTests {
     public async Task Get_LoadsEveryDeclaredNavigation() {
         var d = ParseDomain("""
             domain Shop
-            public entity Line {
+            Line: public entity {
               Qty: Number
             }
-            public entity Note {
+            Note: public entity {
               Body: Text
             }
-            public entity Order {
+            Order: public entity {
               Code: Text
               lines: many Line
               note: Note optional
@@ -140,14 +140,14 @@ public partial class MinimalApiGeneratorTests {
     public async Task Get_ChildToOneRoute_LoadsTheChildsNavigations() {
         var d = ParseDomain("""
             domain Ship
-            public entity Region {
+            Region: public entity {
               Name: Text
             }
-            public entity Address {
+            Address: public entity {
               City: Text
               region: Region optional
             }
-            public entity Account {
+            Account: public entity {
               Name: Text
               hq: owned Address optional
             }
@@ -421,21 +421,21 @@ public partial class MinimalApiGeneratorTests {
             domain RouteLoads
             uses http
             uses sqlite
-            public entity Owner key(Name) { Name: Text unique }
-            public entity Manager key(Name) { Name: Text unique }
-            public entity Parent key(Code) {
+            Owner: public entity key(Name) { Name: Text unique }
+            Manager: public entity key(Name) { Name: Text unique }
+            Parent: public entity key(Code) {
               Code: Text unique
               Title: Text
               owner: Owner optional
               manager: Manager optional
               children: many Child
-              public action CheckManager require manager Name != "" { }
-              public action AddChild (title: Text) { create in children { Title: title } }
+              CheckManager: public action require manager Name != "" { }
+              AddChild: public action (title: Text) { create in children { Title: title } }
             }
-            public entity Child {
+            Child: public entity {
               Title: Text
               parent: Parent
-              public action Finish { assign Title to Title }
+              Finish: public action { assign Title to Title }
             }
             """);
         var route = HandlerOf(host, "MapPost", "/api/parents/{code}/children/{id}/finish");
@@ -456,15 +456,15 @@ public partial class MinimalApiGeneratorTests {
             domain RouteLoadsDropped
             uses http
             uses sqlite
-            public entity Parent key(Code) {
+            Parent: public entity key(Code) {
               Code: Text unique
               Title: Text
               children: many Child
             }
-            public entity Child {
+            Child: public entity {
               Title: Text
               parent: Parent
-              public action Finish { assign Title to Title }
+              Finish: public action { assign Title to Title }
             }
             """);
         var route = HandlerOf(host, "MapPost", "/api/parents/{code}/children/{id}/finish");
@@ -549,13 +549,13 @@ public partial class MinimalApiGeneratorTests {
     private static Domain BillingSource() => ParseDomain("""
         domain billing
 
-        public value ChargeRequest {
+        ChargeRequest: public value {
           Amount: Number
           Currency: Text
         }
 
-        public entity Ledger {
-          public action Charge (request: ChargeRequest) {
+        Ledger: public entity {
+          Charge: public action (request: ChargeRequest) {
           }
         }
         """);
@@ -563,7 +563,7 @@ public partial class MinimalApiGeneratorTests {
     /// <summary>Parent domain with a root entity and a declared internal billing contract.</summary>
     private static Domain ParentWithBillingContract() => ParseDomain("""
         domain Parent
-        public entity Invoice {
+        Invoice: public entity {
           Number: Text unique
         }
         Billing: contract internal billing v1 {}
@@ -740,11 +740,11 @@ public partial class MinimalApiGeneratorTests {
     public async Task ProgramEntity_DbAndHttp_DoNotCollideWithHostProgram() {
         const string poly = """
             domain Registration
-            public entity Program {
+            Program: public entity {
               Code: Text unique
               Name: Text
             }
-            public entity Student {
+            Student: public entity {
               Email: Text unique
               program: Program
             }
@@ -779,11 +779,11 @@ public partial class MinimalApiGeneratorTests {
         // A bare `Library` in the host (global scope, `using Library;`) binds to the namespace, not the entity.
         const string poly = """
             domain Library
-            public entity Library {
+            Library: public entity {
               Code: Text unique
               Name: Text
             }
-            public entity Shelf {
+            Shelf: public entity {
               Label: Text unique
               library: Library
             }
@@ -806,11 +806,11 @@ public partial class MinimalApiGeneratorTests {
         // 'Desk.Task' and 'System.Threading.Tasks.Task'".
         const string poly = """
             domain Desk
-            public entity Project {
+            Project: public entity {
               Key: Text unique
               tasks: many Task
             }
-            public entity Task {
+            Task: public entity {
               Title: Text unique
             }
             """;
@@ -826,12 +826,12 @@ public partial class MinimalApiGeneratorTests {
     public async Task Generate_WatcherRestore_CompilesWithEntitiesNamedLikeItsTypes() {
         const string poly = """
             domain Clash
-            public entity EF {
+            EF: public entity {
               Code: Text unique
               Open: stage { Fire: action { transition to Done } }
               Done: stage { }
             }
-            public entity Queue {
+            Queue: public entity {
               Code: Text unique
               Seen: Number default(0)
               efs: many EF
@@ -839,7 +839,7 @@ public partial class MinimalApiGeneratorTests {
               when efs Done { assign Seen to Seen + 1 }
               when sets Done { assign Seen to Seen + 1 }
             }
-            public entity HashSet {
+            HashSet: public entity {
               Code: Text unique
               Open: stage { Fire: action { transition to Done } }
               Done: stage { }
@@ -860,8 +860,8 @@ public partial class MinimalApiGeneratorTests {
         // typeof(DayOfWeek) in [EnumDataType] and the seed DayOfWeek.Mon must be qualified like the property type.
         const string poly = """
             domain Roster
-            public enum DayOfWeek { Mon, Tue }
-            public entity Shift {
+            DayOfWeek: public enum { Mon, Tue }
+            Shift: public entity {
               Code: Text unique
               Day: DayOfWeek
             }
@@ -882,8 +882,8 @@ public partial class MinimalApiGeneratorTests {
         // L-08b half 2 fix round: the nullable DTO member must print Kw.@event?, not Kw.event?.
         const string poly = """
             domain Kw
-            public enum event { A, B }
-            public entity Thing {
+            event: public enum { A, B }
+            Thing: public entity {
               Name: Text unique
               Kind: event
             }
@@ -966,7 +966,7 @@ public partial class MinimalApiGeneratorTests {
             uses temporal
             uses sqlite
             uses http
-            public entity Thing {
+            Thing: public entity {
               Name: Text unique
               Dt: DateTime
               Tm: Time
@@ -991,7 +991,7 @@ public partial class MinimalApiGeneratorTests {
             domain S
             uses sqlite
             uses http
-            public entity Blob {
+            Blob: public entity {
               Code: Text unique
               Data: Binary
             }
@@ -1014,7 +1014,7 @@ public partial class MinimalApiGeneratorTests {
             domain S
             uses sqlite
             uses http
-            public entity Blob {
+            Blob: public entity {
               Code: Binary unique
               Data: Text
             }
@@ -1037,11 +1037,11 @@ public partial class MinimalApiGeneratorTests {
             domain S
             uses sqlite
             uses http
-            public entity Blob {
+            Blob: public entity {
               Code: Binary unique
               Data: Text
             }
-            public entity Note {
+            Note: public entity {
               Name: Text unique
             }
             """;
@@ -1066,9 +1066,9 @@ public partial class MinimalApiGeneratorTests {
             uses temporal
             uses sqlite
             uses http
-            public entity Thing {
+            Thing: public entity {
               Name: Text unique
-              public action Book (at: DateTime) { }
+              Book: public action (at: DateTime) { }
             }
             """;
 
@@ -1255,7 +1255,7 @@ public partial class MinimalApiGeneratorTests {
         };
         var poly = new System.Text.StringBuilder("domain Collide\nuses http\nuses storage\nuses sqlite\n\n");
         foreach (var name in names) {
-            poly.Append("public entity ").Append(name).Append(" {\n")
+            poly.Append(name).Append(": public entity {\n")
                 .Append("  Code: Text unique\n")
                 .Append("  Qty: Number range(0, 10) default(0)\n")
                 .Append("  Bump: action { assign Qty to 3 }\n")
@@ -1681,8 +1681,8 @@ public partial class MinimalApiGeneratorTests {
             + "Tally: entity {\n  Name: Text unique length(1, 20)\n}\n"
             + "Owner: entity {\n  Code: Text unique\n  tallies: many Tally\n}";
         var publicShape = "domain Counter\nuses http\nuses sqlite\n"
-            + "public entity Tally {\n  Name: Text unique length(1, 20)\n}\n"
-            + "public entity Owner {\n  Code: Text unique\n  tallies: many Tally\n}";
+            + "Tally: public entity {\n  Name: Text unique length(1, 20)\n}\n"
+            + "Owner: public entity {\n  Code: Text unique\n  tallies: many Tally\n}";
 
         await Assert.That(SchemaIdOf(publicShape)).IsEqualTo(SchemaIdOf(internalShape));
     }
@@ -1696,12 +1696,12 @@ public partial class MinimalApiGeneratorTests {
             domain Counter
             uses http
             uses sqlite
-            public entity Post {
+            Post: public entity {
               Slug: Text unique
               tags: many Tag
               HasTags: policy { count tags >= 0 }
             }
-            public entity Tag {
+            Tag: public entity {
               Name: Text unique
               posts: many Post
               HasPosts: policy { count posts >= 0 }
@@ -1711,12 +1711,12 @@ public partial class MinimalApiGeneratorTests {
             domain Counter
             uses http
             uses sqlite
-            public entity Post {
+            Post: public entity {
               Slug: Text unique
               tags: many Tag
               HasTags: policy { count tags >= 0 }
             }
-            public entity Tag {
+            Tag: public entity {
               Name: Text unique
               posts: many Post
             }
@@ -1725,11 +1725,11 @@ public partial class MinimalApiGeneratorTests {
             domain Counter
             uses http
             uses sqlite
-            public entity Post {
+            Post: public entity {
               Slug: Text unique
               tags: many Tag
             }
-            public entity Tag {
+            Tag: public entity {
               Name: Text unique
               posts: many Post
             }
@@ -1738,11 +1738,11 @@ public partial class MinimalApiGeneratorTests {
             domain Counter
             uses http
             uses sqlite
-            public entity Post {
+            Post: public entity {
               Slug: Text unique
               labels: many Tag
             }
-            public entity Tag {
+            Tag: public entity {
               Name: Text unique
               posts: many Post
             }

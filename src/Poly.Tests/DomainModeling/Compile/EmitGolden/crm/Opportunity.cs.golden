@@ -8,7 +8,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal enum OpportunityStage
+public enum OpportunityStage
 {
     Qualify = 0,
     Propose = 1,
@@ -17,7 +17,7 @@ internal enum OpportunityStage
     Lost = 4
 }
 
-internal class Opportunity
+public class Opportunity
 {
     private readonly List<Activity> _activities = new List<Activity>();
     private readonly List<Line> _lines = new List<Line>();
@@ -76,7 +76,7 @@ internal class Opportunity
     {
         this._quotes.Add(child);
     }
-    internal DomainResult CompleteOpenWork()
+    public DomainResult CompleteOpenWork()
     {
         foreach (var __target0 in new List<Activity>(this.Activities))
         {
@@ -92,7 +92,7 @@ internal class Opportunity
         }
         return DomainResult.Success();
     }
-    internal DomainResult Propose()
+    public DomainResult Propose()
     {
         if (this.CurrentStage != OpportunityStage.Qualify)
         {
@@ -107,7 +107,7 @@ internal class Opportunity
         }
         return DomainResult.Success();
     }
-    internal DomainResult Lose()
+    public DomainResult Lose()
     {
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
@@ -122,7 +122,7 @@ internal class Opportunity
         }
         return DomainResult.Failure(DomainFailure.Stage("'Lose' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.Lose", null, "Crm.Opportunity.Lose.Stage"));
     }
-    internal DomainResult<Activity> Log(string subject)
+    public DomainResult<Activity> Log(string subject)
     {
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
@@ -139,7 +139,7 @@ internal class Opportunity
         }
         return DomainResult<Activity>.Failure(DomainFailure.Stage("'Log' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.Log", null, "Crm.Opportunity.Log.Stage"));
     }
-    internal DomainResult<Line> AddLine(Product sku, long qty)
+    public DomainResult<Line> AddLine(Product sku, long qty)
     {
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
@@ -178,7 +178,7 @@ internal class Opportunity
         }
         return DomainResult<Line>.Failure(DomainFailure.Stage("'AddLine' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.AddLine", null, "Crm.Opportunity.AddLine.Stage"));
     }
-    internal DomainResult<Quote> QuoteDeal()
+    public DomainResult<Quote> QuoteDeal()
     {
         if (this.CurrentStage != OpportunityStage.Qualify)
         {
@@ -191,7 +191,7 @@ internal class Opportunity
         }
         return __create0;
     }
-    internal DomainResult Commit() => this.__CommitWithFacts(new OpportunityCommitFacts(this.Lines.Count > 0));
+    public DomainResult Commit() => this.__CommitWithFacts(new OpportunityCommitFacts(this.Lines.Count > 0));
     internal DomainResult __CommitWithFacts(OpportunityCommitFacts facts)
     {
         if (this.CurrentStage != OpportunityStage.Propose)
@@ -208,7 +208,7 @@ internal class Opportunity
         this.Probability = 80L;
         return DomainResult.Success();
     }
-    internal DomainResult Win()
+    public DomainResult Win()
     {
         if (this.CurrentStage != OpportunityStage.Commit)
         {
@@ -235,7 +235,7 @@ internal class Opportunity
         }
         return null;
     }
-    internal DomainResult Capture(ChargeRequest request)
+    public DomainResult Capture(ChargeRequest request)
     {
         var __validationFailure0 = Opportunity.__ValidateCapture(request);
         if (__validationFailure0 != null)

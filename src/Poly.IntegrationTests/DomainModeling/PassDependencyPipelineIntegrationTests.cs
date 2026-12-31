@@ -21,7 +21,7 @@ public class PassDependencyPipelineIntegrationTests {
         var compiler = HostCompilation.CreateCompiler(ProductCatalog.Model, ProductCatalog.ImplicitIds);
         var result = compiler.Analyze("""
             domain Test
-            Item: entity {
+            Item: public entity {
               Name: Text
             }
             """);

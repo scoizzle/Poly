@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal class Site
+public class Site
 {
     private Site() { }
     private Site(string city, string region)
@@ -16,7 +16,7 @@ internal class Site
     }
     public string City { get; private set; } = default!;
     public string Region { get; private set; } = default!;
-    internal static DomainResult<Site> Create(string city, string region)
+    public static DomainResult<Site> Create(string city, string region)
     {
         if (city == null)
         {

@@ -2,15 +2,15 @@ domain Watch
 
 // Probe: a subscriber stage whose `when` handler transitions the subscriber.
 // Expect: the printed C# compiles and behaves like simulate.
-Paper: entity {
+Paper: public entity {
   Title: Text
   trackers: many Tr via Tracks
   A: stage {
-    Advance: action { transition to B }
+    Advance: public action { transition to B }
   }
   B: stage { }
 }
-Tr: entity {
+Tr: public entity {
   Tracks: Paper
   P: stage {
     when Tracks B {

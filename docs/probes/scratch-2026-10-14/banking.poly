@@ -3,10 +3,10 @@ uses temporal
 uses http
 uses persistence
 
-public enum AccountKind { Checking, Savings, Credit }
-public enum TxnKind { Deposit, Withdrawal, Transfer }
+AccountKind: public enum { Checking, Savings, Credit }
+TxnKind: public enum { Deposit, Withdrawal, Transfer }
 
-public entity Account {
+Account: public entity {
   Number: Text unique length(6, 12)
   Kind: AccountKind default(Checking)
   Currency: Text equals("USD")
@@ -16,31 +16,31 @@ public entity Account {
   txns: many Transaction via account
   HasFunds: policy { Balance > 0 }
   Open: stage {
-    public action Deposit (amount: Number) {
+    Deposit: public action (amount: Number) {
       assign Balance to Balance + amount
     }
-    public action Withdraw (amount: Number)
+    Withdraw: public action (amount: Number)
       require HasFunds
     {
       assign Balance to Balance - amount
     }
-    public action Freeze { transition to Frozen }
+    Freeze: public action { transition to Frozen }
   }
   Frozen: stage {
-    public action Unfreeze { transition to Open }
+    Unfreeze: public action { transition to Open }
   }
   when any txns Flagged {
     assign Flags to Flags + 1
   }
 }
 
-public entity Transaction {
+Transaction: public entity {
   Amount: Number range(1, 10000000)
   Kind: TxnKind default(Deposit)
   account: Account
   Pending: stage {
-    public action Post { transition to Posted }
-    public action Flag { transition to Flagged }
+    Post: public action { transition to Posted }
+    Flag: public action { transition to Flagged }
   }
   Posted: stage { }
   Flagged: stage { }

@@ -14,19 +14,19 @@ public sealed class WorkspaceCodegenQualityTests {
     private const string Billing = """
         domain Billing
 
-        public enum Meter { Documents, Writes }
+        Meter: public enum { Documents, Writes }
 
-        public value UsageCharge {
+        UsageCharge: public value {
           meter: Meter
           quantity: Number
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Limit: Number
-          public action View (request: UsageCharge) { }
-          public action CheckCaps (entityCount: Number) { }
-          public action Update (request: UsageCharge) { assign Limit to Limit }
+          View: public action (request: UsageCharge) { }
+          CheckCaps: public action (entityCount: Number) { }
+          Update: public action (request: UsageCharge) { assign Limit to Limit }
         }
         """;
 
@@ -146,18 +146,18 @@ public sealed class WorkspaceCodegenQualityTests {
             domain Pages
             uses persistence
 
-            public value Note {
+            Note: internal value {
               body: Text
             }
 
-            public entity Page key(Id) {
+            Page: internal entity key(Id) {
               Id: Text
               title: Text
               subtitle: Text optional
               slug: Text unique
               entries: many Entry
-              public action Read (query: Text) { }
-              public action Rename (title: Text) { assign title to title }
+              Read: internal action (query: Text) { }
+              Rename: internal action (title: Text) { assign title to title }
             }
 
             Entry: entity {
@@ -267,17 +267,17 @@ public sealed class WorkspaceCodegenQualityTests {
         const string billing = """
             domain Billing
 
-            public enum Meter { Documents, Writes }
+            Meter: public enum { Documents, Writes }
 
-            public value UsageCharge {
+            UsageCharge: public value {
               meter: Meter
               quantity: Number
             }
 
-            public entity Entitlement key(Id) {
+            Entitlement: public entity key(Id) {
               Id: Text
               Limit: Number
-              public action View (request: UsageCharge) { }
+              View: public action (request: UsageCharge) { }
             }
             """;
         const string mcp = """

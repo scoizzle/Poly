@@ -16,11 +16,11 @@ public sealed class ExportReuseAndDefineTests {
         uses sqlite
         uses http
 
-        public entity Item {
+        Item: public entity {
           Code: Text length(1, 20) unique
           Name: Text
           Total: Number default(0)
-          public action Bump { assign Total to Total + 1 }
+          Bump: public action { assign Total to Total + 1 }
         }
         """;
 

@@ -189,7 +189,7 @@ public class RangeAttributeArgumentsTests {
     public async Task NumberRange_EmitsIntegralRangeAttribute() {
         var prog = await ProgramFor("""
             domain Demo
-            public entity Product {
+            Product: public entity {
               ListPrice: Decimal range(0, 100000000)
             }
             """);
@@ -203,7 +203,7 @@ public class RangeAttributeArgumentsTests {
     public async Task NumberOpenRange_CapsAtLongMaxAsTypedString() {
         var prog = await ProgramFor("""
             domain Demo
-            public entity Item { Qty: Number range(0, ) }
+            Item: public entity { Qty: Number range(0, ) }
             """);
 
         await Assert.That(prog).Contains("[Range(typeof(long), \"0\", \"9223372036854775807\")]");
@@ -215,7 +215,7 @@ public class RangeAttributeArgumentsTests {
     public async Task NumberFractionalRange_FailsClosedAndNamesDecimal() {
         var result = CompilerWithHttpHost().Compile("""
             domain Demo
-            public entity Item { Price: Number range(0.5, 2.5) }
+            Item: public entity { Price: Number range(0.5, 2.5) }
             """, CompileMode.All, DbmsPack.Generic);
 
         await Assert.That(result.Success).IsFalse();
@@ -228,7 +228,7 @@ public class RangeAttributeArgumentsTests {
         // constructor carries the exact text instead of the double's rounded value.
         var prog = await ProgramFor("""
             domain Demo
-            public entity Item { Big: Number range(0, 5000000000) }
+            Item: public entity { Big: Number range(0, 5000000000) }
             """);
 
         await Assert.That(prog).Contains("[Range(typeof(long), \"0\", \"5000000000\")]\n    public long? Big { get; init; }");

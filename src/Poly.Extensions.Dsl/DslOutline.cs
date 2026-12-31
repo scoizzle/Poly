@@ -224,17 +224,10 @@ public sealed class DslOutline {
                     continue;
                 }
 
-                if (t.Kind == DslTokenKind.Public && i + 2 < tokens.Count
-                    && (tokens[i + 1].Kind == DslTokenKind.Entity
-                        || tokens[i + 1].Kind == DslTokenKind.Enum
-                        || DslGrammar.IsValueWord(tokens[i + 1])
-                        || (tokens[i + 1].Kind == DslTokenKind.Identifier && (tokens[i + 1].TextEquals("view") || tokens[i + 1].TextEquals("port") || tokens[i + 1].TextEquals("seed"))))) {
-                    i = MarkedTop(i, nodes);
-                    continue;
-                }
-
-                if (IsNameColon(i)) {
-                    i = TopLevel(i, nodes);
+                if (IsFunctionStart(i)) {
+                    var functionName = Label(tokens[i]);
+                    Declarations.Add(Make("function", functionName, functionName, i, i + 2, false, -1, -1, []));
+                    i = AfterFunctionParameterList(i);
                     continue;
                 }
 
@@ -244,6 +237,11 @@ public sealed class DslOutline {
                     // would otherwise read as top-level declarations.
                     Declarations.Add(Make("function", Label(tokens[i + 1]), Label(tokens[i + 1]), i, i, false, -1, -1, []));
                     i = AfterParameterList(i + 1);
+                    continue;
+                }
+
+                if (IsNameColon(i)) {
+                    i = TopLevel(i, nodes);
                     continue;
                 }
 
@@ -263,6 +261,25 @@ public sealed class DslOutline {
                 return name;
             var close = tokens.FindIndex(name + 2, t => t.Kind == DslTokenKind.RParen);
             return close < 0 ? name : close + 1;
+        }
+
+        private bool IsFunctionStart(int i) =>
+            i + 2 < tokens.Count
+            && tokens[i].Kind == DslTokenKind.Identifier
+            && tokens[i + 1].Kind == DslTokenKind.Colon
+            && tokens[i + 2].Kind == DslTokenKind.Identifier
+            && tokens[i + 2].TextEquals("function");
+
+        private int AfterFunctionParameterList(int name) {
+            if (!IsFunctionStart(name) || name + 3 >= tokens.Count || tokens[name + 3].Kind != DslTokenKind.LParen)
+                return name + 1;
+            var depth = 0;
+            for (var j = name + 3; j < tokens.Count; j++) {
+                if (tokens[j].Kind == DslTokenKind.LParen) depth++;
+                else if (tokens[j].Kind == DslTokenKind.RParen && --depth == 0)
+                    return j + 1;
+            }
+            return name + 1;
         }
 
         /// <summary>
@@ -390,23 +407,13 @@ public sealed class DslOutline {
                 return true;
             }
 
-            if (t.Kind == DslTokenKind.Public && i + 2 < tokens.Count
-                && (tokens[i + 1].Kind == DslTokenKind.Entity
-                    || tokens[i + 1].Kind == DslTokenKind.Enum
-                    || DslGrammar.IsValueWord(tokens[i + 1])
-                    || (tokens[i + 1].Kind == DslTokenKind.Identifier && (tokens[i + 1].TextEquals("view") || tokens[i + 1].TextEquals("port") || tokens[i + 1].TextEquals("seed"))))) {
-                kind = tokens[i + 1].Kind == DslTokenKind.Entity ? "entity"
-                    : tokens[i + 1].Kind == DslTokenKind.Enum ? "enum"
-                    : tokens[i + 1].Kind == DslTokenKind.Identifier && tokens[i + 1].TextEquals("port") ? "port"
-                    : tokens[i + 1].Kind == DslTokenKind.Identifier && tokens[i + 1].TextEquals("seed") ? "seed"
-                    : tokens[i + 1].Kind == DslTokenKind.Identifier ? "view"
-                    : "value";
+            if (IsFunctionStart(i)) {
+                kind = "function";
                 skip = 3;
                 return true;
             }
 
-            // A top-level `function` declaration starts with the word and is not the legacy
-            // `function: entity` name form (mirrors DomainResolver.IsFunctionDeclarationStart).
+            // A retired leading `function` declaration still starts a token declaration for the outline.
             if (t.Kind == DslTokenKind.Identifier
                 && t.TextEquals("function")
                 && !(i + 1 < tokens.Count && tokens[i + 1].Kind == DslTokenKind.Colon)) {
@@ -431,8 +438,11 @@ public sealed class DslOutline {
         private int TopLevel(int start, List<OutlineNode> nodes) {
             // TopLevel starts at IsNameColon, so the name is an identifier; the kind word is unchecked.
             var name = tokens[start].Name();
+            var kindIndex = start + 2;
+            if (kindIndex < tokens.Count && tokens[kindIndex].Kind is DslTokenKind.Public or DslTokenKind.Internal)
+                kindIndex++;
 #pragma warning disable POLYTOK002 // reviewed unchecked-kind read (G-13c)
-            var word = start + 2 < tokens.Count ? DslTokenText.Word(tokens[start + 2]) : "";
+            var word = kindIndex < tokens.Count ? DslTokenText.Word(tokens[kindIndex]) : "";
 #pragma warning restore POLYTOK002
             var kind = TopKinds.Contains(word) ? word : "unknown";
             var end = start + 1;
@@ -468,38 +478,10 @@ public sealed class DslOutline {
         private bool EndsHeader(int i) =>
             TryTopLevelStart(i, out var kind, out _)
             && (kind != "function"
+                || IsFunctionStart(i)
                 || (i + 2 < tokens.Count
                     && tokens[i + 1].Kind == DslTokenKind.Identifier
                     && tokens[i + 2].Kind == DslTokenKind.LParen));
-
-        private int MarkedTop(int start, List<OutlineNode> nodes) {
-            var kind = tokens[start + 1].Kind == DslTokenKind.Enum ? "enum" : tokens[start + 1].Name();
-            var name = Label(tokens[start + 2]);
-            var end = start + 2;
-            var open = -1;
-            var close = -1;
-            var j = start + 3;
-            var paren = 0;
-            for (; j < tokens.Count; j++) {
-                var t = tokens[j];
-                if (t.Kind == DslTokenKind.LParen) paren++;
-                else if (t.Kind == DslTokenKind.RParen) paren--;
-                else if (paren == 0 && t.Kind == DslTokenKind.LBrace) {
-                    open = j;
-                    close = _match[j] >= 0 ? _match[j] : tokens.Count - 1;
-                    end = close;
-                    j = close + 1;
-                    break;
-                }
-                else if (paren == 0 && (IsNameColon(j) || tokens[j].Kind == DslTokenKind.Public))
-                    break;
-                end = j;
-            }
-
-            var children = open >= 0 && kind == "entity" ? Members(open, close, name) : [];
-            nodes.Add(Make(kind, name, name, start, end, true, open, close, children));
-            return j;
-        }
 
         private List<OutlineNode> Members(int open, int close, string parentPath) {
             var members = new List<OutlineNode>();
@@ -584,24 +566,21 @@ public sealed class DslOutline {
                 return true;
             }
 
-            if (t.Kind == DslTokenKind.Public && i + 2 < tokens.Count && tokens[i + 1].Kind == DslTokenKind.Action) {
-                kind = "action";
-                name = Label(tokens[i + 2]);
-                skip = 3;
-                return true;
-            }
-
             var isPrimitiveName = t.Kind is DslTokenKind.Text or DslTokenKind.NumberType or DslTokenKind.BooleanType;
             if ((t.Kind == DslTokenKind.Identifier || isPrimitiveName)
                 && i + 1 < tokens.Count && tokens[i + 1].Kind == DslTokenKind.Colon) {
                 name = t.Name();
                 skip = 2;
-                var third = i + 2 < tokens.Count ? tokens[i + 2] : default;
+                var kindIndex = i + 2;
+                if (kindIndex < tokens.Count && tokens[kindIndex].Kind is DslTokenKind.Public or DslTokenKind.Internal)
+                    kindIndex++;
+                var third = kindIndex < tokens.Count ? tokens[kindIndex] : default;
                 kind = third.Kind switch {
                     DslTokenKind.Stage => "stage",
                     DslTokenKind.Action or DslTokenKind.When or DslTokenKind.Require or DslTokenKind.LBrace => "action",
                     DslTokenKind.Policy => "policy",
                     DslTokenKind.Many or DslTokenKind.One or DslTokenKind.Owned => "navigation",
+                    DslTokenKind.Text or DslTokenKind.NumberType or DslTokenKind.BooleanType => "property",
                     _ => "property",
                 };
                 return true;

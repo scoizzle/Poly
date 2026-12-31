@@ -72,7 +72,7 @@ public sealed class ExportRoundTripOrderTests {
             uses storage
             uses persistence
             uses http
-            public entity E {
+            E: public entity {
               N: Number
             }
             """);

@@ -14,18 +14,18 @@ public sealed class EntityReferenceHandlerGenerationTests {
         uses sqlite
         uses http
 
-        public entity SeedOwner key(Id) {
+        SeedOwner: public entity key(Id) {
           Id: Text unique prefixed("own_")
           active: Boolean default(true)
         }
 
-        public entity ProcedureSeed key(Id) {
+        ProcedureSeed: public entity key(Id) {
           Id: Text unique prefixed("seed_")
           owner: SeedOwner
           procedureName: Text length(1, 64)
         }
 
-        public entity ExtractedAction key(Id) {
+        ExtractedAction: public entity key(Id) {
           Id: Text unique prefixed("xact_")
           proposalKey: Text unique length(1, 64)
           procedureName: Text length(1, 1024)
@@ -40,22 +40,22 @@ public sealed class EntityReferenceHandlerGenerationTests {
         uses sqlite
         uses http
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           tenant: Tenant
         }
 
-        public entity Tenant key(Id) {
+        Tenant: public entity key(Id) {
           Id: Text unique prefixed("ten_")
           ledgers: many Ledger
-          public action Open (entitlementRef: Entitlement) -> Ledger
+          Open: public action (entitlementRef: Entitlement) -> Ledger
             require entitlementRef tenant Id == Id
           {
             create in ledgers { entitlement: entitlementRef }
           }
         }
 
-        public entity Ledger key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           entitlement: Entitlement
           tenant: Tenant

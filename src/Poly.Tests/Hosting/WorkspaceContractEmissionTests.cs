@@ -17,17 +17,17 @@ public sealed class WorkspaceContractEmissionTests {
     private const string Billing = """
         domain Billing
 
-        public enum Meter { Documents, Writes }
+        Meter: public enum { Documents, Writes }
 
-        public value UsageCharge {
+        UsageCharge: public value {
           Meter: Meter
           Quantity: Number
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Limit: Number default(0)
-          public action View (request: UsageCharge) { assign Limit to request.Quantity }
+          View: public action (request: UsageCharge) { assign Limit to request.Quantity }
         }
         """;
 
@@ -37,17 +37,17 @@ public sealed class WorkspaceContractEmissionTests {
         uses http
         uses billing
 
-        public entity Order key(Id) {
+        Order: public entity key(Id) {
           Id: Text
           Label: Text
           entitlement: Entitlement optional
           lines: many Line
           Counter: Number default(0)
-          public action Record (charge: UsageCharge) { assign Counter to charge.Quantity }
-          public action AddLine (q: Number) -> Line { create in lines { Qty: q } }
+          Record: public action (charge: UsageCharge) { assign Counter to charge.Quantity }
+          AddLine: public action (q: Number) -> Line { create in lines { Qty: q } }
         }
 
-        public entity Line key(Id) {
+        Line: public entity key(Id) {
           Id: Text unique prefixed("line_")
           Qty: Number
           order: Order
@@ -239,8 +239,8 @@ public sealed class WorkspaceContractEmissionTests {
 
     [Test]
     public async Task DirectoryWorkspace_TwoHttpDomains_DisambiguatesCollidingNames() {
-        const string alpha = "domain Alpha\nuses sqlite\nuses http\n\npublic entity Widget key(Id) {\n  Id: Text\n  Name: Text\n}\n";
-        const string beta = "domain Beta\nuses sqlite\nuses http\n\npublic entity Widget key(Id) {\n  Id: Text\n  Name: Text\n}\n";
+        const string alpha = "domain Alpha\nuses sqlite\nuses http\n\nWidget: public entity key(Id) {\n  Id: Text\n  Name: Text\n}\n";
+        const string beta = "domain Beta\nuses sqlite\nuses http\n\nWidget: public entity key(Id) {\n  Id: Text\n  Name: Text\n}\n";
         var dir = HostingTestSupport.TempDir();
         Write(dir, "alpha.poly", alpha);
         Write(dir, "beta.poly", beta);
@@ -325,7 +325,7 @@ public sealed class WorkspaceContractEmissionTests {
         await Assert.That(baselineMethods).Contains("OrdersOrderRecordAsync");
 
         const string warehouse = "domain Warehouse\nuses sqlite\nuses http\n\n" +
-            "public entity Parcel key(Id) {\n  Id: Text\n  Label: Text\n  public action Record { assign Label to \"recorded\" }\n}\n";
+            "Parcel: public entity key(Id) {\n  Id: Text\n  Label: Text\n  Record: public action { assign Label to \"recorded\" }\n}\n";
         Write(dir, "warehouse.poly", warehouse);
         await Assert.That(Build(dir, outDir).Exit).IsEqualTo(0);
         var withDomain = OperationIds(outDir);
@@ -337,11 +337,11 @@ public sealed class WorkspaceContractEmissionTests {
         await Assert.That(withDomain.Values).Contains("WarehouseParcelRecordAsync");
 
         var ordersWithCollidingAction = Orders.Replace(
-            "  public action AddLine (q: Number) -> Line { create in lines { Qty: q } }\n}",
-            "  public action AddLine (q: Number) -> Line { create in lines { Qty: q } }\n}\n\n" +
-            "public entity Refund key(Id) {\n  Id: Text\n  Label: Text\n  public action Record { assign Label to \"recorded\" }\n}\n",
+            "  AddLine: public action (q: Number) -> Line { create in lines { Qty: q } }\n}",
+            "  AddLine: public action (q: Number) -> Line { create in lines { Qty: q } }\n}\n\n" +
+            "Refund: public entity key(Id) {\n  Id: Text\n  Label: Text\n  Record: public action { assign Label to \"recorded\" }\n}\n",
             StringComparison.Ordinal);
-        await Assert.That(ordersWithCollidingAction).Contains("public entity Refund");
+        await Assert.That(ordersWithCollidingAction).Contains("Refund: public entity");
         Write(dir, "orders.poly", ordersWithCollidingAction);
         await Assert.That(Build(dir, outDir).Exit).IsEqualTo(0);
         var withAction = OperationIds(outDir);

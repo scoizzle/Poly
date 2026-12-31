@@ -7,13 +7,13 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal enum ActivityStage
+public enum ActivityStage
 {
     Open = 0,
     Done = 1
 }
 
-internal class Activity
+public class Activity
 {
     private Activity() { }
     private Activity(string subject, DateOnly dueOn)
@@ -25,7 +25,7 @@ internal class Activity
     public string Subject { get; private set; } = default!;
     public DateOnly DueOn { get; private set; }
     public ActivityStage CurrentStage { get; private set; }
-    internal DomainResult Snooze()
+    public DomainResult Snooze()
     {
         if (this.CurrentStage != ActivityStage.Open)
         {
@@ -34,7 +34,7 @@ internal class Activity
         this.DueOn = this.DueOn.AddDays((int)7L);
         return DomainResult.Success();
     }
-    internal DomainResult Complete()
+    public DomainResult Complete()
     {
         if (this.CurrentStage != ActivityStage.Open)
         {

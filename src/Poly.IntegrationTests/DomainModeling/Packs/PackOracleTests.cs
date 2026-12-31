@@ -50,7 +50,7 @@ public class PackOracleTests {
         using var order = await oracle.Client.GetAsync("/api/orders/ORD1");
         await Assert.That(order.StatusCode).IsEqualTo(HttpStatusCode.OK);
         using var orderJson = JsonDocument.Parse(await order.Content.ReadAsStringAsync());
-        await Assert.That(orderJson.RootElement.TryGetProperty("lines", out _)).IsFalse();
+        await Assert.That(orderJson.RootElement.TryGetProperty("lines", out _)).IsTrue();
     }
 
     private async Task PublicEntityWithInternalOwnedManyNav_ReadsLinesBackThroughNestedRoute() {
@@ -90,7 +90,7 @@ public class PackOracleTests {
 
         using var order = await oracle.Client.GetAsync("/api/orders/ORD1");
         using var orderJson = JsonDocument.Parse(await order.Content.ReadAsStringAsync());
-        await Assert.That(orderJson.RootElement.TryGetProperty("receipt", out _)).IsFalse();
+        await Assert.That(orderJson.RootElement.TryGetProperty("receipt", out _)).IsTrue();
     }
 
     private async Task PublicChildWithInternalParentNav_BootsAndReadsLinesThroughNestedRoute() {
@@ -110,7 +110,7 @@ public class PackOracleTests {
         using var linesJson = JsonDocument.Parse(await lines.Content.ReadAsStringAsync());
         await Assert.That(linesJson.RootElement.GetArrayLength()).IsEqualTo(1);
         await Assert.That(linesJson.RootElement[0].GetProperty("qty").GetInt32()).IsEqualTo(5);
-        await Assert.That(linesJson.RootElement[0].TryGetProperty("order", out _)).IsFalse();
+        await Assert.That(linesJson.RootElement[0].TryGetProperty("order", out _)).IsTrue();
     }
 
     // F3: two orders keep their own lines apart after reload (a fresh request per read). The no-inverse one-to-many and the
@@ -374,10 +374,10 @@ public class PackOracleTests {
 
 
     private const string CounterTally = """
-        Tally: entity {
+        Tally: public entity {
           Name: Text unique length(1, 20)
           N: Number default(0) range(0, 1000000)
-          Bump: action { assign N to N + 1 }
+          Bump: public action { assign N to N + 1 }
         }
         """;
 
@@ -859,15 +859,15 @@ public class PackOracleTests {
             uses http
             uses sqlite
 
-            Cost24b: value {
+            Cost24b: public value {
               Amount: Number
               Currency: Text
             }
 
-            Invoice24b: entity {
+            Invoice24b: public entity {
               Code: Text unique length(3, 8)
               Hits: Number default(0)
-              Charge: action (cost: Cost24b) { if (cost != null) { assign Hits to 7 } }
+              Charge: public action (cost: Cost24b) { if (cost != null) { assign Hits to 7 } }
             }
             """,
             "/api/invoice24bs");
@@ -2028,22 +2028,22 @@ public class PackOracleTests {
     public async Task SchemaId_Input_AccountsForEveryColumnForeignKeyAndIndexOfTheCreatedDatabase(CancellationToken cancellationToken) {
         _ = cancellationToken;
         const string body = """
-            Level: enum { Low, High }
-            Tally: entity {
+            Level: public enum { Low, High }
+            Tally: public entity {
               Name: Text unique length(1, 20)
               N: Number default(0) range(0, 1000000)
               Price: Decimal optional
               Born: DateTime optional
               Kind: Level optional
-              Open: stage { Close: action { transition to Done } }
+              Open: stage { Close: public action { transition to Done } }
               Done: stage { }
             }
-            Owner: entity {
+            Owner: public entity {
               Code: Text unique
               tallies: many Tally
               spare: Spare optional
             }
-            Spare: entity {
+            Spare: public entity {
               Label: Text unique
             }
             """;

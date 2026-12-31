@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Hotel;
 
-internal class RoomType
+public class RoomType
 {
     private RoomType() { }
     private RoomType(string name, decimal nightlyRate, long maxOccupancy)
@@ -18,7 +18,7 @@ internal class RoomType
     public string Name { get; private set; } = default!;
     public decimal NightlyRate { get; private set; }
     public long MaxOccupancy { get; private set; }
-    internal static DomainResult<RoomType> Create(string name, decimal nightlyRate, long maxOccupancy)
+    public static DomainResult<RoomType> Create(string name, decimal nightlyRate, long maxOccupancy)
     {
         if (name == null)
         {

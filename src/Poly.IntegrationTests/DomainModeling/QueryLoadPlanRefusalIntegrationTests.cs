@@ -14,14 +14,14 @@ public sealed class QueryLoadPlanRefusalIntegrationTests {
         domain QueryLoadRefusal
         uses sqlite
 
-        Entry: entity {
+        Entry: public entity {
           Code: Text default("")
           due: Date
           score: Number default(0)
           ledger: Ledger
         }
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           entries: many Entry
 

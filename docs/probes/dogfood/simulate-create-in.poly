@@ -8,7 +8,7 @@ uses storage
 // count matches linked children. Pain if create-in succeeds but orphan,
 // or policies disagree with list_instances / get_instance child count.
 
-Patron: entity {
+Patron: public entity {
   Name: Text
   fines: many Fine
   HasFines: policy { fines exists }
@@ -16,13 +16,13 @@ Patron: entity {
   NoFines: policy { count fines == 0 }
 
   Active: stage {
-    AssessByRel: action -> Fine {
+    AssessByRel: public action -> Fine {
       create in fines { Amount: 5 Reason: "CreateIn" }
     }
   }
 }
 
-Fine: entity {
+Fine: public entity {
   Amount: Number range(0, 500)
   Reason: Text
   patron: Patron

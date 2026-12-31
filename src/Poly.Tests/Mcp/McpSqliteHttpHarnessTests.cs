@@ -14,10 +14,10 @@ public sealed class McpSqliteHttpHarnessTests {
         uses sqlite
         uses http
 
-        public entity Item {
+        Item: public entity {
           Name: Text
           Qty: Number
-          public action Bump { assign Qty to Qty + 1 }
+          Bump: public action { assign Qty to Qty + 1 }
         }
         """;
 

@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Logistics;
 
-internal class OrderItem
+public class OrderItem
 {
     private OrderItem() { }
     private OrderItem(string sku, long qty, Logistics.Order order)

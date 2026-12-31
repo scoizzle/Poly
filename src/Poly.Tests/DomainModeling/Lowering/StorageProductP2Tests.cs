@@ -132,7 +132,7 @@ public class StorageProductP2Tests {
             domain Web
             uses sqlite
             uses http
-            public entity Item { Name: Text }
+            Item: public entity { Name: Text }
             """, "web.poly");
         await Assert.That(compiled.Succeeded).IsTrue()
             .Because(string.Join("; ", compiled.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
@@ -147,22 +147,22 @@ public class StorageProductP2Tests {
             domain Shop
             uses sqlite
             uses http
-            public entity Customer {
+            Customer: public entity {
               Code: Text unique
               profile: owned Profile optional
             }
-            public entity Profile {
+            Profile: public entity {
               Name: Text
-              public action Touch { assign Name to "x" }
+              Touch: public action { assign Name to "x" }
             }
-            public entity Order {
+            Order: public entity {
               Ref: Text unique
               lines: many Line
             }
-            public entity Line {
+            Line: public entity {
               Qty: Number
               order: Order via lines
-              public action Bump { assign Qty to 2 }
+              Bump: public action { assign Qty to 2 }
             }
             """);
         await Assert.That(compiled.Succeeded).IsTrue()

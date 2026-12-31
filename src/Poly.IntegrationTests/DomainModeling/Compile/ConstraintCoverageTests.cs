@@ -13,7 +13,7 @@ public class ConstraintCoverageTests {
             domain StorageOnly
             uses storage
 
-            Agent: entity {
+            Agent: public entity {
               Email: Text unique
             }
             """;
@@ -22,7 +22,7 @@ public class ConstraintCoverageTests {
             uses storage
             uses persistence
 
-            Agent: entity {
+            Agent: public entity {
               Email: Text unique
             }
             """;

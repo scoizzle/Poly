@@ -1,20 +1,20 @@
 domain SmartHome
 uses temporal
 
-Scene: entity {
+Scene: public entity {
   Name: Text
   IsActive: Boolean default(false)
   devices: many Device
 
-  Activate: action {
+  Activate: public action {
     for devices as device invoke device.TurnOn()
   }
 
-  Deactivate: action {
+  Deactivate: public action {
     for devices as device where device in On invoke device.TurnOff()
   }
 
-  DimIdle: action {
+  DimIdle: public action {
     for devices as device where device in Off invoke device.SetLevel(level: device MaxLevel)
   }
 
@@ -26,7 +26,7 @@ Scene: entity {
   }
 }
 
-Device: entity {
+Device: public entity {
   Name: Text
   Power: Number range(0, 3000)
   MaxLevel: Number range(0, 100) default(100)
@@ -34,16 +34,16 @@ Device: entity {
   scenes: many Scene via devices
   Off: stage {
     entry { assign Draw to 0 }
-    TurnOn: action {
+    TurnOn: public action {
       assign Draw to Power
       transition to On
     }
-    SetLevel: action (level: Number) {
+    SetLevel: public action (level: Number) {
       assign MaxLevel to level
     }
   }
   On: stage {
     entry { assign Draw to Power }
-    TurnOff: action { transition to Off }
+    TurnOff: public action { transition to Off }
   }
 }

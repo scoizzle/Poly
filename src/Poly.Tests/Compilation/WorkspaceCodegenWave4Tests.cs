@@ -16,12 +16,12 @@ public sealed class WorkspaceCodegenWave4Tests {
     private const string Billing = """
         domain Billing
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Limit: Number
           Used: Number
           WithinLimit: policy { Used <= Limit }
-          public action CheckUsage (quantity: Number) require WithinLimit { }
+          CheckUsage: public action (quantity: Number) require WithinLimit { }
         }
         """;
 
@@ -42,11 +42,11 @@ public sealed class WorkspaceCodegenWave4Tests {
     private const string Cutover = """
         domain Cutover
 
-        public entity CutoverPlan key(Id) {
+        CutoverPlan: public entity key(Id) {
           Id: Text
           Ready: Boolean
           IsReady: policy { Ready }
-          public action CheckReady (sliceNameText: Text) require IsReady { }
+          CheckReady: public action (sliceNameText: Text) require IsReady { }
         }
         """;
 
@@ -67,10 +67,10 @@ public sealed class WorkspaceCodegenWave4Tests {
     private const string Limits = """
         domain Limits
 
-        public entity ResourceLimits key(Id) {
+        ResourceLimits: public entity key(Id) {
           Id: Text
           MaxEntities: Number
-          public action CheckCaps (entityCount: Number) require entityCount <= MaxEntities { }
+          CheckCaps: public action (entityCount: Number) require entityCount <= MaxEntities { }
         }
         """;
 

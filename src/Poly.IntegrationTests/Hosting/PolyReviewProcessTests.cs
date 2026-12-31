@@ -105,16 +105,16 @@ public class PolyReviewProcessTests {
         var directory = HostingTestSupport.TempDir();
         var file = Write(directory, "dead.poly", """
             domain Dead
-            Item: entity {
+            Item: public entity {
               Name: Text
               Never: Text optional
               children: many Child
-              Open: stage { Go: action { transition to Done } }
+              Open: stage { Go: public action { transition to Done } }
               Done: stage { }
               Ghost: stage { }
               when children Active { assign Name to "x" }
             }
-            Child: entity {
+            Child: public entity {
               Label: Text
               Active: stage { }
             }
@@ -241,32 +241,32 @@ public class PolyReviewProcessTests {
         var file = Write(directory, "aggregate.poly", """
             domain Demo
 
-            Root: entity key(Id) {
+            Root: public entity key(Id) {
               Id: Text
               Name: Text default("")
               children: many Child
               other: Other optional
-              Rename: action { assign Name to "renamed" }
-              TouchOther: action { invoke other.Change }
+              Rename: public action { assign Name to "renamed" }
+              TouchOther: public action { invoke other.Change }
             }
 
-            Child: entity key(Id) {
+            Child: public entity key(Id) {
               Id: Text
               root: Root
               flag: Boolean default(false)
               Draft: stage {
-                Publish: action { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage { }
             }
 
-            Other: entity key(Id) {
+            Other: public entity key(Id) {
               Id: Text
               Name: Text default("")
-              Change: action { assign Name to "changed" }
+              Change: public action { assign Name to "changed" }
             }
 
-            Watcher: entity {
+            Watcher: public entity {
               seen: Boolean default(false)
               child: Child optional
               when child Published { assign seen to true }

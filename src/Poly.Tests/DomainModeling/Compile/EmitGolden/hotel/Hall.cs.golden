@@ -6,13 +6,13 @@ using Poly.Runtime;
 
 namespace Hotel;
 
-internal enum HallStage
+public enum HallStage
 {
     InService = 0,
     OutOfService = 1
 }
 
-internal class Hall
+public class Hall
 {
     private Hall() { }
     private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections)
@@ -32,7 +32,7 @@ internal class Hall
     public bool Offline { get; private set; }
     public long BusySections { get; private set; }
     public HallStage CurrentStage { get; private set; }
-    internal DomainResult Occupy()
+    public DomainResult Occupy()
     {
         if (this.CurrentStage != HallStage.InService)
         {
@@ -47,7 +47,7 @@ internal class Hall
         this.Occupied = true;
         return DomainResult.Success();
     }
-    internal DomainResult Vacate()
+    public DomainResult Vacate()
     {
         if (this.CurrentStage != HallStage.InService)
         {
@@ -62,7 +62,7 @@ internal class Hall
         this.Occupied = false;
         return DomainResult.Success();
     }
-    internal DomainResult MarkChildBusy()
+    public DomainResult MarkChildBusy()
     {
         if (this.CurrentStage != HallStage.InService)
         {
@@ -77,7 +77,7 @@ internal class Hall
         this.BusySections = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
-    internal DomainResult ClearChildBusy()
+    public DomainResult ClearChildBusy()
     {
         if (this.CurrentStage != HallStage.InService)
         {
@@ -92,7 +92,7 @@ internal class Hall
         this.BusySections = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
-    internal DomainResult TakeOffline()
+    public DomainResult TakeOffline()
     {
         if (this.CurrentStage != HallStage.InService)
         {
@@ -114,7 +114,7 @@ internal class Hall
         this.CurrentStage = HallStage.OutOfService;
         return DomainResult.Success();
     }
-    internal DomainResult ReturnToService()
+    public DomainResult ReturnToService()
     {
         if (this.CurrentStage != HallStage.OutOfService)
         {

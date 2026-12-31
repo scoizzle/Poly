@@ -29,11 +29,11 @@ public sealed class SubscriptionOutboxTests {
         domain Producer
         uses sqlite
 
-        public entity Run key(Id) {
+        Run: internal entity key(Id) {
           Id: Text
           Title: Text default("")
           Draft: stage {
-            public action Publish { transition to Published }
+            Publish: internal action { transition to Published }
           }
           Published: stage { }
         }

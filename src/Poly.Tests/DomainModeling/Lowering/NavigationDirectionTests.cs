@@ -131,13 +131,13 @@ public sealed class NavigationDirectionTests {
             uses sqlite
             uses http
 
-            public entity Owner key(Id) {
+            Owner: public entity key(Id) {
               Id: Text unique prefixed("own_")
               Name: Text default("")
               children: many Child
-              public action Add (name: Text) -> Child { create in children { Name: name } }
+              Add: public action (name: Text) -> Child { create in children { Name: name } }
             }
-            public entity Child key(Id) {
+            Child: public entity key(Id) {
               Id: Text unique prefixed("chd_")
               Name: Text default("")
               owner: Owner
@@ -223,13 +223,13 @@ public sealed class NavigationDirectionTests {
             uses sqlite
             uses http
 
-            public entity Owner key(Id) {
+            Owner: public entity key(Id) {
               Id: Text unique prefixed("own_")
               Name: Text default("")
               children: many Child
-              public action Add (name: Text) { create in children { Name: name } }
+              Add: public action (name: Text) { create in children { Name: name } }
             }
-            public entity Child key(Id) {
+            Child: public entity key(Id) {
               Id: Text unique prefixed("chd_")
               Name: Text default("")
               owner: Owner
@@ -258,17 +258,17 @@ public sealed class NavigationDirectionTests {
             uses sqlite
             uses http
 
-            public entity Owner key(Id) {
+            Owner: public entity key(Id) {
               Id: Text unique prefixed("ow_")
               Name: Text default("")
               profile: owned Profile optional
             }
-            public entity Profile key(Id) {
+            Profile: public entity key(Id) {
               Id: Text unique prefixed("pr_")
               Bio: Text default("")
               owner: Owner
               OwnerNamed: policy { owner Name != "" }
-              public action Rename (bio: Text) { assign Bio to bio }
+              Rename: public action (bio: Text) { assign Bio to bio }
             }
             """;
         using var model = EfModel.Create(dsl, "NavOneToOneDropped").EnsureSchema();
@@ -367,12 +367,12 @@ public sealed class NavigationDirectionTests {
             uses sqlite
             uses http
 
-            public entity Parent key(Id) {
+            Parent: public entity key(Id) {
               Id: Text unique prefixed("par_")
               children: many Child
               HasChildren: policy { count children >= 0 }
             }
-            public entity Child key(Id) {
+            Child: public entity key(Id) {
               Id: Text unique prefixed("chi_")
               parent: Parent
             }
@@ -532,12 +532,12 @@ public sealed class NavigationDirectionTests {
             uses sqlite
             uses http
 
-            public entity Parent key(Id) {
+            Parent: public entity key(Id) {
               Id: Text unique prefixed("par_")
               Label: Text default("")
               children: many Child
             }
-            public entity Child key(Id) {
+            Child: public entity key(Id) {
               Id: Text unique prefixed("chi_")
               Name: Text default("")
               parent: Parent

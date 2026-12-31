@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Hotel;
 
-internal class Section
+public class Section
 {
     private Section() { }
     private Section(string name, long capacity, decimal dayRate, bool occupied, Hotel.Hall hall)
@@ -26,7 +26,7 @@ internal class Section
     {
         this.Hall = child;
     }
-    internal DomainResult Occupy()
+    public DomainResult Occupy()
     {
         {
             if (!this.CanBook())
@@ -52,7 +52,7 @@ internal class Section
         }
         return DomainResult.Success();
     }
-    internal DomainResult Vacate()
+    public DomainResult Vacate()
     {
         {
             if (!this.IsOccupied())

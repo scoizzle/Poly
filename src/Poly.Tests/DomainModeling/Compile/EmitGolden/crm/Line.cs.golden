@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal class Line
+public class Line
 {
     private Line() { }
     private Line(long qty, decimal unitPrice, Crm.Product product)

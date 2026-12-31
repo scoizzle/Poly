@@ -16,7 +16,7 @@ public sealed class CompositionViewRegressionTests {
         domain Authoring
         uses sqlite
 
-        public entity Document key(Id) {
+        Document: internal entity key(Id) {
           Id: Text
           Title: Text
           Revision: Number
@@ -26,7 +26,7 @@ public sealed class CompositionViewRegressionTests {
     private const string AuthoringNoVendor = """
         domain Authoring
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           Title: Text
         }
@@ -37,7 +37,7 @@ public sealed class CompositionViewRegressionTests {
         uses authoring
         uses http
 
-        public DocumentView: view (documentId: Document.Id) {
+        DocumentView: public view (documentId: Document.Id) {
           route GET "/api/documents/{documentId}"
           document: Document where Id == documentId
           id: document.Id
@@ -89,21 +89,21 @@ public sealed class CompositionViewRegressionTests {
     [Test]
     public async Task Analyze_DuplicatePlaceholders_ReportsDmview004() {
         var duplicate = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/{documentId}/again/{documentId}"
               document: Document where Id == documentId
               title: document.Title
             }
             """);
         var duplicateCaseInsensitive = Consumer("""
-            public DocumentView: view (id: Text, Id: Text) {
+            DocumentView: public view (id: Text, Id: Text) {
               route GET "/a/{id}/b/{Id}"
               document: Document where Id == id
               title: document.Title
             }
             """);
         var adjacent = Consumer("""
-            public DocumentView: view (a: Text, b: Text) {
+            DocumentView: public view (a: Text, b: Text) {
               route GET "/api/{a}{b}"
               document: Document where Id == a
               title: document.Title
@@ -119,13 +119,13 @@ public sealed class CompositionViewRegressionTests {
     [Test]
     public async Task Analyze_TwoViewsWithSameRoute_ReportsDmview004() {
         var view = Consumer("""
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               title: document.Title
             }
 
-            public OtherView: view (documentId: Text) {
+            OtherView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               title: document.Title
@@ -143,7 +143,7 @@ public sealed class CompositionViewRegressionTests {
             uses authoring
             uses http
 
-            public DocumentView: view (documentId: Document.Id) {
+            DocumentView: public view (documentId: Document.Id) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -164,7 +164,7 @@ public sealed class CompositionViewRegressionTests {
     public async Task Analyze_FieldCSharpNameCollisions_ReportDmview003() {
         var cases = new[] {
             """
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -172,14 +172,14 @@ public sealed class CompositionViewRegressionTests {
             }
             """,
             """
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               documentView: document.Title
             }
             """,
             """
-            public DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               toString: document.Title
@@ -205,11 +205,11 @@ public sealed class CompositionViewRegressionTests {
             uses authoring
             uses http
 
-            public entity Note key(Id) {
+            Note: public entity key(Id) {
               Id: Text
             }
 
-            public DocumentView: view (documentId: Document.Id) {
+            DocumentView: public view (documentId: Document.Id) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -241,9 +241,9 @@ public sealed class CompositionViewRegressionTests {
             domain Authoring
             uses sqlite
 
-            public enum DocStatus { Draft, Published }
+            DocStatus: internal enum { Draft, Published }
 
-            public entity Document key(Id) {
+            Document: internal entity key(Id) {
               Id: Text
               Status: DocStatus
             }
@@ -253,7 +253,7 @@ public sealed class CompositionViewRegressionTests {
             uses authoring
             uses http
 
-            public DocumentStatusView: view (documentId: Document.Id) {
+            DocumentStatusView: public view (documentId: Document.Id) {
               route GET "/api/document-status/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -293,7 +293,7 @@ public sealed class CompositionViewRegressionTests {
             domain Bff
             uses http
 
-            public Ping: view () {
+            Ping: public view () {
               route GET "/api/ping"
             }
             """;
@@ -343,7 +343,7 @@ public sealed class CompositionViewRegressionTests {
             uses authoring
             uses http
 
-            public DocumentView: view (documentId: Document.Id) {
+            DocumentView: public view (documentId: Document.Id) {
               route GET "/api/documents/{documentId}"
               notFoundNull "bff.draft_not_found"
               document: Document where Id == documentId

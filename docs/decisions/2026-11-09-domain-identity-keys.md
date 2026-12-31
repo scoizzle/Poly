@@ -126,10 +126,10 @@ declaration.** The accepted spelling is the entity header with the clause last:
 
 ```
 Order: entity table("ORDERS") key(Code, Region) {
-public entity Order key(Code) {
+Order: public entity key(Code) {
 ```
 
-The header is `["public"] entity-name [":" "entity"] annotation* ["key" "(" ident ("," ident)* ")"] "{"`
+The header is `entity-name ":" ["public"] "entity" annotation* ["key" "(" ident ("," ident)* ")"] "{"`
 (`Poly.Mcp/Docs/poly-dsl-guide.md` §3; parsed at `Poly/DomainModeling/Language/DomainResolver.cs`,
 `ParseEntityAfterKind`, printed at `DomainDslPrinter.PrintEntity`). It is not a body member and lowers to
 nothing. A repeated `key(...)` clause, an empty `key()`, a doubled or trailing comma, or an unclosed

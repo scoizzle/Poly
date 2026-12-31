@@ -21,10 +21,10 @@ public sealed class GeneratedPersistenceIntegrationTests {
         domain Ledger
         uses sqlite
 
-        Document: entity {
+        Document: public entity {
           Title: Text
           Revision: Number default(1)
-          ApplyDirect: action (nextTitle: Text) {
+          ApplyDirect: public action (nextTitle: Text) {
             assign Title to nextTitle
             assign Revision to Revision + 1
           }
@@ -35,11 +35,11 @@ public sealed class GeneratedPersistenceIntegrationTests {
         domain Authoring
         uses sqlite
 
-        Document: entity {
+        Document: public entity {
           revision: Number default(1)
           lastNote: Text optional
           proposals: many Proposal
-          Propose: action (note: Text) -> Proposal {
+          Propose: public action (note: Text) -> Proposal {
             create in proposals { Note: note }
           }
           when proposals Accepted as p {
@@ -48,11 +48,11 @@ public sealed class GeneratedPersistenceIntegrationTests {
           }
         }
 
-        Proposal: entity {
+        Proposal: public entity {
           Note: Text optional
           document: Document
           Open: stage {
-            Accept: action { transition to Accepted }
+            Accept: public action { transition to Accepted }
           }
           Accepted: stage { }
         }
@@ -62,18 +62,18 @@ public sealed class GeneratedPersistenceIntegrationTests {
         domain Watch
         uses sqlite
 
-        Owner: entity {
+        Owner: public entity {
           Code: Text
           Closed: Number default(0)
           tickets: many Ticket
-          Open: action (code: Text) -> Ticket { create in tickets { Code: code } }
+          Open: public action (code: Text) -> Ticket { create in tickets { Code: code } }
           when tickets Done { assign Closed to Closed + 1 }
         }
 
-        Ticket: entity {
+        Ticket: public entity {
           Code: Text
           Live: stage {
-            Close: action { transition to Done }
+            Close: public action { transition to Done }
           }
           Done: stage { }
         }
@@ -83,14 +83,14 @@ public sealed class GeneratedPersistenceIntegrationTests {
         domain S
         uses persistence
 
-        Document: entity {
+        Document: public entity {
           Revision: Number default(1)
           proposals: many Proposal
           receipts: many Receipt
-          Propose: action (note: Text) -> Proposal {
+          Propose: public action (note: Text) -> Proposal {
             create in proposals { Note: note }
           }
-          AddReceipt: action {
+          AddReceipt: public action {
             create in receipts { Code: "r" }
           }
           when proposals Accepted as p {
@@ -99,38 +99,38 @@ public sealed class GeneratedPersistenceIntegrationTests {
           }
         }
 
-        Proposal: entity {
+        Proposal: public entity {
           Note: Text optional
           document: Document
           Open: stage {
-            Accept: action { transition to Accepted }
+            Accept: public action { transition to Accepted }
           }
           Accepted: stage { }
         }
 
-        Receipt: entity { Code: Text unique default("r") }
+        Receipt: public entity { Code: Text unique default("r") }
         """;
 
     private const string CollectionInverseNotifyPersistenceFixture = """
         domain C
         uses persistence
 
-        Document: entity {
+        Document: public entity {
           proposals: many Proposal
-          Add: action (note: Text) -> Proposal {
+          Add: public action (note: Text) -> Proposal {
             create in proposals { Note: note }
           }
           Open: stage {
-            Close: action { transition to Closed }
+            Close: public action { transition to Closed }
           }
           Closed: stage { }
         }
 
-        Proposal: entity {
+        Proposal: public entity {
           Count: Number default(0)
           Note: Text optional
           receipts: many Receipt
-          AddReceipt: action {
+          AddReceipt: public action {
             create in receipts { Code: "r" }
             assign Count to Count + 1
           }
@@ -141,13 +141,13 @@ public sealed class GeneratedPersistenceIntegrationTests {
           }
         }
 
-        Receipt: entity { Code: Text unique default("r") }
+        Receipt: public entity { Code: Text unique default("r") }
         """;
 
     private const string ProviderNeutralFixture = """
         domain Limits
         uses persistence
-        LimitDecision: entity key(Id) {
+        LimitDecision: public entity key(Id) {
           Id: Text unique prefixed("ldec_")
           domainName: Text length(1, 1024)
           allowed: Boolean default(false)
@@ -160,14 +160,14 @@ public sealed class GeneratedPersistenceIntegrationTests {
         domain Recovery
         uses sqlite
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique
           Name: Text default("v1")
           Rev: Number default(0)
           Closed: Boolean default(false)
           Gate: policy { Rev < 1 }
           Open: policy { not Closed }
-          Close: action { assign Closed to true }
+          Close: public action { assign Closed to true }
           entries: many Entry
           Rename(next: Text): action {
             assign Name to next
@@ -181,7 +181,7 @@ public sealed class GeneratedPersistenceIntegrationTests {
           }
         }
 
-        Entry: entity key(Id) {
+        Entry: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           Code: Text unique length(1, 20)
         }

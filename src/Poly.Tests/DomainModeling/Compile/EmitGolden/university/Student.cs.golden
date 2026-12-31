@@ -8,13 +8,13 @@ using Poly.Runtime;
 
 namespace University;
 
-internal enum StudentStage
+public enum StudentStage
 {
     Active = 0,
     Suspended = 1
 }
 
-internal class Student
+public class Student
 {
     private readonly List<Enrollment> _enrollments = new List<Enrollment>();
     private IReadOnlyList<Enrollment>? _enrollmentsView;
@@ -56,7 +56,7 @@ internal class Student
         }
         return null;
     }
-    internal DomainResult<Enrollment> Enroll(Section offering)
+    public DomainResult<Enrollment> Enroll(Section offering)
     {
         var __validationFailure0 = Student.__ValidateEnroll(offering);
         if (__validationFailure0 != null)
@@ -87,7 +87,7 @@ internal class Student
         }
         return __create2;
     }
-    internal DomainResult DropRegistered()
+    public DomainResult DropRegistered()
     {
         if (this.CurrentStage != StudentStage.Active)
         {
@@ -107,7 +107,7 @@ internal class Student
         }
         return DomainResult.Success();
     }
-    internal DomainResult DropAllRegistered()
+    public DomainResult DropAllRegistered()
     {
         if (this.CurrentStage != StudentStage.Active)
         {
@@ -120,7 +120,7 @@ internal class Student
         }
         return DomainResult.Success();
     }
-    internal DomainResult CompleteRegistered()
+    public DomainResult CompleteRegistered()
     {
         if (this.CurrentStage != StudentStage.Active)
         {
@@ -140,7 +140,7 @@ internal class Student
         }
         return DomainResult.Success();
     }
-    internal DomainResult CompletePassing()
+    public DomainResult CompletePassing()
     {
         if (this.CurrentStage != StudentStage.Active)
         {
@@ -160,7 +160,7 @@ internal class Student
         }
         return DomainResult.Success();
     }
-    internal DomainResult Suspend()
+    public DomainResult Suspend()
     {
         if (this.CurrentStage != StudentStage.Active)
         {
@@ -176,7 +176,7 @@ internal class Student
         this.Holds = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
-    internal DomainResult Reinstate()
+    public DomainResult Reinstate()
     {
         if (this.CurrentStage != StudentStage.Suspended)
         {
@@ -221,7 +221,7 @@ internal class Student
         this.LastGrade = done.Grade;
         return DomainResult.Success();
     }
-    internal static DomainResult<Student> Create(string name, string email, long? maxCredits = default, long? openCredits = default, long? holds = default, long? completions = default, long? lastGrade = default)
+    public static DomainResult<Student> Create(string name, string email, long? maxCredits = default, long? openCredits = default, long? holds = default, long? completions = default, long? lastGrade = default)
     {
         if (name == null)
         {

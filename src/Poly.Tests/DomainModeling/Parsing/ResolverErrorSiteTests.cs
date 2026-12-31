@@ -21,12 +21,12 @@ public sealed class ResolverErrorSiteTests {
     private static readonly (string Partial, int Expect, int ExpectIdentifier, int Throw)[] PinnedTotals = [
         ("Actions", 5, 3, 9),
         ("Constraints", 12, 0, 9),
-        ("Core", 4, 3, 7),
+        ("Core", 4, 3, 9),
         ("Effects", 15, 11, 12),
-        ("Entities", 21, 12, 29),
+        ("Entities", 22, 12, 30),
         ("Relationships", 0, 1, 8),
-        ("Stages", 13, 10, 6),
-        ("TopLevel", 15, 10, 17),
+        ("Stages", 14, 10, 7),
+        ("TopLevel", 16, 11, 17),
         ("Types", 0, 1, 2),
     ];
 
@@ -34,9 +34,13 @@ public sealed class ResolverErrorSiteTests {
         "Core:ResolveOnParseStack#3",
         "Core:ResolveOnParseStack#4",
         "Core:ResolveOnParseStack#5",
+        "Core:ResolveOnParseStack#6",
+        "Core:ResolveOnParseStack#7",
         // G-25: the message is DslLimits.StatementDepthDetail, a constant the scanner cannot read as a literal; its E row pins it.
         "Effects:EnterStatement#1",
         "Entities:ParseEntityAfterKind#6",
+        "Entities:ParseEntityAfterKind#7",
+        "Stages:ParseStage#4",
     ];
 
     private static ErrorFile File_ => ResolverErrorBaseline.ReadFile();
@@ -53,9 +57,9 @@ public sealed class ResolverErrorSiteTests {
             await Assert.That(mine.Count(s => s.Kind == ErrorSiteKind.Throw)).IsEqualTo(@throw).Because(partial + " throw");
         }
 
-        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Expect)).IsEqualTo(85);
-        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.ExpectIdentifier)).IsEqualTo(51);
-        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Throw)).IsEqualTo(99);
+        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Expect)).IsEqualTo(88);
+        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.ExpectIdentifier)).IsEqualTo(52);
+        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Throw)).IsEqualTo(103);
         await Assert.That(sites.Select(s => s.Id).Distinct().Count()).IsEqualTo(sites.Count);
         await Assert.That(sites.Where(s => s.ExemptReason is not null).Select(s => s.Id)).IsEquivalentTo(ExemptFromLiteralCheck);
     }
@@ -220,13 +224,13 @@ public sealed class ResolverErrorSiteTests {
         // refusals (value-type target, name collision, duplicate) to analysis. #1518 v1.3 added ParseContractEvent (2 Expect,
         // 3 ExpectIdentifier sites; two are caller guards). PR #1722 added ParseNavLine's via-after-optional throw, shifting
         // the owned-single-part throw from #6 to #7; the new site is reached by its E row.
-        await Assert.That(all.Count).IsEqualTo(235);
-        await Assert.That(bySite.Count).IsEqualTo(76);
-        await Assert.That(byN.Count).IsEqualTo(95);
-        await Assert.That(existing.Count).IsEqualTo(124);
-        await Assert.That(byE.Count(s => !existing.Contains(s))).IsEqualTo(45);
-        await Assert.That(unreachable).IsEqualTo(66);
-        await Assert.That(ResolverErrorSiteScanner.TableLabels.Count).IsEqualTo(6);
+        await Assert.That(all.Count).IsEqualTo(243);
+        await Assert.That(bySite.Count).IsEqualTo(77);
+        await Assert.That(byN.Count).IsEqualTo(94);
+        await Assert.That(existing.Count).IsEqualTo(125);
+        await Assert.That(byE.Count(s => !existing.Contains(s))).IsEqualTo(47);
+        await Assert.That(unreachable).IsEqualTo(71);
+        await Assert.That(ResolverErrorSiteScanner.TableLabels.Count).IsEqualTo(3);
         await Assert.That(existing.Union(byE).Count() + unreachable).IsEqualTo(all.Count);
     }
 
@@ -300,4 +304,5 @@ public sealed class ResolverErrorSiteTests {
         File.WriteAllText(ResolverErrorBaseline.FullPath, ResolverErrorBaseline.Write(file));
         await Assert.That(file.Rows.Count).IsGreaterThan(0);
     }
+
 }

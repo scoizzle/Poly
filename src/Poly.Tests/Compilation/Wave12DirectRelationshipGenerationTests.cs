@@ -15,7 +15,7 @@ public sealed class Wave12DirectRelationshipGenerationTests {
         domain Producer
         uses sqlite
 
-        public entity Run key(Id) {
+        Run: internal entity key(Id) {
           Id: Text unique prefixed("run_")
           Title: Text
         }
@@ -25,11 +25,11 @@ public sealed class Wave12DirectRelationshipGenerationTests {
         domain EventProducer
         uses sqlite
 
-        public entity Run key(Id) {
+        Run: internal entity key(Id) {
           Id: Text unique prefixed("run_")
           LastNote: Text default("")
           Draft: stage {
-            public action Fire (note: Text) {
+            Fire: internal action (note: Text) {
               assign LastNote to note
               transition to Fired
             }
@@ -204,11 +204,11 @@ public sealed class Wave12DirectRelationshipGenerationTests {
             domain EventProducer
             uses sqlserver
 
-            public entity Run key(Id) {
+            Run: internal entity key(Id) {
               Id: Text unique length(1, 64) prefixed("run_")
               LastNote: Text default("")
               Draft: stage {
-                public action Fire (note: Text) {
+                Fire: internal action (note: Text) {
                   assign LastNote to note
                   transition to Fired
                 }
@@ -248,10 +248,10 @@ public sealed class Wave12DirectRelationshipGenerationTests {
             domain EventProducer
             uses persistence
 
-            public entity Run key(Id) {
+            Run: internal entity key(Id) {
               Id: Text unique prefixed("run_")
               Draft: stage {
-                public action Fire (note: Text) { transition to Fired }
+                Fire: internal action (note: Text) { transition to Fired }
               }
               Fired: stage { }
             }

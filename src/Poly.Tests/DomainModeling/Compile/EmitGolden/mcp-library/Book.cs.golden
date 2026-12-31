@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Library;
 
-internal class Book
+public class Book
 {
     private Book() { }
     private Book(string title, string isbn, long copies)
@@ -18,7 +18,7 @@ internal class Book
     public string Title { get; private set; } = default!;
     public string Isbn { get; private set; } = default!;
     public long Copies { get; private set; }
-    internal static DomainResult<Book> Create(string title, string isbn, long? copies = default)
+    public static DomainResult<Book> Create(string title, string isbn, long? copies = default)
     {
         if (title == null)
         {

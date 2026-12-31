@@ -846,7 +846,7 @@ public sealed class InlineActionGuardNarrowingTests {
         var (domain, analysis) = Analyze("""
             domain Shadow
 
-            function Length(t: Text): Number = 3
+            Length: function (t: Text) -> Number = 3
 
             Item: entity {
               Name: Text length(1, 1024)

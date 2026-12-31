@@ -1,30 +1,30 @@
 # PrintBaseline.txt: the exact text DomainDslPrinter prints, one section per key.
 # Header: ##### key <TAB> pipeline <TAB> session <TAB> status <TAB> sha8 of the text. See PrintBaselineTests.
 # Regenerate only on an unchanged printer (POLY_REGEN_PRINT_BASELINE=1); comments in the sources are dropped by design.
-##### poly/demo/invoicing/invoicing.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,sqlite,http]+implicit	printed	DC058820
+##### poly/demo/invoicing/invoicing.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,sqlite,http]+implicit	printed	7AA9EEB7
 domain Invoicing
 uses sqlite
 uses http
 
-public enum Currency {
+Currency: public enum {
   USD,
   EUR,
   GBP,
 }
 
 
-public entity Customer {
+Customer: public entity {
   Code: Text unique length(3, 12) pattern("^[A-Z0-9-]+$")
   Name: Text length(1, 80)
   Email: Text pattern("^[^@]+@[^@]+$")
   CreditLimit: Decimal range(0, 1000000)
   invoices: many Invoice via customer
-  public action DraftInvoice (number: Text, currency: Currency) -> Invoice {
+  DraftInvoice: public action (number: Text, currency: Currency) -> Invoice {
     create in invoices { Number: number Currency: currency }
   }
 }
 
-public entity Invoice {
+Invoice: public entity {
   Number: Text unique pattern("^INV-[0-9]{4}$")
   Currency: Currency
   Total: Decimal range(0, 1000000) default(0)
@@ -38,30 +38,30 @@ public entity Invoice {
   Settled: policy { Balance is 0 }
   Untouched: policy { Balance is Total }
   Draft: stage {
-    public action AddLine (description: Text, quantity: Number, unitPrice: Decimal) {
+    AddLine: public action (description: Text, quantity: Number, unitPrice: Decimal) {
       create in lines { Description: description Quantity: quantity UnitPrice: unitPrice }
       assign Total to (Total + (quantity * unitPrice))
       assign Balance to (Balance + (quantity * unitPrice))
     }
-    public action Issue
+    Issue: public action
       require HasLines, WithinCreditLimit {
       assign IssuedAt to Now
       transition to Issued
     }
-    public action Cancel {
+    Cancel: public action {
       transition to Void
     }
   }
   Issued: stage {
-    public action RecordPayment (reference: Text, amount: Decimal) {
+    RecordPayment: public action (reference: Text, amount: Decimal) {
       create in payments { Reference: reference Amount: amount }
       assign Balance to (Balance - amount)
     }
-    public action Close
+    Close: public action
       require Settled {
       transition to Paid
     }
-    public action Cancel
+    Cancel: public action
       require Untouched {
       transition to Void
     }
@@ -72,24 +72,24 @@ public entity Invoice {
   }
 }
 
-public entity InvoiceLine {
+InvoiceLine: public entity {
   Description: Text length(1, 200)
   Quantity: Number range(1, 1000)
   UnitPrice: Decimal range(0, 100000)
   invoice: one Invoice
 }
 
-public entity Payment {
+Payment: public entity {
   Reference: Text length(1, 40)
   Amount: Decimal range(0.01, 1000000)
   invoice: one Invoice
 }
-##### poly/demo/live/checkout.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	733006F4
+##### poly/demo/live/checkout.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	235E05E5
 domain Checkout
 
-Order: entity {
+Order: public entity {
   Total: Number
-  Pay: action (request: ChargeRequest) {
+  Pay: public action (request: ChargeRequest) {
     assign Total to Total
   }
 }
@@ -101,10 +101,10 @@ Stripe: contract internal stripe v1 {
   }
   Charge: outbound operation ChargeRequest
 }
-##### poly/demo/live/domain.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	CA368694
+##### poly/demo/live/domain.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	3AB4509D
 domain Live
 
-Patron: entity {
+Patron: public entity {
   Name: Text length(2, 80)
   Email: Text unique
 }
@@ -112,18 +112,18 @@ Patron: entity {
 ##### poly/docs/missions/evolve-2026-10-13/billing.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=none	uses=[temporal]+implicit	Core:analysis-failed:DMEFF011+DMLIB001 | Product:analysis-failed:DMEFF011+DMLIB001	E3B0C442
 ##### poly/docs/missions/evolve-2026-10-13/claims.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=none	uses=[temporal]+implicit	Core:analysis-failed:DMEFF011+DMLIB001 | Product:analysis-failed:DMEFF011+DMLIB001	E3B0C442
 ##### poly/docs/missions/evolve-2026-10-13/disputes.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=none	uses=[temporal]+implicit	Core:analysis-failed:DMSTR006 | Product:analysis-failed:DMSTR006	E3B0C442
-##### poly/docs/missions/evolve-2026-10-13/library.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[storage,persistence,temporal,http]+implicit	printed	54BF65B4
+##### poly/docs/missions/evolve-2026-10-13/library.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[storage,persistence,temporal,http]+implicit	printed	77EE5166
 domain Library
 uses storage
 uses persistence
 uses http
 
-public entity Book {
+Book: public entity {
   Title: Text
   Isbn: Text unique
 }
 
-public entity Patron {
+Patron: public entity {
   Name: Text
   Email: Text unique
   Status: Text
@@ -133,18 +133,18 @@ public entity Patron {
   AtLimit: policy { count loans >= 3 }
   AllOverdue: policy { all loans where DueDate < Today }
   HasLoans: policy { loans exists }
-  public action CheckOut (book: Book)
+  CheckOut: public action (book: Book)
     require not AtLimit {
     create in loans { book: book DueDate: Today + 14 Days }
   }
-  public action RenewAllActive {
+  RenewAllActive: public action {
     for loans as loan where loan in Active invoke loan.Renew
   }
-  public action RenewAndTag {
+  RenewAndTag: public action {
     for loans as loan where loan in Active invoke loan.Renew
     assign Status to "renewed"
   }
-  public action NotifyPatron (message: Message) {
+  NotifyPatron: public action (message: Message) {
     assign Status to "notified"
   }
   when loans Overdue {
@@ -158,7 +158,7 @@ public entity Patron {
   }
 }
 
-public entity Loan {
+Loan: public entity {
   book: one Book
   patron: one Patron via loans
   DueDate: Date
@@ -168,19 +168,19 @@ public entity Loan {
     entry {
       assign Status to "active"
     }
-    public action MarkOverdue {
+    MarkOverdue: public action {
       transition to Overdue
     }
-    public action Return {
+    Return: public action {
       assign ReturnedOn to Today
       transition to Returned
     }
-    public action Renew {
+    Renew: public action {
       assign DueDate to DueDate + 7 Days
     }
   }
   Overdue: stage {
-    public action Return {
+    Return: public action {
       assign ReturnedOn to Today
       transition to Returned
     }
@@ -189,7 +189,7 @@ public entity Loan {
   }
 }
 
-public entity Fine {
+Fine: public entity {
   Amount: Number range(0, )
   Reason: Text
 }
@@ -202,20 +202,20 @@ Mailer: contract internal mailer v1 {
   }
   Send: outbound operation Message
 }
-##### poly/docs/missions/evolve-2026-10-13/saas.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	D02B75AB
+##### poly/docs/missions/evolve-2026-10-13/saas.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	E9029020
 domain Saas
 
-Plan: entity {
+Plan: public entity {
   Name: Text
   Price: Number range(0, )
 }
 
-Account: entity {
+Account: public entity {
   Name: Text
   subscription: one Subscription
 }
 
-Subscription: entity {
+Subscription: public entity {
   plan: one Plan
   StartDate: Date default(Today)
   Expiry: Date
@@ -225,50 +225,50 @@ Subscription: entity {
     entry {
       assign Status to "trial"
     }
-    Activate: action {
+    Activate: public action {
       assign Expiry to StartDate + 30 Days
       transition to Active
     }
-    Cancel: action {
+    Cancel: public action {
       transition to Cancelled
     }
   }
   Active: stage {
-    Renew: action {
+    Renew: public action {
       assign Expiry to Expiry + 30 Days
     }
-    Suspend: action {
+    Suspend: public action {
       transition to Suspended
     }
-    Cancel: action {
+    Cancel: public action {
       transition to Cancelled
     }
   }
   Suspended: stage {
-    Reinstate: action {
+    Reinstate: public action {
       transition to Active
     }
-    Cancel: action {
+    Cancel: public action {
       transition to Cancelled
     }
   }
   Cancelled: stage {
   }
 }
-##### poly/docs/missions/evolve-2026-10-13/smarthome.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	84E38588
+##### poly/docs/missions/evolve-2026-10-13/smarthome.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	AD5D7797
 domain SmartHome
 
-Scene: entity {
+Scene: public entity {
   Name: Text
   IsActive: Boolean default(false)
   devices: many Device
-  Activate: action {
+  Activate: public action {
     for devices as device invoke device.TurnOn
   }
-  Deactivate: action {
+  Deactivate: public action {
     for devices as device where device in On invoke device.TurnOff
   }
-  DimIdle: action {
+  DimIdle: public action {
     for devices as device where device in Off invoke device.SetLevel(level: device MaxLevel)
   }
   when any devices On {
@@ -279,7 +279,7 @@ Scene: entity {
   }
 }
 
-Device: entity {
+Device: public entity {
   Name: Text
   Power: Number range(0, 3000)
   MaxLevel: Number range(0, 100) default(100)
@@ -289,11 +289,11 @@ Device: entity {
     entry {
       assign Draw to 0
     }
-    TurnOn: action {
+    TurnOn: public action {
       assign Draw to Power
       transition to On
     }
-    SetLevel: action (level: Number) {
+    SetLevel: public action (level: Number) {
       assign MaxLevel to level
     }
   }
@@ -301,28 +301,28 @@ Device: entity {
     entry {
       assign Draw to Power
     }
-    TurnOff: action {
+    TurnOff: public action {
       transition to Off
     }
   }
 }
 ##### poly/docs/missions/evolve-2026-10-13/university-http.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=none	uses=[temporal,http]+implicit	Core:session-failed:InvalidOperationException | Product:analysis-failed:DMEFF011+DMLIB001	E3B0C442
 ##### poly/docs/missions/evolve-2026-10-13/university.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=none	uses=[temporal]+implicit	Core:analysis-failed:DMEFF011+DMLIB001 | Product:analysis-failed:DMEFF011+DMLIB001	E3B0C442
-##### poly/docs/missions/evolve-2026-10-14/cart.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	FB7DC30D
+##### poly/docs/missions/evolve-2026-10-14/cart.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	D927758F
 domain Cart
 
-Cart: entity {
+Cart: public entity {
   Name: Text
   Total: Number default(0)
   ItemCount: Number default(0)
   lines: many owned Line
-  AddItem: action (sku: Text, price: Number, qty: Number) {
+  AddItem: public action (sku: Text, price: Number, qty: Number) {
     create in lines { Sku: sku Price: price Qty: qty }
     assign Total to (Total + (price * qty))
     assign ItemCount to (ItemCount + 1)
   }
   Active: stage {
-    Checkout: action {
+    Checkout: public action {
       transition to CheckedOut
     }
   }
@@ -330,31 +330,31 @@ Cart: entity {
   }
 }
 
-Line: entity {
+Line: public entity {
   Sku: Text
   Price: Number range(0, )
   Qty: Number range(1, )
   New: stage {
   }
 }
-##### poly/docs/missions/evolve-2026-10-14/durtype.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	D7AB4BF3
+##### poly/docs/missions/evolve-2026-10-14/durtype.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	4FC79AD8
 domain DurType
 
-Job: entity {
+Job: public entity {
   Name: Text
   Elapsed: Duration
   OpensAt: Time
 }
-##### poly/docs/missions/evolve-2026-10-14/jobqueue.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	CBB84CC3
+##### poly/docs/missions/evolve-2026-10-14/jobqueue.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	19745138
 domain JobQueue
 
-Queue: entity {
+Queue: public entity {
   Name: Text
   FinishedCount: Number default(0)
   FailedCount: Number default(0)
   LastJob: Text
   jobs: many Job
-  Enqueue: action (title: Text) {
+  Enqueue: public action (title: Text) {
     create in jobs { Title: title }
   }
   when jobs Done, Failed as job {
@@ -366,28 +366,28 @@ Queue: entity {
   }
 }
 
-Job: entity {
+Job: public entity {
   Title: Text
   Retries: Number default(0)
   MaxRetries: Number default(3)
   queue: one Queue via jobs
   CanRetry: policy { Retries < MaxRetries }
   Queued: stage {
-    Start: action {
+    Start: public action {
       transition to Running
     }
   }
   Running: stage {
-    Complete: action {
+    Complete: public action {
       transition to Done
     }
-    Fail: action {
+    Fail: public action {
       assign Retries to (Retries + 1)
       transition to Failed
     }
   }
   Failed: stage {
-    Retry: action
+    Retry: public action
       require CanRetry {
       transition to Running
     }
@@ -395,10 +395,10 @@ Job: entity {
   Done: stage {
   }
 }
-##### poly/docs/missions/evolve-2026-10-14/notifications.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	01439FF9
+##### poly/docs/missions/evolve-2026-10-14/notifications.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	A7C26FFF
 domain Notifications
 
-User: entity {
+User: public entity {
   Name: Text
   UnreadBadge: Number default(0)
   SeenCount: Number default(0)
@@ -411,16 +411,16 @@ User: entity {
     when notifications Unread as n {
       assign LastBody to n Body
     }
-    GoAway: action {
+    GoAway: public action {
       transition to Away
     }
   }
   Away: stage {
-    ComeBack: action {
+    ComeBack: public action {
       transition to Active
     }
   }
-  Notify: action (body: Text) {
+  Notify: public action (body: Text) {
     create in notifications { Body: body }
   }
   when notifications Read {
@@ -428,7 +428,7 @@ User: entity {
   }
 }
 
-Notification: entity {
+Notification: public entity {
   Body: Text
   Status: Text default("unread")
   user: one User via notifications
@@ -436,7 +436,7 @@ Notification: entity {
     entry {
       assign Status to "unread"
     }
-    MarkRead: action {
+    MarkRead: public action {
       assign Status to "read"
       transition to Read
     }
@@ -444,34 +444,34 @@ Notification: entity {
   Read: stage {
   }
 }
-##### poly/docs/missions/evolve-2026-10-14/ownedunlink.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	657EEDEE
+##### poly/docs/missions/evolve-2026-10-14/ownedunlink.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	92DF6869
 domain OwnedUnlink
 
-Cart: entity {
+Cart: public entity {
   Name: Text
   lines: many owned Line
   notes: many Note
-  AddLine: action (sku: Text) {
+  AddLine: public action (sku: Text) {
     create in lines { Sku: sku }
   }
 }
 
-Line: entity {
+Line: public entity {
   Sku: Text
   New: stage {
   }
 }
 
-Note: entity {
+Note: public entity {
   Body: Text
 }
 ##### poly/docs/missions/evolve-2026-10-14/ratelimit.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=none	uses=[temporal]+implicit	Core:analysis-failed:DMLIB001 | Product:analysis-failed:DMLIB001	E3B0C442
 ##### poly/docs/missions/evolve-2026-10-14/sessions.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=none	uses=[temporal]+implicit	Core:analysis-failed:DMLIB001 | Product:analysis-failed:DMLIB001	E3B0C442
-##### poly/docs/probes/dogfood/crm.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,persistence]+implicit	printed	2478D9C6
+##### poly/docs/probes/dogfood/crm.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,persistence]+implicit	printed	8906EB8C
 domain Crm
 uses persistence
 
-Industry: enum {
+Industry: public enum {
   Technology,
   Healthcare,
   Finance,
@@ -479,29 +479,29 @@ Industry: enum {
 }
 
 
-Site: entity {
+Site: public entity {
   City: Text
   Region: Text
 }
 
-Product: entity {
+Product: public entity {
   Sku: Text unique length(3, 32)
   Name: Text
   ListPrice: Decimal range(0, 100000000)
 }
 
-Lead: entity {
+Lead: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   Company: Text
   account: one Account optional
   HasAccount: policy { account exists }
   New: stage {
-    Convert: action
+    Convert: public action
       require HasAccount {
       transition to Converted
     }
-    Disqualify: action {
+    Disqualify: public action {
       transition to Dead
     }
   }
@@ -511,7 +511,7 @@ Lead: entity {
   }
 }
 
-Account: entity {
+Account: public entity {
   Name: Text
   Industry: Industry
   parent: one Account optional
@@ -525,27 +525,27 @@ Account: entity {
   HasHq: policy { hq exists }
   IsUrban: policy { hq City is "Metropolis" }
   Open: stage {
-    PlaceHq: action (city: Text, region: Text) -> Site {
+    PlaceHq: public action (city: Text, region: Text) -> Site {
       create in hq { City: city Region: region }
     }
-    AddContact: action (name: Text, email: Text) -> Contact {
+    AddContact: public action (name: Text, email: Text) -> Contact {
       create in contacts { Name: name Email: email }
     }
-    ConvertLead: action (lead: Lead) -> Contact {
+    ConvertLead: public action (lead: Lead) -> Contact {
       create in contacts { Name: lead Name Email: lead Email }
     }
-    OpenDeal: action (title: Text, amount: Number) -> Opportunity {
+    OpenDeal: public action (title: Text, amount: Number) -> Opportunity {
       create in opportunities { Title: title Amount: amount }
     }
-    Archive: action {
+    Archive: public action {
       transition to Archived
     }
-    OpenTicket: action (subject: Text) -> Ticket {
+    OpenTicket: public action (subject: Text) -> Ticket {
       create in tickets { Subject: subject }
     }
   }
   Archived: stage {
-    Restore: action {
+    Restore: public action {
       transition to Open
     }
   }
@@ -566,23 +566,23 @@ Account: entity {
   }
 }
 
-Contact: entity {
+Contact: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   account: one Account
   Active: stage {
-    Retire: action {
+    Retire: public action {
       transition to Inactive
     }
   }
   Inactive: stage {
-    Reactivate: action {
+    Reactivate: public action {
       transition to Active
     }
   }
 }
 
-Opportunity: entity {
+Opportunity: public entity {
   Title: Text
   Amount: Decimal range(0, 100000000)
   CloseBy: Date default(Today)
@@ -597,20 +597,20 @@ Opportunity: entity {
     entry {
       assign Probability to 10
     }
-    Propose: action {
+    Propose: public action {
       transition to Propose
     }
-    Lose: action {
+    Lose: public action {
       transition to Lost
     }
-    Log: action (subject: Text) -> Activity {
+    Log: public action (subject: Text) -> Activity {
       create in activities { Subject: subject }
     }
-    AddLine: action (sku: Product, qty: Number) -> Line {
+    AddLine: public action (sku: Product, qty: Number) -> Line {
       assign Amount to (Amount + (qty * sku ListPrice))
       create in lines { product: sku Qty: qty UnitPrice: sku ListPrice }
     }
-    QuoteDeal: action -> Quote {
+    QuoteDeal: public action -> Quote {
       create in quotes { Title: Title Amount: 0 }
     }
   }
@@ -618,17 +618,17 @@ Opportunity: entity {
     entry {
       assign Probability to 40
     }
-    Commit: action
+    Commit: public action
       require HasLines {
       transition to Commit
     }
-    Lose: action {
+    Lose: public action {
       transition to Lost
     }
-    Log: action (subject: Text) -> Activity {
+    Log: public action (subject: Text) -> Activity {
       create in activities { Subject: subject }
     }
-    AddLine: action (sku: Product, qty: Number) -> Line {
+    AddLine: public action (sku: Product, qty: Number) -> Line {
       assign Amount to (Amount + (qty * sku ListPrice))
       create in lines { product: sku Qty: qty UnitPrice: sku ListPrice }
     }
@@ -637,19 +637,19 @@ Opportunity: entity {
     entry {
       assign Probability to 80
     }
-    Win: action {
+    Win: public action {
       transition to Won
     }
-    Capture: action (request: ChargeRequest) {
+    Capture: public action (request: ChargeRequest) {
       assign Amount to Amount
     }
-    Lose: action {
+    Lose: public action {
       transition to Lost
     }
-    Log: action (subject: Text) -> Activity {
+    Log: public action (subject: Text) -> Activity {
       create in activities { Subject: subject }
     }
-    AddLine: action (sku: Product, qty: Number) -> Line {
+    AddLine: public action (sku: Product, qty: Number) -> Line {
       assign Amount to (Amount + (qty * sku ListPrice))
       create in lines { product: sku Qty: qty UnitPrice: sku ListPrice }
     }
@@ -664,20 +664,20 @@ Opportunity: entity {
       assign Probability to 0
     }
   }
-  CompleteOpenWork: action {
+  CompleteOpenWork: public action {
     for activities as act where act in Open invoke act.Complete
   }
 }
 
-Activity: entity {
+Activity: public entity {
   Subject: Text
   DueOn: Date default(Today)
   opportunity: one Opportunity
   Open: stage {
-    Snooze: action {
+    Snooze: public action {
       assign DueOn to (DueOn + 7)
     }
-    Complete: action {
+    Complete: public action {
       transition to Done
     }
   }
@@ -685,25 +685,25 @@ Activity: entity {
   }
 }
 
-Quote: entity {
+Quote: public entity {
   Title: Text
   Amount: Decimal range(0, 100000000)
   opportunity: one Opportunity
   lines: many QuoteLine
   Draft: stage {
-    AddLine: action (sku: Product, qty: Number) -> QuoteLine {
+    AddLine: public action (sku: Product, qty: Number) -> QuoteLine {
       assign Amount to (Amount + (qty * sku ListPrice))
       create in lines { product: sku Qty: qty UnitPrice: sku ListPrice }
     }
-    Present: action {
+    Present: public action {
       transition to Presented
     }
   }
   Presented: stage {
-    Accept: action {
+    Accept: public action {
       transition to Accepted
     }
-    Reject: action {
+    Reject: public action {
       transition to Rejected
     }
   }
@@ -713,14 +713,14 @@ Quote: entity {
   }
 }
 
-Campaign: entity {
+Campaign: public entity {
   Name: Text
   members: many CampaignMember
   Active: stage {
-    Enroll: action (who: Contact) -> CampaignMember {
+    Enroll: public action (who: Contact) -> CampaignMember {
       create in members { contact: who }
     }
-    End: action {
+    End: public action {
       transition to Ended
     }
   }
@@ -728,24 +728,24 @@ Campaign: entity {
   }
 }
 
-CampaignMember: entity {
+CampaignMember: public entity {
   contact: one Contact
   campaign: one Campaign
 }
 
-Ticket: entity {
+Ticket: public entity {
   Subject: Text
   account: one Account
   New: stage {
-    Work: action {
+    Work: public action {
       transition to Working
     }
-    Close: action {
+    Close: public action {
       transition to Closed
     }
   }
   Working: stage {
-    Close: action {
+    Close: public action {
       transition to Closed
     }
   }
@@ -753,14 +753,14 @@ Ticket: entity {
   }
 }
 
-Line: entity {
+Line: public entity {
   Qty: Number range(1, 10000)
   UnitPrice: Decimal range(0, 100000000)
   product: one Product
   opportunity: one Opportunity
 }
 
-QuoteLine: entity {
+QuoteLine: public entity {
   Qty: Number range(1, 10000)
   UnitPrice: Decimal range(0, 100000000)
   product: one Product
@@ -774,10 +774,10 @@ Billing: contract internal billing v1 {
   }
   Charge: outbound operation ChargeRequest
 }
-##### poly/docs/probes/dogfood/entry-transition-in-first-stage.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	31C4E97D
+##### poly/docs/probes/dogfood/entry-transition-in-first-stage.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	9F9BAEC9
 domain Entry
 
-Z: entity {
+Z: public entity {
   Tag: Text
   A: stage {
     entry {
@@ -787,38 +787,38 @@ Z: entity {
   B: stage {
   }
 }
-##### poly/docs/probes/dogfood/hotel.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,persistence]+implicit	printed	545AEAA1
+##### poly/docs/probes/dogfood/hotel.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,persistence]+implicit	printed	509D150B
 domain Hotel
 uses persistence
 
-RoomType: entity {
+RoomType: public entity {
   Name: Text length(1, 40)
   NightlyRate: Decimal range(0, 10000)
   MaxOccupancy: Number range(1, 8)
 }
 
-Property: entity {
+Property: public entity {
   Name: Text length(1, 80)
   City: Text length(1, 60)
   halls: many Hall
   rooms: many Room
   HasHalls: policy { count halls > 0 }
   Open: stage {
-    AddHall: action (name: Text, seats: Number, rate: Number) -> Hall {
+    AddHall: public action (name: Text, seats: Number, rate: Number) -> Hall {
       create in halls { Name: name Capacity: seats DayRate: rate }
     }
-    Close: action {
+    Close: public action {
       transition to Closed
     }
   }
   Closed: stage {
-    Reopen: action {
+    Reopen: public action {
       transition to Open
     }
   }
 }
 
-Room: entity {
+Room: public entity {
   Number: Text unique length(1, 8)
   Floor: Number range(0, 50)
   NightlyRate: Decimal range(0, 10000)
@@ -832,17 +832,17 @@ Room: entity {
   IsVacant: policy { Occupied is false }
   IsReady: policy { ((Occupied is false and Dirty is false) and Offline is false) }
   InService: stage {
-    TakeOutOfService: action
+    TakeOutOfService: public action
       require IsVacant {
       assign Offline to true
       transition to OutOfService
     }
-    Inspect: action {
+    Inspect: public action {
       assign Dirty to false
     }
   }
   OutOfService: stage {
-    ReturnToService: action {
+    ReturnToService: public action {
       assign Offline to false
       transition to InService
     }
@@ -858,7 +858,7 @@ Room: entity {
   }
 }
 
-Hall: entity {
+Hall: public entity {
   Name: Text length(1, 80)
   Capacity: Number range(1, 5000)
   DayRate: Decimal range(0, 100000)
@@ -872,35 +872,35 @@ Hall: entity {
   CanBook: policy { ((Occupied is false and Offline is false) and BusySections is 0) }
   IsOccupied: policy { Occupied is true }
   InService: stage {
-    Occupy: action
+    Occupy: public action
       require CanBook {
       assign Occupied to true
     }
-    Vacate: action
+    Vacate: public action
       require IsOccupied {
       assign Occupied to false
     }
-    MarkChildBusy: action {
+    MarkChildBusy: public action {
       assign BusySections to (BusySections + 1)
     }
-    ClearChildBusy: action {
+    ClearChildBusy: public action {
       assign BusySections to (BusySections - 1)
     }
-    TakeOffline: action
+    TakeOffline: public action
       require IsVacant, ChildrenFree {
       assign Offline to true
       transition to OutOfService
     }
   }
   OutOfService: stage {
-    ReturnToService: action {
+    ReturnToService: public action {
       assign Offline to false
       transition to InService
     }
   }
 }
 
-Section: entity {
+Section: public entity {
   Name: Text length(1, 80)
   Capacity: Number range(1, 2000)
   DayRate: Decimal range(0, 100000)
@@ -911,12 +911,12 @@ Section: entity {
   ParentFree: policy { hall where (Occupied is false and Offline is false) }
   CanBook: policy { Occupied is false }
   InService: stage {
-    Occupy: action
+    Occupy: public action
       require CanBook, ParentFree {
       assign Occupied to true
       invoke hall.MarkChildBusy
     }
-    Vacate: action
+    Vacate: public action
       require IsOccupied {
       assign Occupied to false
       invoke hall.ClearChildBusy
@@ -924,7 +924,7 @@ Section: entity {
   }
 }
 
-Guest: entity {
+Guest: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   Phone: Text length(7, 20)
@@ -936,21 +936,21 @@ Guest: entity {
   HasStays: policy { count reservations > 0 }
   HasEvents: policy { count events > 0 }
   Active: stage {
-    BookStay: action (room: Room, party: Number, nights: Number, arrive: Date, depart: Date) -> Reservation {
+    BookStay: public action (room: Room, party: Number, nights: Number, arrive: Date, depart: Date) -> Reservation {
       create in reservations { room: room PartySize: party Nights: nights NightlyRate: room NightlyRate MaxOccupancy: room MaxOccupancy CheckInDate: arrive CheckOutDate: depart }
     }
-    BookHall: action (hall: Hall, party: Number, arrive: Date, depart: Date) -> EventHold {
+    BookHall: public action (hall: Hall, party: Number, arrive: Date, depart: Date) -> EventHold {
       create in events { hall: hall Headcount: party Capacity: hall Capacity DayRate: hall DayRate StartDate: arrive EndDate: depart }
     }
-    BookSection: action (section: Section, hall: Hall, party: Number, arrive: Date, depart: Date) -> EventHold {
+    BookSection: public action (section: Section, hall: Hall, party: Number, arrive: Date, depart: Date) -> EventHold {
       create in events { section: section hall: hall Headcount: party Capacity: section Capacity DayRate: section DayRate StartDate: arrive EndDate: depart }
     }
-    Block: action {
+    Block: public action {
       transition to Blocked
     }
   }
   Blocked: stage {
-    Reinstate: action {
+    Reinstate: public action {
       transition to Active
     }
   }
@@ -963,7 +963,7 @@ Guest: entity {
   }
 }
 
-Reservation: entity {
+Reservation: public entity {
   PartySize: Number range(1, 8)
   Nights: Number range(1, 60)
   NightlyRate: Decimal range(0, 10000)
@@ -979,33 +979,33 @@ Reservation: entity {
   BillSettled: policy { folio Balance is 0 }
   HasFolio: policy { folio exists }
   Requested: stage {
-    Confirm: action
+    Confirm: public action
       require DatesValid, PartyFits {
       transition to Confirmed
     }
-    Cancel: action {
+    Cancel: public action {
       transition to Cancelled
     }
   }
   Confirmed: stage {
-    CheckIn: action
+    CheckIn: public action
       require RoomReady {
       create in folio { Balance: 0 }
       transition to InHouse
     }
-    Cancel: action {
+    Cancel: public action {
       transition to Cancelled
     }
-    MarkNoShow: action {
+    MarkNoShow: public action {
       transition to NoShow
     }
   }
   InHouse: stage {
-    PostStayCharge: action
+    PostStayCharge: public action
       require HasFolio {
       invoke folio.PostRoomNight(amount: NightlyRate)
     }
-    CheckOut: action
+    CheckOut: public action
       require HasFolio, BillSettled {
       transition to Departed
     }
@@ -1018,24 +1018,24 @@ Reservation: entity {
   }
 }
 
-Folio: entity {
+Folio: public entity {
   Balance: Decimal range(0, 1000000) default(0)
   reservation: one Reservation
   HasBalance: policy { Balance > 0 }
   IsSettled: policy { Balance is 0 }
   Open: stage {
-    PostRoomNight: action (amount: Decimal) {
+    PostRoomNight: public action (amount: Decimal) {
       assign Balance to (Balance + amount)
     }
-    PostCharge: action (amount: Number) {
+    PostCharge: public action (amount: Number) {
       assign Balance to (Balance + amount)
     }
-    Settle: action
+    Settle: public action
       require HasBalance {
       assign Balance to 0
       transition to Settled
     }
-    CloseEmpty: action
+    CloseEmpty: public action
       require IsSettled {
       transition to Settled
     }
@@ -1044,7 +1044,7 @@ Folio: entity {
   }
 }
 
-EventHold: entity {
+EventHold: public entity {
   Headcount: Number range(1, 5000)
   Capacity: Number range(1, 5000)
   DayRate: Decimal range(0, 100000)
@@ -1057,36 +1057,36 @@ EventHold: entity {
   PartyFits: policy { Headcount <= Capacity }
   HasSection: policy { section exists }
   Requested: stage {
-    Confirm: action
+    Confirm: public action
       require DatesValid, PartyFits {
       transition to Confirmed
     }
-    Cancel: action {
+    Cancel: public action {
       transition to Cancelled
     }
   }
   Confirmed: stage {
-    StartHall: action
+    StartHall: public action
       require not HasSection {
       invoke hall.Occupy
       transition to InUse
     }
-    StartSection: action
+    StartSection: public action
       require HasSection {
       invoke section.Occupy
       transition to InUse
     }
-    Cancel: action {
+    Cancel: public action {
       transition to Cancelled
     }
   }
   InUse: stage {
-    ReleaseHall: action
+    ReleaseHall: public action
       require not HasSection {
       invoke hall.Vacate
       transition to Released
     }
-    ReleaseSection: action
+    ReleaseSection: public action
       require HasSection {
       invoke section.Vacate
       transition to Released
@@ -1098,14 +1098,14 @@ EventHold: entity {
   }
 }
 ##### poly/docs/probes/dogfood/nested-invoke-type-mismatch.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=none	uses=[temporal,storage]+implicit	Core:analysis-failed:DMSEM003 | Product:analysis-failed:DMSEM003	E3B0C442
-##### poly/docs/probes/dogfood/peer-tracking-transition.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	5E6C8846
+##### poly/docs/probes/dogfood/peer-tracking-transition.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	0523F5D0
 domain Watch
 
-Paper: entity {
+Paper: public entity {
   Title: Text
   trackers: many Tr via Tracks
   A: stage {
-    Advance: action {
+    Advance: public action {
       transition to B
     }
   }
@@ -1113,7 +1113,7 @@ Paper: entity {
   }
 }
 
-Tr: entity {
+Tr: public entity {
   Tracks: one Paper
   P: stage {
     when Tracks B {
@@ -1123,107 +1123,107 @@ Tr: entity {
   Q: stage {
   }
 }
-##### poly/docs/probes/dogfood/simulate-create-create-in.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,storage]+implicit	printed	FF5B0BC8
+##### poly/docs/probes/dogfood/simulate-create-create-in.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,storage]+implicit	printed	C3655D09
 domain SimulateCreateCreateIn
 uses storage
 
-Patron: entity {
+Patron: public entity {
   Name: Text
   fines: many Fine
   HasFines: policy { fines exists }
   HasFineCount: policy { count fines > 0 }
   NoFines: policy { count fines is 0 }
   Active: stage {
-    AssessByType: action -> Fine {
+    AssessByType: public action -> Fine {
       create Fine { Amount: 5 Reason: "TypeCreate" }
     }
-    AssessByRel: action -> Fine {
+    AssessByRel: public action -> Fine {
       create in fines { Amount: 7 Reason: "CreateIn" }
     }
   }
 }
 
-Fine: entity {
+Fine: public entity {
   Amount: Number range(0, 500)
   Reason: Text
   patron: one Patron optional
 }
-##### poly/docs/probes/dogfood/simulate-create-in.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,storage]+implicit	printed	8FB185F5
+##### poly/docs/probes/dogfood/simulate-create-in.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,storage]+implicit	printed	99CC73BA
 domain SimulateCreateIn
 uses storage
 
-Patron: entity {
+Patron: public entity {
   Name: Text
   fines: many Fine
   HasFines: policy { fines exists }
   HasFineCount: policy { count fines > 0 }
   NoFines: policy { count fines is 0 }
   Active: stage {
-    AssessByRel: action -> Fine {
+    AssessByRel: public action -> Fine {
       create in fines { Amount: 5 Reason: "CreateIn" }
     }
   }
 }
 
-Fine: entity {
+Fine: public entity {
   Amount: Number range(0, 500)
   Reason: Text
   patron: one Patron
 }
-##### poly/docs/probes/dogfood/simulate-create-type.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,storage]+implicit	printed	6A0A2EDC
+##### poly/docs/probes/dogfood/simulate-create-type.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,storage]+implicit	printed	9E107536
 domain SimulateCreateType
 uses storage
 
-Patron: entity {
+Patron: public entity {
   Name: Text
   fines: many Fine
   HasFines: policy { fines exists }
   HasFineCount: policy { count fines > 0 }
   NoFines: policy { count fines is 0 }
   Active: stage {
-    AssessByType: action -> Fine {
+    AssessByType: public action -> Fine {
       create Fine { Amount: 5 Reason: "TypeCreate" }
     }
   }
 }
 
-Fine: entity {
+Fine: public entity {
   Amount: Number range(0, 500)
   Reason: Text
   patron: one Patron optional
 }
-##### poly/docs/probes/dogfood/university.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,persistence]+implicit	printed	F9BA7432
+##### poly/docs/probes/dogfood/university.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,persistence]+implicit	printed	DCE89DB7
 domain University
 uses persistence
 
-Term: enum {
+Term: public enum {
   Fall,
   Spring,
   Summer,
 }
 
 
-Instructor: entity {
+Instructor: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   Ready: stage {
-    GoOnLeave: action {
+    GoOnLeave: public action {
       transition to Leave
     }
   }
   Leave: stage {
-    Return: action {
+    Return: public action {
       transition to Ready
     }
   }
 }
 
-Course: entity {
+Course: public entity {
   Code: Text unique length(3, 12)
   Title: Text
 }
 
-Student: entity {
+Student: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   MaxCredits: Number range(1, 24) default(18)
@@ -1235,24 +1235,24 @@ Student: entity {
   AtLimit: policy { OpenCredits >= MaxCredits }
   HasLoad: policy { count enrollments > 0 }
   Active: stage {
-    Enroll: action (offering: Section) -> Enrollment
+    Enroll: public action (offering: Section) -> Enrollment
       require not AtLimit {
       assign OpenCredits to (OpenCredits + 3)
       create in enrollments { section: offering }
     }
-    DropRegistered: action {
+    DropRegistered: public action {
       for enrollments as enr where enr in Registered invoke enr.Drop
     }
-    DropAllRegistered: action {
+    DropAllRegistered: public action {
       invoke DropRegistered
     }
-    CompleteRegistered: action {
+    CompleteRegistered: public action {
       for enrollments as enr where enr in Registered invoke enr.Complete
     }
-    CompletePassing: action {
+    CompletePassing: public action {
       for enrollments as enr where enr IsPassing invoke enr.Complete
     }
-    Suspend: action {
+    Suspend: public action {
       transition to Suspended
     }
   }
@@ -1260,7 +1260,7 @@ Student: entity {
     entry {
       assign Holds to (Holds + 1)
     }
-    Reinstate: action {
+    Reinstate: public action {
       transition to Active
     }
   }
@@ -1273,7 +1273,7 @@ Student: entity {
   }
 }
 
-Section: entity {
+Section: public entity {
   Cap: Number range(1, 200)
   SeatsTaken: Number default(0)
   OfferingTerm: Term
@@ -1287,20 +1287,20 @@ Section: entity {
   HasInstructor: policy { instructor exists }
   HasWaiters: policy { count waitlist > 0 }
   Open: stage {
-    Close: action
+    Close: public action
       require HasInstructor {
       transition to Closed
     }
-    Queue: action (who: Student) -> WaitOffer {
+    Queue: public action (who: Student) -> WaitOffer {
       create in waitlist { student: who }
     }
-    StaffLeave: action
+    StaffLeave: public action
       require HasInstructor {
       invoke instructor.GoOnLeave
     }
   }
   Closed: stage {
-    Reopen: action {
+    Reopen: public action {
       transition to Open
     }
   }
@@ -1318,19 +1318,19 @@ Section: entity {
   }
 }
 
-WaitOffer: entity {
+WaitOffer: public entity {
   student: one Student
   section: one Section
   Queued: stage {
-    Seat: action {
+    Seat: public action {
       transition to Offered
     }
-    Cancel: action {
+    Cancel: public action {
       transition to Cancelled
     }
   }
   Offered: stage {
-    Cancel: action {
+    Cancel: public action {
       transition to Cancelled
     }
   }
@@ -1338,7 +1338,7 @@ WaitOffer: entity {
   }
 }
 
-Enrollment: entity {
+Enrollment: public entity {
   EnrolledOn: Date default(Today)
   DueDate: Date default(Today)
   Grade: Number range(0, 100) default(0)
@@ -1347,17 +1347,17 @@ Enrollment: entity {
   SectionFull: policy { section SeatsTaken >= 1 }
   IsPassing: policy { Grade >= 70 }
   Pending: stage {
-    Confirm: action
+    Confirm: public action
       require not SectionFull {
       assign DueDate to (EnrolledOn + 14)
       transition to Registered
     }
-    Withdraw: action {
+    Withdraw: public action {
       transition to Dropped
     }
   }
   Registered: stage {
-    RecordGrade: action (score: Number) {
+    RecordGrade: public action (score: Number) {
       if (score >= 70) {
         assign Grade to score
     }
@@ -1365,10 +1365,10 @@ Enrollment: entity {
         assign Grade to 0
     }
     }
-    Complete: action {
+    Complete: public action {
       transition to Completed
     }
-    Drop: action {
+    Drop: public action {
       transition to Dropped
     }
   }
@@ -1377,10 +1377,10 @@ Enrollment: entity {
   Dropped: stage {
   }
 }
-##### poly/docs/probes/fleet-eval/09-transport/clinic.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	CA534623
+##### poly/docs/probes/fleet-eval/09-transport/clinic.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	5E5BB66F
 domain Clinic
 
-VisitState: enum {
+VisitState: public enum {
   Scheduled,
   CheckedIn,
   InTreatment,
@@ -1389,41 +1389,41 @@ VisitState: enum {
 }
 
 
-Doctor: entity {
+Doctor: public entity {
   Name: Text length(3, 60)
   LicenseNo: Text unique pattern("^MD-[0-9]{6}$")
   schedule: one Schedule
-  StartShift: action {
+  StartShift: public action {
     invoke schedule.Open
   }
 }
 
-Schedule: entity {
+Schedule: public entity {
   Day: Text
-  Open: action {
+  Open: public action {
     assign State to "open"
   }
   State: Text
 }
 
-Patient: entity {
+Patient: public entity {
   Name: Text
   visits: many Visit
-  CheckInAll: action {
+  CheckInAll: public action {
     for visits as v where v in Scheduled invoke v.CheckIn
   }
 }
 
-Visit: entity {
+Visit: public entity {
   Reason: Text length(2, 200)
   State: VisitState default(Scheduled)
   patient: one Patient
   primaryDoctor: one Doctor
-  AssignDoctor: action (doctor: Doctor) {
+  AssignDoctor: public action (doctor: Doctor) {
     assign Reason to "assigned"
   }
   Scheduled: stage {
-    CheckIn: action {
+    CheckIn: public action {
       transition to CheckedIn
     }
   }
@@ -1439,10 +1439,10 @@ Visit: entity {
   NoShow: stage {
   }
 }
-##### poly/docs/probes/fleet-eval/09-transport/orders.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	06D44596
+##### poly/docs/probes/fleet-eval/09-transport/orders.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	361457A3
 domain Logistics
 
-OrderState: enum {
+OrderState: public enum {
   Pending,
   Paid,
   Shipped,
@@ -1451,40 +1451,40 @@ OrderState: enum {
 }
 
 
-Customer: entity {
+Customer: public entity {
   Email: Text unique
   Name: Text length(2, 100)
   Tier: Text default("standard")
   orders: many Order
-  ShipAll: action {
+  ShipAll: public action {
     for orders as o where o IsPaid invoke o.Ship
   }
-  CancelPending: action {
+  CancelPending: public action {
     for orders as o where o in Pending invoke o.Cancel(reason: "customer request")
   }
 }
 
-Order: entity {
+Order: public entity {
   Total: Decimal range(0, 100000)
   Discount: Decimal range(0, 100)
   State: OrderState default(Pending)
   customer: one Customer
   items: many OrderItem
   IsPaid: policy { State is "Paid" }
-  Cancel: action (reason: Text) {
+  Cancel: public action (reason: Text) {
     assign CancelReason to reason
     transition to Cancelled
   }
-  ApplyDiscount: action (amount: Number) {
+  ApplyDiscount: public action (amount: Number) {
     assign Discount to amount
   }
   Pending: stage {
-    Pay: action {
+    Pay: public action {
       transition to Paid
     }
   }
   Paid: stage {
-    Ship: action {
+    Ship: public action {
       transition to Shipped
     }
   }
@@ -1497,15 +1497,15 @@ Order: entity {
   CancelReason: Text length(0, 200)
 }
 
-OrderItem: entity {
+OrderItem: public entity {
   Sku: Text pattern("^[A-Z]{3}-[0-9]{4}$")
   Qty: Number range(1, 1000)
   order: one Order
 }
-##### poly/docs/probes/fleet-eval/09-transport/warehouse.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	18B16BC3
+##### poly/docs/probes/fleet-eval/09-transport/warehouse.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	77200D0C
 domain Fleet
 
-TruckStatus: enum {
+TruckStatus: public enum {
   Idle,
   EnRoute,
   Maintenance,
@@ -1513,7 +1513,7 @@ TruckStatus: enum {
 }
 
 
-CargoKind: enum {
+CargoKind: public enum {
   General,
   Refrigerated,
   Hazardous,
@@ -1521,7 +1521,7 @@ CargoKind: enum {
 }
 
 
-Warehouse: entity {
+Warehouse: public entity {
   Code: Text length(2, 10) unique pattern("^WH-[0-9]{3}$")
   Name: Text length(3, 50)
   Zip: Text pattern("^\\d{5}$")
@@ -1531,18 +1531,18 @@ Warehouse: entity {
   trucks: many Truck
   IsOperational: policy { Capacity > 0 }
   HasCapacity: policy { Capacity > 0 }
-  AdjustCapacity: action (delta: Number) {
+  AdjustCapacity: public action (delta: Number) {
     assign Capacity to (Capacity + delta)
   }
-  SetStatus: action (status: TruckStatus) {
+  SetStatus: public action (status: TruckStatus) {
     assign Status to status
   }
-  RegisterTruck: action (vin: Text, maxLoad: Number) -> Truck {
+  RegisterTruck: public action (vin: Text, maxLoad: Number) -> Truck {
     create in trucks { Vin: vin MaxLoad: maxLoad }
   }
 }
 
-Truck: entity {
+Truck: public entity {
   Vin: Text length(17) unique pattern("^[A-HJ-NPR-Z0-9]{17}$")
   MaxLoad: Number range(1, 40000)
   CurrentLoad: Number range(0, 40000) default(0)
@@ -1550,10 +1550,10 @@ Truck: entity {
   warehouse: one Warehouse
   deliveries: many Delivery
   IsOverloaded: policy { CurrentLoad > MaxLoad }
-  Load: action (weight: Number) {
+  Load: public action (weight: Number) {
     assign CurrentLoad to (CurrentLoad + weight)
   }
-  Dispatch: action {
+  Dispatch: public action {
     transition to EnRoute
   }
   Idle: stage {
@@ -1567,25 +1567,25 @@ Truck: entity {
   }
 }
 
-Delivery: entity {
+Delivery: public entity {
   Reference: Text length(4, 20)
   Weight: Number range(1, 40000)
   truck: one Truck
-  Confirm: action (notes: Text) {
+  Confirm: public action (notes: Text) {
     assign Notes to notes
   }
   Notes: Text
 }
-##### poly/docs/probes/fleet-eval/12-mcp/mcp-library.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	33B0A5C6
+##### poly/docs/probes/fleet-eval/12-mcp/mcp-library.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	47222647
 domain Library
 
-Patron: entity {
+Patron: public entity {
   Name: Text
   Status: Text default("Active")
   GoodStanding: policy { Status is "Active" }
   loans: many Loan
   fines: many Fine
-  CheckOut: action (book: Book) -> Loan
+  CheckOut: public action (book: Book) -> Loan
     require GoodStanding {
     create in loans { book: book }
   }
@@ -1594,23 +1594,23 @@ Patron: entity {
   }
 }
 
-Book: entity {
+Book: public entity {
   Title: Text
   Isbn: Text unique
   Copies: Number range(0, 1000) default(1)
 }
 
-Loan: entity {
+Loan: public entity {
   book: one Book
   patron: one Patron via loans
   Amount: Number range(0, 500) default(0)
   Active: stage {
-    MarkOverdue: action {
+    MarkOverdue: public action {
       transition to Overdue
     }
   }
   Overdue: stage {
-    Return: action {
+    Return: public action {
       assign Amount to 0
       transition to Returned
     }
@@ -1619,28 +1619,28 @@ Loan: entity {
   }
 }
 
-Fine: entity {
+Fine: public entity {
   Amount: Number range(0, 500) default(0)
   Reason: Text
   Resolved: stage {
-    Resolve: action {
+    Resolve: public action {
       transition to Paid
     }
   }
   Paid: stage {
   }
 }
-##### poly/docs/probes/grep-2026-10-17/grep.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[http]+implicit	printed	D91CEAA0
+##### poly/docs/probes/grep-2026-10-17/grep.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[http]+implicit	printed	63104ADC
 domain Grep
 uses http
 
-public enum Mode {
+Mode: public enum {
   Fixed,
   Regex,
 }
 
 
-public entity Query {
+Query: public entity {
   PatternText: Text
   MatchMode: Mode default(Fixed)
   IgnoreCase: Boolean default(false)
@@ -1650,10 +1650,10 @@ public entity Query {
   ScannedSources: Number default(0)
   sources: many owned Source
   Prepared: stage {
-    public action AddSource (path: Text) -> Source {
+    AddSource: public action (path: Text) -> Source {
       create in sources { Path: path }
     }
-    public action Scan {
+    Scan: public action {
       if (Invert is true) {
         for sources as src invoke src.ScanInverted(needle: PatternText)
     }
@@ -1661,7 +1661,7 @@ public entity Query {
         for sources as src invoke src.Scan(needle: PatternText)
     }
     }
-    public action Report {
+    Report: public action {
       assign TotalHits to sum sources HitCount
       transition to Reported
     }
@@ -1673,21 +1673,21 @@ public entity Query {
   }
 }
 
-public entity Source {
+Source: public entity {
   Path: Text
   HitCount: Number default(0)
   query: one Query via sources
   lines: many owned Line
   hits: many owned Hit
   Unscanned: stage {
-    public action LoadLine (number: Number, content: Text) -> Line {
+    LoadLine: public action (number: Number, content: Text) -> Line {
       create in lines { LineNo: number Content: content }
     }
-    public action Scan (needle: Text) {
+    Scan: public action (needle: Text) {
       for lines as line invoke line.Check(needle: needle)
       transition to Scanned
     }
-    public action ScanInverted (needle: Text) {
+    ScanInverted: public action (needle: Text) {
       for lines as line invoke line.Skew(needle: needle)
       transition to Scanned
     }
@@ -1700,17 +1700,17 @@ public entity Source {
   }
 }
 
-public entity Line {
+Line: public entity {
   LineNo: Number
   Content: Text
   source: one Source via lines
   Unmarked: stage {
-    public action Check (needle: Text) {
+    Check: public action (needle: Text) {
       if (Content is needle) {
         transition to Marked
     }
     }
-    public action Skew (needle: Text) {
+    Skew: public action (needle: Text) {
       if (Content is not needle) {
         transition to Marked
     }
@@ -1720,30 +1720,30 @@ public entity Line {
   }
 }
 
-public entity Hit {
+Hit: public entity {
   LineNumber: Number
   Content: Text
 }
-##### poly/docs/probes/scratch-2026-10-14/banking.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,http,persistence]+implicit	printed	C84793B7
+##### poly/docs/probes/scratch-2026-10-14/banking.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,http,persistence]+implicit	printed	64873EC3
 domain Banking
 uses http
 uses persistence
 
-public enum AccountKind {
+AccountKind: public enum {
   Checking,
   Savings,
   Credit,
 }
 
 
-public enum TxnKind {
+TxnKind: public enum {
   Deposit,
   Withdrawal,
   Transfer,
 }
 
 
-public entity Account {
+Account: public entity {
   Number: Text unique length(6, 12)
   Kind: AccountKind default(Checking)
   Currency: Text equals("USD")
@@ -1753,19 +1753,19 @@ public entity Account {
   txns: many Transaction via account
   HasFunds: policy { Balance > 0 }
   Open: stage {
-    public action Deposit (amount: Number) {
+    Deposit: public action (amount: Number) {
       assign Balance to (Balance + amount)
     }
-    public action Withdraw (amount: Number)
+    Withdraw: public action (amount: Number)
       require HasFunds {
       assign Balance to (Balance - amount)
     }
-    public action Freeze {
+    Freeze: public action {
       transition to Frozen
     }
   }
   Frozen: stage {
-    public action Unfreeze {
+    Unfreeze: public action {
       transition to Open
     }
   }
@@ -1774,15 +1774,15 @@ public entity Account {
   }
 }
 
-public entity Transaction {
+Transaction: public entity {
   Amount: Number range(1, 10000000)
   Kind: TxnKind default(Deposit)
   account: one Account
   Pending: stage {
-    public action Post {
+    Post: public action {
       transition to Posted
     }
-    public action Flag {
+    Flag: public action {
       transition to Flagged
     }
   }
@@ -1791,38 +1791,38 @@ public entity Transaction {
   Flagged: stage {
   }
 }
-##### poly/docs/probes/scratch-2026-10-14/fleet.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,http,persistence]+implicit	printed	A14B0ED3
+##### poly/docs/probes/scratch-2026-10-14/fleet.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,http,persistence]+implicit	printed	BF1AD763
 domain Fleet
 uses http
 uses persistence
 
-public enum TaskState {
+TaskState: public enum {
   Todo,
   Done,
   Skipped,
 }
 
 
-public entity Vehicle {
+Vehicle: public entity {
   Vin: Text unique length(11, 17)
   Odometer: Number range(0, 2000000) default(0)
   LastServiceAt: Number range(0, 2000000) default(0)
   workOrders: many WorkOrder
   DueForService: policy { (Odometer - LastServiceAt) > 5000 }
   Active: stage {
-    public action Open (note: Text) -> WorkOrder {
+    Open: public action (note: Text) -> WorkOrder {
       create in workOrders { Note: note }
     }
-    public action Drive (km: Number) {
+    Drive: public action (km: Number) {
       assign Odometer to (Odometer + km)
     }
-    public action Serviced {
+    Serviced: public action {
       assign LastServiceAt to Odometer
     }
   }
 }
 
-public entity WorkOrder {
+WorkOrder: public entity {
   Note: Text
   DoneCount: Number default(0)
   AnyCount: Number default(0)
@@ -1833,13 +1833,13 @@ public entity WorkOrder {
     entry {
       assign DoneCount to 0
     }
-    public action AddJob (label: Text) -> Job {
+    AddJob: public action (label: Text) -> Job {
       create in jobs { Label: label }
     }
-    public action CompleteAll {
+    CompleteAll: public action {
       for jobs as t where t in Todo invoke t.Complete
     }
-    public action Close {
+    Close: public action {
       transition to Closed
     }
   }
@@ -1859,14 +1859,14 @@ public entity WorkOrder {
   }
 }
 
-public entity Job {
+Job: public entity {
   Label: Text
   workOrder: one WorkOrder
   Todo: stage {
-    public action Complete {
+    Complete: public action {
       transition to Done
     }
-    public action Skip {
+    Skip: public action {
       transition to Skipped
     }
   }
@@ -1875,32 +1875,32 @@ public entity Job {
   Skipped: stage {
   }
 }
-##### poly/docs/probes/scratch-2026-10-14/gym.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,http,persistence]+implicit	printed	649CD89D
+##### poly/docs/probes/scratch-2026-10-14/gym.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,http,persistence]+implicit	printed	D359F0B7
 domain Gym
 uses http
 uses persistence
 
-public enum Tier {
+Tier: public enum {
   Basic,
   Plus,
   Elite,
 }
 
 
-public entity Plan {
+Plan: public entity {
   Code: Text unique length(2, 16)
   Name: Text
   Price: Number range(0, 5000)
   Tier: Tier
 }
 
-public entity Trainer {
+Trainer: public entity {
   Name: Text
   Specialty: Text
   sessions: many ClassSession
 }
 
-public entity Member {
+Member: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   JoinedOn: Date default(Today)
@@ -1911,27 +1911,27 @@ public entity Member {
   bookings: many Booking via member
   IsElite: policy { Tier is Elite }
   Active: stage {
-    public action Enroll (plan: Plan) {
+    Enroll: public action (plan: Plan) {
       assign Tier to plan Tier
     }
-    public action Advance {
+    Advance: public action {
       assign ExpiresOn to Today + 365 Days
     }
-    public action Freeze {
+    Freeze: public action {
       transition to Frozen
     }
-    public action Cancel {
+    Cancel: public action {
       transition to Cancelled
     }
-    public action ClearBookings {
+    ClearBookings: public action {
       for bookings as b where b in Booked invoke b.Drop
     }
   }
   Frozen: stage {
-    public action Reinstate {
+    Reinstate: public action {
       transition to Active
     }
-    public action Cancel {
+    Cancel: public action {
       transition to Cancelled
     }
   }
@@ -1942,7 +1942,7 @@ public entity Member {
   }
 }
 
-public entity ClassSession {
+ClassSession: public entity {
   Name: Text
   StartsAt: Date default(Today)
   Capacity: Number range(1, 50)
@@ -1951,17 +1951,17 @@ public entity ClassSession {
   bookings: many Booking via session
   HasRoom: policy { count bookings < Capacity }
   Scheduled: stage {
-    public action Reserve (who: Member) -> Booking
+    Reserve: public action (who: Member) -> Booking
       require HasRoom {
       create in bookings { member: who }
     }
-    public action Postpone (days: Number) {
+    Postpone: public action (days: Number) {
       assign StartsAt to (StartsAt + days)
     }
-    public action Cancel {
+    Cancel: public action {
       transition to Cancelled
     }
-    public action Complete {
+    Complete: public action {
       transition to Completed
     }
   }
@@ -1974,17 +1974,17 @@ public entity ClassSession {
   }
 }
 
-public entity Booking {
+Booking: public entity {
   member: one Member
   session: one ClassSession
   Booked: stage {
-    public action Attend {
+    Attend: public action {
       transition to Attended
     }
-    public action Drop {
+    Drop: public action {
       transition to Dropped
     }
-    public action Skip {
+    Skip: public action {
       transition to NoShow
     }
   }
@@ -1995,11 +1995,11 @@ public entity Booking {
   Dropped: stage {
   }
 }
-##### poly/docs/probes/scratch-2026-10-14/insurance.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,persistence]+implicit	printed	274357AF
+##### poly/docs/probes/scratch-2026-10-14/insurance.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,persistence]+implicit	printed	6C112C56
 domain Insurance
 uses persistence
 
-ClaimStatus: enum {
+ClaimStatus: public enum {
   Filed,
   UnderReview,
   Approved,
@@ -2008,13 +2008,13 @@ ClaimStatus: enum {
 }
 
 
-Policyholder: entity {
+Policyholder: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   SettledCount: Number default(0)
   claims: many Claim via holder
   Active: stage {
-    File: action (number: Text, amount: Number) -> Claim {
+    File: public action (number: Text, amount: Number) -> Claim {
       create in claims { ClaimNumber: number Amount: amount }
     }
   }
@@ -2023,23 +2023,23 @@ Policyholder: entity {
   }
 }
 
-Policy: entity {
+Policy: public entity {
   Number: Text unique length(4, 16)
   Coverage: Number range(0, 1000000)
   holder: one Policyholder
   claims: many Claim
-  ReviewAll: action {
+  ReviewAll: public action {
     for claims as claim where claim in Filed invoke claim.StartReview
   }
 }
 
-Adjuster: entity {
+Adjuster: public entity {
   Name: Text
   Specialty: Text
   claims: many Claim
 }
 
-Claim: entity {
+Claim: public entity {
   ClaimNumber: Text unique
   Amount: Number range(0, 1000000)
   Reviewed: Number default(0)
@@ -2050,28 +2050,28 @@ Claim: entity {
   WithinCoverage: policy { Amount <= cover Coverage }
   HasDocuments: policy { count documents > 0 }
   Filed: stage {
-    Attach: action (kind: Text) -> Document {
+    Attach: public action (kind: Text) -> Document {
       create in documents { Kind: kind }
     }
-    StartReview: action
+    StartReview: public action
       require HasDocuments {
       transition to UnderReview
     }
-    Withdraw: action {
+    Withdraw: public action {
       transition to Rejected
     }
   }
   UnderReview: stage {
-    Approve: action
+    Approve: public action
       require WithinCoverage {
       transition to Approved
     }
-    Reject: action {
+    Reject: public action {
       transition to Rejected
     }
   }
   Approved: stage {
-    Disburse: action (request: PayoutRequest) {
+    Disburse: public action (request: PayoutRequest) {
       transition to Settled
     }
   }
@@ -2084,7 +2084,7 @@ Claim: entity {
   }
 }
 
-Document: entity {
+Document: public entity {
   Kind: Text
   claim: one Claim
   Attached: stage {
@@ -2098,47 +2098,47 @@ Payments: contract internal paygate v1 {
   }
   Disburse: outbound operation PayoutRequest
 }
-##### poly/docs/probes/scratch-2026-10-14/logistics.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,http,persistence]+implicit	printed	96B36C63
+##### poly/docs/probes/scratch-2026-10-14/logistics.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,http,persistence]+implicit	printed	BBA80ECA
 domain Logistics
 uses http
 uses persistence
 
-public entity Address {
+Address: public entity {
   Line1: Text
   City: Text
   Zip: Text pattern("^\\d{5}$")
 }
 
-public entity Courier {
+Courier: public entity {
   Name: Text
   Capacity: Number range(1, 200)
   stops: many Stop
   Available: stage {
-    public action Assign (order: Order) -> Stop {
+    Assign: public action (order: Order) -> Stop {
       create in stops { order: order }
     }
-    public action Suspend {
+    Suspend: public action {
       transition to Suspended
     }
   }
   Suspended: stage {
-    public action Reinstate {
+    Reinstate: public action {
       transition to Available
     }
   }
 }
 
-public entity Customer {
+Customer: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   Status: Text default("open")
   address: one owned Address optional
   orders: many Order via customer
   Active: stage {
-    public action Place (total: Number) -> Order {
+    Place: public action (total: Number) -> Order {
       create in orders { Total: total }
     }
-    public action SetAddress (line1: Text, city: Text, zip: Text) -> Address {
+    SetAddress: public action (line1: Text, city: Text, zip: Text) -> Address {
       create in address { Line1: line1 City: city Zip: zip }
     }
   }
@@ -2147,23 +2147,23 @@ public entity Customer {
   }
 }
 
-public entity Order {
+Order: public entity {
   Total: Number range(0, 100000)
   customer: one Customer
   stops: many Stop
   Placed: stage {
-    public action Ship {
+    Ship: public action {
       transition to Shipped
     }
-    public action Cancel {
+    Cancel: public action {
       transition to Cancelled
     }
   }
   Shipped: stage {
-    public action Deliver {
+    Deliver: public action {
       transition to Delivered
     }
-    public action Cancel {
+    Cancel: public action {
       transition to Cancelled
     }
   }
@@ -2173,28 +2173,28 @@ public entity Order {
   }
 }
 
-public entity Stop {
+Stop: public entity {
   courier: one Courier
   order: one Order
   Planned: stage {
-    public action Complete {
+    Complete: public action {
       transition to Done
     }
   }
   Done: stage {
   }
 }
-##### poly/docs/probes/scratch-2026-10-14/payroll.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,persistence]+implicit	printed	466F30CF
+##### poly/docs/probes/scratch-2026-10-14/payroll.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,persistence]+implicit	printed	1E2D4331
 domain Payroll
 uses persistence
 
-PayKind: enum {
+PayKind: public enum {
   Salaried,
   Hourly,
 }
 
 
-RunStatus: enum {
+RunStatus: public enum {
   Draft,
   Open,
   Approved,
@@ -2202,7 +2202,7 @@ RunStatus: enum {
 }
 
 
-SheetStatus: enum {
+SheetStatus: public enum {
   Draft,
   Submitted,
   Approved,
@@ -2210,7 +2210,7 @@ SheetStatus: enum {
 }
 
 
-Employee: entity {
+Employee: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   Kind: PayKind default(Salaried)
@@ -2219,10 +2219,10 @@ Employee: entity {
   Net: Number default(0)
   timesheets: many Timesheet via employee
   Active: stage {
-    Log: action (hours: Number, day: Date) -> Timesheet {
+    Log: public action (hours: Number, day: Date) -> Timesheet {
       create in timesheets { Hours: hours Day: day }
     }
-    Terminate: action {
+    Terminate: public action {
       transition to Terminated
     }
   }
@@ -2233,20 +2233,20 @@ Employee: entity {
   }
 }
 
-Timesheet: entity {
+Timesheet: public entity {
   Hours: Number range(0, 400)
   Day: Date default(Today)
   employee: one Employee
   Draft: stage {
-    Submit: action {
+    Submit: public action {
       transition to Submitted
     }
   }
   Submitted: stage {
-    Approve: action {
+    Approve: public action {
       transition to Approved
     }
-    Reject: action {
+    Reject: public action {
       transition to Rejected
     }
   }
@@ -2256,7 +2256,7 @@ Timesheet: entity {
   }
 }
 
-PayRun: entity {
+PayRun: public entity {
   PeriodStart: Date default(Today)
   PeriodEnd: Date
   Total: Number range(0, 10000000) default(0)
@@ -2265,13 +2265,13 @@ PayRun: entity {
     entry {
       assign Total to 0
     }
-    AddSlip: action (amount: Number) -> Payslip {
+    AddSlip: public action (amount: Number) -> Payslip {
       create in slips { Amount: amount }
     }
-    Advance: action {
+    Advance: public action {
       assign PeriodEnd to PeriodStart + 14 Days
     }
-    Approve: action {
+    Approve: public action {
       transition to Approved
     }
   }
@@ -2279,7 +2279,7 @@ PayRun: entity {
     exit {
       assign Total to Total
     }
-    Pay: action {
+    Pay: public action {
       transition to Paid
     }
   }
@@ -2290,35 +2290,35 @@ PayRun: entity {
   }
 }
 
-Payslip: entity {
+Payslip: public entity {
   Amount: Number range(0, 1000000)
   run: one PayRun
   Added: stage {
   }
 }
 ##### poly/docs/probes/scratch-2026-10-14/restaurant.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=none	uses=[temporal,persistence]+implicit	Core:analysis-failed:DMEFF011+DMSTR006 | Product:analysis-failed:DMEFF011+DMSTR006	E3B0C442
-##### poly/docs/probes/scratch-2026-10-14/roastery.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,http,persistence]+implicit	printed	258A1CA1
+##### poly/docs/probes/scratch-2026-10-14/roastery.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,http,persistence]+implicit	printed	58A4D8C4
 domain Roastery
 uses http
 uses persistence
 
-public enum RoastLevel {
+RoastLevel: public enum {
   Light,
   Medium,
   Dark,
 }
 
 
-public entity Bean {
+Bean: public entity {
   Name: Text unique length(2, 40)
   Roast: RoastLevel default(Medium)
   Stock: Number range(0, 100000) default(0)
   batches: many Batch via bean
   Open: stage {
-    public action Plan (kg: Number, code: Text) -> Batch {
+    Plan: public action (kg: Number, code: Text) -> Batch {
       create in batches { Kg: kg Code: code }
     }
-    public action Retire {
+    Retire: public action {
       transition to Retired
     }
   }
@@ -2329,15 +2329,15 @@ public entity Bean {
   }
 }
 
-public entity Batch {
+Batch: public entity {
   Code: Text unique
   Kg: Number range(1, 100)
   bean: one Bean
   Planned: stage {
-    public action Roast {
+    Roast: public action {
       transition to Roasted
     }
-    public action Discard {
+    Discard: public action {
       transition to Discarded
     }
   }
@@ -2347,19 +2347,19 @@ public entity Batch {
   }
 }
 
-public entity Order {
+Order: public entity {
   Reference: Text unique
   lines: many Line
   Open: stage {
-    public action AddLine (bean: Bean, kg: Number) -> Line {
+    AddLine: public action (bean: Bean, kg: Number) -> Line {
       create in lines { Kg: kg bean: bean }
     }
-    public action Confirm {
+    Confirm: public action {
       transition to Confirmed
     }
   }
   Confirmed: stage {
-    public action Fulfill {
+    Fulfill: public action {
       transition to Fulfilled
     }
   }
@@ -2367,52 +2367,52 @@ public entity Order {
   }
 }
 
-public entity Line {
+Line: public entity {
   Kg: Number range(1, 1000)
   order: one Order
   bean: one Bean
   Added: stage {
   }
 }
-##### poly/docs/probes/smoke/smoke.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	B2146230
+##### poly/docs/probes/smoke/smoke.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	DAD00CF6
 domain smoke
 
-Placeholder: entity {
+Placeholder: public entity {
   Name: Text
 }
-##### poly/src/Poly.RestApi/library.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,sqlite,http]+implicit	printed	F5CC2AB1
+##### poly/src/Poly.RestApi/library.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,sqlite,http]+implicit	printed	3163E1A9
 domain Library
 uses sqlite
 uses http
 
-public enum Genre {
+Genre: public enum {
   Fiction,
   NonFiction,
   Reference,
 }
 
 
-public enum PatronStatus {
+PatronStatus: public enum {
   Active,
   Suspended,
   Closed,
 }
 
 
-public enum FineStatus {
+FineStatus: public enum {
   Unpaid,
   Resolved,
 }
 
 
-public enum PremiumTier {
+PremiumTier: public enum {
   Silver,
   Gold,
   Platinum,
 }
 
 
-public entity Book {
+Book: public entity {
   Title: Text
   Author: Text
   ISBN: Text unique length(10, 17)
@@ -2420,7 +2420,7 @@ public entity Book {
   Genre: Genre
 }
 
-public entity Patron {
+Patron: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   MemberSince: Date default(Today)
@@ -2436,19 +2436,19 @@ public entity Patron {
   HasOverdueLoans: policy { any loans where Status is "Overdue" }
   AccountInGoodStanding: policy { (Status is "Active" and OutstandingFines is 0) }
   Active: stage {
-    public action CheckOut (book: Book) -> Loan
+    CheckOut: public action (book: Book) -> Loan
       require GoodStanding
       require not AtLimit
       require not HasFines {
       assign CurrentBorrowCount to (CurrentBorrowCount + 1)
       create in loans { book: book }
     }
-    public action Suspend {
+    Suspend: public action {
       assign Status to "Suspended"
       assign CurrentBorrowCount to 0
       transition to Suspended
     }
-    public action CloseAccount {
+    CloseAccount: public action {
       transition to Closed
     }
   }
@@ -2459,7 +2459,7 @@ public entity Patron {
     exit {
       assign MaxItems to 5
     }
-    public action Reinstate
+    Reinstate: public action
       require not HasOverdueLoans {
       assign Status to "Active"
       transition to Active
@@ -2479,7 +2479,7 @@ public entity Patron {
   }
 }
 
-public entity Loan {
+Loan: public entity {
   Status: Text optional
   CheckedOutAt: DateTime
   DueDate: DateTime default(Now)
@@ -2492,14 +2492,14 @@ public entity Loan {
       assign Status to "Active"
       assign CheckedOutAt to Now
     }
-    public action Renew {
+    Renew: public action {
       assign DueDate to (DueDate + 14)
       assign TimesRenewed to (TimesRenewed + 1)
     }
-    public action MarkOverdue {
+    MarkOverdue: public action {
       transition to Overdue
     }
-    public action Return {
+    Return: public action {
       assign ReturnedAt to Now
       assign Status to "Returned"
       transition to Returned
@@ -2509,7 +2509,7 @@ public entity Loan {
     entry {
       assign Status to "Overdue"
     }
-    public action Return {
+    Return: public action {
       assign ReturnedAt to Now
       assign Status to "Returned"
       transition to Returned
@@ -2519,14 +2519,14 @@ public entity Loan {
   }
 }
 
-public entity Fine {
+Fine: public entity {
   Amount: Number
   Reason: Text
   DateIssued: DateTime default(Now)
   Paid: Boolean optional
   patron: one Patron
   Unpaid: stage {
-    public action Pay {
+    Pay: public action {
       if (Amount <= 0) {
         assign Paid to true
     }
@@ -2535,7 +2535,7 @@ public entity Fine {
     }
       transition to Resolved
     }
-    public action Waive {
+    Waive: public action {
       assign Amount to 0
       assign Paid to true
       transition to Resolved
@@ -2548,7 +2548,7 @@ public entity Fine {
   }
 }
 
-public entity PremiumPatron {
+PremiumPatron: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   RewardPoints: Number
@@ -2558,7 +2558,7 @@ public entity PremiumPatron {
   HasPriority: policy { PriorityAccess is true }
   UnlimitedItems: policy { (Tier is "Platinum" or PriorityAccess is true) }
 }
-##### poly/src/Poly.Samples.Fulfillment/fulfillment.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	97D8EC84
+##### poly/src/Poly.Samples.Fulfillment/fulfillment.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	95FB3CF4
 domain Fulfillment
 
 ServiceLevel: enum {
@@ -2568,7 +2568,7 @@ ServiceLevel: enum {
 }
 
 
-public entity Customer key(Code) {
+Customer: public entity key(Code) {
   Code: Text length(1, 20)
   CreditLimit: Decimal range(0, 1000000)
   Owed: Decimal default(0)
@@ -2584,7 +2584,7 @@ public entity Customer key(Code) {
   }
 }
 
-public entity StockItem key(Sku) {
+StockItem: public entity key(Sku) {
   Sku: Text length(3, 20) pattern("^[A-Z0-9-]+$")
   UnitPrice: Decimal range(0, 100000)
   Available: Number
@@ -2609,7 +2609,7 @@ public entity StockItem key(Sku) {
   }
 }
 
-public entity Order key(Reference) {
+Order: public entity key(Reference) {
   Reference: Text length(1, 20)
   Level: ServiceLevel default(Standard)
   Subtotal: Decimal
@@ -2633,7 +2633,7 @@ public entity Order key(Reference) {
       assign Shipping to 0
       assign Total to 0
     }
-    public action AddLine (item: StockItem, quantity: Number) {
+    AddLine: public action (item: StockItem, quantity: Number) {
       create in lines { item: item Quantity: quantity UnitPrice: item UnitPrice }
       invoke Reprice
     }
@@ -2643,7 +2643,7 @@ public entity Order key(Reference) {
       assign Shipping to match { Level is Overnight -> 45.5, Level is Express -> 19.95, Subtotal >= 100 -> 0, else -> 7.5 }
       assign Total to ((Subtotal - Discount) + Shipping)
     }
-    public action Submit
+    Submit: public action
       require HasLines, WithinCredit {
       invoke customer.Charge(amount: Total)
       for line in lines {
@@ -2653,14 +2653,14 @@ public entity Order key(Reference) {
     }
   }
   Allocated: stage {
-    public action Ship (tracking: Text) {
+    Ship: public action (tracking: Text) {
       assign Tracking to tracking
       for line in lines {
         invoke line.Withdraw
     }
       transition to Shipped
     }
-    public action Cancel {
+    Cancel: public action {
       invoke customer.Refund(amount: Total)
       for line in lines {
         invoke line.Release
@@ -2675,7 +2675,7 @@ public entity Order key(Reference) {
   }
 }
 
-public entity OrderLine {
+OrderLine: public entity {
   Quantity: Number
   UnitPrice: Decimal
   Amount: Decimal
@@ -2705,19 +2705,19 @@ public entity OrderLine {
     }
   }
 }
-##### pack/Inventory588	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[sqlite,http]+implicit	printed	142BE1B4
+##### pack/Inventory588	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[sqlite,http]+implicit	printed	EE2F753F
 domain Inventory
 uses sqlite
 uses http
 
-public enum Category {
+Category: public enum {
   Tools,
   Toys,
   Food,
 }
 
 
-public entity Product {
+Product: public entity {
   Sku: Text unique length(3, 12) pattern("^[A-Z0-9]+$")
   Name: Text length(1, 50)
   Price: Number range(0, 10000)
@@ -2726,83 +2726,83 @@ public entity Product {
   Note: Text optional length(0, 100)
 }
 
-public entity Order {
+Order: public entity {
   Qty: Number range(1, 100)
   Total: Number range(0, 1000000)
   Draft: stage {
-    Submit: action {
+    Submit: public action {
       transition to Placed
     }
   }
   Placed: stage {
   }
 }
-##### pack/Logistics559	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[sqlite]+implicit	printed	CCD8AD05
+##### pack/Logistics559	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[sqlite]+implicit	printed	91BD54F5
 domain Logistics
 uses sqlite
 
-Shipment: entity {
+Shipment: public entity {
   Reference: Text unique length(4, 20)
   WeightKg: Number range(1, 40000)
   Declared: Decimal range(0, 1000000)
 }
-##### pack/Warehouse620	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[http,sqlite]+implicit	printed	50A4930C
+##### pack/Warehouse620	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[http,sqlite]+implicit	printed	3AB7B249
 domain Logistics
 uses http
 uses sqlite
 
-public entity Warehouse table("WAREHOUSES") {
+Warehouse: public entity table("WAREHOUSES") {
   Code: Text unique length(3, 8) column("WH_CODE", "VARCHAR(8)")
   Capacity: Number range(0, 100000)
   Used: Number range(0, 100000) default(0)
-  public action Bad (units: Number) {
+  Bad: public action (units: Number) {
     assign Capacity to (Capacity + 1)
     assign Used to units
   }
 }
-##### pack/Inventory626	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[sqlite,http]+implicit	printed	32EB8EE4
+##### pack/Inventory626	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[sqlite,http]+implicit	printed	A867AA90
 domain Inventory
 uses sqlite
 uses http
 
-public entity Order {
+Order: public entity {
   Qty: Number range(1, 100)
   Total: Number range(0, 1000000)
   Draft: stage {
-    Submit: action {
+    Submit: public action {
       transition to Placed
     }
   }
   Placed: stage {
-    Ship: action {
+    Ship: public action {
       transition to Shipped
     }
   }
   Shipped: stage {
   }
 }
-##### pack/Desk658	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[http,sqlite]+implicit	printed	B050BE00
+##### pack/Desk658	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[http,sqlite]+implicit	printed	52D3128B
 domain Desk
 uses http
 uses sqlite
 
-public entity User {
+User: public entity {
   Email: Text unique
 }
 
-public entity Project {
+Project: public entity {
   Key: Text unique
   tasks: many Task
-  public action FileTask (who: User) {
+  FileTask: public action (who: User) {
     create in tasks { assignee: who }
   }
 }
 
-public entity Task {
+Task: public entity {
   assignee: one User
   Assigned: policy { assignee exists }
   Todo: stage {
-    public action Triage
+    Triage: public action
       require Assigned {
       transition to Done
     }
@@ -2810,24 +2810,24 @@ public entity Task {
   Done: stage {
   }
 }
-##### pack/Tally653	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[http,sqlite]+implicit	printed	D3FB01EB
+##### pack/Tally653	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[http,sqlite]+implicit	printed	3EB9D315
 domain Counter
 uses http
 uses sqlite
 
-public entity Tally {
+Tally: public entity {
   Name: Text unique length(1, 20)
   N: Number default(0) range(0, 1000000)
-  public action Bump {
+  Bump: public action {
     assign N to (N + 1)
   }
 }
-##### pack/Fulfillment675	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[sqlite,http]+implicit	printed	DEA0964D
+##### pack/Fulfillment675	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[sqlite,http]+implicit	printed	FB554CB5
 domain Fulfillment
 uses sqlite
 uses http
 
-public entity Order initial(Open) {
+Order: public entity initial(Open) {
   Code: Text unique length(3, 8)
   Draft: stage {
   }
@@ -2907,14 +2907,14 @@ Project: entity {
     assign Code to nameText
   }
 }
-##### guide/valid/domain Shop	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	DE3E4E5A
+##### guide/valid/domain Shop	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	4D814896
 domain Shop
 
 Line: entity {
   Qty: Number default(1)
 }
 
-public entity Order {
+Order: public entity {
   lines: many Line
 }
 ##### guide/fragment/Color: enum { Red, Green, Blue }	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	34685824
@@ -2939,16 +2939,16 @@ Item: entity {
   Color: Color default(Red)
   Status: MemberStatus default(Active)
 }
-##### guide/valid/domain SeedAuthoring	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[sqlite]+implicit	printed	97BF5DFF
+##### guide/valid/domain SeedAuthoring	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[sqlite]+implicit	printed	1064D05B
 domain SeedAuthoring
 uses sqlite
 
-public entity Tenant key(Alias) {
+Tenant: internal entity key(Alias) {
   Alias: Text unique length(1, 64)
   Name: Text length(1, 128)
 }
 
-public entity Project key(Alias) {
+Project: internal entity key(Alias) {
   Alias: Text unique length(1, 64)
   Name: Text
   tenant: one Tenant
@@ -3291,13 +3291,13 @@ Task: entity {
     assign Done to 1
   }
 }
-##### guide/fragment/function Add(a: Number, b: Number): Number = a + b	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	00812F95
+##### guide/fragment/Add: function (a: Number, b: Number) -> Number = a + b	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	6EF35756
 domain GuideTop
 
-function Add(a: Number, b: Number): Number = (a + b)
+Add: function (a: Number, b: Number) -> Number = (a + b)
 
-function Pi(): Number = 3
-##### guide/fragment/Cart: entity {	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	338CF328
+Pi: function () -> Number = 3
+##### guide/fragment/Cart: entity {	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	D22B7DF3
 domain GuideTop
 
 Cart: entity {
@@ -3314,9 +3314,9 @@ Cart: entity {
   IsThree: policy { Total is Add(1, 2) }
 }
 
-function Add(a: Number, b: Number): Number = (a + b)
+Add: function (a: Number, b: Number) -> Number = (a + b)
 
-function Square(a: Number): Number = (a * a)
+Square: function (a: Number) -> Number = (a * a)
 ##### guide/fragment/SetName: action (newName: Text) {	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	B2DA9F66
 domain GuideEntityBodies
 
@@ -3396,22 +3396,22 @@ A: entity initial(Done) {
   Done: stage {
   }
 }
-##### built/public-action	built: print(code-built Domain)	DomainSession.ForExtensions([])	printed	27AB1959
+##### built/public-action	built: print(code-built Domain)	DomainSession.ForExtensions([])	printed	A73D934F
 domain Matrix
 
 A: entity {
   Name: Text
-  public action Go {
+  Go: public action {
   }
   Stop: action {
   }
 }
-##### built/public-action-in-stage	built: print(code-built Domain)	DomainSession.ForExtensions([])	printed	AE082552
+##### built/public-action-in-stage	built: print(code-built Domain)	DomainSession.ForExtensions([])	printed	D8274064
 domain Matrix
 
 A: entity {
   Draft: stage {
-    public action Go {
+    Go: public action {
       transition to Done
     }
   }
@@ -3508,10 +3508,10 @@ A: entity {
   }
   Ok: policy { Total > 0 }
 }
-##### built/value-types	built: print(code-built Domain)	DomainSession.ForExtensions([])	printed	AE9300EB
+##### built/value-types	built: print(code-built Domain)	DomainSession.ForExtensions([])	printed	BE32FA51
 domain Matrix
 
-public value V {
+V: public value {
   X: Number
 }
 

@@ -13,12 +13,12 @@ public sealed class CompositionSeedGenerationTests {
         domain Authoring
         uses sqlite
 
-        public entity Tenant key(Alias) {
+        Tenant: internal entity key(Alias) {
           Alias: Text unique length(1, 34)
           Name: Text
         }
 
-        public entity Project key(Alias) {
+        Project: internal entity key(Alias) {
           Alias: Text unique length(1, 34)
           Name: Text
           tenant: Tenant
@@ -42,7 +42,7 @@ public sealed class CompositionSeedGenerationTests {
         uses authoring
         uses http
 
-        public TenantView: view (tenantAlias: Tenant.Alias) {
+        TenantView: public view (tenantAlias: Tenant.Alias) {
           route GET "/api/tenants/{tenantAlias}"
           tenant: Tenant where Alias == tenantAlias
           alias: tenant.Alias

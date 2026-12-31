@@ -1,6 +1,6 @@
 domain Logistics
 
-OrderState: enum {
+OrderState: public enum {
   Pending
   Paid
   Shipped
@@ -9,26 +9,26 @@ OrderState: enum {
 }
 
 // Root aggregate with a child collection
-Customer: entity {
+Customer: public entity {
   Email: Text unique
   Name: Text length(2, 100)
   Tier: Text default("standard")
   orders: many Order
 
   // for-invoke fan-out over child actions
-  ShipAll: action {
+  ShipAll: public action {
     for orders as o where o IsPaid
         invoke o.Ship()
   }
 
   // for-invoke with stage filter
-  CancelPending: action {
+  CancelPending: public action {
     for orders as o where o in Pending
         invoke o.Cancel(reason: "customer request")
   }
 }
 
-Order: entity {
+Order: public entity {
   Total: Decimal range(0, 100000)
   Discount: Decimal range(0, 100)
   State: OrderState default(Pending)
@@ -37,22 +37,22 @@ Order: entity {
 
   IsPaid: policy { State is "Paid" }
 
-  Cancel: action (reason: Text) {
+  Cancel: public action (reason: Text) {
     assign CancelReason to reason
     transition to Cancelled
   }
 
-  ApplyDiscount: action (amount: Number) {
+  ApplyDiscount: public action (amount: Number) {
     assign Discount to amount
   }
 
   Pending: stage {
-    Pay: action {
+    Pay: public action {
       transition to Paid
     }
   }
   Paid: stage {
-    Ship: action {
+    Ship: public action {
       transition to Shipped
     }
   }
@@ -63,7 +63,7 @@ Order: entity {
   CancelReason: Text length(0, 200)
 }
 
-OrderItem: entity {
+OrderItem: public entity {
   Sku: Text pattern("^[A-Z]{3}-[0-9]{4}$")
   Qty: Number range(1, 1000)
   order: Order

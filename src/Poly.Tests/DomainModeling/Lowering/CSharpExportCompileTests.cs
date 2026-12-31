@@ -95,7 +95,7 @@ public sealed class CSharpExportCompileTests {
           Amount: Number
         }
 
-        public value Pub {
+        Pub: public value {
           Amount: Number
         }
 
@@ -104,10 +104,10 @@ public sealed class CSharpExportCompileTests {
           Bump: action { assign Count to Count + 1 }
         }
 
-        public entity Shown {
+        Shown: public entity {
           Count: Number default(0)
           Secret: action { assign Count to Count + 1 }
-          public action Set { assign Count to 1 }
+          Set: public action { assign Count to 1 }
         }
         """;
 
@@ -152,7 +152,7 @@ public sealed class CSharpExportCompileTests {
               Amount: Number
             }
 
-            public value Pub {
+            Pub: public value {
               Amount: Number
             }
 
@@ -161,9 +161,9 @@ public sealed class CSharpExportCompileTests {
               Bump: action (n: Number) { assign Total to n }
             }
 
-            public entity Shown {
+            Shown: public entity {
               Total: Number
-              public action Set (n: Number, p: Pub) { assign Total to n }
+              Set: public action (n: Number, p: Pub) { assign Total to n }
               Secret: action (n: Number) { assign Total to n }
             }
             """);
@@ -208,11 +208,11 @@ public sealed class CSharpExportCompileTests {
         var e = Export("""
             domain Shop
 
-            public entity Line {
+            Line: public entity {
               Qty: Number default(1)
             }
 
-            public entity Order {
+            Order: public entity {
               Total: Number default(0)
               lines: many Line
               AddLine: action (qty: Number) {
@@ -265,10 +265,10 @@ public sealed class CSharpExportCompileTests {
               Qty: Number range(1, 100)
             }
 
-            public entity Order {
+            Order: public entity {
               Code: Text unique length(3, 8)
               lines: many Line
-              public action AddLine (qty: Number) { create in lines { Qty: qty } }
+              AddLine: public action (qty: Number) { create in lines { Qty: qty } }
             }
             """);
 
@@ -321,10 +321,10 @@ public sealed class CSharpExportCompileTests {
               Note: Text
             }
 
-            public entity Order {
+            Order: public entity {
               Code: Text unique length(3, 8)
               receipt: one Receipt optional
-              public action Issue (note: Text) { create in receipt { Note: note } }
+              Issue: public action (note: Text) { create in receipt { Note: note } }
             }
             """);
 
@@ -349,10 +349,10 @@ public sealed class CSharpExportCompileTests {
               order: Order via lines
             }
 
-            public entity Order {
+            Order: public entity {
               Code: Text unique length(3, 8)
               lines: many owned Line
-              public action AddLine (qty: Number) { create in lines { Qty: qty } }
+              AddLine: public action (qty: Number) { create in lines { Qty: qty } }
             }
             """);
 
@@ -380,7 +380,7 @@ public sealed class CSharpExportCompileTests {
               lines: many Line
             }
 
-            public entity Line {
+            Line: public entity {
               Qty: Number range(1, 100)
               order: Order
             }
@@ -399,12 +399,12 @@ public sealed class CSharpExportCompileTests {
     // A decided relationship is mapped once after the entity blocks (`modelBuilder.Entity<T>().HasMany(`); a
     // printed-internal navigation does not add a second bare mapping inside the entity block.
     [Test]
-    [Arguments("public entity", "public entity")]
+    [Arguments("public", "public")]
     [Arguments("", "")]
-    [Arguments("", "public entity")]
-    public async Task Export_WhenNavigationIsNotPublicOwnerToInternalTarget_EmitsNoExplicitMapping(string ownerHeader, string lineHeader) {
-        var owner = ownerHeader.Length == 0 ? "Order: entity" : ownerHeader + " Order";
-        var line = lineHeader.Length == 0 ? "Line: entity" : lineHeader + " Line";
+    [Arguments("", "public")]
+    public async Task Export_WhenNavigationIsNotPublicOwnerToInternalTarget_EmitsNoExplicitMapping(string ownerVisibility, string lineVisibility) {
+        var owner = ownerVisibility.Length == 0 ? "Order: entity" : "Order: public entity";
+        var line = lineVisibility.Length == 0 ? "Line: entity" : "Line: public entity";
         var e = ExportHost($$"""
             domain Shop
             uses sqlite
@@ -429,12 +429,12 @@ public sealed class CSharpExportCompileTests {
     }
 
     [Test]
-    [Arguments("public entity", "public entity")]
+    [Arguments("public", "public")]
     [Arguments("", "")]
-    [Arguments("", "public entity")]
-    public async Task Export_WhenSingularNavigationIsNotPublicOwnerToInternalTarget_EmitsExplicitMappingForWriteOnlyNavigation(string ownerHeader, string targetHeader) {
-        var owner = ownerHeader.Length == 0 ? "Order: entity" : ownerHeader + " Order";
-        var target = targetHeader.Length == 0 ? "Receipt: entity" : targetHeader + " Receipt";
+    [Arguments("", "public")]
+    public async Task Export_WhenSingularNavigationIsNotPublicOwnerToInternalTarget_EmitsExplicitMappingForWriteOnlyNavigation(string ownerVisibility, string targetVisibility) {
+        var owner = ownerVisibility.Length == 0 ? "Order: entity" : "Order: public entity";
+        var target = targetVisibility.Length == 0 ? "Receipt: entity" : "Receipt: public entity";
         var e = ExportHost($$"""
             domain Shop
             uses sqlite
@@ -479,7 +479,7 @@ public sealed class CSharpExportCompileTests {
               Qty: Number range(1, 100)
             }
 
-            public entity {{owner}} {
+            {{owner}}: public entity {
               Code: Text unique length(3, 8)
               Total: Number default(0)
               lines: many Line
@@ -509,7 +509,7 @@ public sealed class CSharpExportCompileTests {
             uses sqlite
             uses http
 
-            public entity {{owner}} {
+            {{owner}}: public entity {
               Code: Text unique length(3, 8)
             }
             """);
@@ -524,13 +524,13 @@ public sealed class CSharpExportCompileTests {
         var e = Export("""
             domain Open
 
-            public value Money {
+            Money: public value {
               Amount: Number
             }
 
-            public entity Account {
+            Account: public entity {
               Count: Number default(0)
-              public action Bump { assign Count to Count + 1 }
+              Bump: public action { assign Count to Count + 1 }
             }
             """);
 
@@ -584,7 +584,7 @@ public sealed class CSharpExportCompileTests {
             uses sqlite
             uses http
 
-            public entity Order {
+            Order: public entity {
               Total: Number range(0, 100)
             }
             """).AllText;
@@ -603,7 +603,7 @@ public sealed class CSharpExportCompileTests {
               Done: stage {}
             }
 
-            public entity Shown {
+            Shown: public entity {
               Draft: stage { Go: action { transition to Done } }
               Done: stage {}
             }
@@ -629,7 +629,7 @@ public sealed class CSharpExportCompileTests {
               Amount: Number
             }
 
-            public entity Order {
+            Order: public entity {
               Code: Text length(1, 10)
               Total: Number default(0)
               Pay: action (bill: Money) { assign Total to Total + 1 }
@@ -647,7 +647,7 @@ public sealed class CSharpExportCompileTests {
             uses sqlite
             uses http
 
-            public entity Order {
+            Order: public entity {
               Total: Number range(0, 100)
             }
 
@@ -721,7 +721,7 @@ public sealed class CSharpExportCompileTests {
               Currency: Text
             }
 
-            public value PubCost {
+            PubCost: public value {
               Amount: Number
             }
 

@@ -36,19 +36,19 @@ public sealed class CrossDomainDirectCallAnalysisTests {
     private const string Producer = """
         domain Authoring
 
-        public value Note {
+        Note: public value {
           text: Text
         }
 
-        public entity Proposal key(Id) {
+        Proposal: public entity key(Id) {
           Id: Text
           Title: Text
           Limit: Number default(0)
           Ready: policy { Limit > 0 }
-          public action Noop { }
-          public action Ping (note: Note) { }
-          public action Tag (count: Number, label: Text) { }
-          public action Touch { assign Limit to Limit + 1 }
+          Noop: public action { }
+          Ping: public action (note: Note) { }
+          Tag: public action (count: Number, label: Text) { }
+          Touch: public action { assign Limit to Limit + 1 }
           Hidden: action { }
         }
         """;
@@ -57,21 +57,21 @@ public sealed class CrossDomainDirectCallAnalysisTests {
     public async Task Producer_EntitySurface_ExportsPublicActionsFieldsPolicies_AndFingerprintTracksSurface() {
         const string surfaceSource = """
             domain Authoring
-            public value Payload { text: Text }
-            public entity Proposal key(Id) {
+            Payload: public value { text: Text }
+            Proposal: public entity key(Id) {
               Id: Text
               Title: Text
               Limit: Number
               Ready: policy { Limit > 0 }
-              public action Noop { }
-              public action One (request: Payload) require Ready { }
-              public action Two (a: Number, b: Text) { }
+              Noop: public action { }
+              One: public action (request: Payload) require Ready { }
+              Two: public action (a: Number, b: Text) { }
               Hidden: action { }
             }
             """;
         var mutated = surfaceSource.Replace(
-            "public action Noop { }",
-            "public action Noop { assign Limit to Limit + 1 }");
+            "Noop: public action { }",
+            "Noop: public action { assign Limit to Limit + 1 }");
 
         var contract = SurfaceOf(surfaceSource);
         var surface = contract.EntitySurfaces.Single(s => s.Entity == "Proposal");
@@ -358,7 +358,7 @@ public sealed class CrossDomainDirectCallAnalysisTests {
     public async Task OperationBind_ParsingFailsClosedWithRemovedMessage() {
         const string billing = """
             domain Billing
-            public entity Entitlement key(Id) {
+            Entitlement: public entity key(Id) {
               Id: Text
               Record: action (request: Text) { }
             }
@@ -387,7 +387,7 @@ public sealed class CrossDomainDirectCallAnalysisTests {
     public async Task StageOrConstructionPolicy_CrossDomainRead_IsDmcon028() {
         const string billing = """
             domain Billing
-            public entity Entitlement key(Id) {
+            Entitlement: public entity key(Id) {
               Id: Text
               Limit: Number default(0)
               Positive: policy { Limit > 0 }

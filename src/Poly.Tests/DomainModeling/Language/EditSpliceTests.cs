@@ -20,7 +20,7 @@ public class EditSpliceTests {
         uses storage
         uses persistence
         uses http
-        public entity Order {
+        Order: public entity {
           Total: Number
         }
         """;
@@ -121,19 +121,19 @@ public class EditSpliceTests {
 
     [Test]
     public async Task Add_TopLevelFunction_IsAccepted() {
-        var square = PolyEdit.Apply(Doc, Edit(Add("", "function Square(a: Number): Number = a * a")));
+        var square = PolyEdit.Apply(Doc, Edit(Add("", "Square: function (a: Number) -> Number = a * a")));
         await Assert.That(square.Ok).IsTrue();
-        await Assert.That(square.Text!).Contains("function Square");
+        await Assert.That(square.Text!).Contains("Square: function");
 
-        var pi = PolyEdit.Apply(Doc, Edit(Add("", "function Pi(): Number = 3")));
+        var pi = PolyEdit.Apply(Doc, Edit(Add("", "Pi: function () -> Number = 3")));
         await Assert.That(pi.Ok).IsTrue();
-        await Assert.That(pi.Text!).Contains("function Pi");
+        await Assert.That(pi.Text!).Contains("Pi: function");
     }
 
     [Test]
     public async Task Add_TwoTopLevelFunctions_IsMultiple() {
         var outcome = PolyEdit.Apply(Doc,
-            Edit(Add("", "function Square(a: Number): Number = a * a\nfunction Pi(): Number = 3")));
+            Edit(Add("", "Square: function (a: Number) -> Number = a * a\nPi: function () -> Number = 3")));
 
         await Assert.That(outcome.Ok).IsFalse();
         await Assert.That(outcome.ErrorCode).IsEqualTo("EDIT_BAD_SNIPPET");
@@ -232,10 +232,10 @@ public class EditSpliceTests {
 
     [Test]
     public async Task Add_PublicActionWithSpaceBeforeParen_IsAccepted() {
-        var outcome = PolyEdit.Apply(Doc, Edit(Add("Order", "public action Pay (bill: Money) { }")));
+        var outcome = PolyEdit.Apply(Doc, Edit(Add("Order", "Pay: public action (bill: Money) { }")));
 
         await Assert.That(outcome.Ok).IsTrue();
-        await Assert.That(outcome.Text!).Contains("public action Pay (bill: Money) { }");
+        await Assert.That(outcome.Text!).Contains("Pay: public action (bill: Money) { }");
     }
 
     [Test]
@@ -302,7 +302,7 @@ public class EditSpliceTests {
             uses storage v1
             uses persistence
             uses http
-            public entity Order {
+            Order: public entity {
               Total: Number
             }
             """;
@@ -361,7 +361,7 @@ public class EditSpliceTests {
             domain Shop
             uses storage v1
             uses http
-            public entity Order {
+            Order: public entity {
               Total: Number
             }
             """;

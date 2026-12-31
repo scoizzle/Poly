@@ -16,7 +16,7 @@ public partial class MinimalApiGeneratorTests {
         domain ParitySql
         uses sqlite
 
-        public entity Record key(Id) {
+        Record: public entity key(Id) {
           Id: Text unique length(1, 128) prefixed("rec_")
           status: Text optional
           code: Text length(40, 64)
@@ -30,14 +30,14 @@ public partial class MinimalApiGeneratorTests {
         domain GuardParity
         uses persistence
 
-        public entity Entry {
+        Entry: internal entity {
           code: Text default("")
         }
 
-        public entity Ledger key(Id) {
+        Ledger: internal entity key(Id) {
           Id: Text unique
           entries: many Entry
-          public action AddEntry (codeText: Text)
+          AddEntry: internal action (codeText: Text)
             require none entries where code == codeText
           {
             create in entries { code: codeText }
@@ -78,35 +78,35 @@ public partial class MinimalApiGeneratorTests {
         domain ExplicitStringColumnSql
         uses sqlite
 
-        public entity NvarcharCode key(Id) {
+        NvarcharCode: internal entity key(Id) {
           Id: Text unique length(1, 128) prefixed("nvc_")
           code: Text column("CODE", "nvarchar(20)")
           NvarcharOpen: policy { code is "OPEN" }
           NvarcharLong: policy { Length(code) > 3 }
         }
 
-        public entity VarcharCode key(Id) {
+        VarcharCode: internal entity key(Id) {
           Id: Text unique length(1, 128) prefixed("vcc_")
           code: Text column("CODE", "varchar(20)")
           VarcharOpen: policy { code is "OPEN" }
           VarcharLong: policy { Length(code) > 3 }
         }
 
-        public entity CharCode key(Id) {
+        CharCode: internal entity key(Id) {
           Id: Text unique length(1, 128) prefixed("chc_")
           code: Text column("CODE", "char(20)")
           CharOpen: policy { code is "OPEN" }
           CharLong: policy { Length(code) > 3 }
         }
 
-        public entity TextCode key(Id) {
+        TextCode: internal entity key(Id) {
           Id: Text unique length(1, 128) prefixed("txc_")
           code: Text column("CODE", "text")
           TextOpen: policy { code is "OPEN" }
           TextLong: policy { Length(code) > 3 }
         }
 
-        public entity UnknownCode key(Id) {
+        UnknownCode: internal entity key(Id) {
           Id: Text unique length(1, 128) prefixed("unc_")
           code: Text column("CODE", "customtext(20)")
           UnknownOpen: policy { code is "OPEN" }
@@ -182,17 +182,17 @@ public partial class MinimalApiGeneratorTests {
         domain CallerScopeSql
         uses sqlite
 
-        public entity Tenant key(Id) {
+        Tenant: internal entity key(Id) {
           Id: Text unique prefixed("ten_")
           entitlements: many Entitlement
           AnyWrongTenant: policy { any entitlements where tenant Id != Id }
-          public action Open (entitlementRef: Entitlement)
+          Open: internal action (entitlementRef: Entitlement)
             require entitlementRef tenant Id == Id
           {
           }
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: internal entity key(Id) {
           Id: Text unique prefixed("ent_")
           tenant: Tenant
         }
@@ -235,7 +235,7 @@ public partial class MinimalApiGeneratorTests {
     public async Task ReadDto_OmitsNonPublicProperty_AndPreservesPublicOrdering() {
         var domain = ParseDomain("""
             domain Shop
-            public entity Order key(Id) {
+            Order: public entity key(Id) {
               Id: Text unique prefixed("ord_")
               Label: Text default("")
             }
@@ -275,12 +275,12 @@ public partial class MinimalApiGeneratorTests {
     public async Task ReadDto_IncludesCurrentStageOnParentsAndChildren_AndProjectsDetailAndList() {
         var domain = ParseDomain("""
             domain Workflow
-            public entity Note {
+            Note: public entity {
               Body: Text
               Draft: stage { }
               Published: stage { }
             }
-            public entity Ticket key(Id) {
+            Ticket: public entity key(Id) {
               Id: Text unique
               Title: Text
               notes: many Note

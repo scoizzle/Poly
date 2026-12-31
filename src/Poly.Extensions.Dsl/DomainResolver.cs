@@ -174,6 +174,10 @@ public sealed partial class DomainResolver : DslCursor {
         // the same targeted diagnostics ParseEntity would produce.
         while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.Public) {
             if (Current.Kind == TokenKind.Public) {
+                if (Peek(1).Kind == TokenKind.Identifier && Peek(1).TextEquals("view")) {
+                    ParsePublicView(changes);
+                    continue;
+                }
                 if (Peek(1).Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.Colon) {
                     if (Peek(3).Kind == TokenKind.Identifier && Peek(3).TextEquals("view")) {
                         Advance(); // 'public'

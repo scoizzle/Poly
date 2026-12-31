@@ -24,10 +24,6 @@ internal sealed class ViewAnalyzer : INodeAnalyzer {
             ValidateDomain(context, domain);
     }
 
-    private static readonly HashSet<string> StorageExtensions = new(StringComparer.OrdinalIgnoreCase) {
-        "sqlite", "sqlserver", "mysql", "storage", "persistence",
-    };
-
     private static readonly HashSet<string> RecordSynthesizedMembers = new(StringComparer.Ordinal) {
         "ToString", "GetHashCode", "Equals", "Deconstruct", "EqualityContract",
     };
@@ -58,19 +54,12 @@ internal sealed class ViewAnalyzer : INodeAnalyzer {
 
         var viewNames = new HashSet<string>(domainNames, StringComparer.Ordinal);
         var routes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var storageExtension = domain.Extensions.FirstOrDefault(StorageExtensions.Contains);
         foreach (var view in domain.Views) {
             if (!viewNames.Add(view.Name)) {
                 context.ReportError(
                     domain,
                     $"View name '{view.Name}' duplicates another view or a domain declaration.",
                     DomainModelDiagnosticCodes.ViewDuplicateName);
-            }
-            if (storageExtension is not null) {
-                context.ReportError(
-                    domain,
-                    $"View '{view.Name}' cannot be declared in a domain that loads storage extension '{storageExtension}'; a view domain must not declare persistence or a storage provider.",
-                    DomainModelDiagnosticCodes.ViewStorageUnsupported);
             }
             if (!string.IsNullOrEmpty(view.RoutePath)) {
                 if (routes.TryGetValue(view.RoutePath, out var existingView)) {

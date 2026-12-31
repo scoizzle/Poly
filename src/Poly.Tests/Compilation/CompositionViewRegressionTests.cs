@@ -215,11 +215,11 @@ public sealed class CompositionViewRegressionTests {
               id: document.Id
             }
             """;
-        var result = Compile(("authoring.poly", AuthoringSqlite), ("bff.poly", storageConsumer));
-        var codes = ErrorCodes(result);
+        var result = CompileProduce(("authoring.poly", AuthoringSqlite), ("bff.poly", storageConsumer));
 
-        await Assert.That(codes.Any(code => code.StartsWith("DMVIEW", StringComparison.Ordinal)))
-            .IsTrue().Because(Diagnostics(result));
+        await Assert.That(result.Succeeded).IsFalse().Because(Diagnostics(result));
+        await Assert.That(result.Diagnostics.Any(diagnostic =>
+            diagnostic.IsError && diagnostic.Code == "DSL0004")).IsTrue().Because(Diagnostics(result));
     }
 
     [Test]

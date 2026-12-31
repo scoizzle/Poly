@@ -38,9 +38,6 @@ public sealed partial class DomainResolver {
             case "enum":
                 ParseEnumType(changes, name, visibility);
                 break;
-            case "view":
-                ParseViewAfterKind(changes, name, visibility);
-                break;
             default:
                 throw Error($"Unknown marked top-level row '{match.PatternName}'.");
         }

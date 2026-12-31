@@ -123,6 +123,29 @@ public class ReviewCommandTests {
     }
 
     [Test]
+    public async Task Outline_Actor_ReportsActorKindAndKeyClaimModifiers() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "actor.poly", """
+            domain Actors
+            Employee: actor {
+              Email: Text key
+              Department: Text claim
+            }
+            """);
+
+        var run = Run(["outline", file, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var items = JsonNode.Parse(run.Out)!.AsArray();
+        await Assert.That(items.Any(item => (string)item!["kind"]! == "actor" && (string)item["name"]! == "Employee"
+            && (string)item["signature"]! == "Employee: actor")).IsTrue();
+        await Assert.That(items.Any(item => (string)item!["kind"]! == "property"
+            && (string)item["signature"]! == "Email: Text key")).IsTrue();
+        await Assert.That(items.Any(item => (string)item!["kind"]! == "property"
+            && (string)item["signature"]! == "Department: Text claim")).IsTrue();
+    }
+
+    [Test]
     public async Task Outline_DirectoryWorkspace_ResolvesSiblingUses() {
         var dir = HostingTestSupport.TempDir();
         Write(dir, "billing.poly", """

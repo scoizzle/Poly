@@ -78,7 +78,8 @@ public sealed partial class DomainResolver {
         return members;
     }
 
-    private void ParseEntityAfterKind(List<DomainChange> changes, string entityName, Visibility visibility) {
+    private void ParseEntityAfterKind(
+        List<DomainChange> changes, string entityName, Visibility visibility, bool isActor = false) {
         _currentEntityName = entityName;
         _entityPolicies.Clear();
         _entityMembers.Clear();
@@ -102,6 +103,8 @@ public sealed partial class DomainResolver {
             changes.Add(new SetEntityInitialStageChange(entityName, initialStage));
         // #405 key clause: the last header element, immediately before '{'.
         if (Current.Kind == TokenKind.Identifier && Current.TextEquals(KeyKeyword) && PeekIs(TokenKind.LParen)) {
+            if (isActor)
+                ActorSyntax.HeaderKeyNotAllowed(Current, entityName);
             changes.Add(new SetEntityKeyChange(entityName, ParseKeyClause()));
         }
         if (IsInitialStageClause()) {
@@ -295,6 +298,11 @@ public sealed partial class DomainResolver {
 
         changes.Add(new SetEntityMemberOrderChange(entityName, _entityMembers.ToArray()));
 
+        if (isActor) {
+            var principalKey = _actorKeyProperties.Count == 0 ? "" : _actorKeyProperties[0];
+            changes.Add(new SetEntityActorChange(entityName, new ActorMetadata(principalKey, [.. _actorClaimProperties])));
+        }
+
         // ── Resolve pending requires (now all policies for this entity are known) ──
         ResolvePendingRequires(changes);
     }
@@ -444,7 +452,11 @@ public sealed partial class DomainResolver {
         HashSet<string>? termKeywords = null;
         while (IsConstraint(Current.Kind)
                || IsPrefixedConstraint()
-               || (Current.Kind == TokenKind.Identifier && PeekIs(TokenKind.LParen))) {
+               || (Current.Kind == TokenKind.Identifier && PeekIs(TokenKind.LParen))
+               || IsActorPropertyModifierStart()) {
+            if (TryParseActorPropertyModifier(propertyName)) {
+                continue;
+            }
             if (IsConstraint(Current.Kind) || IsPrefixedConstraint()) {
                 var constraint = ParseConstraint(typeName);
                 if (constraint is not null) {

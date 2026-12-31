@@ -304,6 +304,7 @@ public sealed class LspServer {
     private static int KindOf(string kind) => kind switch {
         "domain" => 2,
         "entity" => 5,
+        "actor" => 5,
         "enum" => 10,
         "value" => 23,
         "contract" => 11,

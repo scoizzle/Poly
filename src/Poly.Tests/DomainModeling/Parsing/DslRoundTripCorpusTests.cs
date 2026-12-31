@@ -41,6 +41,44 @@ public sealed class DslRoundTripCorpusTests {
               Title: Text
             }
             """),
+        ("actor-principal-only", """
+            domain Actors
+
+            ServiceAccount: actor {
+              Subject: Text key
+            }
+            """),
+        ("actor-profile-with-stages", """
+            domain Actors
+
+            Contractor: actor {
+              Email: Text key
+              DisplayName: Text
+              Active: stage {
+                Rename: action (name: Text) {
+                  assign DisplayName to name
+                }
+              }
+            }
+            """),
+        ("actors-multiple", """
+            domain Actors
+
+            Employee: actor {
+              Email: Text key
+              Department: Text claim
+              Role: Text claim
+            }
+
+            Contractor: actor {
+              Email: Text key
+              DisplayName: Text
+            }
+
+            ServiceAccount: actor {
+              Subject: Text key
+            }
+            """),
     ];
 
     /// <summary>

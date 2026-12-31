@@ -118,6 +118,7 @@ public class DomainChangeFailClosedTests {
             ("RemoveSeedChange", new RemoveSeedChange(missing)),
             ("SetEntityKeyChange", new SetEntityKeyChange(missing, ["X"])),
             ("SetEntityInitialStageChange", new SetEntityInitialStageChange(missing, "Missing")),
+            ("SetEntityActorChange", new SetEntityActorChange(missing, new ActorMetadata("Email", []))),
             ("RemoveEntityChange", new RemoveEntityChange(missing)),
             ("AddPropertyToEntityChange", new AddPropertyToEntityChange(missing, property)),
             ("RemovePropertyFromEntityChange", new RemovePropertyFromEntityChange(missing, "Missing")),

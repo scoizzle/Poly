@@ -127,6 +127,23 @@ public sealed record SetEntityInitialStageChange(
     internal override string GetDescription() => $"Set initial({StageName}) on Entity '{EntityName}'";
 }
 
+/// <summary>
+/// Sets an Entity's actor metadata (#1504): its principal key and claim properties. Names are not
+/// checked here; analysis rejects malformed actor metadata.
+/// </summary>
+public sealed record SetEntityActorChange(
+    string EntityName,
+    ActorMetadata Actor
+) : DomainChange {
+    internal override void ApplyTo(DomainMutationContext context) {
+        IReadOnlyList<string> keys = string.IsNullOrWhiteSpace(Actor.PrincipalKeyProperty) ? [] : [Actor.PrincipalKeyProperty];
+        context.ReplaceInEntity(EntityName, _ => true, e => e with { Actor = Actor, KeyProperties = keys },
+            $"Entity '{EntityName}' not found — cannot set actor");
+    }
+
+    internal override string GetDescription() => $"Set actor on Entity '{EntityName}'";
+}
+
 public sealed record RemoveEntityChange(
     string Name
 ) : DomainChange {

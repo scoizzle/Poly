@@ -127,6 +127,13 @@ internal static class DomainModelDiagnosticCodes {
     /// </summary>
     public const string UnsupportedConstructionInvariant = "DMSTR013";
 
+    /// <summary>
+    /// An entity's actor metadata (<see cref="Ontology.ActorMetadata"/>, #1504) is malformed: the
+    /// principal key is missing, not an own property, optional, prefixed, non-Text, or assigned by an
+    /// effect; or a claim is blank, repeated, the key, not an own property, or prefixed.
+    /// </summary>
+    public const string InvalidActorMetadata = "DMSTR014";
+
     // Named read-only views (#1826 / #1865).
 
     /// <summary>A view name is declared more than once or collides with another domain-level name.</summary>
@@ -566,7 +573,7 @@ internal static class DomainModelDiagnosticCodes {
     /// <summary>A transport surface names a declaration that is not <c>public</c>.</summary>
     public const string VisibilityTransportExposure = "DMVIS003";
 
-    /// <summary>A visibility mark is not supported on this declaration (seed or function).</summary>
+    /// <summary>A visibility mark is not supported on this declaration (seed, function or actor).</summary>
     public const string VisibilityUnsupported = "DMVIS004";
 
     // General system diagnostics

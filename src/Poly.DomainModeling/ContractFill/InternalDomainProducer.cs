@@ -118,7 +118,7 @@ public sealed class InternalDomainProducer {
             })
             .ToList();
         var entities = source.Types.OfType<Entity>()
-            .Where(e => e.Visibility >= boundary)
+            .Where(e => e.Actor is null && e.Visibility >= boundary)
             .Select(e => e.Name)
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();
@@ -148,7 +148,7 @@ public sealed class InternalDomainProducer {
     private static IReadOnlyList<ContractEndpoint> ProjectEndpoints(Domain source, Visibility boundary) {
         var endpoints = new List<ContractEndpoint>();
         foreach (var entity in source.Types.OfType<Entity>()) {
-            if (entity.Visibility < boundary)
+            if (entity.Actor is not null || entity.Visibility < boundary)
                 continue;
 
             var groups = ActionGroups(entity)
@@ -256,7 +256,7 @@ public sealed class InternalDomainProducer {
     private static IReadOnlyList<ContractEntitySurface> CollectEntitySurfaces(Domain source, Visibility boundary) {
         var surfaces = new List<ContractEntitySurface>();
         foreach (var entity in source.Types.OfType<Entity>()
-            .Where(e => e.Visibility >= boundary)
+            .Where(e => e.Actor is null && e.Visibility >= boundary)
             .OrderBy(e => e.Name, StringComparer.Ordinal)) {
             var actions = new List<ContractEntityAction>();
             foreach (var group in ActionGroups(entity)
@@ -327,7 +327,7 @@ public sealed class InternalDomainProducer {
     private static IReadOnlyList<ContractEntityKey> CollectEntityKeys(Domain source, Visibility boundary) {
         var keys = new List<ContractEntityKey>();
         foreach (var entity in source.Types.OfType<Entity>()
-            .Where(e => e.Visibility >= boundary)
+            .Where(e => e.Actor is null && e.Visibility >= boundary)
             .OrderBy(e => e.Name, StringComparer.Ordinal)) {
             if (entity.KeyProperties.Count == 0)
                 continue;

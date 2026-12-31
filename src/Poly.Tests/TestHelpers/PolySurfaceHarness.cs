@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
+using Poly.DomainModeling.Runtime;
 using Poly.Mcp.Sessions;
 using Poly.Mcp.Surface;
 
@@ -280,6 +281,10 @@ internal sealed class PolySurfaceHarness {
     /// <remarks>Assert a step through <c>Step(i).Ok</c>; <c>Success</c> only means the scenario ran, not that every step did.</remarks>
     public HarnessResult Simulate(string workspace, string steps, bool reset = false, bool stopOnError = true, bool autoDeliver = true) =>
         Decode(_surface.Simulate(JsonSerializer.SerializeToElement(steps), workspace, reset, stopOnError, autoDeliver));
+
+    public HarnessResult SimulateWithPrincipal(string workspace, string steps, Principal? principal,
+        bool reset = false, bool stopOnError = true, bool autoDeliver = true) =>
+        Decode(_surface.Simulate(JsonSerializer.SerializeToElement(steps), workspace, reset, stopOnError, autoDeliver, principal));
 
     /// <remarks>Assert a step through <c>Step(i).Ok</c>; <c>Success</c> only means the scenario ran, not that every step did.</remarks>
     public HarnessResult Simulate(string workspace, params SimStep[] steps) =>

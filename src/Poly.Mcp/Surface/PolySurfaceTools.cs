@@ -19,6 +19,7 @@ using Poly.Compilation;
 using Poly.Diagnostics;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Runtime;
 using Poly.Extensions.Dsl;
 using Poly.Mcp.Sessions;
 using Poly.Mcp.Tools;
@@ -794,7 +795,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         [Description("Handle; omit for default.")] string? workspace = null,
         [Description("Clear instances first (default false).")] bool reset = false,
         [Description("Stop at first failed step (default true).")] bool stopOnError = true,
-        [Description("Dispatch events after producing step (default true); false defers to drain.")] bool autoDeliver = true) {
+        [Description("Dispatch events after producing step (default true); false defers to drain.")] bool autoDeliver = true,
+        [Description("Optional host-supplied principal for the scenario.")] Principal? principal = null) {
         if (ResolveWorkspace(workspace, "poly_simulate", out var id, out var state) is { } failure)
             return failure;
 
@@ -870,7 +872,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                         id,
                         Required(step, "entity"),
                         OptionalJson(step, "properties"),
-                        aliases),
+                        aliases,
+                        principal),
                     "link" => _runtime.LinkInstances(
                         id,
                         Resolve(Required(step, "sourceInstanceId"), aliases),
@@ -887,12 +890,14 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                         Required(step, "action"),
                         OptionalJson(step, "args"),
                         aliases,
-                        namesResult: alias is not null),
+                        namesResult: alias is not null,
+                        principal),
                     "evaluate" => _policy.EvaluatePolicy(
                         id,
                         Required(step, "entity"),
                         Required(step, "policy"),
-                        Resolve(Required(step, "instanceId"), aliases)),
+                        Resolve(Required(step, "instanceId"), aliases),
+                        principal),
                     "get" => _runtime.GetInstance(
                         id, Resolve(Required(step, "instanceId"), aliases)),
                     "list" => _runtime.ListInstances(

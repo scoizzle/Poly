@@ -59,6 +59,8 @@ internal sealed class VisibilityAnalyzer : INodeAnalyzer {
             }
         }
         foreach (var entity in domain.Types.OfType<Entity>()) {
+            if (entity.Actor is not null && entity.Visibility != Visibility.Private)
+                context.ReportError(entity, $"Actor '{entity.Name}' takes no visibility mark; actors are always host-internal.", DomainModelDiagnosticCodes.VisibilityUnsupported);
             foreach (var action in entity.Actions.Concat(entity.InitialStage?.Actions ?? [])) {
                 if (action.Route is not null && action.Visibility != Visibility.Public)
                     context.ReportError(action, $"Action '{entity.Name}.{action.Name}' declares an HTTP route but is {Kind(action.Visibility)}; mark it public.", DomainModelDiagnosticCodes.VisibilityTransportExposure);

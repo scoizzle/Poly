@@ -233,7 +233,7 @@ public static class PolyEdit {
             "uses" => roots.LastOrDefault(n => n.Kind is "domain" or "uses"),
             "enum" or "value" or "contract" => firstEntity > 0 ? roots[firstEntity - 1] : roots.LastOrDefault(),
             // Entities stay grouped: a trailing enum or value root must not pull a new entity past them.
-            "entity" => roots.LastOrDefault(n => n.Kind == "entity") ?? roots.LastOrDefault(),
+            "entity" or "actor" => roots.LastOrDefault(n => n.Kind is "entity" or "actor") ?? roots.LastOrDefault(),
             _ => roots.LastOrDefault(),
         };
 
@@ -403,6 +403,7 @@ public static class PolyEdit {
                 return DslTokenText.Word(At(kindIndex)) switch {
 #pragma warning restore POLYTOK002
                     "enum" => "enum",
+                    "actor" => "actor",
                     "value" => "value",
                     "contract" => "contract",
                     "view" => "view",

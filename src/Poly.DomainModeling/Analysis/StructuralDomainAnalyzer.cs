@@ -4,6 +4,8 @@ using Action = Poly.DomainModeling.Ontology.Action;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.DomainModeling.Evolution;
+using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.DomainModeling.Meaning;
 
@@ -134,6 +136,93 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
         ReportSelfContainingValuePayloads(context, domain);
 
         ReportKeyDesignations(context, domain);
+
+        ReportActorMetadata(context, domain);
+    }
+
+    /// <summary>
+    /// #1504: actor metadata is validated over the entity's own properties. The principal key must
+    /// be the one own required, non-prefixed Text property and cannot be assigned by any effect;
+    /// each claim must be a distinct own property that is not the key and not prefixed.
+    /// </summary>
+    private static void ReportActorMetadata(AnalysisContext context, Domain domain) {
+        foreach (var entity in domain.Types.OfType<Entity>()) {
+            if (entity.Actor is not { } actor)
+                continue;
+
+            var keyName = actor.PrincipalKeyProperty;
+            if (string.IsNullOrWhiteSpace(keyName)) {
+                ReportInvalidActor(context, entity,
+                    $"Actor '{entity.Name}' must declare exactly one key property; mark a required Text property with 'key'.");
+            }
+            else {
+                var key = entity.Properties.FirstOrDefault(p =>
+                    string.Equals(p.Name, keyName, StringComparison.Ordinal));
+                if (key is null) {
+                    ReportInvalidActor(context, entity,
+                        $"Actor '{entity.Name}' key '{keyName}' is not an own property of the entity.");
+                }
+                else {
+                    if (!EntityStructureAnalyzer.IsRequired(key))
+                        ReportInvalidActor(context, entity,
+                            $"Actor '{entity.Name}' key property '{keyName}' is optional; the principal key must be required.");
+                    if (key.Constraints.Any(static c => c is PrefixedConstraint))
+                        ReportInvalidActor(context, entity,
+                            $"Actor '{entity.Name}' key property '{keyName}' is 'prefixed(...)'; the principal key comes from the principal and cannot be minted.");
+                    if (!IsTextProperty(domain, key))
+                        ReportInvalidActor(context, entity,
+                            $"Actor '{entity.Name}' key property '{keyName}' must be Text.");
+                    if (EntityStructureAnalyzer.ComputeAssignOnlyPropertyNames(entity).Contains(keyName))
+                        ReportInvalidActor(context, entity,
+                            $"Actor '{entity.Name}' key property '{keyName}' is assigned by an effect; the principal key is immutable.");
+                }
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var claimName in actor.ClaimProperties) {
+                if (string.IsNullOrWhiteSpace(claimName)) {
+                    ReportInvalidActor(context, entity, $"Actor '{entity.Name}' claim names a blank property.");
+                    continue;
+                }
+                if (!seen.Add(claimName)) {
+                    ReportInvalidActor(context, entity,
+                        $"Actor '{entity.Name}' claim '{claimName}' is listed more than once.");
+                    continue;
+                }
+                if (string.Equals(claimName, keyName, StringComparison.Ordinal)) {
+                    ReportInvalidActor(context, entity,
+                        $"Actor '{entity.Name}' claim '{claimName}' cannot also be the principal key.");
+                    continue;
+                }
+                var claim = entity.Properties.FirstOrDefault(p =>
+                    string.Equals(p.Name, claimName, StringComparison.Ordinal));
+                if (claim is null) {
+                    ReportInvalidActor(context, entity,
+                        $"Actor '{entity.Name}' claim '{claimName}' is not an own property of the entity.");
+                    continue;
+                }
+                if (claim.Constraints.Any(static c => c is PrefixedConstraint))
+                    ReportInvalidActor(context, entity,
+                        $"Actor '{entity.Name}' claim property '{claimName}' is 'prefixed(...)'; a claim mirrors host claims and cannot be minted.");
+            }
+        }
+    }
+
+    private static void ReportInvalidActor(AnalysisContext context, Entity entity, string message) =>
+        context.ReportError(entity, message, DomainModelDiagnosticCodes.InvalidActorMetadata);
+
+    private static bool IsTextProperty(Domain domain, Property property) {
+        var typeName = property.Type.TypeName;
+        if (property.Type.NamedType is { } namedName
+            && domain.Types.OfType<NamedConstrainedType>().FirstOrDefault(n =>
+                string.Equals(n.Name, namedName, StringComparison.Ordinal)) is { } named) {
+            typeName = DomainTypeReferenceResolver.EffectiveNamedType(domain, named).BaseTypeName;
+        }
+        if (string.Equals(typeName, "Text", StringComparison.Ordinal))
+            return true;
+        return domain.Types.Any(t =>
+            string.Equals(t.Name, typeName, StringComparison.Ordinal)
+            && t is PrimitiveType { Semantics: PrimitiveSemantics.Text });
     }
 
     /// <summary>

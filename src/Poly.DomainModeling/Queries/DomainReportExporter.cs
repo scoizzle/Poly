@@ -88,6 +88,11 @@ public static class DomainReportExporter {
         sb.AppendLine($"### {entity.Name}");
         sb.AppendLine();
         AppendTerm(sb, entity.Facets);
+        if (entity.Actor is { } actor) {
+            var claims = actor.ClaimProperties.Count == 0 ? "—" : string.Join(", ", actor.ClaimProperties);
+            sb.AppendLine($"Actor — key: {Code(actor.PrincipalKeyProperty)}, claims: {Cell(claims)}");
+            sb.AppendLine();
+        }
 
         var effectiveProperties = DirectRelationshipFacts.GetProperties(domain, entity);
         if (effectiveProperties.Count > 0) {

@@ -357,20 +357,31 @@ public class PolyDslRoundTripTests {
     }
 
     [Test]
-    public async Task Unsupported_Actor_ThrowsPhase1Error() {
+    public async Task Actor_Declaration_ParsesPrintsAndRoundTrips() {
         var poly = """
             domain Test
-            Person: actor { }
+            Person: actor {
+              Email: Text key
+              Department: Text claim
+            }
             """;
 
-        var parser = new PolyDslParser(poly);
-        var threw = false;
-        try { parser.Parse(); }
-        catch (FormatException ex) {
-            await Assert.That(ex.Message.Contains("not supported in Phase 1a")).IsTrue();
-            threw = true;
-        }
-        await Assert.That(threw).IsTrue();
+        var changes = new PolyDslParser(poly).Parse();
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
+            .ApplyAndAnalyze(changes);
+        await Assert.That(result.Succeeded).IsTrue();
+        var person = result.Root.Types.OfType<Entity>().Single(e => e.Name == "Person");
+        await Assert.That(person.Actor).IsNotNull();
+        await Assert.That(person.Actor!.PrincipalKeyProperty).IsEqualTo("Email");
+
+        var printed = new DomainDslPrinter().Print(result.Root);
+        await Assert.That(printed).Contains("Person: actor {");
+        await Assert.That(printed).Contains("Email: Text key");
+        await Assert.That(printed).Contains("Department: Text claim");
+        var reparsed = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
+            .ApplyAndAnalyze(new PolyDslParser(printed).Parse());
+        await Assert.That(reparsed.Succeeded).IsTrue();
+        await Assert.That(new DomainDslPrinter().Print(reparsed.Root)).IsEqualTo(printed);
     }
 
     // A contract source or version prints bare only when the parser reads it back as one

@@ -28,7 +28,7 @@ No changes were made to the domain modeling subsystems. All review items were de
 
 ### V2→V3 type gaps — ARCHITECTURAL, NOT SIMPLIFIABLE
 
-`Actor`, `Rule` system, `ActionTrigger`, `EventSubscriptionAudience` exist in V2 but have no V3 equivalents today. Actor v1 is planned for V3 in [#1504](https://github.com/scoizzle/Poly/issues/1504) (decided syntax and semantics in the [actor ADR amendment](../decisions/2026-11-11-actor-principal-and-policy-evaluation.md)); the other gaps have no V3 plan. Porting them is additive work, not simplification.
+`Actor`, `Rule` system, `ActionTrigger`, `EventSubscriptionAudience` exist in V2. Actor v1 is being implemented for V3 in [#1504](https://github.com/scoizzle/Poly/issues/1504) (decided syntax and semantics in the [actor ADR amendment](../decisions/2026-11-11-actor-principal-and-policy-evaluation.md)): slice 1 ships actor declarations and `ActorMetadata`; expressions, policies and hosts are later slices. The other gaps have no V3 plan. Porting them is additive work, not simplification.
 
 ### V3 evolution layer — DORMANT INFRASTRUCTURE
 

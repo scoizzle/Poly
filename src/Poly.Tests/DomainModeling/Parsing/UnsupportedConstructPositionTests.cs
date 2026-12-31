@@ -23,10 +23,10 @@ public sealed class UnsupportedConstructPositionTests {
     }
 
     [Test]
-    public async Task Actor_AsKind_IsRefusedAtTheWord() {
-        var error = Refusal("domain B\nX: actor { N: Text }");
+    public async Task Actor_VisibilityMark_IsRefusedAtTheMark() {
+        var error = Refusal("domain B\nX: public actor { N: Text }");
 
-        await Assert.That(error.Detail).Contains("'actor' is not supported");
+        await Assert.That(error.Detail).Contains("host-internal");
         await Assert.That(error.Line).IsEqualTo(2);
         await Assert.That(error.Column).IsEqualTo(4);
     }

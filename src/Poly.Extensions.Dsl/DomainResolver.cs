@@ -173,8 +173,12 @@ public sealed partial class DomainResolver : DslCursor {
         // Dispatch is matcher-driven over the "top" rule; unmodeled shapes get
         // the same targeted diagnostics ParseEntity would produce.
         while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.Public || Current.Kind == TokenKind.Internal) {
-            if (Current.Kind == TokenKind.Public || Current.Kind == TokenKind.Internal)
+            if (Current.Kind == TokenKind.Public || Current.Kind == TokenKind.Internal) {
+                if (Peek(1).Kind == TokenKind.Identifier && Peek(1).TextEquals("actor"))
+                    ActorSyntax.LeadingVisibilityNotAllowed(Current,
+                        Peek(2).Kind == TokenKind.Identifier ? Peek(2).Name() : "");
                 throw LeadingPublicError();
+            }
             if (Current.Kind == TokenKind.Identifier && Current.TextEquals("seed")
                 && Peek(1).Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.LBrace) {
                 ParseSeedKeywordForm(changes);
@@ -293,7 +297,8 @@ public sealed partial class DomainResolver : DslCursor {
                 if (i + 3 >= tokens.Count)
                     continue;
                 var marked = tokens[i + 3];
-                if (marked.Kind == TokenKind.Entity)
+                if (marked.Kind == TokenKind.Entity
+                    || (marked.Kind == TokenKind.Identifier && marked.TextEquals("actor")))
                     _entityNames.Add(head.Name());
                 else if (marked.Kind == TokenKind.Enum)
                     _enumTypeNames.Add(head.Name());
@@ -310,7 +315,8 @@ public sealed partial class DomainResolver : DslCursor {
                 continue;
             }
             if (head.Kind == TokenKind.Identifier && second.Kind == TokenKind.Colon) {
-                if (third.Kind == TokenKind.Entity)
+                if (third.Kind == TokenKind.Entity
+                    || (third.Kind == TokenKind.Identifier && third.TextEquals("actor")))
                     _entityNames.Add(head.Name());
                 else if (third.Kind == TokenKind.Enum)
                     _enumTypeNames.Add(head.Name());

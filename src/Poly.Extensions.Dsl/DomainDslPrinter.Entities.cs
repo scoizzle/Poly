@@ -8,7 +8,7 @@ namespace Poly.Extensions.Dsl;
 public sealed partial class DomainDslPrinter {
     private void PrintEntity(Entity entity) {
         _sb.Append(entity.Name);
-        _sb.Append(VisibilityMark(entity.Visibility, "entity"));
+        _sb.Append(entity.Actor is null ? VisibilityMark(entity.Visibility, "entity") : ": actor");
 
         foreach (var facet in entity.Facets) {
             _sb.Append(' ');
@@ -21,7 +21,7 @@ public sealed partial class DomainDslPrinter {
             _sb.Append(')');
         }
 
-        if (entity.KeyProperties.Count > 0) {
+        if (entity.Actor is null && entity.KeyProperties.Count > 0) {
             _sb.Append(" key(");
             _sb.Append(string.Join(", ", entity.KeyProperties));
             _sb.Append(')');
@@ -32,7 +32,7 @@ public sealed partial class DomainDslPrinter {
         foreach (var member in EntityDeclarationOrder.Members(entity)) {
             switch (member.Kind) {
                 case EntityMemberKind.Property:
-                    PrintProperty((Property)member.Node);
+                    PrintProperty((Property)member.Node, entity.Actor);
                     break;
                 case EntityMemberKind.Navigation:
                     PrintNavigation((Relationship)member.Node);
@@ -60,11 +60,16 @@ public sealed partial class DomainDslPrinter {
         _sb.AppendLine("}");
     }
 
-    private void PrintProperty(Property prop) {
+    private void PrintProperty(Property prop, ActorMetadata? actor = null) {
         _sb.Append("  ");
         _sb.Append(prop.Name);
         _sb.Append(": ");
         _sb.Append(PrintTypeName(prop.Type));
+
+        if (actor is not null && string.Equals(actor.PrincipalKeyProperty, prop.Name, StringComparison.Ordinal))
+            _sb.Append(" key");
+        else if (actor is not null && actor.ClaimProperties.Contains(prop.Name, StringComparer.Ordinal))
+            _sb.Append(" claim");
 
         AppendPrintedConstraints(prop.DeclaredConstraints ?? prop.Constraints);
 

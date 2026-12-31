@@ -4935,8 +4935,8 @@ static Poly.DomainModeling.Runtime.Support.RuntimeSupport.Types.get -> System.Co
 *REMOVED*Poly.DomainModeling.Analysis.EntityStructureMetadata.EntityStructureMetadata(bool IsRoot, bool HasNaturalKey, string? KeyPropertyName, string! KeyClrType, bool HasStages, string? StageEnumTypeName, System.Collections.Generic.IReadOnlyDictionary<string!, Poly.DomainModeling.Ontology.Stage!>? StageByName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CreateSlot!>! CreateSlots, System.Collections.Generic.IReadOnlySet<string!>! RequiredPropertyNames, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? EnumPropertyNames = null, System.Collections.Generic.IReadOnlySet<string!>! EntryAssignedPropertyNames = null, string? LifecyclePropertyName = null, string? LifecycleEnumTypeName = null, System.Collections.Generic.IReadOnlySet<string!>? AssignOnlyPropertyNames = null, System.Collections.Generic.IReadOnlySet<string!>? GuardClosedPropertyNames = null, System.Collections.Generic.IReadOnlyList<string!>? KeyProperties = null) -> void
 *REMOVED*Poly.DomainModeling.Analysis.EntityStructureMetadata.KeyClrType.get -> string!
 *REMOVED*Poly.DomainModeling.Analysis.EntityStructureMetadata.KeyClrType.init -> void
-Poly.DomainModeling.Analysis.EntityStructureMetadata.Deconstruct(out bool IsRoot, out bool HasNaturalKey, out string? KeyPropertyName, out bool HasStages, out string? StageEnumTypeName, out System.Collections.Generic.IReadOnlyDictionary<string!, Poly.DomainModeling.Ontology.Stage!>? StageByName, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CreateSlot!>! CreateSlots, out System.Collections.Generic.IReadOnlySet<string!>! RequiredPropertyNames, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? EnumPropertyNames, out System.Collections.Generic.IReadOnlySet<string!>! EntryAssignedPropertyNames, out string? LifecyclePropertyName, out string? LifecycleEnumTypeName, out System.Collections.Generic.IReadOnlySet<string!>? AssignOnlyPropertyNames, out System.Collections.Generic.IReadOnlySet<string!>? GuardClosedPropertyNames, out System.Collections.Generic.IReadOnlyList<string!>? KeyProperties) -> void
-Poly.DomainModeling.Analysis.EntityStructureMetadata.EntityStructureMetadata(bool IsRoot, bool HasNaturalKey, string? KeyPropertyName, bool HasStages, string? StageEnumTypeName, System.Collections.Generic.IReadOnlyDictionary<string!, Poly.DomainModeling.Ontology.Stage!>? StageByName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CreateSlot!>! CreateSlots, System.Collections.Generic.IReadOnlySet<string!>! RequiredPropertyNames, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? EnumPropertyNames = null, System.Collections.Generic.IReadOnlySet<string!>! EntryAssignedPropertyNames = null, string? LifecyclePropertyName = null, string? LifecycleEnumTypeName = null, System.Collections.Generic.IReadOnlySet<string!>? AssignOnlyPropertyNames = null, System.Collections.Generic.IReadOnlySet<string!>? GuardClosedPropertyNames = null, System.Collections.Generic.IReadOnlyList<string!>? KeyProperties = null) -> void
+Poly.DomainModeling.Analysis.EntityStructureMetadata.Deconstruct(out bool IsRoot, out bool HasNaturalKey, out string? KeyPropertyName, out bool HasStages, out string? StageEnumTypeName, out System.Collections.Generic.IReadOnlyDictionary<string!, Poly.DomainModeling.Ontology.Stage!>? StageByName, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CreateSlot!>! CreateSlots, out System.Collections.Generic.IReadOnlySet<string!>! RequiredPropertyNames, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? EnumPropertyNames, out System.Collections.Generic.IReadOnlySet<string!>! EntryAssignedPropertyNames, out string? LifecyclePropertyName, out string? LifecycleEnumTypeName, out System.Collections.Generic.IReadOnlySet<string!>? AssignOnlyPropertyNames, out System.Collections.Generic.IReadOnlySet<string!>? GuardClosedPropertyNames, out System.Collections.Generic.IReadOnlyList<string!>? KeyProperties, out Poly.DomainModeling.Ontology.ActorStorageMode? ActorStorage) -> void
+Poly.DomainModeling.Analysis.EntityStructureMetadata.EntityStructureMetadata(bool IsRoot, bool HasNaturalKey, string? KeyPropertyName, bool HasStages, string? StageEnumTypeName, System.Collections.Generic.IReadOnlyDictionary<string!, Poly.DomainModeling.Ontology.Stage!>? StageByName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CreateSlot!>! CreateSlots, System.Collections.Generic.IReadOnlySet<string!>! RequiredPropertyNames, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? EnumPropertyNames = null, System.Collections.Generic.IReadOnlySet<string!>! EntryAssignedPropertyNames = null, string? LifecyclePropertyName = null, string? LifecycleEnumTypeName = null, System.Collections.Generic.IReadOnlySet<string!>? AssignOnlyPropertyNames = null, System.Collections.Generic.IReadOnlySet<string!>? GuardClosedPropertyNames = null, System.Collections.Generic.IReadOnlyList<string!>? KeyProperties = null, Poly.DomainModeling.Ontology.ActorStorageMode? ActorStorage = null) -> void
 Poly.DomainModeling.Compile.NotUnderstoodEntry.Deconstruct(out string! Member, out string! Construct, out string! Reason, out Poly.AbstractSyntax.SourceLocation? Position) -> void
 Poly.DomainModeling.Compile.NotUnderstoodEntry.NotUnderstoodEntry(string! Member, string! Construct, string! Reason, Poly.AbstractSyntax.SourceLocation? Position = null) -> void
 Poly.DomainModeling.Compile.NotUnderstoodEntry.Position.get -> Poly.AbstractSyntax.SourceLocation?
@@ -7046,3 +7046,61 @@ Poly.DomainModeling.Evolution.AddActionChange.AddActionChange(string! EntityName
 Poly.DomainModeling.Evolution.AddActionToStageChange.AddActionToStageChange(string! EntityName, string! StageName, string! Name, Poly.DomainModeling.Ontology.Visibility visibility = Poly.DomainModeling.Ontology.Visibility.Private) -> void
 Poly.DomainModeling.Evolution.AddEntityChange.AddEntityChange(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Property!>! InitialProperties, Poly.DomainModeling.Ontology.Visibility Visibility = Poly.DomainModeling.Ontology.Visibility.Private) -> void
 Poly.DomainModeling.Evolution.AddValueTypeChange.AddValueTypeChange(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Property!>! Properties, Poly.DomainModeling.Ontology.Visibility Visibility = Poly.DomainModeling.Ontology.Visibility.Private) -> void
+Poly.DomainModeling.Analysis.EntityStructureMetadata.ActorStorage.get -> Poly.DomainModeling.Ontology.ActorStorageMode?
+Poly.DomainModeling.Analysis.EntityStructureMetadata.ActorStorage.init -> void
+Poly.DomainModeling.Ontology.ActorStorageMode
+Poly.DomainModeling.Ontology.ActorStorageMode.PrincipalOnly = 0 -> Poly.DomainModeling.Ontology.ActorStorageMode
+Poly.DomainModeling.Ontology.ActorStorageMode.Profile = 1 -> Poly.DomainModeling.Ontology.ActorStorageMode
+Poly.DomainModeling.Ontology.ActorStorageMode.PrincipalSnapshot = 2 -> Poly.DomainModeling.Ontology.ActorStorageMode
+Poly.DomainModeling.Ontology.ActorMetadata
+Poly.DomainModeling.Ontology.ActorMetadata.ActorMetadata(string! PrincipalKeyProperty, System.Collections.Generic.IReadOnlyList<string!>! ClaimProperties) -> void
+Poly.DomainModeling.Ontology.ActorMetadata.ClaimProperties.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Ontology.ActorMetadata.ClaimProperties.init -> void
+Poly.DomainModeling.Ontology.ActorMetadata.ClassifyStorage(Poly.DomainModeling.Ontology.Entity! entity, bool referencedAsEntity) -> Poly.DomainModeling.Ontology.ActorStorageMode
+Poly.DomainModeling.Ontology.ActorMetadata.DeclaresProfile(Poly.DomainModeling.Ontology.Entity! entity) -> bool
+Poly.DomainModeling.Ontology.ActorMetadata.Deconstruct(out string! PrincipalKeyProperty, out System.Collections.Generic.IReadOnlyList<string!>! ClaimProperties) -> void
+Poly.DomainModeling.Ontology.ActorMetadata.Equals(Poly.DomainModeling.Ontology.ActorMetadata? other) -> bool
+Poly.DomainModeling.Ontology.ActorMetadata.PrincipalKeyProperty.get -> string!
+Poly.DomainModeling.Ontology.ActorMetadata.PrincipalKeyProperty.init -> void
+override Poly.DomainModeling.Ontology.ActorMetadata.<Clone>$() -> Poly.DomainModeling.Ontology.ActorMetadata!
+override Poly.DomainModeling.Ontology.ActorMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.ActorMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.ActorMetadata.ToString() -> string!
+static Poly.DomainModeling.Ontology.ActorMetadata.operator !=(Poly.DomainModeling.Ontology.ActorMetadata? left, Poly.DomainModeling.Ontology.ActorMetadata? right) -> bool
+static Poly.DomainModeling.Ontology.ActorMetadata.operator ==(Poly.DomainModeling.Ontology.ActorMetadata? left, Poly.DomainModeling.Ontology.ActorMetadata? right) -> bool
+Poly.DomainModeling.Ontology.Entity.Actor.get -> Poly.DomainModeling.Ontology.ActorMetadata?
+Poly.DomainModeling.Ontology.Entity.Actor.init -> void
+Poly.DomainModeling.Evolution.SetEntityActorChange
+Poly.DomainModeling.Evolution.SetEntityActorChange.Actor.get -> Poly.DomainModeling.Ontology.ActorMetadata!
+Poly.DomainModeling.Evolution.SetEntityActorChange.Actor.init -> void
+Poly.DomainModeling.Evolution.SetEntityActorChange.Deconstruct(out string! EntityName, out Poly.DomainModeling.Ontology.ActorMetadata! Actor) -> void
+Poly.DomainModeling.Evolution.SetEntityActorChange.EntityName.get -> string!
+Poly.DomainModeling.Evolution.SetEntityActorChange.EntityName.init -> void
+Poly.DomainModeling.Evolution.SetEntityActorChange.SetEntityActorChange(string! EntityName, Poly.DomainModeling.Ontology.ActorMetadata! Actor) -> void
+Poly.DomainModeling.Evolution.SetEntityActorChange.Equals(Poly.DomainModeling.Evolution.SetEntityActorChange? other) -> bool
+override Poly.DomainModeling.Evolution.SetEntityActorChange.<Clone>$() -> Poly.DomainModeling.Evolution.SetEntityActorChange!
+override Poly.DomainModeling.Evolution.SetEntityActorChange.Equals(object? obj) -> bool
+override Poly.DomainModeling.Evolution.SetEntityActorChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.SetEntityActorChange.ToString() -> string!
+static Poly.DomainModeling.Evolution.SetEntityActorChange.operator !=(Poly.DomainModeling.Evolution.SetEntityActorChange? left, Poly.DomainModeling.Evolution.SetEntityActorChange? right) -> bool
+static Poly.DomainModeling.Evolution.SetEntityActorChange.operator ==(Poly.DomainModeling.Evolution.SetEntityActorChange? left, Poly.DomainModeling.Evolution.SetEntityActorChange? right) -> bool
+Poly.DomainModeling.Queries.ActorDetail
+Poly.DomainModeling.Queries.ActorDetail.ActorDetail(string! PrincipalKeyProperty, System.Collections.Generic.IReadOnlyList<string!>! ClaimProperties, Poly.DomainModeling.Ontology.ActorStorageMode StorageMode) -> void
+Poly.DomainModeling.Queries.ActorDetail.ClaimProperties.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Queries.ActorDetail.ClaimProperties.init -> void
+Poly.DomainModeling.Queries.ActorDetail.Deconstruct(out string! PrincipalKeyProperty, out System.Collections.Generic.IReadOnlyList<string!>! ClaimProperties, out Poly.DomainModeling.Ontology.ActorStorageMode StorageMode) -> void
+Poly.DomainModeling.Queries.ActorDetail.Equals(Poly.DomainModeling.Queries.ActorDetail? other) -> bool
+Poly.DomainModeling.Queries.ActorDetail.PrincipalKeyProperty.get -> string!
+Poly.DomainModeling.Queries.ActorDetail.PrincipalKeyProperty.init -> void
+Poly.DomainModeling.Queries.ActorDetail.StorageMode.get -> Poly.DomainModeling.Ontology.ActorStorageMode
+Poly.DomainModeling.Queries.ActorDetail.StorageMode.init -> void
+override Poly.DomainModeling.Queries.ActorDetail.Equals(object? obj) -> bool
+override Poly.DomainModeling.Queries.ActorDetail.GetHashCode() -> int
+override Poly.DomainModeling.Queries.ActorDetail.ToString() -> string!
+static Poly.DomainModeling.Queries.ActorDetail.operator !=(Poly.DomainModeling.Queries.ActorDetail? left, Poly.DomainModeling.Queries.ActorDetail? right) -> bool
+static Poly.DomainModeling.Queries.ActorDetail.operator ==(Poly.DomainModeling.Queries.ActorDetail? left, Poly.DomainModeling.Queries.ActorDetail? right) -> bool
+Poly.DomainModeling.Queries.EntityDetail.Actor.get -> Poly.DomainModeling.Queries.ActorDetail?
+Poly.DomainModeling.Queries.EntityDetail.Actor.init -> void
+override sealed Poly.DomainModeling.Ontology.ActorMetadata.Equals(Poly.DomainModeling.Ontology.DomainObject? other) -> bool
+override sealed Poly.DomainModeling.Evolution.SetEntityActorChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+Poly.DomainModeling.Queries.ActorDetail.<Clone>$() -> Poly.DomainModeling.Queries.ActorDetail!

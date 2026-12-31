@@ -195,7 +195,7 @@ public sealed class DslOutline {
     }
 
     private sealed class Builder(string text, List<DslToken> tokens) : IDisposable {
-        private static readonly HashSet<string> TopKinds = ["entity", "enum", "value", "contract", "view", "port", "seed"];
+        private static readonly HashSet<string> TopKinds = ["entity", "actor", "enum", "value", "contract", "view", "port", "seed"];
 
         private readonly int[] _match = MatchBraces(tokens);
 
@@ -466,7 +466,7 @@ public sealed class DslOutline {
                 end = j;
             }
 
-            var children = open >= 0 && kind is "entity" ? Members(open, close, name) : [];
+            var children = open >= 0 && kind is "entity" or "actor" ? Members(open, close, name) : [];
             nodes.Add(Make(kind, name, name, start, end, true, open, close, children));
             return j;
         }

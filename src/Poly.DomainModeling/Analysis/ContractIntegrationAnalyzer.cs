@@ -109,12 +109,12 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         if (action.Visibility > entity.Visibility) {
             var actionKind = VisibilityLabel(action.Visibility);
             var ownerKind = VisibilityLabel(entity.Visibility);
-            ReportContractFinding(
-                context, domain, action,
-                DomainModelDiagnosticCodes.PublicMemberOnInternalOwner,
+            context.ReportError(
+                action,
                 $"{actionKind} action '{action.Name}' on entity '{entity.Name}' is not reachable: " +
                 $"entity '{entity.Name}' is {ownerKind.ToLowerInvariant()}. Mark '{entity.Name}' " +
-                $"{actionKind.ToLowerInvariant()}, or remove the {actionKind.ToLowerInvariant()} mark from '{action.Name}'.");
+                $"{actionKind.ToLowerInvariant()}, or remove the {actionKind.ToLowerInvariant()} mark from '{action.Name}'.",
+                DomainModelDiagnosticCodes.PublicMemberOnInternalOwner);
             return;
         }
 
@@ -217,6 +217,9 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         var isVisible = resolved.Type switch {
             Entity entity => entity.Visibility >= required,
             ValueType valueType => valueType.Visibility >= required,
+            // D4 keeps the existing reached-enum reachability for an unmarked (private) enum.
+            // An explicitly family-level (internal) enum is not externally visible.
+            EnumType enumType => enumType.Visibility == Visibility.Private || enumType.Visibility >= required,
             _ => true
         };
         if (isVisible)

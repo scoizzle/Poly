@@ -408,7 +408,8 @@ public sealed class InternalDomainProducer {
                 foreach (var property in valueType.Properties)
                     pending.Enqueue(property.Type.TypeName);
             }
-            else if (enumTypes.TryGetValue(name, out var enumType)) {
+            else if (enumTypes.TryGetValue(name, out var enumType)
+                && (enumType.Visibility == Visibility.Private || enumType.Visibility >= boundary)) {
                 enums[name] = enumType;
             }
         }

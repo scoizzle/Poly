@@ -88,9 +88,10 @@ public sealed partial class DomainResolver {
     private Exception LeadingPublicMemberError() {
         if (Peek(1).Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.Colon) {
             var at = Current;
+            var word = Current.Kind == TokenKind.Internal ? "internal" : "public";
             return GrammarError.Error(
-                "Leading 'public' is not valid on a member declaration. Properties and navigations take no visibility; " +
-                "an action's visibility follows the colon, as in 'Pay: public action (…) { … }'.",
+                $"Leading '{word}' is not valid on a member declaration. Properties and navigations take no visibility; " +
+                $"an action's visibility follows the colon, as in 'Pay: {word} action (…) {{ … }}'.",
                 at.Line, at.Col);
         }
         return LeadingPublicError();
@@ -99,28 +100,34 @@ public sealed partial class DomainResolver {
     /// <summary>A retired leading-<c>public</c> declaration, positioned with the new noun-first spelling as a fix-it.</summary>
     private Exception LeadingPublicError() {
         var at = Current;
+        var word = Current.Kind == TokenKind.Internal ? "internal" : "public";
         return GrammarError.Error(
-            $"Leading 'public' is no longer supported. Write visibility after ':' before the kind: '{LeadingPublicSuggestion()}'.",
+            $"Leading '{word}' is no longer supported. Write visibility after ':' before the kind: '{LeadingPublicSuggestion()}'.",
             at.Line, at.Col);
     }
 
     private string LeadingPublicSuggestion() {
+        var keyword = Current.Kind == TokenKind.Internal ? "internal" : "public";
         var second = Peek(1);
         if (second.Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.Colon) {
             var lineEnd = LineEndAfter(Peek(2).Start + Peek(2).Length);
             var rest = SourceText(Peek(2).Start + Peek(2).Length, lineEnd).Trim();
-            var marked = rest.StartsWith("seed ", StringComparison.Ordinal) ? rest : $"public {rest}";
+            var marked = rest.StartsWith("seed ", StringComparison.Ordinal) || rest.StartsWith("function ", StringComparison.Ordinal)
+                ? rest
+                : $"{keyword} {rest}";
             return $"{second.Span}: {marked}";
         }
         if (second.Kind == TokenKind.Identifier || second.Kind is TokenKind.Entity or TokenKind.Enum or TokenKind.Action) {
             var third = Peek(2);
             if (third.Kind == TokenKind.Identifier || third.Kind is TokenKind.Text or TokenKind.NumberType or TokenKind.BooleanType) {
                 var rest = SameLineRemainder(third);
-                var marker = second.Kind == TokenKind.Identifier && second.TextEquals("seed") ? "seed" : $"public {second.Span}";
+                var marker = second.Kind == TokenKind.Identifier && (second.TextEquals("seed") || second.TextEquals("function"))
+                    ? second.Span
+                    : $"{keyword} {second.Span}";
                 return $"{third.Span}: {marker}{rest}";
             }
         }
-        return "Name: public entity { … }";
+        return $"Name: {keyword} entity {{ … }}";
     }
 
     /// <summary>A retired leading-<c>function</c> declaration, positioned with the noun-first spelling as a fix-it.</summary>
@@ -205,6 +212,11 @@ public sealed partial class DomainResolver {
         if (PeekIs(TokenKind.Colon)) {
             var name = Shown(Current);
             var typeWord = Peek(2);
+            if (IsVisibilityModifier(typeWord) && Peek(3).Kind == TokenKind.Identifier && Peek(3).TextEquals("function")) {
+                return GrammarError.Error(
+                    $"Functions take no visibility mark; remove '{Shown(typeWord)}' from function '{name}'.",
+                    typeWord.Line, typeWord.Col);
+            }
             if (typeWord.Kind == TokenKind.Identifier && typeWord.TextEquals("function")) {
                 // The canonical function head is handled before the top-level rejection; a malformed
                 // `Name: function` reaches here only when the colon head did not parse.

@@ -83,6 +83,7 @@ PROTECTED_PARTS = (
     "DslOutlineTests",
     "OutlineCommandTests",
     "SeedDslTests",
+    "VisibilityTransportBoundaryTests",
 )
 # Paths that are explicitly external/library surfaces and stay public.
 EXTERNAL_PART_PARTS = (
@@ -120,6 +121,8 @@ def is_storage_snippet(snippet: str) -> bool:
 def should_keep_public(path: Path, snippet: str, kind: str, name: str) -> bool:
     posix = "/" + str(path).replace("\\", "/") + "/"
     if kind in TRANSPORT_KIND:
+        return True
+    if kind == "entity" and re.search(r":\s*(?:public|internal)\s+action\b", snippet):
         return True
     if any(part in posix for part in EXTERNAL_PART_PARTS):
         return True
@@ -253,6 +256,9 @@ def promote_public_action_owners(segment: str, path: Path, report: list[str], li
 
 
 def process_file(path: Path, apply: bool, report: list[str]) -> tuple[int, int, int]:
+    posix = "/" + str(path).replace("\\", "/") + "/"
+    if any(part in posix for part in PROTECTED_PARTS):
+        return 0, 0, 0
     original = path.read_text(encoding="utf-8")
     text = original
     changed = kept_public = to_internal = 0

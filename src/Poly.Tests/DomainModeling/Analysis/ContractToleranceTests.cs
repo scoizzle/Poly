@@ -242,7 +242,7 @@ public sealed class ContractToleranceTests {
     }
 
     [Test]
-    public async Task Tolerant_PublicActionOnInternalEntity_IsAWarningWithAFact_AndLowerRefuses() {
+    public async Task PublicActionOnInternalEntity_IsAHardError_NotWaivableByAnAllowance() {
         const string poly = """
             domain Shop
 
@@ -254,10 +254,10 @@ public sealed class ContractToleranceTests {
         var (domain, session, analysis) = Analyze(
             poly, allowances: [new DiagnosticAllowance("DMCON003", "Shop/Order/Pay", ["review-1"])]);
 
-        await Assert.That(analysis.HasErrors).IsFalse();
+        await Assert.That(analysis.HasErrors).IsTrue();
         await Assert.That(Single(analysis, DomainModelDiagnosticCodes.PublicMemberOnInternalOwner).Severity)
-            .IsEqualTo(DiagnosticSeverity.Warning);
-        await Assert.That(Tolerance(domain, analysis)!.Facts.Single().Code).IsEqualTo("DMCON003");
+            .IsEqualTo(DiagnosticSeverity.Error);
+        await Assert.That(Tolerance(domain, analysis)).IsNull();
         Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
     }
 

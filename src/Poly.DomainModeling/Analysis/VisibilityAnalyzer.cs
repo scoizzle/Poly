@@ -1,6 +1,7 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Ontology;
+using DomainValueType = Poly.DomainModeling.Ontology.ValueType;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -36,6 +37,26 @@ internal sealed class VisibilityAnalyzer : INodeAnalyzer {
         foreach (var port in domain.Ports) {
             if (port.Visibility != Visibility.Public)
                 ReportTransport(context, domain, $"Port '{port.Name}' is exposed over HTTP/OpenAPI/client but is {Kind(port.Visibility)}; mark it public.");
+            foreach (var operation in port.Operations) {
+                foreach (var parameter in operation.Parameters) {
+                    if (IsNonPublicLocalType(domain, parameter.Type.TypeName))
+                        ReportTransport(context, domain, $"Port '{port.Name}' operation '{operation.Name}' exposes non-public type '{parameter.Type.TypeName}' over HTTP/OpenAPI/client; mark it public.");
+                }
+                if (IsNonPublicLocalType(domain, operation.ResultType.TypeName))
+                    ReportTransport(context, domain, $"Port '{port.Name}' operation '{operation.Name}' exposes non-public result type '{operation.ResultType.TypeName}' over HTTP/OpenAPI/client; mark it public.");
+            }
+        }
+        foreach (var hub in domain.Hubs) {
+            foreach (var group in hub.Groups) {
+                if (IsNonPublicLocalType(domain, group.KeyType.TypeName))
+                    ReportTransport(context, domain, $"Hub '{hub.Name}' group '{group.Name}' exposes non-public type '{group.KeyType.TypeName}' over SignalR/OpenAPI/client; mark it public.");
+            }
+            foreach (var field in hub.Subscriptions.SelectMany(subscription => subscription.Parameters)
+                .Concat(hub.Notices.SelectMany(notice => notice.Fields))
+                .Concat(hub.Presence?.Fields ?? [])) {
+                if (IsNonPublicLocalType(domain, field.Type.TypeName))
+                    ReportTransport(context, domain, $"Hub '{hub.Name}' field '{field.Name}' exposes non-public type '{field.Type.TypeName}' over SignalR/OpenAPI/client; mark it public.");
+            }
         }
         foreach (var entity in domain.Types.OfType<Entity>()) {
             foreach (var action in entity.Actions.Concat(entity.InitialStage?.Actions ?? [])) {
@@ -51,6 +72,18 @@ internal sealed class VisibilityAnalyzer : INodeAnalyzer {
             if (function.Visibility != Visibility.Private)
                 context.ReportError(function, $"Function '{function.Name}' takes no visibility mark; functions are domain-local.", DomainModelDiagnosticCodes.VisibilityUnsupported);
         }
+    }
+
+    private static bool IsNonPublicLocalType(Domain domain, string typeName) {
+        var local = domain.Types.FirstOrDefault(type => string.Equals(type.Name, typeName, StringComparison.Ordinal));
+        var visibility = local switch {
+            Entity entity => entity.Visibility,
+            DomainValueType valueType => valueType.Visibility,
+            EnumType enumType => enumType.Visibility,
+            NamedConstrainedType namedType => namedType.Visibility,
+            _ => Visibility.Public,
+        };
+        return local is not null && visibility != Visibility.Public;
     }
 
     private static void ReportTransport(AnalysisContext context, Domain domain, string message) =>

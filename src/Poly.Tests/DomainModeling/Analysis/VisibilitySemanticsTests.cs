@@ -12,7 +12,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 
 /// <summary>
 /// #1911 visibility semantics: public = external, internal = family, unmarked = private.
-/// Built through the model APIs where the current DSL cannot express <c>internal</c> yet.
+/// Model-level cases; DSL parsing and transport boundaries live in VisibilityTransportBoundaryTests.
 /// </summary>
 public sealed class VisibilitySemanticsTests {
     private static Entity Entity(string name, Visibility visibility, params Action[] actions) =>
@@ -109,7 +109,7 @@ public sealed class VisibilitySemanticsTests {
     }
 
     [Test]
-    public async Task Transport_VeiwsHubsPortsAndRoutedActions_RequirePublic() {
+    public async Task Transport_ViewsHubsPortsAndRoutedActions_RequirePublic() {
         var internalView = new Domain("D", []) {
             Extensions = ["http"],
             Views = [new DomainView("V", [], [], [], "/api/v", null, Visibility.Internal)],

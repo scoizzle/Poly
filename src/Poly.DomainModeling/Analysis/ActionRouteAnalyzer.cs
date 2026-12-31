@@ -20,6 +20,7 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
     public IReadOnlyList<Type> Produces => [];
 
     private static readonly string[] StorageIds = ["storage", "persistence", "sqlite", "sqlserver", "mysql"];
+    private static readonly string[] SupportedMethods = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is Domain domain)
@@ -28,10 +29,11 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
 
     private static void ValidateDomain(AnalysisContext context, Domain domain) {
         var storage = domain.Extensions.Any(id => StorageIds.Contains(id, StringComparer.Ordinal));
+        var http = domain.Extensions.Contains("http", StringComparer.Ordinal);
         var domainRoutes = new Dictionary<(string Method, string Path), string>(RouteKeyComparer.Instance);
         foreach (var view in domain.Views) {
             if (!string.IsNullOrEmpty(view.RoutePath))
-                domainRoutes.TryAdd(("GET", view.RoutePath), $"view '{view.Name}'");
+                domainRoutes.TryAdd(("GET", NormalizePath(view.RoutePath)), $"view '{view.Name}'");
         }
 
         foreach (var entity in domain.Types.OfType<Entity>()) {
@@ -47,7 +49,7 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
                     }
                     continue;
                 }
-                ValidateRoute(context, domain, entity, action, route, storage, domainRoutes);
+                ValidateRoute(context, domain, entity, action, route, storage, http, domainRoutes);
             }
             foreach (var stage in entity.Stages) {
                 if (ReferenceEquals(stage, entity.InitialStage))
@@ -81,6 +83,7 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
         Action action,
         ActionRoute route,
         bool storage,
+        bool http,
         Dictionary<(string Method, string Path), string> domainRoutes) {
         var owner = $"{entity.Name}.{action.Name}";
         if (storage) {
@@ -88,6 +91,18 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
                 action,
                 $"Action '{owner}' declares a route in a domain that loads storage or a storage vendor; composition action routes require a non-persistent domain.",
                 DomainModelDiagnosticCodes.ActionRouteStorageUnsupported);
+        }
+        else if (!http) {
+            context.ReportError(
+                action,
+                $"Action '{owner}' declares a route in a domain without 'uses http'; add 'uses http' so the route is emitted by the composition host and contract.",
+                DomainModelDiagnosticCodes.ActionRouteHttpRequired);
+        }
+        if (!SupportedMethods.Contains(route.Method, StringComparer.Ordinal)) {
+            context.ReportError(
+                action,
+                $"Action '{owner}' route method '{route.Method}' is not supported; supported methods are GET, POST, PUT, PATCH and DELETE.",
+                DomainModelDiagnosticCodes.ActionRouteInvalidRoute);
         }
 
         var bindings = new Dictionary<string, (string TypeName, bool IsCreate, string Name)>(StringComparer.Ordinal);
@@ -190,7 +205,7 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
             }
         }
 
-        var pathBound = placeholders.Select(p => p).ToHashSet(StringComparer.Ordinal);
+        var pathBound = placeholders;
         foreach (var parameter in action.Parameters) {
             if (pathBound.Contains(parameter.Name))
                 continue;
@@ -208,7 +223,7 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
             slot.Kind == CreateSlotKind.Required && slot.Default is null)) {
             if (pathBound.Contains(slot.Name))
                 continue;
-            if (supportName(pathBound, slot.Name))
+            if (HasBinding(pathBound, slot.Name))
                 continue;
             context.ReportError(action,
                 $"Action '{owner}' required composition key '{slot.Name}' does not appear in route path '{route.Path}'.",
@@ -221,6 +236,11 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
         if (bodyParameters.Count > 1) {
             context.ReportError(action,
                 $"Action '{owner}' declares {bodyParameters.Count} request body parameters ({string.Join(", ", bodyParameters.Select(p => p.Name))}); exactly one JSON body value is supported.",
+                DomainModelDiagnosticCodes.ActionRouteRequestUnsupported);
+        }
+        if (bodyParameters.Count > 0 && route.Method is "GET" or "DELETE") {
+            context.ReportError(action,
+                $"Action '{owner}' route method '{route.Method}' cannot carry a JSON request body.",
                 DomainModelDiagnosticCodes.ActionRouteRequestUnsupported);
         }
 
@@ -238,7 +258,7 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
             }
         }
 
-        var key = (route.Method, route.Path);
+        var key = (route.Method, NormalizePath(route.Path));
         if (domainRoutes.TryGetValue(key, out var existing)) {
             context.ReportError(action,
                 $"Action '{owner}' route {route.Method} '{route.Path}' is already mapped by {existing} in domain '{domain.Name}'.",
@@ -249,8 +269,29 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
         }
     }
 
-    private static bool supportName(HashSet<string> pathBound, string name) =>
+    private static bool HasBinding(HashSet<string> pathBound, string name) =>
         pathBound.Any(p => string.Equals(p, name, StringComparison.OrdinalIgnoreCase));
+
+    private static string NormalizePath(string path) {
+        var builder = new System.Text.StringBuilder(path.Length);
+        var index = 0;
+        while (index < path.Length) {
+            var open = path.IndexOf('{', index);
+            if (open < 0) {
+                builder.Append(path, index, path.Length - index);
+                break;
+            }
+            builder.Append(path, index, open - index);
+            var close = path.IndexOf('}', open + 1);
+            if (close < 0) {
+                builder.Append(path, open, path.Length - open);
+                break;
+            }
+            builder.Append("{}");
+            index = close + 1;
+        }
+        return builder.ToString();
+    }
 
     private static void ValidateViewResponse(
         AnalysisContext context,

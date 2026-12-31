@@ -453,10 +453,7 @@ public static class WorkspaceCSharpGenerator {
             .SelectMany(item => item.View.Parameters)
             .Any(parameter => RouteScalarUsesSystem(parameter.Type.TypeName))
             || routedActions.Any(item =>
-                item.Routed.Action.Parameters.Any(parameter => RouteScalarUsesSystem(parameter.Type.TypeName))
-                || item.PlanAction.Adapters.Any(adapter =>
-                    item.Routed.Action.Parameters.Any(parameter =>
-                        RouteScalarUsesSystem(parameter.Type.TypeName))));
+                item.Routed.Action.Parameters.Any(parameter => RouteScalarUsesSystem(parameter.Type.TypeName)));
         var hasConfiguration = producersByName.Values.Any(ProducerNeedsConfiguration);
         var usesImportedEnum = AnyViewUsesImportedEnum(viewDomains) || hasActionRoutes;
 
@@ -494,7 +491,30 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"    {provider});");
         }
         if (hasActionRoutes) {
-            foreach (var adapter in accessAdapters.OrderBy(item => item.ClassName, StringComparer.Ordinal)) {
+            var usedAdapterNames = new HashSet<string>(StringComparer.Ordinal);
+            var usedAdapters = new List<AccessAdapterEntry>();
+            void UseAdapter(AccessAdapterEntry adapter) {
+                if (!usedAdapterNames.Add(adapter.InterfaceName))
+                    return;
+                usedAdapters.Add(adapter);
+                foreach (var dependency in RequiredAdapterDependencies(adapter)) {
+                    var dependencyAdapter = accessAdapters.FirstOrDefault(candidate =>
+                        string.Equals(
+                            $"global::Poly.Generated.{Escape(OwnerNamespace(candidate.OwnerName))}.{Escape(candidate.InterfaceName)}",
+                            dependency.CSharpType.TrimEnd('?'),
+                            StringComparison.Ordinal));
+                    if (dependencyAdapter is not null)
+                        UseAdapter(dependencyAdapter);
+                }
+            }
+            foreach (var plan in compositionPlans.Where(plan =>
+                viewDomains.Any(domain => string.Equals(domain.Domain.Name, plan.Entry.Domain.Name, StringComparison.Ordinal)))) {
+                foreach (var actionPlan in plan.Actions.Where(action => action.Action.Route is not null)) {
+                    foreach (var adapter in actionPlan.Adapters)
+                        UseAdapter(adapter);
+                }
+            }
+            foreach (var adapter in usedAdapters.OrderBy(item => item.ClassName, StringComparer.Ordinal)) {
                 var interfaceName = adapter.InterfaceName;
                 var interfaceType = $"global::Poly.Generated.{Escape(OwnerNamespace(adapter.OwnerName))}.{Escape(interfaceName)}";
                 var producer = adapter.Producer;
@@ -546,15 +566,10 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("    if (failure.Guard is not null) extensions[\"guard\"] = failure.Guard;");
             sb.AppendLine("    var statusCode = failure.Kind switch");
             sb.AppendLine("    {");
-            foreach (var (kind, status) in new (string, int)[] {
-                ("Link", 409), ("Conflict", 409), ("Unique", 409), ("Cascade", 500),
-                ("Required", 400), ("Stage", 409), ("Policy", 422), ("Range", 400),
-                ("Length", 400), ("Pattern", 400), ("Enum", 400), ("Arithmetic", 400),
-                ("Argument", 400), ("Constraint", 400), ("MissingHandler", 500), ("MissingTarget", 500),
-            }) {
+            foreach (var (kind, status) in DomainFailureStatusSupport.Rows) {
                 sb.AppendLine($"        global::Poly.Runtime.DomainFailureKind.{kind} => {status},");
             }
-            sb.AppendLine("        _ => 400,");
+            sb.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(failure), failure.Kind, null),");
             sb.AppendLine("    };");
             sb.AppendLine("    return Results.Problem(detail: failure.Message, statusCode: statusCode, title: failure.Kind.ToString(), extensions: extensions);");
             sb.AppendLine("}");
@@ -615,7 +630,12 @@ public static class WorkspaceCSharpGenerator {
             var entity = routed.Entity;
             var route = routed.Route;
             var placeholders = ExtractPlaceholders(route.Path);
-            var names = new NameAllocator([.. routeParameterNames, builderName, appName]);
+            var bodyParameters = action.Parameters.Where(parameter =>
+                !placeholders.Contains(parameter.Name, StringComparer.Ordinal)).ToList();
+            var names = new NameAllocator([
+                .. routeParameterNames, builderName, appName,
+                .. placeholders, .. bodyParameters.Select(parameter => parameter.Name),
+            ]);
             var lambdaParameters = new List<string>();
             var pathBindings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var createParameters = RequiredCreateParameters(domain, entity);
@@ -638,8 +658,6 @@ public static class WorkspaceCSharpGenerator {
                 lambdaParameters.Add($"{typeText} {Escape(placeholder)}");
                 pathBindings[placeholder] = Escape(placeholder);
             }
-            var bodyParameters = action.Parameters.Where(parameter =>
-                !placeholders.Contains(parameter.Name, StringComparer.Ordinal)).ToList();
             foreach (var body in bodyParameters) {
                 var typeText = CompositionTypeText(domain.Domain, body.Type.TypeName, surfaceIndex);
                 lambdaParameters.Add($"[global::Microsoft.AspNetCore.Mvc.FromBody] {typeText} {Escape(body.Name)}");
@@ -1717,14 +1735,18 @@ public static class WorkspaceCSharpGenerator {
                 callArguments.Add($"{Escape(ctName)}: {Escape(ctName)}");
                 var createArgumentList = string.Join(", ", createParameterNames.Select(parameter =>
                     $"{parameter.Label}: {parameter.Variable}"));
-                var createCall = $"{CompositionEntityTypeName(domain, entity)}.Create({createArgumentList}).Value!";
+                var createCall = $"{CompositionEntityTypeName(domain, entity)}.Create({createArgumentList})";
+                var failureResultType = resultType;
                 string ActionCall(string entityVariable) =>
                     $"await {entityVariable}.{Escape(CrossDomainAccessPlan.AsyncName(action.Name))}({string.Join(", ", callArguments)}).ConfigureAwait(false)";
                 sb.AppendLine();
                 sb.AppendLine($"    public async Task<{resultType}> {methodName}({string.Join(", ", methodParameters)})");
                 sb.AppendLine("    {");
+                sb.AppendLine($"        var __created = {createCall};");
+                sb.AppendLine("        if (!__created.IsSuccess)");
+                sb.AppendLine($"            return {failureResultType}.Failure(__created.Error!);");
+                sb.AppendLine("        var __entity = __created.Value!;");
                 if (!actionPlan.MayMutate) {
-                    sb.AppendLine($"        var __entity = {createCall};");
                     sb.AppendLine($"        return {ActionCall("__entity")};");
                 }
                 else {
@@ -1734,14 +1756,10 @@ public static class WorkspaceCSharpGenerator {
                         .First();
                     var coordinatorFactory = factoryByProducer[coordinator.Producer.Domain.Name];
                     sb.AppendLine("        if (WorkspaceTransactionScope.CurrentTransaction is not null)");
-                    sb.AppendLine("        {");
-                    sb.AppendLine($"            var __ambientEntity = {createCall};");
-                    sb.AppendLine($"            return {ActionCall("__ambientEntity")};");
-                    sb.AppendLine("        }");
+                    sb.AppendLine("            return " + ActionCall("__entity") + ";");
                     sb.AppendLine($"        await using var __db = {coordinatorFactory.FieldName}();");
                     sb.AppendLine($"        await using var __transaction = await __db.Database.BeginTransactionAsync({Escape(ctName)}).ConfigureAwait(false);");
                     sb.AppendLine("        using var __scope = WorkspaceTransactionScope.Enter(__transaction.GetDbTransaction());");
-                    sb.AppendLine($"        var __entity = {createCall};");
                     sb.AppendLine("        try");
                     sb.AppendLine("        {");
                     sb.AppendLine($"            var __result = {ActionCall("__entity")};");

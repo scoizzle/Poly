@@ -529,7 +529,7 @@ public DocumentView: view (documentId: Document.Id) {
 
 ### Composition action routes (writes)
 
-A non-persistent composition domain's entity action may declare one explicit HTTP route statement (`route METHOD "/path"`), either in the action header or as a statement in the action body (printed canonically in the body). Supported methods are `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` and `OPTIONS`. The route path uses `/` segments and `{placeholder}` names that bind required composition-entity keys (for example the derived `docId` from `doc: Document`) or action parameters by exact name. Parameters not bound in the path form the JSON request body; at most one body parameter is supported and it may be a `value` type whose properties carry inherited `#1807` property-reference/named-type constraints.
+A non-persistent composition domain's entity action may declare one explicit HTTP route statement (`route METHOD "/path"`), either in the action header or as a statement in the action body (printed canonically in the body). Supported methods are `GET`, `POST`, `PUT`, `PATCH` and `DELETE`. The route path uses `/` segments and `{placeholder}` names that bind required composition-entity keys (for example the derived `docId` from `doc: Document`) or action parameters by exact name. Parameters not bound in the path form the JSON request body; at most one body parameter is supported and it may be a `value` type whose properties carry inherited `#1807` property-reference/named-type constraints.
 
 <!-- poly-verify: skip:illustration owner:M-02 -->
 ```poly
@@ -547,7 +547,7 @@ DraftOps: entity {
 ```
 
 - A routed action with a view result returns that declared view as the HTTP response (`200`); a void routed action returns `204`. The action's owning-domain invariants run in the composition entry's one shared transaction, and a failure rolls back every participating producer domain.
-- A `route` on a domain that loads storage or a storage vendor is refused (`DMACT001`); invalid paths, placeholders or duplicate routes are `DMACT002`; a result that is not a view, a route on a non-initial stage action, or a view response without a route is `DMACT003`; more than one body parameter or a non-payload body type is `DMACT004`; a view response whose parameters do not match the route bindings is `DMACT005`.
+- A `route` on a domain that loads storage or a storage vendor is refused (`DMACT001`); invalid paths, placeholders or duplicate routes are `DMACT002`; a result that is not a view, a route on a non-initial stage action, or a view response without a route is `DMACT003`; more than one body parameter, a GET/DELETE body, or a non-payload body type is `DMACT004`; a view response whose parameters do not match the route bindings is `DMACT005`.
 - In a workspace, a composition domain with views or routed actions and `uses http` stays a library project while the generated `Host/Program.cs` maps each route over its producer `IDbContextFactory`s and calls the generated composition entry; the same `http-contract` artifact feeds `operations.json`, OpenAPI 3.1 and the typed `PolyApiClient`, including request value DTOs and view responses.
 Subscriptions are the only cross-entity and cross-domain observable surface. A consuming
 entity declares `when <relationship> <Stage> [as peer] { ... }` (see section 7);

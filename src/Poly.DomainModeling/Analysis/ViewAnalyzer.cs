@@ -62,14 +62,15 @@ internal sealed class ViewAnalyzer : INodeAnalyzer {
                     DomainModelDiagnosticCodes.ViewDuplicateName);
             }
             if (!string.IsNullOrEmpty(view.RoutePath)) {
-                if (routes.TryGetValue(view.RoutePath, out var existingView)) {
+                var normalized = NormalizeRoutePath(view.RoutePath);
+                if (routes.TryGetValue(normalized, out var existingView)) {
                     context.ReportError(
                         domain,
                         $"View '{view.Name}' repeats GET route '{view.RoutePath}' already mapped by view '{existingView}'.",
                         DomainModelDiagnosticCodes.ViewInvalidRoute);
                 }
                 else {
-                    routes[view.RoutePath] = view.Name;
+                    routes[normalized] = view.Name;
                 }
             }
             ValidateView(context, domain, view);
@@ -337,6 +338,27 @@ internal sealed class ViewAnalyzer : INodeAnalyzer {
         string message,
         string code) =>
         context.ReportError(domain, message, code);
+
+    private static string NormalizeRoutePath(string path) {
+        var builder = new System.Text.StringBuilder(path.Length);
+        var index = 0;
+        while (index < path.Length) {
+            var open = path.IndexOf('{', index);
+            if (open < 0) {
+                builder.Append(path, index, path.Length - index);
+                break;
+            }
+            builder.Append(path, index, open - index);
+            var close = path.IndexOf('}', open + 1);
+            if (close < 0) {
+                builder.Append(path, open, path.Length - open);
+                break;
+            }
+            builder.Append("{}");
+            index = close + 1;
+        }
+        return builder.ToString();
+    }
 
     private static bool IsIdentifier(string? text) {
         if (string.IsNullOrEmpty(text))

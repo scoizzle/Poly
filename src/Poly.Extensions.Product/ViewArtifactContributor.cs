@@ -280,11 +280,15 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
         foreach (var routed in routedActions) {
             var action = routed.Action;
             var placeholders = ExtractPlaceholders(routed.Route.Path);
-            var createBindings = new Dictionary<string, string>(StringComparer.Ordinal);
+            var createBindings = new Dictionary<string, (string TypeName, IReadOnlyList<Constraint>? Constraints)>(
+                StringComparer.Ordinal);
+            var effectiveProperties = DirectRelationshipFacts.GetProperties(domain, routed.Entity, analysis);
             if (analysis.GetStructure(routed.Entity) is { } structure) {
                 foreach (var slot in structure.CreateSlots.Where(slot =>
                     slot.Kind == CreateSlotKind.Required && slot.Default is null)) {
-                    createBindings[slot.Name] = slot.Type.TypeName;
+                    var property = effectiveProperties.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, slot.Name, StringComparison.Ordinal));
+                    createBindings[slot.Name] = (slot.Type.TypeName, property?.Constraints);
                 }
             }
             var actionBindings = action.Parameters.ToDictionary(
@@ -296,11 +300,16 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
                 if (actionBindings.TryGetValue(placeholder, out var actionType)) {
                     var parameter = action.Parameters.First(p => p.Name == placeholder);
                     var clrType = HttpScalarType(actionType);
+                    Enqueue(null, actionType);
                     pathParameters.Add(new HttpContractParameter(
                         placeholder, clrType, BuildContractConstraints(parameter.Constraints, clrType)));
                 }
-                else if (createBindings.TryGetValue(placeholder, out var createType)) {
-                    pathParameters.Add(new HttpContractParameter(placeholder, HttpScalarType(createType)));
+                else if (createBindings.TryGetValue(placeholder, out var createBinding)) {
+                    var clrType = HttpScalarType(createBinding.TypeName);
+                    Enqueue(null, createBinding.TypeName);
+                    pathParameters.Add(new HttpContractParameter(
+                        placeholder, clrType,
+                        createBinding.Constraints is null ? null : BuildContractConstraints(createBinding.Constraints, clrType)));
                 }
                 else {
                     throw new InvalidOperationException(
@@ -354,10 +363,14 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
                     var properties = ContractValueShape.Members(contract, valueType)
                         .Select(member => {
                             Enqueue(contract, member.TypeName);
+                            var declared = valueType.Properties.FirstOrDefault(property =>
+                                string.Equals(property.Name, member.DomainName, StringComparison.Ordinal));
+                            var clrType = ContractValueShape.ClrTypeName(member.TypeName);
                             return new HttpContractProperty(
                                 JsonNamingPolicy.CamelCase.ConvertName(member.Name),
-                                ContractValueShape.ClrTypeName(member.TypeName),
-                                null);
+                                clrType,
+                                declared is null ? null : ContractDefault(domain, declared),
+                                declared is null ? null : BuildContractConstraints(declared.Constraints, clrType));
                         })
                         .ToList();
                     AddType(new HttpContractType(

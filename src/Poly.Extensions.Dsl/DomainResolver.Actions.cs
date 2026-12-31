@@ -170,7 +170,7 @@ public sealed partial class DomainResolver {
     }
 
     private static readonly HashSet<string> ActionRouteMethods = new(StringComparer.Ordinal) {
-        "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS",
+        "GET", "POST", "PUT", "PATCH", "DELETE",
     };
 
     /// <summary><c>route METHOD "/path"</c> inside an action body.</summary>

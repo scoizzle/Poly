@@ -99,6 +99,9 @@ public sealed class CompositionActionGenerationTests {
         await Assert.That(composition).Contains("BeginTransactionAsync");
         await Assert.That(composition).Contains("CommitAsync");
         await Assert.That(composition).Contains("RollbackQuietlyAsync");
+        await Assert.That(composition).Contains("var __created =");
+        await Assert.That(composition).Contains("if (!__created.IsSuccess)");
+        await Assert.That(composition).Contains("return DomainResult.Failure(__created.Error!);");
 
         var operationsText = PlanText(plan, "ApiContract/operations.json");
         using var operations = JsonDocument.Parse(operationsText);
@@ -159,5 +162,50 @@ public sealed class CompositionActionGenerationTests {
         };
         await Assert.That(output.HasHost).IsFalse();
         await Assert.That(output.Command).StartsWith("dotnet build");
+    }
+
+    [Test]
+    public async Task Compile_EnumPathParameterAndDerivedKeyConstraints_AreInSharedContract() {
+        const string boundedAuthoring = """
+            domain Authoring
+            uses sqlite
+
+            public enum Mode { Fast, Safe }
+
+            public entity Document key(Id) {
+              Id: Text length(1, 8)
+              Title: Text
+            }
+            """;
+        const string enumBff = """
+            domain Bff
+            uses authoring
+            uses http
+
+            Ops: entity {
+              doc: Document
+              Touch: action (mode: Mode, title: Document.Title) {
+                route POST "/api/documents/{docId}/{mode}"
+              }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("authoring.poly", boundedAuthoring),
+                new WorkspaceDocument("bff.poly", enumBff),
+            ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        using var operations = JsonDocument.Parse(PlanText(plan, "ApiContract/operations.json"));
+        await Assert.That(operations.RootElement.GetProperty("types").EnumerateArray()
+            .Any(type => type.GetProperty("name").GetString() == "Mode"
+                && type.GetProperty("kind").GetString() == "enum")).IsTrue();
+        var operation = operations.RootElement.GetProperty("operations").EnumerateArray()
+            .Single(candidate => candidate.GetProperty("method").GetString() == "POST");
+        var docId = operation.GetProperty("pathParameters").EnumerateArray()
+            .Single(parameter => parameter.GetProperty("name").GetString() == "docId");
+        await Assert.That(docId.GetProperty("constraints").GetProperty("maxLength").GetInt32()).IsEqualTo(8);
+        await Assert.That(PlanText(plan, "ApiClient/ApiContracts.g.cs")).Contains("public enum Mode");
+        await Assert.That(PlanText(plan, "ApiClient/ApiClient.g.cs")).Contains("Mode mode");
     }
 }

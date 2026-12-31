@@ -182,6 +182,9 @@ internal static class DomainModelDiagnosticCodes {
     /// <summary>A routed action's response view parameters do not match its route bindings.</summary>
     public const string ActionRouteViewMismatch = "DMACT005";
 
+    /// <summary>A composition action declares a route without the domain opting into <c>uses http</c>.</summary>
+    public const string ActionRouteHttpRequired = "DMACT006";
+
     public const string SemanticTypeCompatibility = "DMSEM003";
     public const string SemanticConstraintMismatch = "DMSEM004";
     public const string SemanticReferenceResolution = "DMSEM005";

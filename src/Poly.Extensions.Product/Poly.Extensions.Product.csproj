@@ -13,6 +13,7 @@
          CLR numeric types, including short/byte targets the DSL cannot name. -->
     <InternalsVisibleTo Include="Poly.Tests" />
     <InternalsVisibleTo Include="Poly.IntegrationTests" />
+    <InternalsVisibleTo Include="Poly.Compilation" />
   </ItemGroup>
 
   <ItemGroup>

@@ -20,28 +20,29 @@ internal static class DomainFailureStatusSupport {
 
     internal static string Source() => new CSharpWriter(name => name, "Poly.Runtime").Write(Unit());
 
+    internal static readonly IReadOnlyList<(FailureKind Kind, int Status)> Rows = [
+        (FailureKind.Link, 409),
+        (FailureKind.Conflict, 409),
+        (FailureKind.Unique, 409),
+        (FailureKind.Cascade, 500),
+        (FailureKind.Required, 400),
+        (FailureKind.Stage, 409),
+        (FailureKind.Policy, 422),
+        (FailureKind.Range, 400),
+        (FailureKind.Length, 400),
+        (FailureKind.Pattern, 400),
+        (FailureKind.Enum, 400),
+        (FailureKind.Arithmetic, 400),
+        (FailureKind.Argument, 400),
+        (FailureKind.Constraint, 400),
+        (FailureKind.MissingHandler, 500),
+        (FailureKind.MissingTarget, 500),
+    ];
+
     private static TypeDefinitionNode Definition() {
         var kind = new Parameter("kind", SupportType("DomainFailureKind"));
-        var arms = new (FailureKind Kind, int Status)[] {
-            (FailureKind.Link, 409),
-            (FailureKind.Conflict, 409),
-            (FailureKind.Unique, 409),
-            (FailureKind.Cascade, 500),
-            (FailureKind.Required, 400),
-            (FailureKind.Stage, 409),
-            (FailureKind.Policy, 422),
-            (FailureKind.Range, 400),
-            (FailureKind.Length, 400),
-            (FailureKind.Pattern, 400),
-            (FailureKind.Enum, 400),
-            (FailureKind.Arithmetic, 400),
-            (FailureKind.Argument, 400),
-            (FailureKind.Constraint, 400),
-            (FailureKind.MissingHandler, 500),
-            (FailureKind.MissingTarget, 500),
-        };
         var body = new List<Node>();
-        foreach (var (failureKind, status) in arms) {
+        foreach (var (failureKind, status) in Rows) {
             var name = failureKind.ToString();
             body.Add(new IfStatement(
                 new Equal(kind, new Member(SupportType("DomainFailureKind"), name)),

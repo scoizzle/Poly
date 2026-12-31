@@ -290,7 +290,7 @@ public sealed class WorkspaceCompiler {
             foreach (var view in domain.Views) {
                 if (string.IsNullOrEmpty(view.RoutePath))
                     continue;
-                var key = ("GET", view.RoutePath);
+                var key = ("GET", NormalizeRoutePath(view.RoutePath));
                 if (!byRoute.TryGetValue(key, out var list))
                     byRoute[key] = list = [];
                 list.Add((index, domain.Name, $"view '{domain.Name}.{view.Name}'"));
@@ -300,7 +300,7 @@ public sealed class WorkspaceCompiler {
                 foreach (var action in entity.Actions.Concat(initialActions)) {
                     if (action.Route is not { } route)
                         continue;
-                    var key = (route.Method.ToUpperInvariant(), route.Path);
+                    var key = (route.Method.ToUpperInvariant(), NormalizeRoutePath(route.Path));
                     if (!byRoute.TryGetValue(key, out var list))
                         byRoute[key] = list = [];
                     list.Add((index, domain.Name, $"action '{domain.Name}.{entity.Name}.{action.Name}'"));
@@ -353,6 +353,27 @@ public sealed class WorkspaceCompiler {
 
     private static string Capitalize(string text) =>
         string.IsNullOrEmpty(text) ? text : char.ToUpperInvariant(text[0]) + text[1..];
+
+    private static string NormalizeRoutePath(string path) {
+        var builder = new System.Text.StringBuilder(path.Length);
+        var index = 0;
+        while (index < path.Length) {
+            var open = path.IndexOf('{', index);
+            if (open < 0) {
+                builder.Append(path, index, path.Length - index);
+                break;
+            }
+            builder.Append(path, index, open - index);
+            var close = path.IndexOf('}', open + 1);
+            if (close < 0) {
+                builder.Append(path, open, path.Length - open);
+                break;
+            }
+            builder.Append("{}");
+            index = close + 1;
+        }
+        return builder.ToString();
+    }
 
     private static IReadOnlyList<SubscriptionHook> ComposeSubscriptionHooks(IReadOnlyList<CompileResult> units) {
         var byDomain = new Dictionary<string, CompileResult>(StringComparer.Ordinal);

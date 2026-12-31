@@ -186,6 +186,7 @@ public sealed class ActionRouteDslTests {
         const string stageRoute = """
             domain Bff
             uses authoring
+            uses http
 
             public value SaveRequest {
               text: Document.Title
@@ -204,5 +205,64 @@ public sealed class ActionRouteDslTests {
         var stageResult = Compile(("authoring.poly", Authoring), ("bff.poly", stageRoute));
         await Assert.That(ErrorCodes(stageResult)).Contains(DomainModelDiagnosticCodes.ActionRouteUnsupportedShape)
             .Because(Diagnostics(stageResult));
+    }
+
+    [Test]
+    public async Task Analyze_RouteWithoutHttpAndHeadMethod_AreRefused() {
+        var noHttp = """
+            domain Bff
+            uses authoring
+
+            Ops: entity {
+              doc: Document
+              Touch: action {
+                route POST "/api/documents/{docId}"
+              }
+            }
+            """;
+        var noHttpResult = Compile(("authoring.poly", Authoring), ("bff.poly", noHttp));
+        await Assert.That(ErrorCodes(noHttpResult)).Contains(DomainModelDiagnosticCodes.ActionRouteHttpRequired)
+            .Because(Diagnostics(noHttpResult));
+
+        const string headRoute = """
+            domain Bff
+            uses authoring
+            uses http
+
+            Ops: entity {
+              doc: Document
+              Touch: action {
+                route HEAD "/api/documents/{docId}"
+              }
+            }
+            """;
+        var headResult = Compile(("authoring.poly", Authoring), ("bff.poly", headRoute));
+        await Assert.That(headResult.Diagnostics.Any(diagnostic => diagnostic.IsError)).IsTrue()
+            .Because(Diagnostics(headResult));
+    }
+
+    [Test]
+    public async Task Analyze_DuplicateRouteWithDifferentPlaceholderNames_IsRefused() {
+        const string duplicate = """
+            domain Bff
+            uses authoring
+            uses http
+
+            First: entity {
+              doc: Document
+              Save: action (title: Document.Title) {
+                route POST "/api/documents/{docId}"
+              }
+            }
+            Second: entity {
+              document: Document
+              Save: action (title: Document.Title) {
+                route POST "/api/documents/{documentId}"
+              }
+            }
+            """;
+        var result = Compile(("authoring.poly", Authoring), ("bff.poly", duplicate));
+        await Assert.That(ErrorCodes(result)).Contains(DomainModelDiagnosticCodes.ActionRouteInvalidRoute)
+            .Because(Diagnostics(result));
     }
 }

@@ -9,6 +9,9 @@
     <RootNamespace>IdentifierHarness</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="fixtures/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/Poly.Extensions.CSharp/Poly.Extensions.CSharp.csproj" />
     <ProjectReference Include="../../src/Poly.Extensions.CSharp.Roslyn/Poly.Extensions.CSharp.Roslyn.csproj" />
   </ItemGroup>

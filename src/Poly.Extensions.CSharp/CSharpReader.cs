@@ -83,10 +83,11 @@ public static class CSharpReader {
         }
 
         private bool AtTypeDeclaration() => Current.Kind is
-            CSharpTokenKind.KwClass or CSharpTokenKind.KwRecord or CSharpTokenKind.KwInterface
+            CSharpTokenKind.KwClass or CSharpTokenKind.KwInterface
             or CSharpTokenKind.KwEnum or CSharpTokenKind.KwPublic or CSharpTokenKind.KwPrivate
             or CSharpTokenKind.KwInternal or CSharpTokenKind.KwProtected or CSharpTokenKind.KwSealed
-            or CSharpTokenKind.KwReadonly or CSharpTokenKind.LBracket;
+            or CSharpTokenKind.KwReadonly or CSharpTokenKind.LBracket
+            || (Current.Kind == CSharpTokenKind.Identifier && string.Equals(Current.Text, "record", StringComparison.Ordinal));
 
         // ── match plumbing ───────────────────────────────────────────────────
 
@@ -278,8 +279,9 @@ public static class CSharpReader {
             else if (match.PatternName is "record-struct" or "record-struct-semi") {
                 ValidateModifiers(modifiers, "record struct declaration", [.. AccessModifierKinds, "readonly"]);
                 if (!modifiers.Readonly) {
-                    var recordToken = match.Tokens.FirstOrDefault(token => token.Kind == CSharpTokenKind.KwRecord);
-                    if (recordToken.Kind == CSharpTokenKind.KwRecord)
+                    var recordToken = match.Tokens.FirstOrDefault(token =>
+                        token.Kind == CSharpTokenKind.Identifier && string.Equals(token.Text, "record", StringComparison.Ordinal));
+                    if (recordToken.Kind == CSharpTokenKind.Identifier)
                         throw GrammarError.Error(
                             "mutable record struct is not supported; only a readonly record struct is part of the exported C# subset.",
                             recordToken.Line, recordToken.Col);
@@ -380,8 +382,9 @@ public static class CSharpReader {
                         case "property": {
                                 var folded = FoldProperty(member);
                                 if (isReadonlyStruct && !folded.IsStatic && folded.Setter is not null) {
-                                    var token = member.Tokens.FirstOrDefault(candidate => candidate.Kind == CSharpTokenKind.KwSet);
-                                    if (token.Kind != CSharpTokenKind.KwSet && member.Tokens.Count > 0)
+                                    var token = member.Tokens.FirstOrDefault(candidate =>
+                                        candidate.Kind == CSharpTokenKind.Identifier && string.Equals(candidate.Text, "set", StringComparison.Ordinal));
+                                    if (token.Kind != CSharpTokenKind.Identifier && member.Tokens.Count > 0)
                                         token = member.Tokens[0];
                                     throw GrammarError.Error(
                                         "a property of a readonly struct must be read-only; setters are not supported.",
@@ -1834,6 +1837,10 @@ public static class CSharpReader {
                     return new New(FoldType(match.Children[0]), [.. FoldArgList(match.Children[1])]);
                 case "new-array":
                     return new NewArray(FoldType(match.Children[0]), FoldExpr(match.Children[1]));
+                case "checked-invoke":
+                    return new Invoke(new Variable("checked"), [.. FoldArgList(match.Children[0])]);
+                case "unchecked-invoke":
+                    return new Invoke(new Variable("unchecked"), [.. FoldArgList(match.Children[0])]);
                 case "anonymous-object":
                     return new AnonymousObjectCreation(FoldAnonymousMembers(match.Children[0]));
                 case "lambda-ident": {
@@ -1952,14 +1959,17 @@ public static class CSharpReader {
         }
 
         /// <summary>Index of the <c>}</c> that closes a hole opened at
-        /// <paramref name="start"/>, or -1. Quotes cannot occur inside a hole: the
-        /// tokenizer would have ended the interpolated token there. A char literal can
+        /// <paramref name="start"/>, or -1. The plain exported form does not admit
+        /// quotes inside a hole, so one returns -1 and the read fails closed rather
+        /// than folding a string expression outside the subset. A char literal can
         /// (the writer prints holes verbatim), so it is skipped whole — otherwise a
         /// <c>'}'</c> inside it would end the hole early and break write→read.</summary>
         private static int FindInterpolationHoleEnd(string raw, int start) {
             var depth = 1;
             for (var i = start; i < raw.Length; i++) {
                 var ch = raw[i];
+                if (ch == '"' || (ch == '@' && i + 1 < raw.Length && raw[i + 1] == '"'))
+                    return -1;
                 if (ch == '\'') {
                     i++;
                     while (i < raw.Length && raw[i] != '\'') {

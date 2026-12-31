@@ -75,6 +75,7 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
             case '"': return PeekChar(1) == '"' && PeekChar(2) == '"' ? ScanRawString() : ScanString();
             case '\'': return ScanChar();
             case '$': return ScanInterpolatedString();
+            case '@' when PeekChar(1) == '$' && PeekChar(2) == '"': return ScanInterpolatedString();
         }
 
         // Multi-character operators, longest first.
@@ -203,6 +204,7 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
         if (_pos >= _text.Length)
             throw GrammarError.Error("Unterminated string literal.", startLine, startCol);
         AdvanceChar(); // closing quote
+        ConsumeUtf8Suffix();
         return new CSharpToken(CSharpTokenKind.StringLiteral,
             DecodeStringBody(raw, startLine, startCol + 1), startLine, startCol);
     }
@@ -237,6 +239,7 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
         }
         if (!closed)
             throw GrammarError.Error("Unterminated verbatim string literal.", startLine, startCol);
+        ConsumeUtf8Suffix();
         return new CSharpToken(CSharpTokenKind.StringLiteral, sb.ToString(), startLine, startCol);
     }
 
@@ -289,6 +292,7 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
 
         var content = _text[start..end];
         while (_pos < end + delimiters) AdvanceChar();
+        ConsumeUtf8Suffix();
         return new CSharpToken(CSharpTokenKind.StringLiteral, content, startLine, startCol);
     }
 
@@ -340,6 +344,7 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
 
         var closeEnd = q + delimiters;
         while (_pos < closeEnd) AdvanceChar();
+        ConsumeUtf8Suffix();
         return new CSharpToken(CSharpTokenKind.StringLiteral, value, startLine, startCol);
     }
 
@@ -524,23 +529,329 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
     };
 
     /// <summary>
-    /// Scans a plain interpolated string <c>$"…"</c>. Only the bare form is
-    /// supported: <c>$@"…"</c>, <c>@$"…"</c>, raw <c>$$"""…"""</c> and a bare
-    /// <c>$</c> fail closed. The token text is the raw body between the quotes.
+    /// Scans an interpolated string literal in any C# form: plain <c>$"…"</c>,
+    /// verbatim <c>$@"…"</c>/<c>@$"…"</c>, or raw <c>$$"""…"""</c>. Holes are
+    /// scanned as C# code so quotes, comments, chars and nested literals inside a
+    /// hole never terminate the outer literal. The plain form keeps its raw body
+    /// between the quotes as the token text (the reader splits it into literals
+    /// and holes); the forms outside the reader subset carry their full source
+    /// spelling so the identifier lexer can recover their hole ranges.
     /// </summary>
     private CSharpToken ScanInterpolatedString() {
         var startLine = _line;
         var startCol = _col;
-        AdvanceChar(); // '$'
+        var startPos = _pos;
+        var dollars = 0;
+        var verbatim = false;
+        if (PeekChar() == '@') {
+            AdvanceChar(); // '@'
+            verbatim = true;
+            if (PeekChar() != '$' || PeekChar(1) != '"')
+                throw GrammarError.Error("Interpolated strings require '$' followed by a quote.", _line, _col);
+            AdvanceChar(); // '$'
+            dollars = 1;
+        }
+        else {
+            while (PeekChar(dollars) == '$') dollars++;
+            for (var i = 0; i < dollars; i++) AdvanceChar();
+            if (PeekChar() == '@') {
+                AdvanceChar();
+                verbatim = true;
+            }
+        }
         if (PeekChar() != '"')
             throw GrammarError.Error(
-                "Interpolated strings support only the plain $\"...\" form.", _line, _col);
+                "Interpolated strings support only $\"...\", $@\"...\", @$\"...\" and raw interpolated forms.", _line, _col);
+
+        var quotes = 0;
+        while (PeekChar(quotes) == '"') quotes++;
+        if (!verbatim && quotes >= 3)
+            return ScanRawInterpolated(startPos, dollars, quotes, startLine, startCol);
+        if (verbatim && dollars != 1)
+            throw GrammarError.Error("Verbatim interpolated strings take a single '$'.", startLine, startCol);
+
         AdvanceChar(); // opening quote
-        var raw = ScanStringBody();
-        if (_pos >= _text.Length)
+        var bodyStart = _pos;
+        var closed = false;
+        while (_pos < _text.Length) {
+            var ch = PeekChar();
+            if (ch == '"') {
+                if (verbatim && PeekChar(1) == '"') {
+                    AdvanceChar();
+                    AdvanceChar();
+                    continue;
+                }
+                closed = true;
+                break;
+            }
+            if (!verbatim && ch == '\\' && _pos + 1 < _text.Length) {
+                AdvanceChar();
+                AdvanceChar();
+                continue;
+            }
+            if (ch == '{') {
+                if (PeekChar(1) == '{' && dollars == 1) {
+                    AdvanceChar();
+                    AdvanceChar();
+                    continue;
+                }
+                AdvanceChar();
+                ScanInterpolationHole(dollars);
+                continue;
+            }
+            if (ch == '}' && PeekChar(1) == '}' && dollars == 1) {
+                AdvanceChar();
+                AdvanceChar();
+                continue;
+            }
+            AdvanceChar();
+        }
+        if (!closed)
             throw GrammarError.Error("Unterminated interpolated string.", startLine, startCol);
+        var bodyEnd = _pos;
         AdvanceChar(); // closing quote
-        return new CSharpToken(CSharpTokenKind.InterpolatedStringLiteral, raw, startLine, startCol);
+        if (verbatim)
+            return new CSharpToken(CSharpTokenKind.VerbatimInterpolatedStringLiteral,
+                _text[bodyStart..bodyEnd], startLine, startCol);
+        return new CSharpToken(CSharpTokenKind.InterpolatedStringLiteral,
+            _text[bodyStart..bodyEnd], startLine, startCol);
+    }
+
+    private CSharpToken ScanRawInterpolated(int startPos, int dollars, int quotes, int startLine, int startCol) {
+        for (var i = 0; i < quotes; i++) AdvanceChar(); // opening quotes
+        var closed = false;
+        while (_pos < _text.Length) {
+            var ch = PeekChar();
+            if (ch == '"') {
+                var run = 0;
+                while (PeekChar(run) == '"') run++;
+                for (var i = 0; i < run; i++) AdvanceChar();
+                if (run >= quotes) {
+                    closed = true;
+                    break;
+                }
+                continue;
+            }
+            if (ch == '{') {
+                var run = 0;
+                while (PeekChar(run) == '{') run++;
+                for (var i = 0; i < run; i++) AdvanceChar();
+                if (run == dollars)
+                    ScanInterpolationHole(dollars);
+                continue;
+            }
+            AdvanceChar();
+        }
+        if (!closed)
+            throw GrammarError.Error("Unterminated raw interpolated string.", startLine, startCol);
+        return new CSharpToken(CSharpTokenKind.RawInterpolatedStringLiteral,
+            _text[startPos.._pos], startLine, startCol);
+    }
+
+    /// <summary>
+    /// Advances past the body of one interpolation hole, up to and including its
+    /// closing brace run. Nested braces, comments, chars and every string literal
+    /// form are skipped as units so a delimiter inside them does not close the hole.
+    /// </summary>
+    private void ScanInterpolationHole(int closingBraces) {
+        var depth = 0;
+        while (_pos < _text.Length) {
+            var ch = PeekChar();
+            if (ch == '/' && PeekChar(1) == '/') {
+                AdvanceChar();
+                AdvanceChar();
+                while (_pos < _text.Length && PeekChar() != '\n') AdvanceChar();
+                continue;
+            }
+            if (ch == '/' && PeekChar(1) == '*') {
+                AdvanceChar();
+                AdvanceChar();
+                while (_pos < _text.Length && !(PeekChar() == '*' && PeekChar(1) == '/')) AdvanceChar();
+                if (_pos < _text.Length) { AdvanceChar(); AdvanceChar(); }
+                continue;
+            }
+            if (ch == '\'') {
+                SkipCharLiteral();
+                continue;
+            }
+            if (ch == '"' || ch == '$' || (ch == '@' && (PeekChar(1) == '"' || PeekChar(1) == '$'))) {
+                SkipStringLiteral();
+                continue;
+            }
+            if (ch == '{') {
+                depth++;
+                AdvanceChar();
+                continue;
+            }
+            if (ch == '}') {
+                if (depth > 0) {
+                    depth--;
+                    AdvanceChar();
+                    continue;
+                }
+                var run = 0;
+                while (PeekChar(run) == '}') run++;
+                if (run >= closingBraces) {
+                    for (var i = 0; i < closingBraces; i++) AdvanceChar();
+                    return;
+                }
+                for (var i = 0; i < run; i++) AdvanceChar();
+                continue;
+            }
+            AdvanceChar();
+        }
+        throw GrammarError.Error("Unterminated interpolation hole.", _line, _col);
+    }
+
+    private void SkipCharLiteral() {
+        AdvanceChar(); // opening quote
+        while (_pos < _text.Length) {
+            var ch = PeekChar();
+            if (ch == '\\' && _pos + 1 < _text.Length) {
+                AdvanceChar();
+                AdvanceChar();
+                continue;
+            }
+            AdvanceChar();
+            if (ch == '\'') return;
+            if (ch == '\n') return;
+        }
+    }
+
+    private void SkipStringLiteral() {
+        var verbatim = false;
+        var dollars = 0;
+        if (PeekChar() == '@') {
+            AdvanceChar();
+            if (PeekChar() == '$') {
+                AdvanceChar();
+                dollars = 1;
+            }
+            verbatim = true;
+        }
+        else if (PeekChar() == '$') {
+            while (PeekChar() == '$') { AdvanceChar(); dollars++; }
+            if (PeekChar() == '@') { AdvanceChar(); verbatim = true; }
+        }
+        if (PeekChar() != '"') return;
+        var quotes = 0;
+        while (PeekChar(quotes) == '"') quotes++;
+        if (!verbatim && quotes >= 3) {
+            if (dollars > 0) {
+                ScanRawInterpolatedFromCurrent(dollars, quotes);
+                return;
+            }
+            SkipRawStringLiteral(quotes);
+            return;
+        }
+        AdvanceChar(); // opening quote
+        if (dollars > 0) {
+            SkipInterpolatedBody(verbatim, dollars);
+            return;
+        }
+        if (verbatim) {
+            while (_pos < _text.Length) {
+                if (PeekChar() == '"') {
+                    if (PeekChar(1) == '"') {
+                        AdvanceChar();
+                        AdvanceChar();
+                        continue;
+                    }
+                    AdvanceChar();
+                    return;
+                }
+                AdvanceChar();
+            }
+            return;
+        }
+        while (_pos < _text.Length) {
+            var ch = PeekChar();
+            if (ch == '\\' && _pos + 1 < _text.Length) {
+                AdvanceChar();
+                AdvanceChar();
+                continue;
+            }
+            AdvanceChar();
+            if (ch == '"') return;
+            if (ch == '\n') return;
+        }
+    }
+
+    private void SkipInterpolatedBody(bool verbatim, int dollars) {
+        while (_pos < _text.Length) {
+            var ch = PeekChar();
+            if (ch == '"') {
+                if (verbatim && PeekChar(1) == '"') {
+                    AdvanceChar();
+                    AdvanceChar();
+                    continue;
+                }
+                AdvanceChar();
+                return;
+            }
+            if (!verbatim && ch == '\\' && _pos + 1 < _text.Length) {
+                AdvanceChar();
+                AdvanceChar();
+                continue;
+            }
+            if (ch == '{') {
+                if (PeekChar(1) == '{' && dollars == 1) {
+                    AdvanceChar();
+                    AdvanceChar();
+                    continue;
+                }
+                AdvanceChar();
+                ScanInterpolationHole(dollars);
+                continue;
+            }
+            if (ch == '}' && PeekChar(1) == '}' && dollars == 1) {
+                AdvanceChar();
+                AdvanceChar();
+                continue;
+            }
+            AdvanceChar();
+        }
+    }
+
+    private void SkipRawStringLiteral(int quotes) {
+        for (var i = 0; i < quotes; i++) AdvanceChar();
+        while (_pos < _text.Length) {
+            if (PeekChar() != '"') { AdvanceChar(); continue; }
+            var run = 0;
+            while (PeekChar(run) == '"') run++;
+            for (var i = 0; i < run; i++) AdvanceChar();
+            if (run >= quotes) return;
+        }
+    }
+
+    private void ScanRawInterpolatedFromCurrent(int dollars, int quotes) {
+        for (var i = 0; i < quotes; i++) AdvanceChar();
+        while (_pos < _text.Length) {
+            var ch = PeekChar();
+            if (ch == '"') {
+                var run = 0;
+                while (PeekChar(run) == '"') run++;
+                for (var i = 0; i < run; i++) AdvanceChar();
+                if (run >= quotes) return;
+                continue;
+            }
+            if (ch == '{') {
+                var run = 0;
+                while (PeekChar(run) == '{') run++;
+                for (var i = 0; i < run; i++) AdvanceChar();
+                if (run == dollars)
+                    ScanInterpolationHole(dollars);
+                continue;
+            }
+            AdvanceChar();
+        }
+    }
+
+    private void ConsumeUtf8Suffix() {
+        if (PeekChar() == 'u' && PeekChar(1) == '8' && !IsWordPart(PeekChar(2))) {
+            AdvanceChar();
+            AdvanceChar();
+        }
     }
 
     private CSharpToken ScanChar() {
@@ -723,7 +1034,6 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
             "using" => CSharpTokenKind.KwUsing,
             "namespace" => CSharpTokenKind.KwNamespace,
             "class" => CSharpTokenKind.KwClass,
-            "record" => CSharpTokenKind.KwRecord,
             "interface" => CSharpTokenKind.KwInterface,
             "enum" => CSharpTokenKind.KwEnum,
             "public" => CSharpTokenKind.KwPublic,
@@ -735,12 +1045,9 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
             "readonly" => CSharpTokenKind.KwReadonly,
             "volatile" => CSharpTokenKind.KwVolatile,
             "override" => CSharpTokenKind.KwOverride,
-            "async" => CSharpTokenKind.KwAsync,
             "sealed" => CSharpTokenKind.KwSealed,
             "out" => CSharpTokenKind.KwOut,
             "struct" => CSharpTokenKind.KwStruct,
-            "required" => CSharpTokenKind.KwRequired,
-            "await" => CSharpTokenKind.KwAwait,
             "new" => CSharpTokenKind.KwNew,
             "this" => CSharpTokenKind.KwThis,
             "base" => CSharpTokenKind.KwBase,
@@ -762,11 +1069,6 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
             "goto" => CSharpTokenKind.KwGoto,
             "break" => CSharpTokenKind.KwBreak,
             "continue" => CSharpTokenKind.KwContinue,
-            "yield" => CSharpTokenKind.KwYield,
-            "get" => CSharpTokenKind.KwGet,
-            "set" => CSharpTokenKind.KwSet,
-            "init" => CSharpTokenKind.KwInit,
-            "var" => CSharpTokenKind.KwVar,
             "void" => CSharpTokenKind.KwVoid,
             "typeof" => CSharpTokenKind.KwTypeof,
             "is" => CSharpTokenKind.KwIs,
@@ -789,6 +1091,23 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
             "char" => CSharpTokenKind.KwChar,
             "string" => CSharpTokenKind.KwString,
             "object" => CSharpTokenKind.KwObject,
+            "abstract" => CSharpTokenKind.KwAbstract,
+            "checked" => CSharpTokenKind.KwChecked,
+            "delegate" => CSharpTokenKind.KwDelegate,
+            "event" => CSharpTokenKind.KwEvent,
+            "explicit" => CSharpTokenKind.KwExplicit,
+            "extern" => CSharpTokenKind.KwExtern,
+            "fixed" => CSharpTokenKind.KwFixed,
+            "implicit" => CSharpTokenKind.KwImplicit,
+            "lock" => CSharpTokenKind.KwLock,
+            "operator" => CSharpTokenKind.KwOperator,
+            "params" => CSharpTokenKind.KwParams,
+            "ref" => CSharpTokenKind.KwRef,
+            "sizeof" => CSharpTokenKind.KwSizeof,
+            "stackalloc" => CSharpTokenKind.KwStackalloc,
+            "unchecked" => CSharpTokenKind.KwUnchecked,
+            "unsafe" => CSharpTokenKind.KwUnsafe,
+            "virtual" => CSharpTokenKind.KwVirtual,
             _ => CSharpTokenKind.Identifier,
         };
     }

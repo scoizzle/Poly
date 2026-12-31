@@ -397,4 +397,20 @@ public sealed class PlSqlNullTrapTests {
             """);
         await Assert.That(Traps(result)).IsEmpty();
     }
+
+    [Test]
+    public async Task PlSqlConditionMembership_IsNotDataShapingSql() {
+        var result = Read("""
+            CREATE PROCEDURE p IS
+              v VARCHAR2(10);
+              x VARCHAR2(10);
+            BEGIN
+              IF v NOT IN ('A', x) THEN NULL; END IF;
+              IF v NOT IN (SELECT status FROM accounts) THEN NULL; END IF;
+            END;
+            /
+            """);
+        await Assert.That(Traps(result)).IsEmpty();
+        await Assert.That(result.Coverage.Entries.Any(static entry => entry.Code == "nullability-unknown")).IsFalse();
+    }
 }

@@ -61,6 +61,9 @@ internal static class NullTrapRules {
 
     private static NullTrapVerdict? EvaluateNotInSubquery(
         PatternMatchContext context, Node site, PatternBindings bindings) {
+        if (context.PredicateKind is not (PredicateContextKind.SqlFilter or PredicateContextKind.SqlExistence)
+            || context.InsideMembership)
+            return null;
         if (bindings.Get("membership") is not MembershipTestNode membership || !membership.IsSubquery)
             return null;
         if (membership.Items.Count == 0) {
@@ -92,6 +95,8 @@ internal static class NullTrapRules {
 
     private static NullTrapVerdict? EvaluateNotInList(
         PatternMatchContext context, Node site, PatternBindings bindings) {
+        if (context.PredicateKind is not (PredicateContextKind.SqlFilter or PredicateContextKind.SqlExistence))
+            return null;
         if (bindings.Get("membership") is not MembershipTestNode membership || membership.IsSubquery)
             return null;
         var root = context.PredicateRoot;

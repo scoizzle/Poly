@@ -40,7 +40,7 @@ public sealed class WorkspaceOutput {
     public static WorkspaceOutputPlan Plan(IReadOnlyList<CompileResult> workspaceUnits, string outDirectory) {
         ArgumentNullException.ThrowIfNull(workspaceUnits);
         ArgumentException.ThrowIfNullOrWhiteSpace(outDirectory);
-        var directory = Path.GetFullPath(outDirectory);
+        var directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(outDirectory));
         var generated = WorkspaceCSharpGenerator.Plan(workspaceUnits);
         var names = generated.Files.Select(file => file.RelativePath).ToList();
         var manifestPath = Path.Combine(directory, ManifestFileName);

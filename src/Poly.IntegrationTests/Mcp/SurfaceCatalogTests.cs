@@ -20,7 +20,7 @@ public class SurfaceCatalogTests {
         ["poly_check"] = ["bindings", "expression", "select", "workspace"],
         ["poly_inspect"] = ["detail", "select", "workspace"],
         ["poly_export"] = ["format", "inline", "out", "workspace"],
-        ["poly_simulate"] = ["autoDeliver", "reset", "steps", "stopOnError", "workspace"],
+        ["poly_simulate"] = ["autoDeliver", "principal", "reset", "steps", "stopOnError", "workspace"],
         ["poly_analyze"] = ["contracts", "cursor", "filter", "framework", "language", "lengthSemantics", "limit", "path", "references", "schema", "summary"],
         ["poly_impact"] = ["framework", "includeTests", "path", "references", "sites", "symbol"],
     };

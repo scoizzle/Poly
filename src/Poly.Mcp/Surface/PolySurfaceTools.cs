@@ -46,19 +46,19 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
     private const int InlineLimit = 4000;
 
     private const string DefineDescription = """
-        Apply one .poly document (poly) or edit the stored one (edit). apply:false dry-runs. Omit workspace for implicit default (handle in state.workspace); first call: name (domain) or path (dir workspace), not both; path takes no poly/edit. Rejection changes nothing; apply clears instances.
+        Apply a .poly document (poly) or edit stored (edit); apply:false dry-runs; omit workspace for implicit default. First call names a domain (name) or dir workspace (path), not both; path takes no poly/edit. Rejection changes nothing; apply clears. 
         """;
     private const string CheckDescription = """
-        Prove the model: whole-model verdict if neither select nor expression, else exactly one (select element path; expression DSL claim with optional bindings); Returns proven (all writes verified), violated, or unknown (unverified writes or empty model); findings carry path/position. Read-only; poly_inspect reads elements, poly_define fixes.
+        Prove the model: whole-model verdict if neither select nor expression, else exactly one (select path; DSL claim with optional bindings). Returns proven, violated or unknown (unverified writes or empty model); findings carry path/position. Read-only; poly_inspect reads, poly_define fixes.
         """;
     private const string InspectDescription = """
-        Read the model (use poly_check for verdicts). Omit select for overview, or pass one path: Entity, Entity.Member, Entity.Stage.Action (or Entity.Action if unambiguous), enum/value type/function. Brief by default; detail="full" adds actionWrites, commitGroups (cross-aggregate writes) and sqlGuardRefusals facts. Unknown/ambiguous paths return ELEMENT_NOT_FOUND with candidates. Read-only.
+        Read the model (poly_check gives verdicts). Omit select for overview, or pass one path: Entity, Entity.Member, Entity.Stage.Action (or Entity.Action if unambiguous), enum/value type/function. Brief by default; detail="full" adds actionWrites, commitGroups and sqlGuardRefusals facts. Unknown/ambiguous paths return ELEMENT_NOT_FOUND with candidates. Read-only.
         """;
     private const string ExportDescription = """
-        Export: dsl, json-schema, csharp, markdown, html, json-ld, shacl or project. Others return data.content inline up to 4 KB, else content-addressed temp file {path,bytes,sha256} (inline:true forces content). project needs absolute out; writes <out>/<Domain>/ as poly build does, replaces stale owned files, returns data.command/files/hasHost; runnable host needs uses http+sqlite, else it writes a library (hasHost:false). Read poly://guide.
+        Export: dsl, json-schema, csharp, markdown, html, json-ld, shacl or project. Others return data.content inline up to 4 KB, else a content-addressed temp file {path,bytes,sha256} (inline:true forces it). project needs absolute out; writes <out>/<Domain>/ like poly build and returns files/hasHost; runnable needs uses http+sqlite, else a library (hasHost:false). Read poly://guide.
         """;
     private const string SimulateDescription = """
-        Run an ordered scenario; one trace entry per step. Failed steps are trace entries with ok=false, not failed calls. Read poly://guide/simulate for ops, aliases, domains and autoDeliver/drain.
+        Run an ordered scenario; one trace entry per step (ok=false is a failed step, not a failed call). See poly://guide/simulate for ops, aliases, domains, autoDeliver/drain.
         """;
 
     /// <summary>
@@ -791,12 +791,12 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
 
     [McpServerTool(Name = "poly_simulate", Title = "Run a scenario", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false, UseStructuredContent = true), Description(SimulateDescription)]
     public PolyResponse Simulate(
-        [Description("Steps: JSON array or JSON text (both run the same scenario), e.g. [{\"op\":\"create\",\"entity\":\"Product\",\"properties\":{\"Total\":42},\"as\":\"p\"}]. invoke action is the bare name (e.g. Publish). See poly://guide/simulate.")] JsonElement steps,
+        [Description("Steps: JSON array or JSON text (both run the same scenario), e.g. [{\"op\":\"create\",\"entity\":\"Product\",\"as\":\"p\"}]. invoke takes the bare action name.")] JsonElement steps,
         [Description("Handle; omit for default.")] string? workspace = null,
-        [Description("Clear instances first (default false).")] bool reset = false,
-        [Description("Stop at first failed step (default true).")] bool stopOnError = true,
-        [Description("Dispatch events after producing step (default true); false defers to drain.")] bool autoDeliver = true,
-        [Description("Optional host-supplied principal for the scenario.")] Principal? principal = null) {
+        [Description("Clear first (default false).")] bool reset = false,
+        [Description("Halt on failure (default true).")] bool stopOnError = true,
+        [Description("Dispatch events after step (default true); false defers to drain.")] bool autoDeliver = true,
+        [Description("Optional host principal.")] Principal? principal = null) {
         if (ResolveWorkspace(workspace, "poly_simulate", out var id, out var state) is { } failure)
             return failure;
 

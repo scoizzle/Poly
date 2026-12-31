@@ -270,7 +270,7 @@ public sealed partial class DomainResolver : DslCursor {
 
         var tokens = _tree.Tokens;
         for (var i = _tree.HeaderEnd; i + 3 < tokens.Count; i++) {
-            if (tokens[i].Kind == TokenKind.Identifier && tokens[i + 1].Kind == TokenKind.Colon
+            if (tokens[i].Kind is TokenKind.Identifier or TokenKind.Internal && tokens[i + 1].Kind == TokenKind.Colon
                 && tokens[i + 2].Kind == TokenKind.Identifier && tokens[i + 3].Kind == TokenKind.Dot) {
                 _hasPropertyReferences = true;
                 break;

@@ -1,6 +1,7 @@
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
+using Poly.Grammar;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
@@ -271,6 +272,66 @@ public class MemberVisibilityTests {
             """;
 
         await Assert.That(() => new PolyDslParser(poly).Parse()).Throws<FormatException>();
+    }
+
+    [Test]
+    public async Task PropertyNamedInternal_RoundTrips() {
+        const string poly = """
+            domain Test
+
+            Thing: entity {
+              internal: Text
+              Total: Number
+            }
+            """;
+
+        var domain = Apply(poly);
+        var thing = EntityOf(domain, "Thing");
+        await Assert.That(thing.Properties.Single(p => p.Name == "internal").Type.TypeName).IsEqualTo("Text");
+
+        var printed = new DomainDslPrinter().Print(domain);
+        await Assert.That(printed).Contains("internal: Text", StringComparison.Ordinal);
+
+        var second = Apply(printed);
+        await Assert.That(EntityOf(second, "Thing").Properties.Any(p => p.Name == "internal")).IsTrue();
+        await Assert.That(new DomainDslPrinter().Print(second)).IsEqualTo(printed);
+    }
+
+    [Test]
+    public async Task StageActionNamedInternal_RoundTrips() {
+        const string poly = """
+            domain Test
+
+            Flow: entity {
+              Total: Number
+              Open: stage {
+                internal: action {
+                  assign Total to Total + 1
+                }
+              }
+            }
+            """;
+
+        var domain = Apply(poly);
+        var flow = EntityOf(domain, "Flow");
+        await Assert.That(flow.Stages.Single().Actions.Any(a => a.Name == "internal")).IsTrue();
+
+        var printed = new DomainDslPrinter().Print(domain);
+        await Assert.That(printed).Contains("internal: action {", StringComparison.Ordinal);
+
+        var second = Apply(printed);
+        await Assert.That(EntityOf(second, "Flow").Stages.Single().Actions.Any(a => a.Name == "internal")).IsTrue();
+        await Assert.That(new DomainDslPrinter().Print(second)).IsEqualTo(printed);
+    }
+
+    [Test]
+    public async Task LeadingInternalOnAPropertyMember_IsRejected() {
+        const string poly = "domain Test\nThing: entity {\n  internal Name: Text\n}";
+
+        var error = Assert.Throws<GrammarException>(() => new PolyDslParser(poly).Parse())!;
+        await Assert.That(error.Line).IsEqualTo(3);
+        await Assert.That(error.Column).IsEqualTo(3);
+        await Assert.That(error.Detail).Contains("Leading 'internal'");
     }
 
     [Test]

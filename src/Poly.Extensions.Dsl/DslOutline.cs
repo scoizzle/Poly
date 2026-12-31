@@ -567,7 +567,9 @@ public sealed class DslOutline {
             }
 
             var isPrimitiveName = t.Kind is DslTokenKind.Text or DslTokenKind.NumberType or DslTokenKind.BooleanType;
-            if ((t.Kind == DslTokenKind.Identifier || isPrimitiveName)
+            var isInternalName = t.Kind == DslTokenKind.Internal
+                && i + 1 < tokens.Count && tokens[i + 1].Kind == DslTokenKind.Colon;
+            if ((t.Kind == DslTokenKind.Identifier || isPrimitiveName || isInternalName)
                 && i + 1 < tokens.Count && tokens[i + 1].Kind == DslTokenKind.Colon) {
                 name = t.Name();
                 skip = 2;

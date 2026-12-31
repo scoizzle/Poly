@@ -127,8 +127,19 @@ public sealed partial class DomainResolver {
         Expect(TokenKind.LBrace);
 
         while (Current.Kind != TokenKind.RBrace) {
-            if (Current.Kind is TokenKind.Public or TokenKind.Internal)
+            if (Current.Kind == TokenKind.Public)
                 throw LeadingPublicMemberError();
+            if (Current.Kind == TokenKind.Internal) {
+                if (PeekIs(TokenKind.Colon)) {
+                    ParseInternalNamedMember(changes);
+                    continue;
+                }
+                if (PeekIs(TokenKind.LParen)) {
+                    ParseInternalLegacyAction(changes);
+                    continue;
+                }
+                throw LeadingPublicMemberError();
+            }
             if (Current.Kind == TokenKind.Relationship) {
                 throw N2RelationshipNotSupported();
             }
@@ -141,38 +152,18 @@ public sealed partial class DomainResolver {
                         ParseEntitySubscription(changes);
                         continue;
 
-                    case "stage": {
-                            var name = ExpectIdentifier(TokenKind.Identifier, "stage name");
+                    case "stage":
+                    case "marked-action":
+                    case "action":
+                    case "policy":
+                    case "typed-line":
+                    case "property":
+                    case "nav-many":
+                    case "nav-one":
+                    case "nav-owned": {
+                            var name = ExpectIdentifier(TokenKind.Identifier, "member name");
                             Expect(TokenKind.Colon);
-                            NoteMember(EntityMemberKind.Stage, name);
-                            ParseStage(name, changes);
-                            continue;
-                        }
-
-                    case "marked-action": {
-                            var name = ExpectIdentifier(TokenKind.Identifier, "action name");
-                            Expect(TokenKind.Colon);
-                            var actionVisibility = TryGetVisibilityModifier(Current, out var markedVisibility) ? markedVisibility : Visibility.Private;
-                            Expect(Current.Kind);
-                            Expect(TokenKind.Action);
-                            NoteMember(EntityMemberKind.Action, name);
-                            ParseActionBody(name, changes, stageName: null, preParsedParams: null, actionVisibility);
-                            continue;
-                        }
-
-                    case "action": {
-                            var name = ExpectIdentifier(TokenKind.Identifier, "action name");
-                            Expect(TokenKind.Colon);
-                            NoteMember(EntityMemberKind.Action, name);
-                            ParseStandaloneAction(name, changes);
-                            continue;
-                        }
-
-                    case "policy": {
-                            var name = ExpectIdentifier(TokenKind.Identifier, "policy name");
-                            Expect(TokenKind.Colon);
-                            NoteMember(EntityMemberKind.Policy, name);
-                            ParsePolicy(name, changes);
+                            ParseEntityMemberAfterColon(name, changes);
                             continue;
                         }
 
@@ -186,53 +177,6 @@ public sealed partial class DomainResolver {
                             }
                             NoteMember(EntityMemberKind.Action, name);
                             ParseActionBody(name, changes, stageName: null, actionParams);
-                            continue;
-                        }
-
-                    case "typed-line": {
-                            // A named-type property or a bare (N1) navigation: the document's declared
-                            // type names decide, wherever they are declared.
-                            var name = ExpectIdentifier(TokenKind.Identifier, "property name");
-                            Expect(TokenKind.Colon);
-                            if (Current.Kind == TokenKind.Identifier && Peek(1).Kind == TokenKind.Dot) {
-                                var typeRef = ParseTypeReference();
-                                NoteMember(EntityMemberKind.Property, name);
-                                ParseNamedTypeProperty(name, typeRef, changes);
-                                continue;
-                            }
-                            // The typed-line row's third element is an Identifier value, so the type word is a name.
-                            var typeWord = Current.Name();
-                            if (IsPropertyTypeName(typeWord)) {
-                                var typeName = ExpectIdentifier(TokenKind.Identifier, "type name");
-                                NoteMember(EntityMemberKind.Property, name);
-                                ParseNamedTypeProperty(name, new DomainTypeReference(typeName), changes);
-                            }
-                            else if (IsNavLine()) {
-                                NoteMember(EntityMemberKind.Navigation, name);
-                                ParseNavLine(name);
-                            }
-                            else {
-                                CheckUnsupportedKeyword(name, Current);
-                                throw Error($"Expected type, stage, action, policy, or navigation property after '{name}:'");
-                            }
-                            continue;
-                        }
-
-                    case "property": {
-                            var name = ExpectIdentifier(TokenKind.Identifier, "property name");
-                            Expect(TokenKind.Colon);
-                            NoteMember(EntityMemberKind.Property, name);
-                            ParseProperty(name, Current.Kind, changes);
-                            continue;
-                        }
-
-                    case "nav-many":
-                    case "nav-one":
-                    case "nav-owned": {
-                            var name = ExpectIdentifier(TokenKind.Identifier, "navigation property name");
-                            Expect(TokenKind.Colon);
-                            NoteMember(EntityMemberKind.Navigation, name);
-                            ParseNavLine(name);
                             continue;
                         }
 
@@ -305,6 +249,100 @@ public sealed partial class DomainResolver {
 
         // ── Resolve pending requires (now all policies for this entity are known) ──
         ResolvePendingRequires(changes);
+    }
+
+    /// <summary>
+    /// A member whose name is the <c>internal</c> keyword (<c>internal: Text</c>). The colon
+    /// makes it a member name, not a retired leading visibility modifier.
+    /// </summary>
+    private void ParseInternalNamedMember(List<DomainChange> changes) {
+        var name = Current.Name();
+        Advance(); // consume 'internal'
+        Expect(TokenKind.Colon);
+        ParseEntityMemberAfterColon(name, changes);
+    }
+
+    /// <summary>A legacy parameterized action named <c>internal</c>: <c>internal(x: Text): action { … }</c>.</summary>
+    private void ParseInternalLegacyAction(List<DomainChange> changes) {
+        var name = Current.Name();
+        Advance(); // consume 'internal'
+        var actionParams = ParseActionParameterList();
+        Expect(TokenKind.Colon);
+        if (Current.Kind is not (TokenKind.Action or TokenKind.LBrace or TokenKind.When or TokenKind.Require)) {
+            throw Error($"Expected action after '{name}(...)', got '{Shown(Current)}'");
+        }
+        NoteMember(EntityMemberKind.Action, name);
+        ParseActionBody(name, changes, stageName: null, actionParams);
+    }
+
+    /// <summary>Parses an entity member after its <c>Name:</c> head has been consumed.</summary>
+    private void ParseEntityMemberAfterColon(string name, List<DomainChange> changes) {
+        if (IsVisibilityModifier(Current)) {
+            var actionVisibility = ParseOptionalVisibility();
+            Expect(TokenKind.Action);
+            NoteMember(EntityMemberKind.Action, name);
+            ParseActionBody(name, changes, stageName: null, preParsedParams: null, actionVisibility);
+            return;
+        }
+        switch (Current.Kind) {
+            case TokenKind.Stage:
+                NoteMember(EntityMemberKind.Stage, name);
+                ParseStage(name, changes);
+                return;
+            case TokenKind.Action:
+                NoteMember(EntityMemberKind.Action, name);
+                ParseStandaloneAction(name, changes);
+                return;
+            case TokenKind.Policy:
+                NoteMember(EntityMemberKind.Policy, name);
+                ParsePolicy(name, changes);
+                return;
+            case TokenKind.LBrace:
+            case TokenKind.When:
+            case TokenKind.Require:
+                NoteMember(EntityMemberKind.Action, name);
+                ParseStandaloneAction(name, changes);
+                return;
+            case TokenKind.Many:
+            case TokenKind.One:
+            case TokenKind.Owned:
+                NoteMember(EntityMemberKind.Navigation, name);
+                ParseNavLine(name);
+                return;
+            case TokenKind.Text:
+            case TokenKind.NumberType:
+            case TokenKind.BooleanType:
+                NoteMember(EntityMemberKind.Property, name);
+                ParseProperty(name, Current.Kind, changes);
+                return;
+        }
+        if (Current.Kind == TokenKind.Identifier) {
+            // A named-type property or a bare (N1) navigation: the document's declared
+            // type names decide, wherever they are declared.
+            if (Peek(1).Kind == TokenKind.Dot) {
+                var typeRef = ParseTypeReference();
+                NoteMember(EntityMemberKind.Property, name);
+                ParseNamedTypeProperty(name, typeRef, changes);
+                return;
+            }
+            var typeWord = Current.Name();
+            if (IsPropertyTypeName(typeWord)) {
+                var typeName = ExpectIdentifier(TokenKind.Identifier, "type name");
+                NoteMember(EntityMemberKind.Property, name);
+                ParseNamedTypeProperty(name, new DomainTypeReference(typeName), changes);
+            }
+            else if (IsNavLine()) {
+                NoteMember(EntityMemberKind.Navigation, name);
+                ParseNavLine(name);
+            }
+            else {
+                CheckUnsupportedKeyword(name, Current);
+                throw Error($"Expected type, stage, action, policy, or navigation property after '{name}:'");
+            }
+            return;
+        }
+        CheckUnsupportedKeyword(name, Current);
+        throw Error($"Expected type, stage, action, policy, or navigation property after '{name}:'");
     }
 
     private void NoteMember(EntityMemberKind kind, string name) =>

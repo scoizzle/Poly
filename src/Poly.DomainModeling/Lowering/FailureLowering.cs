@@ -36,7 +36,7 @@ internal static class FailureLowering {
     /// <summary><c>return resultType.Failure(&lt;call&gt;)</c>; in a validation method returning
     /// <c>DomainFailure?</c> the typed failure is returned directly.</summary>
     internal static Return Return(Node resultType, Spec spec) =>
-        IsFailureResult(resultType)
+        resultType is NamedTypeReference { TypeName: "DomainFailure" }
             ? new Return(Call(spec))
             : new Return(new Invoke(new Member(resultType, "Failure"), Call(spec)));
 
@@ -48,7 +48,7 @@ internal static class FailureLowering {
         Node error = new NullForgiving(new Member(resultVar, "Error"));
         if (callerPath is not null)
             error = new Invoke(new Member(error, "At"), new Constant(callerPath));
-        return IsFailureResult(resultType)
+        return resultType is NamedTypeReference { TypeName: "DomainFailure" }
             ? new Return(error)
             : new Return(new Invoke(new Member(resultType, "Failure"), error));
     }
@@ -62,11 +62,8 @@ internal static class FailureLowering {
         var error = new Invoke(
             new Member(new NullForgiving(new Member(resultVar, "Error")), "WithPath"),
             new Constant(elementPath));
-        return IsFailureResult(resultType)
+        return resultType is NamedTypeReference { TypeName: "DomainFailure" }
             ? new Return(error)
             : new Return(new Invoke(new Member(resultType, "Failure"), error));
     }
-
-    private static bool IsFailureResult(Node resultType) =>
-        resultType is NamedTypeReference { TypeName: "DomainFailure" };
 }

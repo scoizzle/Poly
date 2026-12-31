@@ -314,6 +314,16 @@ public sealed class WorkspaceCompiler {
                     byRoute[key] = list = [];
                 list.Add((index, domain.Name, $"hub '{domain.Name}.{hub.Name}'", true));
             }
+            foreach (var port in domain.Ports) {
+                foreach (var operation in port.Operations) {
+                    if (string.IsNullOrEmpty(operation.Path))
+                        continue;
+                    var key = (operation.Method.ToUpperInvariant(), NormalizeRoutePath(operation.Path));
+                    if (!byRoute.TryGetValue(key, out var list))
+                        byRoute[key] = list = [];
+                    list.Add((index, domain.Name, $"port '{domain.Name}.{port.Name}.{operation.Name}'", false));
+                }
+            }
         }
 
         var errors = new Dictionary<int, List<CompileDiagnostic>>();
@@ -357,6 +367,37 @@ public sealed class WorkspaceCompiler {
                     + $"{string.Join(", ", others)}. A workspace cannot map one path as both a hub and an HTTP route.";
                 var diagnostic = new DiagnosticBuilder(node.Source.File, node.Source.Text)
                     .Unplaced(Severities.Error, DiagnosticCodes.Refused, message);
+                if (!errors.TryGetValue(entry.Index, out var list))
+                    errors[entry.Index] = list = [];
+                list.Add(diagnostic);
+            }
+        }
+
+        var portNames = new Dictionary<string, List<(int Index, string Domain, string Port)>>(StringComparer.Ordinal);
+        for (var index = 0; index < completed.Count; index++) {
+            var unit = completed[index];
+            if (unit.Domain is not { } domain || !unit.Succeeded)
+                continue;
+            foreach (var port in domain.Ports) {
+                if (!portNames.TryGetValue(port.Name, out var list))
+                    portNames[port.Name] = list = [];
+                list.Add((index, domain.Name, port.Name));
+            }
+        }
+        foreach (var (portName, entries) in portNames) {
+            var domains = entries.Select(entry => entry.Domain).Distinct(StringComparer.Ordinal).ToList();
+            if (domains.Count < 2)
+                continue;
+            foreach (var entry in entries) {
+                var others = entries
+                    .Where(candidate => candidate.Index != entry.Index)
+                    .Select(candidate => $"domain '{candidate.Domain}'")
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(name => name, StringComparer.Ordinal);
+                var node = nodes[entry.Index];
+                var diagnostic = new DiagnosticBuilder(node.Source.File, node.Source.Text)
+                    .Unplaced(Severities.Error, DiagnosticCodes.Refused,
+                        $"Domain '{entry.Domain}' declares port '{portName}', which is also declared by {string.Join(", ", others)}. Port interface names share the generated Host namespace, so a workspace cannot declare one port name in more than one domain.");
                 if (!errors.TryGetValue(entry.Index, out var list))
                     errors[entry.Index] = list = [];
                 list.Add(diagnostic);

@@ -771,6 +771,31 @@ public DocumentHub: hub "/hubs/documents" {
 - Hubs require a non-persistent domain and `uses http`; validation reports `DMHUB001`–`DMHUB005`. No auth/scope metadata is emitted (native actor policies are gated on #1504/#408); the generated hub type/DI registration is the seam for that later slice.
 - **Generated output:** `Host/<HubName>.cs` holds the generated SignalR hub (and generated presence state when declared); `Host/Program.cs` calls `AddSignalR`, registers presence singletons and maps the hub path. Hub methods, push messages and DTOs are carried by the same `http-contract` IR into `ApiContract/operations.json` (`hubs`), OpenAPI (`x-poly-hubs`), `ApiClient/ApiContracts.g.cs` and the typed `ApiClient/ApiClient.g.cs` (`<HubName>Client` over `IPolyHubTransport` and message-name constants); no separate realtime manifest or SignalR client package is added.
 
+### In-process ports (modeled engine operations)
+
+A non-persistent composition domain with `uses http` may declare in-process port operations as a top-level noun:
+
+<!-- poly-verify: skip:illustration owner:M-02 -->
+```poly
+public value CheckRequest {
+  text: Text length(1, 1048576)
+}
+
+public value CheckResult {
+  ok: Boolean
+  domainName: Text
+}
+
+public PolyEngine: port {
+  Check: POST "/api/engine/check" (request: CheckRequest) -> CheckResult
+  GetCheck: POST "/api/projects/{projectId}/check" (projectId: Text, request: CheckRequest) -> CheckResult
+}
+```
+
+- An operation is `Name: METHOD "/path" (parameters) -> ResultType`. Supported methods are `POST`, `PUT` and `PATCH`. Path placeholders bind scalar parameters by exact name; at most one remaining parameter is the JSON request body and must be a local `value` type. The result must be a local `value` type. Ports require a non-persistent domain and `uses http`; validation reports `DMPORT001`–`DMPORT003`.
+- The generated host emits `Host/CompositionPorts.cs` with one typed `I<Port>Port` interface whose methods return `Task<DomainResult<ResultType>>`, an unavailable fallback that answers `MissingHandler`, and modeled request-constraint validation over the body value type's `length`, `range` and `pattern` facets. Register the implementation through `CompositionHost.Build(args, services => services.AddSingleton<I<Port>Port>(...))`; DI registration is the in-process boundary hook (no subprocess).
+- `Host/CompositionHost.cs` maps each operation's method and path, binds path and JSON body parameters, validates modeled request constraints (`{Domain}.{Port}.{Operation}.{Property}.{Length|Range|Pattern}`), calls the interface, maps returned `DomainFailure`s through the shared ProblemDetails transport, and returns `200` with the result record. The operations also flow through the single IR-driven `http-contract` manifest, OpenAPI and typed client.
+
 ### What makes a property optional at create
 
 Properties are **required at create by default**: every property without `optional`

@@ -1176,6 +1176,27 @@ public sealed record RemoveHubChange(string Name) : DomainChange {
     internal override string GetDescription() => $"Remove hub '{Name}'";
 }
 
+/// <summary>Adds an in-process port declaration to the domain.</summary>
+public sealed record AddPortChange(DomainPort Port) : DomainChange {
+    internal override void ApplyTo(DomainMutationContext context) {
+        ArgumentNullException.ThrowIfNull(Port);
+        context.Ports.Add(Port);
+    }
+
+    internal override string GetDescription() => $"Add port '{Port.Name}'";
+}
+
+/// <summary>Removes an in-process port declaration by name.</summary>
+public sealed record RemovePortChange(string Name) : DomainChange {
+    internal override void ApplyTo(DomainMutationContext context) {
+        RemoveAllWithGuard(context, context.Ports,
+            port => string.Equals(port.Name, Name, StringComparison.Ordinal),
+            $"Port '{Name}' not found — nothing to remove");
+    }
+
+    internal override string GetDescription() => $"Remove port '{Name}'";
+}
+
 public sealed record RemovePolicyFromRelationshipChange(
     string SourceEntityName,
     string RelationshipName,

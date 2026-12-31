@@ -6849,3 +6849,85 @@ Poly.DomainModeling.Ontology.HubNotice.HubNotice(string! Name, System.Collection
 Poly.DomainModeling.Ontology.HubField.HubField(string! Name, Poly.DomainModeling.Ontology.DomainTypeReference! Type) -> void
 Poly.DomainModeling.Ontology.HubPresence.HubPresence(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubField!>! Fields, string! GroupName, string! KeyField) -> void
 Poly.DomainModeling.Ontology.DomainHub.DomainHub(string! Name, string! Path, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubGroup!>! Groups, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubSubscription!>! Subscriptions, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubNotice!>! Notices, Poly.DomainModeling.Ontology.HubPresence? Presence = null, Poly.DomainModeling.Ontology.Visibility Visibility = Poly.DomainModeling.Ontology.Visibility.Internal) -> void
+
+Poly.DomainModeling.Ontology.PortParameter
+Poly.DomainModeling.Ontology.PortParameter.PortParameter(string! Name, Poly.DomainModeling.Ontology.DomainTypeReference! Type) -> void
+Poly.DomainModeling.Ontology.PortParameter.Name.get -> string!
+Poly.DomainModeling.Ontology.PortParameter.Type.get -> Poly.DomainModeling.Ontology.DomainTypeReference!
+Poly.DomainModeling.Ontology.PortParameter.Name.init -> void
+Poly.DomainModeling.Ontology.PortParameter.Type.init -> void
+override Poly.DomainModeling.Ontology.PortParameter.ToString() -> string!
+override Poly.DomainModeling.Ontology.PortParameter.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.PortParameter.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.PortParameter.Equals(Poly.DomainModeling.Ontology.PortParameter? other) -> bool
+Poly.DomainModeling.Ontology.PortParameter.<Clone>$() -> Poly.DomainModeling.Ontology.PortParameter!
+Poly.DomainModeling.Ontology.PortParameter.Deconstruct(out string! Name, out Poly.DomainModeling.Ontology.DomainTypeReference! Type) -> void
+static Poly.DomainModeling.Ontology.PortParameter.operator !=(Poly.DomainModeling.Ontology.PortParameter? left, Poly.DomainModeling.Ontology.PortParameter? right) -> bool
+static Poly.DomainModeling.Ontology.PortParameter.operator ==(Poly.DomainModeling.Ontology.PortParameter? left, Poly.DomainModeling.Ontology.PortParameter? right) -> bool
+Poly.DomainModeling.Ontology.PortOperation
+Poly.DomainModeling.Ontology.PortOperation.PortOperation(string! Name, string! Method, string! Path, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.PortParameter!>! Parameters, Poly.DomainModeling.Ontology.DomainTypeReference! ResultType) -> void
+Poly.DomainModeling.Ontology.PortOperation.Name.get -> string!
+Poly.DomainModeling.Ontology.PortOperation.Method.get -> string!
+Poly.DomainModeling.Ontology.PortOperation.Path.get -> string!
+Poly.DomainModeling.Ontology.PortOperation.Parameters.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.PortParameter!>!
+Poly.DomainModeling.Ontology.PortOperation.ResultType.get -> Poly.DomainModeling.Ontology.DomainTypeReference!
+Poly.DomainModeling.Ontology.PortOperation.Name.init -> void
+Poly.DomainModeling.Ontology.PortOperation.Method.init -> void
+Poly.DomainModeling.Ontology.PortOperation.Path.init -> void
+Poly.DomainModeling.Ontology.PortOperation.Parameters.init -> void
+Poly.DomainModeling.Ontology.PortOperation.ResultType.init -> void
+override Poly.DomainModeling.Ontology.PortOperation.ToString() -> string!
+override Poly.DomainModeling.Ontology.PortOperation.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.PortOperation.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.PortOperation.Equals(Poly.DomainModeling.Ontology.PortOperation? other) -> bool
+Poly.DomainModeling.Ontology.PortOperation.<Clone>$() -> Poly.DomainModeling.Ontology.PortOperation!
+Poly.DomainModeling.Ontology.PortOperation.Deconstruct(out string! Name, out string! Method, out string! Path, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.PortParameter!>! Parameters, out Poly.DomainModeling.Ontology.DomainTypeReference! ResultType) -> void
+static Poly.DomainModeling.Ontology.PortOperation.operator !=(Poly.DomainModeling.Ontology.PortOperation? left, Poly.DomainModeling.Ontology.PortOperation? right) -> bool
+static Poly.DomainModeling.Ontology.PortOperation.operator ==(Poly.DomainModeling.Ontology.PortOperation? left, Poly.DomainModeling.Ontology.PortOperation? right) -> bool
+Poly.DomainModeling.Ontology.DomainPort
+Poly.DomainModeling.Ontology.DomainPort.DomainPort(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.PortOperation!>! Operations, Poly.DomainModeling.Ontology.Visibility Visibility = Poly.DomainModeling.Ontology.Visibility.Internal) -> void
+Poly.DomainModeling.Ontology.DomainPort.Name.get -> string!
+Poly.DomainModeling.Ontology.DomainPort.Operations.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.PortOperation!>!
+Poly.DomainModeling.Ontology.DomainPort.Visibility.get -> Poly.DomainModeling.Ontology.Visibility
+Poly.DomainModeling.Ontology.DomainPort.Name.init -> void
+Poly.DomainModeling.Ontology.DomainPort.Operations.init -> void
+Poly.DomainModeling.Ontology.DomainPort.Visibility.init -> void
+override Poly.DomainModeling.Ontology.DomainPort.ToString() -> string!
+override Poly.DomainModeling.Ontology.DomainPort.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.DomainPort.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.DomainPort.Equals(Poly.DomainModeling.Ontology.DomainPort? other) -> bool
+Poly.DomainModeling.Ontology.DomainPort.<Clone>$() -> Poly.DomainModeling.Ontology.DomainPort!
+Poly.DomainModeling.Ontology.DomainPort.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.PortOperation!>! Operations, out Poly.DomainModeling.Ontology.Visibility Visibility) -> void
+static Poly.DomainModeling.Ontology.DomainPort.operator !=(Poly.DomainModeling.Ontology.DomainPort? left, Poly.DomainModeling.Ontology.DomainPort? right) -> bool
+static Poly.DomainModeling.Ontology.DomainPort.operator ==(Poly.DomainModeling.Ontology.DomainPort? left, Poly.DomainModeling.Ontology.DomainPort? right) -> bool
+Poly.DomainModeling.Ontology.Domain.Ports.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainPort!>!
+Poly.DomainModeling.Ontology.Domain.Ports.init -> void
+Poly.DomainModeling.Evolution.AddPortChange
+Poly.DomainModeling.Evolution.AddPortChange.AddPortChange(Poly.DomainModeling.Ontology.DomainPort! Port) -> void
+Poly.DomainModeling.Evolution.AddPortChange.Port.get -> Poly.DomainModeling.Ontology.DomainPort!
+Poly.DomainModeling.Evolution.AddPortChange.Port.init -> void
+override Poly.DomainModeling.Evolution.AddPortChange.ToString() -> string!
+override Poly.DomainModeling.Evolution.AddPortChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.AddPortChange.Equals(object? obj) -> bool
+Poly.DomainModeling.Evolution.AddPortChange.Equals(Poly.DomainModeling.Evolution.AddPortChange? other) -> bool
+override sealed Poly.DomainModeling.Evolution.AddPortChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+override Poly.DomainModeling.Evolution.AddPortChange.<Clone>$() -> Poly.DomainModeling.Evolution.AddPortChange!
+Poly.DomainModeling.Evolution.AddPortChange.Deconstruct(out Poly.DomainModeling.Ontology.DomainPort! Port) -> void
+static Poly.DomainModeling.Evolution.AddPortChange.operator !=(Poly.DomainModeling.Evolution.AddPortChange? left, Poly.DomainModeling.Evolution.AddPortChange? right) -> bool
+static Poly.DomainModeling.Evolution.AddPortChange.operator ==(Poly.DomainModeling.Evolution.AddPortChange? left, Poly.DomainModeling.Evolution.AddPortChange? right) -> bool
+Poly.DomainModeling.Evolution.RemovePortChange
+Poly.DomainModeling.Evolution.RemovePortChange.RemovePortChange(string! Name) -> void
+Poly.DomainModeling.Evolution.RemovePortChange.Name.get -> string!
+Poly.DomainModeling.Evolution.RemovePortChange.Name.init -> void
+override Poly.DomainModeling.Evolution.RemovePortChange.ToString() -> string!
+override Poly.DomainModeling.Evolution.RemovePortChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.RemovePortChange.Equals(object? obj) -> bool
+Poly.DomainModeling.Evolution.RemovePortChange.Equals(Poly.DomainModeling.Evolution.RemovePortChange? other) -> bool
+override sealed Poly.DomainModeling.Evolution.RemovePortChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+override Poly.DomainModeling.Evolution.RemovePortChange.<Clone>$() -> Poly.DomainModeling.Evolution.RemovePortChange!
+Poly.DomainModeling.Evolution.RemovePortChange.Deconstruct(out string! Name) -> void
+static Poly.DomainModeling.Evolution.RemovePortChange.operator !=(Poly.DomainModeling.Evolution.RemovePortChange? left, Poly.DomainModeling.Evolution.RemovePortChange? right) -> bool
+static Poly.DomainModeling.Evolution.RemovePortChange.operator ==(Poly.DomainModeling.Evolution.RemovePortChange? left, Poly.DomainModeling.Evolution.RemovePortChange? right) -> bool
+Poly.DomainModeling.Evolution.EvolutionBuilder.AddPort(Poly.DomainModeling.Ontology.DomainPort! port) -> Poly.DomainModeling.Evolution.EvolutionBuilder!
+Poly.DomainModeling.Evolution.EvolutionBuilder.RemovePort(string! name) -> Poly.DomainModeling.Evolution.EvolutionBuilder!
+static Poly.DomainModeling.Lowering.ConstraintRules.DomainPattern(string! pattern) -> string!

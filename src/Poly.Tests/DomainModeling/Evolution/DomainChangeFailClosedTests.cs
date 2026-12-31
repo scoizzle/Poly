@@ -62,6 +62,7 @@ public class DomainChangeFailClosedTests {
         typeof(AddEntityChange),
         typeof(AddViewChange),
         typeof(AddHubChange),
+        typeof(AddPortChange),
         typeof(AddValueTypeChange),
         typeof(AddPrimitiveTypeChange),
         typeof(SetDomainNameChange),
@@ -112,6 +113,7 @@ public class DomainChangeFailClosedTests {
         return [
             ("RemoveViewChange", new RemoveViewChange(missing)),
             ("RemoveHubChange", new RemoveHubChange(missing)),
+            ("RemovePortChange", new RemovePortChange(missing)),
             ("SetEntityKeyChange", new SetEntityKeyChange(missing, ["X"])),
             ("SetEntityInitialStageChange", new SetEntityInitialStageChange(missing, "Missing")),
             ("RemoveEntityChange", new RemoveEntityChange(missing)),

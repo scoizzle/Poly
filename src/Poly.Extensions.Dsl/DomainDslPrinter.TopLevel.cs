@@ -112,6 +112,31 @@ public sealed partial class DomainDslPrinter {
         _sb.AppendLine("}");
     }
 
+    private void PrintPort(DomainPort port) {
+        if (port.Visibility == Visibility.Public)
+            _sb.Append("public ");
+        _sb.Append(port.Name);
+        _sb.AppendLine(": port {");
+        foreach (var operation in port.Operations) {
+            _sb.Append("  ");
+            _sb.Append(operation.Name);
+            _sb.Append(": ");
+            _sb.Append(operation.Method);
+            _sb.Append(" \"");
+            _sb.Append(EscapeStringLiteral(operation.Path));
+            _sb.Append("\" (");
+            for (var i = 0; i < operation.Parameters.Count; i++) {
+                if (i > 0) _sb.Append(", ");
+                _sb.Append(operation.Parameters[i].Name);
+                _sb.Append(": ");
+                _sb.Append(PrintTypeName(operation.Parameters[i].Type));
+            }
+            _sb.Append(") -> ");
+            _sb.AppendLine(PrintTypeName(operation.ResultType));
+        }
+        _sb.AppendLine("}");
+    }
+
     private void PrintHubFields(IReadOnlyList<HubField> fields) {
         for (var i = 0; i < fields.Count; i++) {
             if (i > 0) _sb.Append(", ");

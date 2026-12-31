@@ -131,8 +131,15 @@ internal sealed class DomainTypeReferenceResolver {
             hubs.Add(normalized);
         }
 
+        var ports = new List<DomainPort>(_domain.Ports.Count);
+        foreach (var port in _domain.Ports) {
+            var normalized = NormalizePort(port);
+            changed |= !ReferenceEquals(normalized, port);
+            ports.Add(normalized);
+        }
+
         return changed
-            ? _domain with { Types = types, Functions = functions, Views = views, Hubs = hubs }
+            ? _domain with { Types = types, Functions = functions, Views = views, Hubs = hubs, Ports = ports }
             : _domain;
     }
 
@@ -175,6 +182,29 @@ internal sealed class DomainTypeReferenceResolver {
         return changed
             ? hub with { Groups = groups, Subscriptions = subscriptions, Notices = notices, Presence = presence }
             : hub;
+    }
+
+    private DomainPort NormalizePort(DomainPort port) {
+        var changed = false;
+        var operations = new List<PortOperation>(port.Operations.Count);
+        foreach (var operation in port.Operations) {
+            var parameters = new List<PortParameter>(operation.Parameters.Count);
+            foreach (var parameter in operation.Parameters) {
+                var type = NormalizeStandaloneReference(parameter.Type);
+                if (!ReferenceEquals(type, parameter.Type)) {
+                    changed = true;
+                    parameters.Add(parameter with { Type = type });
+                }
+                else {
+                    parameters.Add(parameter);
+                }
+            }
+            var resultType = NormalizeStandaloneReference(operation.ResultType);
+            if (!ReferenceEquals(resultType, operation.ResultType))
+                changed = true;
+            operations.Add(operation with { Parameters = parameters, ResultType = resultType });
+        }
+        return changed ? port with { Operations = operations } : port;
     }
 
     private DomainView NormalizeView(DomainView view) {

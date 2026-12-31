@@ -606,6 +606,14 @@ public sealed class EvolutionBuilder {
     public EvolutionBuilder RemoveHub(string name) =>
         Apply(new RemoveHubChange(name));
 
+    /// <summary>Adds an in-process port declaration.</summary>
+    public EvolutionBuilder AddPort(DomainPort port) =>
+        Apply(new AddPortChange(port));
+
+    /// <summary>Removes an in-process port declaration by name.</summary>
+    public EvolutionBuilder RemovePort(string name) =>
+        Apply(new RemovePortChange(name));
+
     // --- Relationship stage/policy builder methods ---
 
     public EvolutionBuilder AddStageToRelationship(string sourceEntityName, string relationshipName, string stageName) {

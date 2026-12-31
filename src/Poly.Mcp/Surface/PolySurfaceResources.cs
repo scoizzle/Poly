@@ -143,13 +143,25 @@ internal static class PolyGuide {
         - `FLP0004` — AsyncVoid: an async void method's failure cannot be observed.
         - `FLP0005` — TransactionInHandler: commit/rollback/savepoint work inside a failure
           handler.
+        - `FLP0006` — NullNotInSubquery: PL/SQL `NOT IN (subquery)` selects a nullable column
+          without an `IS NOT NULL` filter.
+        - `FLP0007` — NullNotInList: PL/SQL `NOT IN (list)` contains a NULL literal or a
+          nullable expression.
+        - `FLP0008` — NullableColumnComparison: PL/SQL static SQL compares a provably nullable
+          column with `=`, `<>`, `!=` or `NOT (...)` without handling NULL.
+        - `FLP0009` — NullLiteralComparison: `= NULL` or `<> NULL`, which is always unknown.
+        - `FLP0010` — NullableVariableComparison: a PL/SQL `IF` compares a variable from a
+          nullable column (via `%TYPE` or a fetch) without handling NULL.
         - `FLP0100` — BoundaryReachability: a consumer failure path reaches a provider sink
           across an explicit or resolved boundary.
 
         Failure-path kinds: SwallowedFailure, ExceptionOriginLost, UnobservedTask, AsyncVoid,
-        TransactionInHandler, BoundaryReachability. Propagation: Escapes, Swallowed, Replaced,
-        Unobserved, Unknown. Traits: `UnsoundRegion`, `Interprocedural`, `Boundary`,
-        `Conditional`.
+        TransactionInHandler, BoundaryReachability, NullNotInSubquery, NullNotInList,
+        NullableColumnComparison, NullLiteralComparison, NullableVariableComparison.
+        Propagation: Escapes, Swallowed, Replaced, Unobserved, Unknown. Severities:
+        information, warning, hint. Traits: `UnsoundRegion`, `Interprocedural`, `Boundary`,
+        `Conditional`. Unknown SQL column nullability produces no NULL-trap finding and a
+        `nullability-unknown` coverage entry (`sql-nullability`).
 
         ## Data-contract findings (DCT)
         - `DCT0001` — Type: consumer C# field and provider column types disagree.

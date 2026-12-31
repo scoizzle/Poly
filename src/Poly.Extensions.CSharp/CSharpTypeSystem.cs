@@ -320,6 +320,11 @@ public sealed class CSharpTypeSystem : ITypeSystem,
         Poly.Interpretation.Analysis.Semantics.FailurePathKind.AsyncVoid => true,
         Poly.Interpretation.Analysis.Semantics.FailurePathKind.TransactionInHandler => false,
         Poly.Interpretation.Analysis.Semantics.FailurePathKind.BoundaryReachability => false,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.NullNotInSubquery => false,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.NullNotInList => false,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.NullableColumnComparison => false,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.NullLiteralComparison => false,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.NullableVariableComparison => false,
     };
 #pragma warning restore CS8524
 

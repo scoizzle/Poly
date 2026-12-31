@@ -135,6 +135,21 @@ public static partial class PostLoweringIngestion {
             }
             contractFields[i] = ContractFields(
                 analysis, package.Language, input.ContractFieldFallback, unsited[i], contractFieldUnsitedCode);
+            if (analysis.GetModuleMetadata<NullabilityCoverageMetadata>() is { } nullabilityCoverage) {
+                foreach (var site in nullabilityCoverage.Sites) {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (TryFailureSite(input, site.Node.Id, out var siteLocation)) {
+                        entries.Add(new CoverageLedgerEntry(
+                            CoverageEntryKind.ConstructNotWalked, site.Construct, site.Code,
+                            siteLocation.Span.Document, siteLocation.Span, siteLocation.Member));
+                    }
+                    else {
+                        entries.Add(new CoverageLedgerEntry(
+                            CoverageEntryKind.ConstructNotWalked, site.Construct, site.Code,
+                            input.Document, SpanOf(input.Document, site.Node.Location), null));
+                    }
+                }
+            }
             var diagnostics = new Dictionary<NodeId, Queue<Poly.AbstractSyntax.Analysis.Diagnostic>>();
             foreach (var diagnostic in analysis.Diagnostics.Where(static item => item.Code is "CNV0001" or "CNV0002")) {
                 if (!diagnostics.TryGetValue(diagnostic.Node.Id, out var queue))

@@ -44,4 +44,6 @@ internal sealed class PlSqlStatementScope(IReadOnlyList<PlSqlStatementTable> tab
     public IReadOnlyList<(string Name, PlSqlOperand Value)> Aliases { get; set; } = [];
     /// <summary>In WHERE, ON and HAVING, where a conversion can keep an index from being used.</summary>
     public bool IsPredicate { get; set; }
+    /// <summary>While lowering a JOIN ON / USING condition, outer-join null extension does not apply to its columns.</summary>
+    public bool InJoinOn { get; set; }
 }

@@ -217,7 +217,8 @@ public static class FailurePathSummarizer {
         foreach (var catalog in catalogs) {
             foreach (var candidate in catalog.Candidates) {
                 if (candidate.Clearance is FailurePathClearance.None) {
-                    if (candidate.Propagation != FailurePropagation.Unknown)
+                    if (candidate.Propagation != FailurePropagation.Unknown
+                        || FailurePathCatalogMetadata.IsNullTrapKind(candidate.Kind))
                         findings.Add(candidate);
                     continue;
                 }

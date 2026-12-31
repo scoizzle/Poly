@@ -100,6 +100,7 @@ public sealed record AnalysisFinding(
             fact.Id, fact.Language, fact.Span, fact.Member, AnalysisFactKinds.FailurePath, fact.Kind.ToString(), fact.Site,
             fact.Category, TraitNames(fact.Traits),
             fact.Severity switch {
+                FailurePathSeverity.Information => "information",
                 FailurePathSeverity.Warning => "warning",
                 FailurePathSeverity.Hint => "hint",
                 _ => throw new ArgumentOutOfRangeException(nameof(fact), fact.Severity, "Unknown failure-path severity."),

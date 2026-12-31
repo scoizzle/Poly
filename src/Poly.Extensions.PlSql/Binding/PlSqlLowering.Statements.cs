@@ -294,7 +294,8 @@ internal sealed partial class PlSqlLowering {
         PlSqlExit exit => Exit(exit),
         // Side by side: an ELSIF inside the ELSE before it would nest as deep as the source has branches.
         PlSqlIf choice => new Block([
-            .. choice.Branches.Select(branch => new IfStatement(LowerCondition(branch.Condition, scope), LowerStatements(branch.Statements, scope))),
+            .. choice.Branches.Select(branch => new IfStatement(
+                MarkPredicate(LowerCondition(branch.Condition, scope), PredicateContextKind.Branch), LowerStatements(branch.Statements, scope))),
             LowerStatements(choice.Else, scope),
         ]),
         PlSqlCaseStatement choice => LowerCaseStatement(choice, scope),
@@ -424,6 +425,7 @@ internal sealed partial class PlSqlLowering {
     /// <summary>The value to the target. A %ROWTYPE value goes to another record field by field; every other record, and every
     /// collection, only to its own type.</summary>
     private List<Node> Assign(PlSqlOperand target, PlSqlOperand value, string site) {
+        TransferNullability(target, value);
         if (!IsRowAssignment(target.Type!, value)) {
             var assignment = new Assignment(target.Node, value.Node);
             Convert(value, target.Type!, site, assignment);

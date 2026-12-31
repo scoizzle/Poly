@@ -4,6 +4,7 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql.Syntax;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql.Binding;
@@ -15,7 +16,7 @@ internal sealed partial class PlSqlLowering {
         if (cursor.Query is { } known)
             return known;
         if (cursor.Cursor.Query is not PlSqlQuery query)
-            return cursor.Query = new([], PlSqlUnresolved.Type, []);
+            return cursor.Query = new([], PlSqlUnresolved.Type, [], [], []);
         var scope = new PlSqlScope(cursor.Scope.Document, cursor.Cursor.Range, cursor.Name, cursor.Scope.Member, cursor.Scope);
         foreach (var formal in cursor.Formals)
             scope.Add(formal.Variable);
@@ -31,15 +32,19 @@ internal sealed partial class PlSqlLowering {
     private PlSqlLoweredQuery LowerRows(PlSqlQuery query, PlSqlScope scope, string name, ITypeDefinition? stated) {
         ITypeDefinition row = PlSqlUnresolved.Type;
         IReadOnlyList<bool> neverNull = [];
+        IReadOnlyList<ValueNullability> nullabilities = [];
+        IReadOnlyList<ValueNullabilityOrigin> origins = [];
         var nodes = In(null, () => Following(() => LowerQuery(query, scope, ReportTables([.. TablesOf(query)], scope), values => {
             if (values.IsAll) {
                 neverNull = [.. values.Known.Select(static value => value.IsNeverNull)];
+                nullabilities = [.. values.Known.Select(NullabilityOfOperand)];
+                origins = [.. values.Known.Select(static value => value.NullabilityOrigin)];
                 if (stated is null)
                     row = new PlSqlRecord(name, FieldsOf(values, scope), isRowType: true);
             }
             return stated is null ? NodesOf(values.Known) : StoreRow(stated, values, name, scope, new(query.Items[0].Range.Start, query.Items[^1].Range.End));
         })));
-        return new(nodes, stated ?? row, neverNull);
+        return new(nodes, stated ?? row, neverNull, nullabilities, origins);
     }
 
     /// <summary>A field for each value. Two of one name leave neither with a name that means it.</summary>
@@ -143,11 +148,14 @@ internal sealed partial class PlSqlLowering {
         var nodes = new List<Node> { cursor.Node };
         if (row is PlSqlRecord { Fields: var fields }) {
             // The nullability that the row type does not say.
-            var neverNull = cursor.Symbol is { Cursor.ReturnType: null } declared ? QueryOf(declared.Definition ?? declared).NeverNull : [];
+            var query = cursor.Symbol is { Cursor.ReturnType: null } declared ? QueryOf(declared.Definition ?? declared) : null;
             var targets = fetch.Into.Targets;
             nodes.AddRange(StoreInto(fetch.Into, new([.. fields.Select((field, i) => Add(new(
                 new Member(new Variable("fetched"), field.Name ?? "expression"), field.Type, scope, targets[targets.Length == 1 ? 0 : Math.Min(i, targets.Length - 1)].Range) {
-                IsNeverNull = i < neverNull.Count && neverNull[i], IsExplainedElsewhere = field.Type is PlSqlUnresolved,
+                IsNeverNull = i < (query?.NeverNull.Count ?? 0) && query!.NeverNull[i], IsExplainedElsewhere = field.Type is PlSqlUnresolved,
+                Nullability = i < (query?.Nullabilities.Count ?? 0) ? query!.Nullabilities[i]
+                    : field.Type is OracleType { NotNull: true } ? ValueNullability.NotNull : ValueNullability.Unknown,
+                NullabilityOrigin = i < (query?.Origins.Count ?? 0) ? query!.Origins[i] : ValueNullabilityOrigin.Value,
             }))], IsAll: true), scope));
         }
         else

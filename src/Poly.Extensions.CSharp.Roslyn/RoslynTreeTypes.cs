@@ -356,6 +356,11 @@ internal sealed partial class RoslynTypeSystem(CSharpCompilation compilation) : 
         FailurePathKind.AsyncVoid => true,
         FailurePathKind.TransactionInHandler => false,
         FailurePathKind.BoundaryReachability => false,
+        FailurePathKind.NullNotInSubquery => false,
+        FailurePathKind.NullNotInList => false,
+        FailurePathKind.NullableColumnComparison => false,
+        FailurePathKind.NullLiteralComparison => false,
+        FailurePathKind.NullableVariableComparison => false,
     };
 #pragma warning restore CS8524
 

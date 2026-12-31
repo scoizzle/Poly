@@ -150,20 +150,36 @@ public static partial class PostLoweringIngestion {
                     }
                 }
             }
-            var diagnostics = new Dictionary<NodeId, Queue<Poly.AbstractSyntax.Analysis.Diagnostic>>();
+            var diagnostics = new Dictionary<NodeId, List<Poly.AbstractSyntax.Analysis.Diagnostic>>();
             foreach (var diagnostic in analysis.Diagnostics.Where(static item => item.Code is "CNV0001" or "CNV0002")) {
-                if (!diagnostics.TryGetValue(diagnostic.Node.Id, out var queue))
-                    diagnostics[diagnostic.Node.Id] = queue = new();
-                queue.Enqueue(diagnostic);
+                if (!diagnostics.TryGetValue(diagnostic.Node.Id, out var list))
+                    diagnostics[diagnostic.Node.Id] = list = [];
+                list.Add(diagnostic);
             }
             var overflowDiagnostics = analysis.Diagnostics
                 .Where(static item => item.Code == "CNV0003")
                 .ToList();
-            Poly.AbstractSyntax.Analysis.Diagnostic? TakeDiagnostic(Node node) {
+            static bool MatchesDiagnostic(
+                Poly.Interpretation.Analysis.Semantics.ConversionMetadata conversion,
+                Poly.AbstractSyntax.Analysis.Diagnostic diagnostic) {
+                var prefix = conversion.IsImplicit
+                    ? $"implicit conversion from '{conversion.SourceType.FullName}' to '{conversion.TargetType.FullName}'"
+                    : $"explicit cast from '{conversion.SourceType.FullName}' to '{conversion.TargetType.FullName}'";
+                return diagnostic.Message.StartsWith(prefix, StringComparison.Ordinal);
+            }
+            Poly.AbstractSyntax.Analysis.Diagnostic? TakeDiagnostic(
+                Poly.Interpretation.Analysis.Semantics.ConversionMetadata conversion) {
+                var node = conversion.Node;
                 var effective = analysis.GetEffectiveNode(node);
                 foreach (var candidate in new[] { node.Id, effective.Id }.Distinct()) {
-                    if (diagnostics.TryGetValue(candidate, out var queue) && queue.Count > 0)
-                        return queue.Dequeue();
+                    if (!diagnostics.TryGetValue(candidate, out var list))
+                        continue;
+                    var index = list.FindIndex(item => MatchesDiagnostic(conversion, item));
+                    if (index < 0)
+                        continue;
+                    var match = list[index];
+                    list.RemoveAt(index);
+                    return match;
                 }
                 return null;
             }
@@ -190,7 +206,7 @@ public static partial class PostLoweringIngestion {
                         fact.IsImplicit, fact.Site, fact.InnerKind, fact.Category,
                         fact.Traits | ConversionTraits.UnsoundRegion, fact.Method, fact.Member, fact.Constant, fact.Occurrence);
                 conversions[i].Add(fact);
-                if (TakeDiagnostic(conversion.Node) is { } diagnostic)
+                if (TakeDiagnostic(conversion) is { } diagnostic)
                     findings[i].Add(AnalysisFinding.ForConversion(fact, diagnostic.Code ?? "CNV0001",
                         diagnostic.Severity switch {
                             Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Warning => "warning",

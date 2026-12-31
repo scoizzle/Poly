@@ -1903,6 +1903,65 @@ public class FailurePathAnalyzerTests {
     }
 
     [Test]
+    public async Task TryCatchSentinelThenConditionalThrow_ReportsOnlyPathsThatDoNotThrow() {
+        const string source = """
+            using System;
+            using System.Buffers;
+            class C {
+                static int F() => 0;
+                [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+                static void InvalidEnvelope() => throw new InvalidOperationException();
+                void NegativeSentinel() {
+                    int d = 0;
+                    try { d = F(); } catch (Exception) { d = -1; }
+                    if (d < 0) throw new InvalidOperationException();
+                }
+                void HelperSentinel() {
+                    int d = 0;
+                    try { d = F(); } catch (Exception) { d = -1; }
+                    if (d < 0) InvalidEnvelope();
+                }
+                void LengthSentinel(ReadOnlySpan<byte> destination) {
+                    int decoded;
+                    try { decoded = F(); } catch (Exception) { decoded = -1; }
+                    if (decoded != destination.Length) InvalidEnvelope();
+                }
+                void ParameterSentinel(int uncompressedLength) {
+                    _ = ArrayPool<byte>.Shared.Rent(uncompressedLength);
+                    int decoded;
+                    try { decoded = F(); } catch (Exception) { decoded = -1; }
+                    if (decoded != uncompressedLength) InvalidEnvelope();
+                }
+                void UnknownSentinel(int x) {
+                    int d = 0;
+                    try { d = F(); } catch (Exception) { d = -1; }
+                    if (d < x) throw new InvalidOperationException();
+                }
+                void FalseSentinel() {
+                    int d = 0;
+                    try { d = F(); } catch (Exception) { d = -1; }
+                    if (d > 0) throw new InvalidOperationException();
+                }
+                void SentinelReturns() {
+                    int d = 0;
+                    try { d = F(); } catch (Exception) { d = -1; }
+                    if (d < 0) return;
+                }
+                void DirectDoesNotReturn() {
+                    try { } catch { }
+                    InvalidEnvelope();
+                }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
+        await Assert.That(failures.Select(static fact => fact.Member ?? string.Empty).Order(StringComparer.Ordinal).ToArray())
+            .IsEquivalentTo([
+                "C.FalseSentinel()", "C.SentinelReturns()", "C.UnknownSentinel(int)"
+            ]);
+    }
+
+    [Test]
     public async Task TryCatchContinuation_DoesNotCrossCallableOrLoopBoundaries() {
         const string source = """
             using System;

@@ -1352,7 +1352,12 @@ internal sealed partial class RoslynLowering {
             resultType = rightOperandType;
         if (resultType is null && leftType is not null && rightOperandType is not null && operatorKind is { } kind) {
             var leftDef = _types.Define(leftType);
-            var rightDef = _types.Define(rightOperandType);
+            // C#'s predefined binary operators bind an integral constant to the unsigned destination when its
+            // implicit constant-expression conversion applies (uint |= 0x20, ulong *= 656), not through the
+            // variable-variable promotion to long. Ask the operator table with the converted operand type.
+            var rightType = ConstantConvertedOperandType(leftType, rightOperandType,
+                _model.GetConstantValue(assignment.Right, _cancellationToken));
+            var rightDef = _types.Define(rightType);
             if (leftDef is not null && rightDef is not null && _types.Operator(kind, leftDef, rightDef) is { } resolution
                 && resolution.ResultTypeDefinition is RoslynTypeDefinition declaredResult)
                 resultType = declaredResult.Symbol;
@@ -1364,6 +1369,38 @@ internal sealed partial class RoslynLowering {
         var stampedBinary = Stamp(binary, assignment, ConversionSites.Operand, type: resultType);
         var compound = new Assignment(destinationNode, stampedBinary) { IsCompound = true };
         return Stamp(compound, assignment, ConversionSites.Assignment, type: targetType, conversionSyntax: assignment);
+    }
+
+    private static ITypeSymbol ConstantConvertedOperandType(
+        ITypeSymbol leftType, ITypeSymbol rightType, Optional<object?> constant) {
+        if (!constant.HasValue || constant.Value is null)
+            return rightType;
+        if (leftType.SpecialType is not (SpecialType.System_UInt32 or SpecialType.System_UInt64))
+            return rightType;
+        if (rightType.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Int64))
+            return rightType;
+        if (!TryNonNegativeIntegral(constant.Value, out var magnitude))
+            return rightType;
+        if (leftType.SpecialType == SpecialType.System_UInt32
+            && (rightType.SpecialType != SpecialType.System_Int32 || magnitude > uint.MaxValue))
+            return rightType;
+        if (leftType.SpecialType == SpecialType.System_UInt64 && magnitude > ulong.MaxValue)
+            return rightType;
+        return leftType;
+    }
+
+    private static bool TryNonNegativeIntegral(object value, out ulong magnitude) {
+        switch (value) {
+            case int integer when integer >= 0:
+                magnitude = (ulong)integer;
+                return true;
+            case long integer when integer >= 0:
+                magnitude = (ulong)integer;
+                return true;
+            default:
+                magnitude = 0;
+                return false;
+        }
     }
 
     private static OperatorKind? CompoundOperatorKind(SyntaxKind kind) => kind switch {

@@ -453,7 +453,7 @@ public sealed class NavigationDirectionIntegrationTests {
         var program = HostSource(result);
         await Assert.That(program).Contains("public ParentReadDto(string id, string name, bool hasChildren)");
         await Assert.That(program).Contains("this.Children = (hasChildren ? [(ChildReadDto)null!] : []);");
-        await Assert.That(program).Contains("new NavCycleDto.ParentReadDto(row.Parent.Id, row.Parent.Name, row.Parent.Children.Any())");
+        await Assert.That(program).Contains("new ParentReadDto(row.Parent.Id, row.Parent.Name, row.Parent.Children.Any())");
         await Assert.That(program).DoesNotContain("Take(1)");
         var diagnostics = CSharpCompilation.Create(
             "NavCycleDtoHost",

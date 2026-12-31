@@ -139,6 +139,7 @@ public class DomainChangeFailClosedTests {
             ("RemoveOnExitEffectFromStageChange",
                 new RemoveOnExitEffectFromStageChange(missing, "Missing", effect)),
             ("SetActionResultChange", new SetActionResultChange(missing, "Missing", InvocationResult.Void)),
+            ("SetActionRouteChange", new SetActionRouteChange(missing, "Missing", new ActionRoute("PUT", "/x"))),
             ("RemoveValueTypeChange", new RemoveValueTypeChange(missing)),
             ("RemovePrimitiveTypeChange", new RemovePrimitiveTypeChange(missing)),
             ("AddActionToStageChange", new AddActionToStageChange(missing, "Missing", "Missing")),

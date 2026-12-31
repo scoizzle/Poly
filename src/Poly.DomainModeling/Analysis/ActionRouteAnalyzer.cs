@@ -19,7 +19,6 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
     public IReadOnlyList<Type> Requires => [typeof(EntityStructureMetadata)];
     public IReadOnlyList<Type> Produces => [];
 
-    private static readonly string[] StorageIds = ["storage", "persistence", "sqlite", "sqlserver", "mysql"];
     private static readonly string[] SupportedMethods = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
     public void Analyze(AnalysisContext context, Node node) {
@@ -28,7 +27,9 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
     }
 
     private static void ValidateDomain(AnalysisContext context, Domain domain) {
-        var storage = domain.Extensions.Any(id => StorageIds.Contains(id, StringComparer.Ordinal));
+        var nonPersistent = !domain.Extensions.Any(id =>
+            id is "storage" or "persistence" or "sqlite" or "sqlserver" or "mysql");
+        var storage = !nonPersistent;
         var http = domain.Extensions.Contains("http", StringComparer.Ordinal);
         var domainRoutes = new Dictionary<(string Method, string Path), string>(RouteKeyComparer.Instance);
         foreach (var view in domain.Views) {

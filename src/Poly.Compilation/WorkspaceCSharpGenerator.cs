@@ -566,7 +566,8 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("    if (failure.Guard is not null) extensions[\"guard\"] = failure.Guard;");
             sb.AppendLine("    var statusCode = failure.Kind switch");
             sb.AppendLine("    {");
-            foreach (var (kind, status) in DomainFailureStatusSupport.Rows) {
+            foreach (var kind in Enum.GetValues<Poly.DomainModeling.Lowering.FailureKind>()) {
+                var status = DomainFailureStatusSupport.HttpStatus(kind);
                 sb.AppendLine($"        global::Poly.Runtime.DomainFailureKind.{kind} => {status},");
             }
             sb.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(failure), failure.Kind, null),");

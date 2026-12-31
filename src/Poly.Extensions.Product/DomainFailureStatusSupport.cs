@@ -11,7 +11,7 @@ namespace Poly.Extensions.Product;
 /// It is a product concern (only HTTP hosts call it), so it is not part of the shared
 /// support scaffold; the HTTP artifact contributor emits it as <c>Poly.Runtime.Http.cs</c>.
 /// </summary>
-internal static class DomainFailureStatusSupport {
+public static class DomainFailureStatusSupport {
     internal const string FileName = "Poly.Runtime.Http.cs";
 
     /// <summary>The emitted HTTP status table as one block-named compilation unit.</summary>
@@ -20,7 +20,7 @@ internal static class DomainFailureStatusSupport {
 
     internal static string Source() => new CSharpWriter(name => name, "Poly.Runtime").Write(Unit());
 
-    internal static readonly IReadOnlyList<(FailureKind Kind, int Status)> Rows = [
+    private static readonly IReadOnlyList<(FailureKind Kind, int Status)> Rows = [
         (FailureKind.Link, 409),
         (FailureKind.Conflict, 409),
         (FailureKind.Unique, 409),
@@ -38,6 +38,15 @@ internal static class DomainFailureStatusSupport {
         (FailureKind.MissingHandler, 500),
         (FailureKind.MissingTarget, 500),
     ];
+
+    /// <summary>The one HTTP status mapping for a domain failure kind; throws for an unknown kind.</summary>
+    public static int HttpStatus(FailureKind kind) {
+        foreach (var (candidate, status) in Rows) {
+            if (candidate == kind)
+                return status;
+        }
+        throw new ArgumentOutOfRangeException(nameof(kind), kind, "No HTTP status is defined for this domain failure kind.");
+    }
 
     private static TypeDefinitionNode Definition() {
         var kind = new Parameter("kind", SupportType("DomainFailureKind"));

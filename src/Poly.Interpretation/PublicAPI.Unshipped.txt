@@ -1714,3 +1714,9 @@ static Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata.operator 
 static Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata? left, Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata? right) -> bool
 static Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata? left, Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata? right) -> bool
 Poly.Interpretation.Analysis.Semantics.PredicateContextKind.SqlExistence = 2 -> Poly.Interpretation.Analysis.Semantics.PredicateContextKind
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.ExplicitCastSuppressed.get -> bool
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.ExplicitCastSuppressed.init -> void
+Poly.Interpretation.Analysis.Semantics.CheckedArithmeticMetadata
+static readonly Poly.Interpretation.Analysis.Semantics.CheckedArithmeticMetadata.Instance -> Poly.Interpretation.Analysis.Semantics.CheckedArithmeticMetadata!
+Poly.Interpretation.Analysis.Semantics.WrittenVariableMetadata
+static readonly Poly.Interpretation.Analysis.Semantics.WrittenVariableMetadata.Instance -> Poly.Interpretation.Analysis.Semantics.WrittenVariableMetadata!

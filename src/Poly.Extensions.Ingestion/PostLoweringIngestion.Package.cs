@@ -151,11 +151,14 @@ public static partial class PostLoweringIngestion {
                 }
             }
             var diagnostics = new Dictionary<NodeId, Queue<Poly.AbstractSyntax.Analysis.Diagnostic>>();
-            foreach (var diagnostic in analysis.Diagnostics.Where(static item => item.Code == "CNV0001")) {
+            foreach (var diagnostic in analysis.Diagnostics.Where(static item => item.Code is "CNV0001" or "CNV0002")) {
                 if (!diagnostics.TryGetValue(diagnostic.Node.Id, out var queue))
                     diagnostics[diagnostic.Node.Id] = queue = new();
                 queue.Enqueue(diagnostic);
             }
+            var overflowDiagnostics = analysis.Diagnostics
+                .Where(static item => item.Code == "CNV0003")
+                .ToList();
             Poly.AbstractSyntax.Analysis.Diagnostic? TakeDiagnostic(Node node) {
                 var effective = analysis.GetEffectiveNode(node);
                 foreach (var candidate in new[] { node.Id, effective.Id }.Distinct()) {
@@ -180,6 +183,8 @@ public static partial class PostLoweringIngestion {
                     continue;
                 }
                 var fact = ConversionFactAdapter.From(conversion, typeSystem, package.Language, site.Span, site.Name, site.Member);
+                if (conversion.ExplicitCastSuppressed)
+                    fact = fact with { LossSuppressed = true };
                 if (site.Member is not null && input.UnsoundMembers?.Contains(site.Member) == true)
                     fact = new ConversionFact(fact.Language, fact.Span, fact.SourceType, fact.TargetType, fact.Kind,
                         fact.IsImplicit, fact.Site, fact.InnerKind, fact.Category,
@@ -193,6 +198,30 @@ public static partial class PostLoweringIngestion {
                             Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Hint => "hint",
                             _ => throw new InvalidOperationException("A conversion diagnostic has an unsupported severity."),
                         }, diagnostic.Message));
+            }
+            var overflowSites = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var diagnostic in overflowDiagnostics.Where(_ => includeExplicit)) {
+                cancellationToken.ThrowIfCancellationRequested();
+                var node = diagnostic.Node;
+                ConversionSite? site = input.Sites.TryGetValue((node.Id, true), out var foundSite)
+                    ? foundSite
+                    : input.Sites.TryGetValue((node.Id, false), out var explicitSite) ? explicitSite : null;
+                var span = site?.Span ?? SpanOf(input.Document, node.Location);
+                if (span is null) {
+                    unsited[i].Add(new CoverageLedgerEntry(
+                        CoverageEntryKind.ConstructNotWalked, $"overflow-node:{node.GetType().Name}",
+                        TreeUnsitedCode, input.Document));
+                    continue;
+                }
+                var resolved = analysis.GetResolvedType(node);
+                var spelled = resolved is null ? "arithmetic" : typeSystem.Spell(resolved) ?? resolved.FullName;
+                var fact = new ConversionFact(package.Language, span, spelled, spelled, ConversionKind.Numeric,
+                    false, ConversionSites.Operand, Category: "csharp.numeric.overflow",
+                    Traits: ConversionTraits.Lossy, Member: site?.Member);
+                if (!overflowSites.Add(fact.Id))
+                    continue;
+                conversions[i].Add(fact);
+                findings[i].Add(AnalysisFinding.ForConversion(fact, diagnostic.Code ?? "CNV0003", "hint", diagnostic.Message));
             }
             foreach (var candidate in analysis.GetBoundaryCandidates()) {
                 cancellationToken.ThrowIfCancellationRequested();

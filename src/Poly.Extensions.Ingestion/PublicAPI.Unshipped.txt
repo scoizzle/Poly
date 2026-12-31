@@ -661,3 +661,5 @@ override Poly.Extensions.Ingestion.CoverageLedgerMetadata.ToString() -> string!
 Poly.Extensions.Ingestion.IPostConversionAnalyzer
 static Poly.Extensions.Ingestion.CoverageLedgerMetadata.operator !=(Poly.Extensions.Ingestion.CoverageLedgerMetadata? left, Poly.Extensions.Ingestion.CoverageLedgerMetadata? right) -> bool
 static Poly.Extensions.Ingestion.CoverageLedgerMetadata.operator ==(Poly.Extensions.Ingestion.CoverageLedgerMetadata? left, Poly.Extensions.Ingestion.CoverageLedgerMetadata? right) -> bool
+Poly.Extensions.Ingestion.ConversionFact.LossSuppressed.get -> bool
+Poly.Extensions.Ingestion.ConversionFact.LossSuppressed.init -> void

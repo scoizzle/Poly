@@ -124,7 +124,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 var seamIndex = seamDocuments.Count;
                 seamDocuments.Add(new PostLoweringDocument(
                     tree.FilePath, document.Root,
-                    [new RoslynBinder(document.Types, document.Members, document.Constants)],
+                    [new RoslynBinder(document.Types, document.Members, document.Constants, document.CheckedArithmetic, document.WrittenVariables)],
                     document.Sites,
                     UnsoundMembers: membersWithErrors[tree].Count > 0 ? membersWithErrors[tree] : null));
                 lowered.Add((seamIndex, tree, document));

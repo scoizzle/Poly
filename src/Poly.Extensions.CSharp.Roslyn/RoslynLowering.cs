@@ -63,6 +63,8 @@ internal sealed class RoslynLoweredDocument {
     public required IReadOnlyList<(Node Node, ITypeMember Member)> Members { get; init; }
     public required IReadOnlyList<(Node Node, object? Value)> Constants { get; init; }
     public required IReadOnlyDictionary<(NodeId Node, bool IsImplicit), ConversionSite> Sites { get; init; }
+    public required IReadOnlyList<Node> CheckedArithmetic { get; init; }
+    public required IReadOnlyList<Node> WrittenVariables { get; init; }
     public required IReadOnlyList<RoslynGap> Gaps { get; init; }
 }
 
@@ -85,6 +87,8 @@ internal sealed partial class RoslynLowering {
     private readonly Dictionary<(NodeId Node, bool IsImplicit), ConversionSite> _sites = [];
     private readonly List<RoslynGap> _gaps = [];
     private readonly List<Node> _extraNodes = [];
+    private readonly List<Node> _checkedArithmetic = [];
+    private readonly List<Node> _writtenVariables = [];
     private readonly HashSet<(string? Member, string Construct, string Code, int Start, int End)> _gapKeys = [];
     private string? _currentMember;
     private Node? _conditionalReceiver;
@@ -126,6 +130,8 @@ internal sealed partial class RoslynLowering {
             Members = _memberFacts,
             Constants = _constantFacts,
             Sites = _sites,
+            CheckedArithmetic = _checkedArithmetic,
+            WrittenVariables = _writtenVariables,
             Gaps = _gaps,
         };
     }
@@ -971,6 +977,7 @@ internal sealed partial class RoslynLowering {
         var operand = LowerExpression(postfix.Operand, ConversionSites.Operand);
         if (postfix.Kind() is SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression) {
             var type = _model.GetTypeInfo(postfix, _cancellationToken).Type;
+            _writtenVariables.Add(operand);
             return Stamp(new RoslynExpressionFormNode(postfix.Kind().ToString(), [operand]), postfix, site, type: type);
         }
         if (postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression)) {
@@ -1232,6 +1239,8 @@ internal sealed partial class RoslynLowering {
     private Node LowerPrefix(PrefixUnaryExpressionSyntax prefix, string site) {
         var operand = LowerExpression(prefix.Operand, ConversionSites.Operand);
         var type = _model.GetTypeInfo(prefix, _cancellationToken).Type;
+        if (prefix.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression)
+            _writtenVariables.Add(operand);
         if (prefix.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression
             or SyntaxKind.PointerIndirectionExpression)
             return Stamp(new RoslynExpressionFormNode(prefix.Kind().ToString(), [operand]), prefix, site, type: type);
@@ -1255,10 +1264,22 @@ internal sealed partial class RoslynLowering {
         var targetType = _model.GetTypeInfo(cast.Type, _cancellationToken).Type;
         var target = LowerType(cast.Type, targetType);
         var operand = LowerExpression(cast.Expression, ConversionSites.Cast);
-        var isChecked = cast.Parent is CheckedExpressionSyntax;
+        var isChecked = IsCheckedContext(cast);
         var node = new TypeCast(operand, target, isChecked);
         var type = _model.GetTypeInfo(cast, _cancellationToken).Type ?? targetType;
         return Stamp(node, cast, ConversionSites.Cast, type: type, conversionSyntax: cast);
+    }
+
+    /// <summary>Whether the nearest enclosing checked/unchecked construct checks this conversion. A project-wide
+    /// checked context is below the syntax tree, so the tree's nearest construct wins.</summary>
+    private bool IsCheckedContext(SyntaxNode node) {
+        for (var current = node.Parent; current is not null; current = current.Parent) {
+            if (current.IsKind(SyntaxKind.CheckedExpression) || current.IsKind(SyntaxKind.CheckedStatement))
+                return true;
+            if (current.IsKind(SyntaxKind.UncheckedExpression) || current.IsKind(SyntaxKind.UncheckedStatement))
+                return false;
+        }
+        return _compilation.Options.CheckOverflow;
     }
 
     private Node LowerConditional(ConditionalExpressionSyntax conditional, string site) {
@@ -1456,7 +1477,11 @@ internal sealed partial class RoslynLowering {
         foreach (var argument in syntaxArguments) {
             if (argument.NameColon is not null)
                 hasNamed = true;
-            lowered.Add(LowerExpression(argument.Expression, ConversionSites.Argument));
+            var loweredArgument = LowerExpression(argument.Expression, ConversionSites.Argument);
+            lowered.Add(loweredArgument);
+            if (argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword)
+                || argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword))
+                _writtenVariables.Add(loweredArgument);
         }
         if (!hasNamed) {
             arguments = [.. prefix, .. lowered];
@@ -1578,6 +1603,9 @@ internal sealed partial class RoslynLowering {
             _typeFacts.Add((stamped, definition));
         if (type is not null)
             _stampedTypes[stamped.Id] = type;
+        if (stamped is Add or Subtract or Multiply or UnaryMinus or Divide or Modulo or ShiftLeft
+            && IsCheckedContext(syntax))
+            _checkedArithmetic.Add(stamped);
         if (resolvedMember is not null)
             _memberFacts.Add((stamped, resolvedMember));
         var reported = new ConversionSite(site, conversionSpan, member);

@@ -174,7 +174,7 @@ public partial class MinimalApiGeneratorTests {
             "ToRecordReadDtoExpression = row => new RecordReadDto(row.Id, row.Status, row.Code);");
         await Assert.That(projections).Contains("extension(Record)");
         await Assert.That(projections).Contains(
-            "internal static System.Linq.Expressions.Expression<System.Func<Record, RecordReadDto>> ToRecordReadDto => ToRecordReadDtoExpression;");
+            "public static System.Linq.Expressions.Expression<System.Func<Record, RecordReadDto>> ToRecordReadDto => ToRecordReadDtoExpression;");
         await Assert.That(projections).Contains("extension(System.Linq.IQueryable<Record> source)");
         await Assert.That(projections).DoesNotContain("this System.Linq.IQueryable");
         await Assert.That(program).Contains("db.Records.AsNoTracking().SelectRecordReadDto().ToListAsync()");

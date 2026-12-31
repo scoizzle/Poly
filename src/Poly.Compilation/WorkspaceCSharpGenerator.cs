@@ -570,7 +570,7 @@ public static class WorkspaceCSharpGenerator {
                 var status = DomainFailureStatusSupport.HttpStatus(kind);
                 sb.AppendLine($"        global::Poly.Runtime.DomainFailureKind.{kind} => {status},");
             }
-            sb.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(failure), failure.Kind, null),");
+            sb.AppendLine("        _ => throw new global::System.ArgumentOutOfRangeException(nameof(failure), failure.Kind, null),");
             sb.AppendLine("    };");
             sb.AppendLine("    return Results.Problem(detail: failure.Message, statusCode: statusCode, title: failure.Kind.ToString(), extensions: extensions);");
             sb.AppendLine("}");

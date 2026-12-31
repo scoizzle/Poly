@@ -384,6 +384,7 @@ public class LoweredTreeOperandCoverageTests {
         [typeof(PropertyInitializerDefinitionNode)] = Declaration,
         [typeof(PropertySetterDefinitionNode)] = Declaration,
         [typeof(TypeDefinitionNode)] = Declaration,
+        [typeof(ExtensionBlockNode)] = Declaration,
         [typeof(CollectionTypeReference)] = TypeReferenceReason,
         [typeof(MapTypeReference)] = TypeReferenceReason,
         [typeof(NamedTypeReference)] = TypeReferenceReason,

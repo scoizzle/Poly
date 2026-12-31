@@ -2150,12 +2150,10 @@ public static class WorkspaceCSharpGenerator {
 
     private sealed record DomainViewProjectionNames(
         string ProjectionsClass,
-        string ExtensionsClass,
         IReadOnlyDictionary<(string View, string Source), ViewSourceProjectionNames> Sources);
 
     private static DomainViewProjectionNames BuildViewProjectionNames(DomainEntry domain) {
         var projectionsClass = Escape(domain.Domain.Name) + "Projections";
-        var extensionsClass = Escape(domain.Domain.Name) + "ProjectionExtensions";
         var used = new HashSet<string>(
             domain.Domain.Views.Select(view => Escape(view.Name)), StringComparer.Ordinal);
         string Allocate(string preferred) {
@@ -2197,7 +2195,7 @@ public static class WorkspaceCSharpGenerator {
                     new ViewSourceProjectionNames(expressionName, extensionName, partTypeName, properties);
             }
         }
-        return new DomainViewProjectionNames(projectionsClass, extensionsClass, sources);
+        return new DomainViewProjectionNames(projectionsClass, sources);
     }
 
     private static (ImportedContract Contract, string TypeName, bool IsOptional) ResolveViewFieldContract(
@@ -2232,7 +2230,7 @@ public static class WorkspaceCSharpGenerator {
         var names = BuildViewProjectionNames(domain);
         var records = new List<string>();
         var fields = new List<string>();
-        var methods = new List<string>();
+        var extensions = new List<string>();
         foreach (var view in domain.Domain.Views) {
             if (view.Sources.Count == 0)
                 continue;
@@ -2242,40 +2240,48 @@ public static class WorkspaceCSharpGenerator {
                 var producer = ResolveViewProducer(domain, source, domains);
                 var entityType = $"global::{producer.Namespace}.{Escape(source.Entity)}";
                 var sourceNames = names.Sources[(view.Name, source.Name)];
-                if (!multiSource) {
+                var keyProperty = Escape(DomainTypeMapping.ToPascalCase(source.KeyField));
+                var resultType = multiSource
+                    ? $"{names.ProjectionsClass}.{sourceNames.PartTypeName!}"
+                    : dtoType;
+                if (multiSource) {
+                    var partTypeName = sourceNames.PartTypeName!;
+                    if (sourceNames.Properties.Count == 0) {
+                        var keyType = ViewFieldClrType(domain.Domain, source, source.KeyField, nonNullable: true);
+                        records.Add($"    public sealed record {partTypeName}({keyType} Key);");
+                        fields.Add(
+                            $"    private static readonly Expression<Func<{entityType}, {resultType}>> To{sourceNames.ExpressionName}Expression =\n"
+                            + $"        x => new {partTypeName}(x.{keyProperty});");
+                    }
+                    else {
+                        var parameters = string.Join(", ", sourceNames.Properties.Select(item =>
+                            $"{ViewFieldClrType(domain.Domain, source, item.Field.FieldName)} {Escape(item.PropertyName)}"));
+                        records.Add($"    public sealed record {partTypeName}({parameters});");
+                        var arguments = string.Join(", ", sourceNames.Properties.Select(item =>
+                            $"x.{Escape(DomainTypeMapping.ToPascalCase(item.Field.FieldName))}"));
+                        fields.Add(
+                            $"    private static readonly Expression<Func<{entityType}, {resultType}>> To{sourceNames.ExpressionName}Expression =\n"
+                            + $"        x => new {partTypeName}({arguments});");
+                    }
+                }
+                else {
                     var arguments = string.Join(", ", view.Fields.Select(field =>
                         $"x.{Escape(DomainTypeMapping.ToPascalCase(field.FieldName))}"));
                     fields.Add(
-                        $"    public static readonly Expression<Func<{entityType}, {dtoType}>> To{sourceNames.ExpressionName} =\n"
+                        $"    private static readonly Expression<Func<{entityType}, {resultType}>> To{sourceNames.ExpressionName}Expression =\n"
                         + $"        x => new {dtoType}({arguments});");
-                    methods.Add(
-                        $"    public static IQueryable<{dtoType}> {sourceNames.ExtensionName}(this IQueryable<{entityType}> source) =>\n"
-                        + $"        source.Select({names.ProjectionsClass}.To{sourceNames.ExpressionName});");
-                    continue;
                 }
-                var partTypeName = sourceNames.PartTypeName!;
-                var partTypeRef = $"{names.ProjectionsClass}.{partTypeName}";
-                var keyProperty = Escape(DomainTypeMapping.ToPascalCase(source.KeyField));
-                if (sourceNames.Properties.Count == 0) {
-                    var keyType = ViewFieldClrType(domain.Domain, source, source.KeyField, nonNullable: true);
-                    records.Add($"    public sealed record {partTypeName}({keyType} Key);");
-                    fields.Add(
-                        $"    public static readonly Expression<Func<{entityType}, {partTypeRef}>> To{sourceNames.ExpressionName} =\n"
-                        + $"        x => new {partTypeName}(x.{keyProperty});");
-                }
-                else {
-                    var parameters = string.Join(", ", sourceNames.Properties.Select(item =>
-                        $"{ViewFieldClrType(domain.Domain, source, item.Field.FieldName)} {Escape(item.PropertyName)}"));
-                    records.Add($"    public sealed record {partTypeName}({parameters});");
-                    var arguments = string.Join(", ", sourceNames.Properties.Select(item =>
-                        $"x.{Escape(DomainTypeMapping.ToPascalCase(item.Field.FieldName))}"));
-                    fields.Add(
-                        $"    public static readonly Expression<Func<{entityType}, {partTypeRef}>> To{sourceNames.ExpressionName} =\n"
-                        + $"        x => new {partTypeName}({arguments});");
-                }
-                methods.Add(
-                    $"    public static IQueryable<{partTypeRef}> {sourceNames.ExtensionName}(this IQueryable<{entityType}> source) =>\n"
-                    + $"        source.Select({names.ProjectionsClass}.To{sourceNames.ExpressionName});");
+                extensions.Add(
+                    $"    extension({entityType})\n"
+                    + "    {\n"
+                    + $"        public static Expression<Func<{entityType}, {resultType}>> To{sourceNames.ExpressionName} => To{sourceNames.ExpressionName}Expression;\n"
+                    + "    }");
+                extensions.Add(
+                    $"    extension(IQueryable<{entityType}> source)\n"
+                    + "    {\n"
+                    + $"        public IQueryable<{resultType}> {sourceNames.ExtensionName}() =>\n"
+                    + $"            source.Select({entityType}.To{sourceNames.ExpressionName});\n"
+                    + "    }");
             }
         }
         var builder = new StringBuilder();
@@ -2295,9 +2301,9 @@ public static class WorkspaceCSharpGenerator {
         if (records.Count > 0 && fields.Count > 0)
             builder.Append('\n');
         builder.Append(string.Join("\n\n", fields)).Append('\n');
-        builder.Append("}\n\n");
-        builder.Append("public static class ").Append(names.ExtensionsClass).Append(" {\n");
-        builder.Append(string.Join("\n\n", methods)).Append('\n');
+        if (fields.Count > 0 && extensions.Count > 0)
+            builder.Append('\n');
+        builder.Append(string.Join("\n\n", extensions)).Append('\n');
         builder.Append("}\n");
         return builder.ToString();
     }

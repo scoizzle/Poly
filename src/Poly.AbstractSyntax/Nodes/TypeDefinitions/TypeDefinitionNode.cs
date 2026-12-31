@@ -55,6 +55,9 @@ public sealed record TypeDefinitionNode(
     /// <summary>Types declared nested inside this type declaration (e.g. a private snapshot record).</summary>
     public IReadOnlyList<TypeDefinitionNode>? NestedTypes { get; init; }
 
+    /// <summary>Extension blocks declared inside this type (only valid in a top-level non-generic static class).</summary>
+    public IReadOnlyList<ExtensionBlockNode>? Extensions { get; init; }
+
     /// <summary>The members in source declaration order, when the reader recorded it (interleaves fields and properties).</summary>
     public IReadOnlyList<Node>? DeclarationOrder { get; init; }
 
@@ -87,6 +90,8 @@ public sealed record TypeDefinitionNode(
                 foreach (var p in Properties) yield return p;
             if (Methods != null)
                 foreach (var m in Methods) yield return m;
+            if (Extensions != null)
+                foreach (var extension in Extensions) yield return extension;
         }
     }
 

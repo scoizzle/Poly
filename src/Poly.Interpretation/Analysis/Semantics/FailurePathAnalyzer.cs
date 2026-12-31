@@ -489,6 +489,13 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         IFailurePathRules rules, FailurePathWalk walk) {
         var ranges = ContinuationRanges(context, clause, tryCatch, rules, walk);
         var continuation = ContinuationAfter(context, tryCatch, rules, walk, ranges);
+        // A call classified as always raising completes no path; its normal observation records that proven raise.
+        if (continuation.Fallthrough
+            && continuation.FallthroughObs is { Clears: true, AlwaysRaises: true }) {
+            continuation = new FailurePathFlow(false, FailurePathObservation.None, continuation.ReturnVoid,
+                continuation.ReturnValue, continuation.ReturnObs, continuation.ThrowRethrow, true,
+                continuation.Break, continuation.BreakObs, continuation.Continue, continuation.ContinueObs);
+        }
         if (continuation.Fallthrough || continuation.ReturnVoid || continuation.ReturnValue
             || continuation.Break || continuation.Continue
             || !(continuation.ThrowRethrow || continuation.ThrowReplacement))
@@ -514,8 +521,35 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                     _ = Evaluate(context, parent.Nodes[i], rules, ranges);
             }
         }
+        // The try may have written locals before throwing (or not thrown at all); the handler and the
+        // continuation see an unknown value for each such write until the handler assigns one.
+        ForgetWritten(context, tryCatch.TryBlock, ranges);
         _ = Evaluate(context, clause.Body, rules, ranges);
+        ForgetWritten(context, tryCatch.FinallyBlock, ranges);
         return ranges;
+    }
+
+    private static void ForgetWritten(AnalysisContext context, Node? node, RangeEnvironment? ranges) {
+        if (ranges is null || node is null)
+            return;
+        foreach (var name in ConversionMetadataAnalyzer.CollectWrittenNames(context, node))
+            ranges.Forget(name);
+    }
+
+    private static void ForgetWrittenVariables(AnalysisContext context, Node node, RangeEnvironment? ranges) {
+        if (ranges is null)
+            return;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        CollectVariableNames(node, names);
+        foreach (var name in names)
+            ranges.Forget(name);
+    }
+
+    private static void CollectVariableNames(Node node, HashSet<string> names) {
+        if (node is Variable variable)
+            names.Add(variable.Name);
+        foreach (var child in node.Children)
+            CollectVariableNames(child, names);
     }
 
     private static FailurePathFlow ContinuationAfter(
@@ -775,6 +809,8 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     private static FailurePathFlow Evaluate(
         AnalysisContext context, Node node, IFailurePathRules rules, RangeEnvironment? ranges = null) {
         ExecutionStack.Ensure();
+        if (ranges is not null && context.GetMetadata<WrittenVariableMetadata>(node) is not null)
+            ForgetWrittenVariables(context, node, ranges);
         switch (node) {
             case Block block:
                 return EvaluateSequence(context, block.Nodes, rules, ranges);
@@ -991,13 +1027,14 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             : PromoteContinueToFallthrough(Evaluate(context, bodyNode, rules, localRanges?.Clone()));
         var constant = conditionNode is null
             || (TryConstantCondition(context, conditionNode, localRanges, out var value) && value);
-        if (conditionNode is null || constant)
-            return LoopExitFromBreak(FailurePathFlow.Then(condition, body));
-        if (TryConstantCondition(context, conditionNode, localRanges, out var falseValue) && !falseValue)
-            return condition;
-        var enter = FailurePathFlow.Then(condition, body);
-        var afterBreak = ConvertBreakToFallthrough(enter);
-        return DropContinue(FailurePathFlow.Union(condition, afterBreak));
+        var result = conditionNode is null || constant
+            ? LoopExitFromBreak(FailurePathFlow.Then(condition, body))
+            : TryConstantCondition(context, conditionNode, localRanges, out var falseValue) && !falseValue
+                ? condition
+                : DropContinue(FailurePathFlow.Union(condition, ConvertBreakToFallthrough(FailurePathFlow.Then(condition, body))));
+        ForgetWritten(context, conditionNode, ranges);
+        ForgetWritten(context, bodyNode, ranges);
+        return result;
     }
 
     private static FailurePathFlow EvaluateDoWhile(
@@ -1005,12 +1042,11 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         var localRanges = ranges?.Clone();
         var body = PromoteContinueToFallthrough(Evaluate(context, loop.Body, rules, localRanges));
         var condition = Evaluate(context, loop.Condition, rules, localRanges?.Clone());
-        if (TryConstantCondition(context, loop.Condition, localRanges, out var constant)) {
-            if (constant)
-                return LoopExitFromBreak(body);
-            return ConvertBreakToFallthrough(FailurePathFlow.Then(body, condition));
-        }
-        return ConvertBreakToFallthrough(FailurePathFlow.Then(body, condition));
+        var result = TryConstantCondition(context, loop.Condition, localRanges, out var constant) && constant
+            ? LoopExitFromBreak(body)
+            : ConvertBreakToFallthrough(FailurePathFlow.Then(body, condition));
+        ForgetWritten(context, loop, ranges);
+        return result;
     }
 
     private static FailurePathFlow EvaluateFor(
@@ -1027,17 +1063,23 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             ? FailurePathFlow.Normal
             : Evaluate(context, loop.Increment, rules, localRanges?.Clone());
         var iteration = FailurePathFlow.Then(body, increment);
+        FailurePathFlow result;
         if (loop.Condition is null
             || (TryConstantCondition(context, loop.Condition, localRanges, out var constant) && constant)) {
             var enter = FailurePathFlow.Then(condition, iteration);
-            return FailurePathFlow.Then(initializer, LoopExitFromBreak(enter));
+            result = FailurePathFlow.Then(initializer, LoopExitFromBreak(enter));
         }
-        if (TryConstantCondition(context, loop.Condition, localRanges, out var falseValue) && !falseValue)
-            return FailurePathFlow.Then(initializer, condition);
-        var entered = FailurePathFlow.Then(condition, iteration);
-        var afterBreak = ConvertBreakToFallthrough(entered);
-        var loopFlow = DropContinue(FailurePathFlow.Union(condition, afterBreak));
-        return FailurePathFlow.Then(initializer, loopFlow);
+        else if (TryConstantCondition(context, loop.Condition, localRanges, out var falseValue) && !falseValue) {
+            result = FailurePathFlow.Then(initializer, condition);
+        }
+        else {
+            var entered = FailurePathFlow.Then(condition, iteration);
+            var afterBreak = ConvertBreakToFallthrough(entered);
+            var loopFlow = DropContinue(FailurePathFlow.Union(condition, afterBreak));
+            result = FailurePathFlow.Then(initializer, loopFlow);
+        }
+        ForgetWritten(context, loop, ranges);
+        return result;
     }
 
     private static FailurePathFlow EvaluateForEach(
@@ -1046,7 +1088,9 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         var body = PromoteContinueToFallthrough(Evaluate(context, loop.Body, rules, ranges?.Clone()));
         var enter = FailurePathFlow.Then(collection, body);
         var afterBreak = ConvertBreakToFallthrough(enter);
-        return FailurePathFlow.Union(collection, afterBreak);
+        var result = FailurePathFlow.Union(collection, afterBreak);
+        ForgetWritten(context, loop, ranges);
+        return result;
     }
 
     private static FailurePathFlow EvaluateSwitch(
@@ -1120,6 +1164,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             var caught = FailurePathFlow.None;
             foreach (var clause in catches) {
                 var catchRanges = ranges?.Clone();
+                ForgetWritten(context, tryCatch.TryBlock, catchRanges);
                 var clauseFlow = Evaluate(context, clause.Body, rules, catchRanges);
                 caught = FailurePathFlow.Union(caught, clauseFlow);
                 if (clauseFlow.Fallthrough && catchRanges is not null)
@@ -1198,14 +1243,10 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             ?? context.GetResolvedMember(context.GetEffectiveNode(call));
         var kind = rules.ClassifyCall(member);
         var callable = member is null ? null : rules.CallableOf(member);
-        if (kind == FailureCallKind.AlwaysRaises) {
-            if (!flow.Fallthrough)
-                return flow;
-            return new FailurePathFlow(false, FailurePathObservation.None, flow.ReturnVoid, flow.ReturnValue,
-                flow.ReturnObs, flow.ThrowRethrow, true, flow.Break, flow.BreakObs, flow.Continue, flow.ContinueObs);
-        }
         FailurePathObservation observation;
-        if (kind == FailureCallKind.Returns || kind == FailureCallKind.None)
+        if (kind == FailureCallKind.AlwaysRaises)
+            observation = FailurePathObservation.ProvenRaises();
+        else if (kind == FailureCallKind.Returns || kind == FailureCallKind.None)
             observation = FailurePathObservation.None;
         else if (callable is not null)
             observation = FailurePathObservation.UnknownEffect(callable.Id);

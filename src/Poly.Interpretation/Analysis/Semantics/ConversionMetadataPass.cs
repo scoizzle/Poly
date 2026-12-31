@@ -796,7 +796,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
             allowExplicitPair, preOperandNode, explicitDecision, rangePreserving);
     }
 
-    private static HashSet<string> CollectWrittenNames(AnalysisContext context, Node? node) {
+    internal static HashSet<string> CollectWrittenNames(AnalysisContext context, Node? node) {
         var names = new HashSet<string>(StringComparer.Ordinal);
         if (node is null)
             return names;

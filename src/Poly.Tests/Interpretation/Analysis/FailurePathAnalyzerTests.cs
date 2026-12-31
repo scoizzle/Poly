@@ -1923,6 +1923,48 @@ public class FailurePathAnalyzerTests {
     }
 
     [Test]
+    public async Task StaleRangesFromTryLoopsIncrementsAndOutArguments_DoNotHideSwallowedFailure() {
+        const string source = """
+            using System;
+            using System.Collections.Generic;
+            class C {
+                static int F() => 5;
+                static void W() { }
+                void TryWrite() {
+                    int n = 0;
+                    try { n = F(); W(); } catch (Exception) { }
+                    if (n == 0) throw new InvalidOperationException();
+                }
+                void LoopWrite(List<int> xs) {
+                    int n = 0;
+                    foreach (var x in xs) n = 1;
+                    try { W(); } catch (Exception) { }
+                    if (n == 0) throw new InvalidOperationException();
+                }
+                void Increment() {
+                    int n = 0;
+                    n++;
+                    try { W(); } catch (Exception) { }
+                    if (n == 0) throw new InvalidOperationException();
+                }
+                void OutWrite(string s) {
+                    int n = 0;
+                    int.TryParse(s, out n);
+                    try { W(); } catch (Exception) { }
+                    if (n == 0) throw new InvalidOperationException();
+                }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
+        await Assert.That(failures.Select(static fact => fact.Member ?? string.Empty).Order(StringComparer.Ordinal).ToArray())
+            .IsEquivalentTo([
+                "C.Increment()", "C.LoopWrite(System.Collections.Generic.List<int>)",
+                "C.OutWrite(string)", "C.TryWrite()"
+            ]);
+    }
+
+    [Test]
     public async Task TryCatchSentinelThenConditionalThrow_ReportsOnlyPathsThatDoNotThrow() {
         const string source = """
             using System;

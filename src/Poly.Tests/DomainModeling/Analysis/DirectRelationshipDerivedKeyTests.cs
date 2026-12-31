@@ -16,14 +16,14 @@ public sealed class DirectRelationshipDerivedKeyTests {
     private const string Producer = """
         domain Authoring
 
-        public value ProposalAcceptedPayload {
+        ProposalAcceptedPayload: public value {
           documentId: Text
           revision: Number
         }
 
-        public entity Proposal key(Id) {
+        Proposal: public entity key(Id) {
           Id: Text unique prefixed("prop_")
-          public action Accept (request: ProposalAcceptedPayload) { }
+          Accept: public action (request: ProposalAcceptedPayload) { }
         }
 
         """;
@@ -199,7 +199,7 @@ public sealed class DirectRelationshipDerivedKeyTests {
         const string producer = """
             domain Authoring
 
-            public entity Proposal key(Id) {
+            Proposal: public entity key(Id) {
               Id: Text unique length(1, 64) prefixed("prop_")
             }
             """;
@@ -243,14 +243,14 @@ public sealed class DirectRelationshipDerivedKeyTests {
         const string bounded = """
             domain Authoring
 
-            public entity Proposal key(Id) {
+            Proposal: public entity key(Id) {
               Id: Text unique length(1, 64) prefixed("prop_")
             }
             """;
         const string unbounded = """
             domain Authoring
 
-            public entity Proposal key(Id) {
+            Proposal: public entity key(Id) {
               Id: Text unique prefixed("prop_")
             }
             """;

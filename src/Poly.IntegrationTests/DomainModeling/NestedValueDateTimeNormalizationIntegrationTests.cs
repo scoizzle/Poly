@@ -81,11 +81,11 @@ public sealed class NestedValueDateTimeNormalizationIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               At: DateTime
               Draft: stage {
-                public action Touch { transition to Touched }
+                Touch: public action { transition to Touched }
               }
               Touched: stage { }
             }

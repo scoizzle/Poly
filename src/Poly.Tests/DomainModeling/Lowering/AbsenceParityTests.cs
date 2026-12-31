@@ -309,7 +309,7 @@ public class AbsenceParityTests {
     [Arguments("H3", "T: Number default(0)",
         "if ((match { Qty == 0 -> 0, else -> match { Flag -> Opt, else -> 10 / Qty } }) > 4) { assign T to 1 }", "", "T", "0|0|0|0|0|0|1|1")]
     [Arguments("H4", "T: Number optional", "assign T to match { Qty == 0 -> 0, else -> match { Flag -> Opt, else -> AbxDiv(10, Qty) } }",
-        "function AbxDiv(a: Number, b: Number): Number = a / b", "T", "0|0|0|0|-|4|5|5")]
+        "AbxDiv: function (a: Number, b: Number) -> Number = a / b", "T", "0|0|0|0|-|4|5|5")]
     [Arguments("H5", "T: Number optional", "assign T to match { Qty == 0 -> 0, Flag -> Opt, else -> 10 / Qty }", "", "T", "0|0|0|0|-|4|5|5")]
     public async Task NestedAbsentableMatch_IsEvaluatedOnlyWhenItsArmIsTaken_OnEveryHost(
         string id, string members, string body, string extra, string observed, string expected) =>
@@ -343,7 +343,7 @@ public class AbsenceParityTests {
     [Test]
     [Arguments("F5a", "T: Decimal default(0)", "assign T to match { Flag -> Qty, else -> 2 }", "", "3|3|2|2")]
     [Arguments("F5b", "T: Decimal default(0)\n  Take: action (x: Decimal) { assign T to x }", "invoke Take(x: match { Flag -> Qty, else -> 2 })", "", "3|3|2|2")]
-    [Arguments("F5c", "T: Decimal default(0)", "assign T to AbxId(match { Flag -> Qty, else -> 2 })", "function AbxId(v: Decimal): Decimal = v", "3|3|2|2")]
+    [Arguments("F5c", "T: Decimal default(0)", "assign T to AbxId(match { Flag -> Qty, else -> 2 })", "AbxId: function (v: Decimal) -> Decimal = v", "3|3|2|2")]
     [Arguments("F5d", "T: Decimal default(0)", "create in boxes { W: match { Flag -> Qty, else -> 2 } }\n  assign T to sum boxes W", "", "3|3|2|2")]
     [Arguments("F5e", "T: Decimal default(0)", "assign T to match { Flag -> 2, else -> 3 }", "", "2|2|3|3")]
     public async Task NumberOnlyMatch_IntoADecimalSlot_StoresTheSameValueOnEveryHost(
@@ -657,7 +657,7 @@ public class AbsenceParityTests {
         var (domain, analysis) = EvolvedDomain.FromDsl("""
             domain Shop
             PatronStatus: enum { Active, Suspended }
-            function IsActive(s: PatronStatus): Boolean = s is "Active"
+            IsActive: function (s: PatronStatus) -> Boolean = s is "Active"
             Patron: entity {
               Status: PatronStatus default(Active)
               ActiveNow: policy { IsActive(Status) }

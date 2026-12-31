@@ -16,9 +16,9 @@ public sealed class TypeShadowingEmitTests {
     private const string EnumShadow = """
         domain Authoring
 
-        public enum ActorKind { Human, Agent, Service }
+        ActorKind: public enum { Human, Agent, Service }
 
-        public entity ReferenceTransition key(Id) {
+        ReferenceTransition: public entity key(Id) {
           Id: Text
           actorKind: ActorKind default(Human)
           IsHuman: policy { actorKind is Human }
@@ -29,7 +29,7 @@ public sealed class TypeShadowingEmitTests {
     private const string EntityShadow = """
         domain Authoring
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           revision: Number default(0)
           revisions: many Revision
@@ -38,7 +38,7 @@ public sealed class TypeShadowingEmitTests {
           }
         }
 
-        public entity Revision {
+        Revision: public entity {
           Number: Number
           owner: Document
         }
@@ -47,9 +47,9 @@ public sealed class TypeShadowingEmitTests {
     private const string RootShadow = """
         domain Authoring
 
-        public enum ActorKind { Human, Agent, Service }
+        ActorKind: public enum { Human, Agent, Service }
 
-        public entity RootShadow key(Id) {
+        RootShadow: public entity key(Id) {
           Id: Text
           authoring: Text
           actorKind: ActorKind default(Human)
@@ -79,21 +79,21 @@ public sealed class TypeShadowingEmitTests {
         const string poly = """
             domain Authoring
 
-            public entity Authoring key(Id) {
+            Authoring: public entity key(Id) {
               Id: Text
             }
 
-            public entity Patron key(Id) {
+            Patron: public entity key(Id) {
               Id: Text
             }
 
-            public entity Fine key(Id) {
+            Fine: public entity key(Id) {
               Id: Text
               patron: Patron
               ActorKind: ActorKind default(Human)
             }
 
-            public enum ActorKind { Human, Agent, Service }
+            ActorKind: public enum { Human, Agent, Service }
             """;
         var files = Export(poly);
         var diagnostics = ExportedCSharp.CompileWithWarningsAsErrors("NamespaceTypeShadow", files);

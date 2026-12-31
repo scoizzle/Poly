@@ -205,10 +205,10 @@ public sealed class SubscriptionHostIntegrationTests {
         domain Producer
         uses sqlite
 
-        public entity Run key(Id) {
+        Run: public entity key(Id) {
           Id: Text
           Draft: stage {
-            public action Publish { transition to Published }
+            Publish: public action { transition to Published }
           }
           Published: stage { }
         }
@@ -218,11 +218,11 @@ public sealed class SubscriptionHostIntegrationTests {
         domain Guards
         uses sqlite
 
-        public entity Gate key(Id) {
+        Gate: public entity key(Id) {
           Id: Text
           Allowed: Boolean default(false)
           Count: Number default(0)
-          public action Block require Allowed { assign Count to Count + 1 }
+          Block: public action require Allowed { assign Count to Count + 1 }
         }
         """;
 
@@ -390,11 +390,11 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage {
                 Reopen: action { transition to Draft }
@@ -698,11 +698,11 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Alpha
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage {
                 Reopen: action { transition to Draft }
@@ -714,7 +714,7 @@ public sealed class SubscriptionHostIntegrationTests {
             uses altstore
             uses alpha
 
-            public entity Middle key(Id) {
+            Middle: public entity key(Id) {
               Id: Text
               run: Run optional
               Bumps: Number default(0)
@@ -883,10 +883,10 @@ public sealed class SubscriptionHostIntegrationTests {
         domain Producer
         uses sqlite
 
-        public entity Run key(Id) {
+        Run: public entity key(Id) {
           Id: Text
           Draft: stage {
-            public action Publish { transition to Published }
+            Publish: public action { transition to Published }
           }
           Published: stage { }
         }
@@ -961,10 +961,10 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text unique prefixed("run_")
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage { }
             }
@@ -1118,11 +1118,11 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               SubscriptionVersion: Number default(7)
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage {
                 Reopen: action { transition to Draft }
@@ -1212,11 +1212,11 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage {
                 Reopen: action { transition to Draft }
@@ -1451,11 +1451,11 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage {
                 Reopen: action { transition to Draft }
@@ -1651,11 +1651,11 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Alpha
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage {
                 Reopen: action { transition to Draft }
@@ -1667,7 +1667,7 @@ public sealed class SubscriptionHostIntegrationTests {
             uses altstore
             uses alpha
 
-            public entity Middle key(Id) {
+            Middle: public entity key(Id) {
               Id: Text
               run: Run optional
               Bumps: Number default(0)
@@ -1862,10 +1862,10 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Draft: stage {
-                public action Touch { transition to Touched }
+                Touch: public action { transition to Touched }
               }
               Touched: stage { }
             }
@@ -1944,10 +1944,10 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage {
                 Reopen: action { transition to Draft }
@@ -2108,11 +2108,11 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage {
                 Reopen: action { transition to Draft }
@@ -2308,11 +2308,11 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage {
                 Reopen: action { transition to Draft }

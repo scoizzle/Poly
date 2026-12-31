@@ -343,7 +343,7 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Shop
             uses sqlite
 
-            public entity Item key(Id) {
+            Item: public entity key(Id) {
               Id: Text
               Name: Text default("")
               Rename: action (name: Text) { assign Name to name }
@@ -423,7 +423,7 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Shop
             uses sqlite
 
-            public entity Item key(Id) {
+            Item: public entity key(Id) {
               Id: Text
               Name: Text default("")
               Limit: Number default(0)
@@ -506,10 +506,10 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Billing
             uses sqlite
 
-            public entity Entitlement key(Id) {
+            Entitlement: public entity key(Id) {
               Id: Text
               Limit: Number
-              public action Bump { assign Limit to Limit + 1 }
+              Bump: public action { assign Limit to Limit + 1 }
             }
             """;
         const string mcp = """
@@ -626,11 +626,11 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage { }
             }
@@ -745,11 +745,11 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage { }
             }
@@ -918,7 +918,7 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Shop
             uses sqlite
 
-            public entity Item key(Id) {
+            Item: public entity key(Id) {
               Id: Text
               Name: Text default("")
               Rename: action (name: Text) { assign Name to name }
@@ -990,7 +990,7 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Shop
             uses sqlite
 
-            public entity Item key(Id) {
+            Item: public entity key(Id) {
               Id: Text
               Name: Text default("")
               Rename: action (name: Text) { assign Name to name }
@@ -1060,11 +1060,11 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage { }
             }
@@ -1215,7 +1215,7 @@ public sealed class GeneratedAppTracingIntegrationTests {
             domain Shop
             uses sqlite
 
-            public entity Item key(Id) {
+            Item: public entity key(Id) {
               Id: Text
               Name: Text default("")
               Rename: action (name: Text) { assign Name to name }

@@ -7,7 +7,7 @@ domain Billing
 //   src/Poly.Platform.Documents/Billing/Payments/{IPaymentProvider,FakePaymentProvider,PriceBook,UsageReconciler,ReconciliationReport}.cs
 //   tests/Poly.Platform.Tests/{UsageLedgerTests,EntitlementTests,PeriodQuotaTests,PlanChangeInvoiceTests,UsageReconciliationTests}.cs
 
-public enum Meter {
+Meter: public enum {
   Documents,
   AnalysisSeconds,
   Actions,
@@ -30,7 +30,7 @@ UsageOutcome: enum {
   QuotaExceeded
 }
 
-public enum QuotaDenyReason {
+QuotaDenyReason: public enum {
   None,
   InvalidInput,
   TenantMismatch,
@@ -134,7 +134,7 @@ PlanChange: entity key(Id) {
   tenant: Tenant
 }
 
-public entity Entitlement key(Id) {
+Entitlement: public entity key(Id) {
   Id: Text unique prefixed("ent_")
   meter: Meter
   limit: Number range(0, )
@@ -143,7 +143,7 @@ public entity Entitlement key(Id) {
   // EntitlementService read-only usage check used by Mcp's quota gate through
   // the Billing sibling contract. The guard is enforced against this
   // entitlement's limit and performs no state change.
-  public action CheckUsage (quantity: Number)
+  CheckUsage: public action (quantity: Number)
     require quantity >= 1
     require quantity <= limit
   {

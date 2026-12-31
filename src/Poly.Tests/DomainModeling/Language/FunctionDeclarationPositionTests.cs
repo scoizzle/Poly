@@ -4,19 +4,25 @@ using Poly.Grammar;
 namespace Poly.Tests.DomainModeling.Language;
 
 /// <summary>
-/// #638: functions ship at top level (<c>function F(x: Number): Number = x</c>). Writing one in the
-/// entity position (<c>F: function …</c>) must point at the supported form, not claim the feature
-/// is unsupported.
+/// #638: functions ship at top level in the noun-first form
+/// (<c>F: function (x: Number) -> Number = x</c>). The retired leading-keyword form is a
+/// positioned parse error with the supported form as its fix-it.
 /// </summary>
 public sealed class FunctionDeclarationPositionTests {
     [Test]
-    public async Task EntityStyleFunction_IsRefusedWithTheTopLevelForm() {
+    public async Task CanonicalFunctionHead_Parses() {
+        var changes = new PolyDslParser("domain T\nF: function (x: Number) -> Number = x").Parse();
+
+        await Assert.That(changes).IsNotEmpty();
+    }
+
+    [Test]
+    public async Task LegacyFunctionHead_IsRefusedWithTheTopLevelForm() {
         var ex = Assert.Throws<GrammarException>(
-            () => new PolyDslParser("domain T\nF: function (x: Number): Number = x").Parse());
+            () => new PolyDslParser("domain T\nfunction F(x: Number): Number = x").Parse());
 
         await Assert.That(ex!.Line).IsEqualTo(2);
-        await Assert.That(ex.Column).IsEqualTo(4);
-        await Assert.That(ex.Detail).Contains("function F(x: Number): Number = x");
-        await Assert.That(ex.Detail).DoesNotContain("use 'entity' instead");
+        await Assert.That(ex.Column).IsEqualTo(1);
+        await Assert.That(ex.Detail).Contains("F: function (x: Number) -> Number = x");
     }
 }

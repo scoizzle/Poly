@@ -302,14 +302,14 @@ public sealed class EntityKeyDesignationTests {
         var result = Compile("""
             domain Test
 
-            public entity Order key(Code) {
+            Order: public entity key(Code) {
               Code: Text
             }
             """);
 
         await Assert.That(result.Succeeded).IsTrue();
         var printed = Print(result.Root);
-        await Assert.That(printed).Contains("public entity Order key(Code) {");
+        await Assert.That(printed).Contains("Order: public entity key(Code) {");
         await Assert.That(Print(Compile(printed).Root)).IsEqualTo(printed);
     }
 

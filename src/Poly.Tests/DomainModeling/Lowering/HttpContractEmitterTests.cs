@@ -10,18 +10,18 @@ public sealed class HttpContractEmitterTests {
     private const string Billing = """
         domain Billing
 
-        public enum Meter { Documents, Writes }
+        Meter: public enum { Documents, Writes }
 
-        public value UsageCharge {
+        UsageCharge: public value {
           Meter: Meter
           Quantity: Number
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Limit: Number default(0)
-          public action View (request: UsageCharge) { assign Limit to request.Quantity }
-          public action Bump { assign Limit to Limit + 1 }
+          View: public action (request: UsageCharge) { assign Limit to request.Quantity }
+          Bump: public action { assign Limit to Limit + 1 }
         }
         """;
 
@@ -270,7 +270,7 @@ public sealed class HttpContractEmitterTests {
         const string billing = """
             domain Billing
 
-            public entity Entitlement key(Id) {
+            Entitlement: public entity key(Id) {
               Id: Text
             }
             """;
@@ -570,7 +570,7 @@ public sealed class HttpContractEmitterTests {
             uses sqlite
             uses http
 
-            public enum Tier { Basic, Pro }
+            Tier: public enum { Basic, Pro }
 
             Item: entity key(Id) {
               Id: Text length(3, 12) pattern("^[A-Z]+$")

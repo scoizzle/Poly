@@ -16,7 +16,7 @@ namespace Poly.Tests.DomainModeling.Language;
 public sealed class ResolverPrimitivesTests {
     private const string FunctionOnlyDsl = """
         domain P
-        function F(x: Number): Number = x
+        F: function (x: Number) -> Number = x
         """;
 
     private const string ValueOnlyDsl = """
@@ -78,7 +78,7 @@ public sealed class ResolverPrimitivesTests {
     public async Task FunctionParameterUnknownType_SaysFunctionParameter() {
         var (_, _, analysis) = ApplyAndAnalyze("""
             domain P
-            function F(x: Money): Number = x
+            F: function (x: Money) -> Number = x
             """);
 
         var errors = Errors(analysis, DomainModelDiagnosticCodes.SemanticReferenceResolution);
@@ -148,7 +148,7 @@ public sealed class ResolverPrimitivesTests {
             .ApplyAndAnalyze(new PolyDslParser("""
                 domain P
                 uses temporal
-                function F(x: Date): Date = x
+                F: function (x: Date) -> Date = x
                 """).Parse());
 
         await Assert.That(result.Succeeded).IsTrue();
@@ -165,7 +165,7 @@ public sealed class ResolverPrimitivesTests {
         var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ["temporal"]))
             .Analyze("""
                 domain P
-                function F(x: Date): Date = x
+                F: function (x: Date) -> Date = x
                 """);
 
         await Assert.That(result.Succeeded).IsTrue();
@@ -194,7 +194,7 @@ public sealed class ResolverPrimitivesTests {
             E: entity {
               Q: Number
             }
-            function F(x: Number): Number = x
+            F: function (x: Number) -> Number = x
             """);
 
         await Assert.That(succeeded).IsTrue();

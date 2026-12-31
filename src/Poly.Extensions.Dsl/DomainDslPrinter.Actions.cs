@@ -9,16 +9,10 @@ namespace Poly.Extensions.Dsl;
 public sealed partial class DomainDslPrinter {
     private void PrintAction(Action action, string indent, string? stageName) {
         _sb.Append(indent);
-        if (action.Visibility == Visibility.Public) {
-            _sb.Append("public action ");
-            _sb.Append(action.Name);
-        }
-        else {
-            _sb.Append(action.Name);
-            // Keep Name: kind consistency with properties/stages/policies.
-            // Params decorate the action after the kind: Name: action (p: Type, ...)
-            _sb.Append(": action");
-        }
+        _sb.Append(action.Name);
+        // Keep Name: kind consistency with properties/stages/policies.
+        // Params decorate the action after the kind: Name: [public] action (p: Type, ...)
+        _sb.Append(action.Visibility == Visibility.Public ? ": public action" : ": action");
         if (action.Parameters.Count > 0) {
             _sb.Append(" (");
             var firstParam = true;

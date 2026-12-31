@@ -19,17 +19,17 @@ public sealed class HttpContractClientRuntimeTests {
     private const string Billing = """
         domain Billing
 
-        public enum Meter { Documents, Writes }
+        Meter: public enum { Documents, Writes }
 
-        public value UsageCharge {
+        UsageCharge: public value {
           Meter: Meter
           Quantity: Number
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Limit: Number default(0)
-          public action View (request: UsageCharge) { assign Limit to request.Quantity }
+          View: public action (request: UsageCharge) { assign Limit to request.Quantity }
         }
         """;
 
@@ -65,7 +65,7 @@ public sealed class HttpContractClientRuntimeTests {
         uses billing
         uses http
 
-        public EntitlementView: view (entitlementId: Entitlement.Id) {
+        EntitlementView: public view (entitlementId: Entitlement.Id) {
           route GET "/api/entitlements/{entitlementId}"
           notFoundNull "bff.entitlement_not_found"
           entitlement: Entitlement where Id == entitlementId

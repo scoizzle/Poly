@@ -34,10 +34,10 @@ internal static class EntityShapes {
         ("value-type parameter compared with a Number", "Go: action (m: Money) { if (m == N) { assign N to 2 } }", "", """{"m":{"Amount":2}}"""),
         ("Number into a Binary property", "Data: Binary optional\n  Go: action { assign Data to N }", "", "{}"),
         ("Text literal into a Binary property", "Data: Binary optional\n  Go: action { assign Data to \"x\" }", "", "{}"),
-        ("entity parameter as a Number function argument", "Go: action (p: Part) { if (F(p) == 1) { assign N to 2 } }", "function F(v: Number): Number = 1", """{"p":{}}"""),
-        ("entity-typed function parameter returned as Number (function never called)", "Go: action { assign N to 1 }", "function G(p: Part): Number = p", "{}"),
-        ("entity-typed function parameter returned as Number (called)", "Go: action { assign N to G(part) }", "function G(p: Part): Number = p", "{}"),
-        ("to-one navigation as a Number function argument", "Go: action { if (F(part) == 1) { assign N to 2 } }", "function F(v: Number): Number = 1", "{}"),
+        ("entity parameter as a Number function argument", "Go: action (p: Part) { if (F(p) == 1) { assign N to 2 } }", "F: function (v: Number) -> Number = 1", """{"p":{}}"""),
+        ("entity-typed function parameter returned as Number (function never called)", "Go: action { assign N to 1 }", "G: function (p: Part) -> Number = p", "{}"),
+        ("entity-typed function parameter returned as Number (called)", "Go: action { assign N to G(part) }", "G: function (p: Part) -> Number = p", "{}"),
+        ("to-one navigation as a Number function argument", "Go: action { if (F(part) == 1) { assign N to 2 } }", "F: function (v: Number) -> Number = 1", "{}"),
         ("to-one navigation into a Number property", "Go: action { assign N to part }", "", "{}"),
     ];
 

@@ -14,7 +14,7 @@ public sealed class ViewDslTests {
     private const string Authoring = """
         domain Authoring
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           Title: Text
           Revision: Number
@@ -27,7 +27,7 @@ public sealed class ViewDslTests {
         uses authoring
         uses http
 
-        public DocumentView: view (documentId: Document.Id) {
+        DocumentView: public view (documentId: Document.Id) {
           route GET "/api/documents/{documentId}"
           notFoundNull "bff.draft_not_found"
           document: Document where Id == documentId
@@ -87,7 +87,7 @@ public sealed class ViewDslTests {
             .IsEquivalentTo(new[] { ("id", "document", "Id"), ("title", "document", "Title") });
 
         var printed = new DomainDslPrinter().Print(domain);
-        await Assert.That(printed).Contains("public DocumentView: view (documentId: Document.Id) {");
+        await Assert.That(printed).Contains("DocumentView: public view (documentId: Document.Id) {");
         await Assert.That(printed).Contains("  route GET \"/api/documents/{documentId}\"");
         await Assert.That(printed).Contains("  notFoundNull \"bff.draft_not_found\"");
         await Assert.That(printed).Contains("  document: Document where Id == documentId");
@@ -119,7 +119,7 @@ public sealed class ViewDslTests {
 
             uses authoring
 
-            public view DocumentView (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -141,7 +141,7 @@ public sealed class ViewDslTests {
         var keywordDomain = File(keywordResult, "bff.poly").Domain!;
         await Assert.That(keywordDomain.Views.Single().Visibility).IsEqualTo(Visibility.Public);
         await Assert.That(new DomainDslPrinter().Print(keywordDomain))
-            .Contains("public DocumentView: view (documentId: Text) {");
+            .Contains("DocumentView: public view (documentId: Text) {");
     }
 
     [Test]
@@ -319,7 +319,7 @@ public sealed class ViewDslTests {
         const string compositeAuthoring = """
             domain Authoring
 
-            public entity Document key(Tenant, Id) {
+            Document: public entity key(Tenant, Id) {
               Tenant: Text
               Id: Text
             }
@@ -429,7 +429,7 @@ public sealed class ViewDslTests {
             uses authoring
             uses http
 
-            public DocumentView: view (documentId: Document.Id) {
+            DocumentView: public view (documentId: Document.Id) {
               route GET "/api/documents/{documentId}"
               notFoundNull
               failure Bff.DocumentView.NotFound status 404 alias "bff.not_found"
@@ -498,7 +498,7 @@ public sealed class ViewDslTests {
             uses authoring
             uses http
 
-            public DocumentView: view (documentId: Document.Id) {
+            DocumentView: public view (documentId: Document.Id) {
               route GET "/api/documents/{documentId}"
               notFoundNull
               failure Bff.DocumentView.NotFound alias "bff.x"

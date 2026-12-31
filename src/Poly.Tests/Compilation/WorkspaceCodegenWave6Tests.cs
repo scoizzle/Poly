@@ -375,12 +375,12 @@ public sealed class WorkspaceCodegenWave6ContractTests {
     private const string Billing = """
         domain Billing
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Limit: Number
           Used: Number
           WithinLimit: policy { Used <= Limit }
-          public action CheckUsage (quantity: Number) require WithinLimit { }
+          CheckUsage: public action (quantity: Number) require WithinLimit { }
         }
         """;
 

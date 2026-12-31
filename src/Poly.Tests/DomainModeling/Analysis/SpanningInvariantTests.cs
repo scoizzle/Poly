@@ -135,10 +135,10 @@ public sealed class SpanningInvariantTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage { }
             }
@@ -198,10 +198,10 @@ public sealed class SpanningInvariantTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage { }
             }
@@ -238,10 +238,10 @@ public sealed class SpanningInvariantTests {
             domain Producer
             uses sqlite
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               Draft: stage {
-                public action Publish { transition to Published }
+                Publish: public action { transition to Published }
               }
               Published: stage { }
             }
@@ -293,17 +293,17 @@ public sealed class SpanningInvariantTests {
             domain Producer
             uses sqlite
 
-            public entity Owner key(Id) {
+            Owner: public entity key(Id) {
               Id: Text
               flag: Boolean default(false)
             }
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text
               owner: Owner optional
               OwnerFlagged: policy { owner flag }
               Draft: stage {
-                public action Publish require OwnerFlagged { transition to Published }
+                Publish: public action require OwnerFlagged { transition to Published }
               }
               Published: stage { }
             }

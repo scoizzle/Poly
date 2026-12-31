@@ -524,7 +524,7 @@ public sealed class WorkspaceCodegenWave5Tests {
         const string kernel = """
             domain Kernel
 
-            public enum Role { Owner, Editor, Viewer }
+            Role: public enum { Owner, Editor, Viewer }
             """;
         const string app = """
             domain App
@@ -568,18 +568,18 @@ public sealed class WorkspaceCodegenWave5Tests {
         const string authoring = """
             domain Authoring
 
-            public enum Priority { Low, High }
+            Priority: public enum { Low, High }
 
-            public value ProposalAcceptedPayload {
+            ProposalAcceptedPayload: public value {
               DocumentId: Text
               BaseRevision: Number
               Priority: Priority
             }
 
-            public entity Proposal key(Id) {
+            Proposal: public entity key(Id) {
               Id: Text
               Open: stage {
-                public action Accept (request: ProposalAcceptedPayload) { transition to Accepted }
+                Accept: public action (request: ProposalAcceptedPayload) { transition to Accepted }
               }
               Accepted: stage { }
             }

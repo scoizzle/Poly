@@ -11,12 +11,12 @@ namespace Poly.Tests.DomainModeling.Compile;
 public class FunctionDiagnosticPlacementTests {
     private const string UnknownReturnType = """
         domain P
-        function F(): Money = 1
+        F: function () -> Money = 1
         """;
 
     private const string ImpureBody = """
         domain P
-        function F(): Number = Qty
+        F: function () -> Number = Qty
         """;
 
     private static CompileResult Compile(string text) =>
@@ -38,7 +38,7 @@ public class FunctionDiagnosticPlacementTests {
     public async Task NegatedParameter_IsAPureFunctionBody() {
         var result = Compile("""
             domain P
-            function Neg(x: Number): Number = -x
+            Neg: function (x: Number) -> Number = -x
             """);
 
         await Assert.That(result.Diagnostics.Where(d => d.IsError).ToList()).IsEmpty()

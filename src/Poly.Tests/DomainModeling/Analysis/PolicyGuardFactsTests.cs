@@ -439,14 +439,14 @@ public class PolicyGuardFactsTests {
         const string dsl = """
             domain billing
 
-            public value Money {
+            Money: public value {
               Amount: Number
             }
 
-            public entity Order {
+            Order: public entity {
               Total: Number
               Positive: policy { Total > 0 }
-              public action Charge (request: Money)
+              Charge: public action (request: Money)
                 require not Positive
               {
               }

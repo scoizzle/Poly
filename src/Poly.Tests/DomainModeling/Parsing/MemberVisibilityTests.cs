@@ -63,13 +63,13 @@ public class MemberVisibilityTests {
         var poly = """
             domain Test
 
-            public value Money {
+            Money: public value {
               Amount: Number
             }
 
-            public entity Order {
+            Order: public entity {
               Total: Number
-              public action Pay (bill: Money) {
+              Pay: public action (bill: Money) {
               }
             }
             """;
@@ -81,9 +81,9 @@ public class MemberVisibilityTests {
         await Assert.That(order.Actions.Single().Visibility).IsEqualTo(Visibility.Public);
 
         var printed = new DomainDslPrinter().Print(first);
-        await Assert.That(printed.Contains("public entity Order {", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(printed.Contains("public value Money {", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(printed.Contains("public action Pay (bill: Money) {", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(printed.Contains("Order: public entity {", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(printed.Contains("Money: public value {", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(printed.Contains("Pay: public action (bill: Money) {", StringComparison.Ordinal)).IsTrue();
 
         var second = Apply(printed);
         await Assert.That(EntityOf(second, "Order").Visibility).IsEqualTo(Visibility.Public);
@@ -106,7 +106,7 @@ public class MemberVisibilityTests {
             []) { Visibility = Visibility.Public };
         var domain = new Domain("Test", [new Entity("Order", [], [pay], [], [])]);
         var printed = new DomainDslPrinter().Print(domain);
-        await Assert.That(printed.Contains("public action Pay (bill: Money) -> Order", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(printed.Contains("Pay: public action (bill: Money) -> Order", StringComparison.Ordinal)).IsTrue();
     }
 
     [Test]
@@ -114,14 +114,14 @@ public class MemberVisibilityTests {
         var poly = """
             domain Test
 
-            public entity Customer {
+            Customer: public entity {
               orders: many Order
-              public action Place -> Order {
+              Place: public action -> Order {
                 create in orders { }
               }
             }
 
-            public entity Order {
+            Order: public entity {
               Draft: stage {}
             }
             """;
@@ -129,7 +129,7 @@ public class MemberVisibilityTests {
         var first = Apply(poly);
         await Assert.That(EntityOf(first, "Customer").Actions.Single().Visibility).IsEqualTo(Visibility.Public);
         var printed = new DomainDslPrinter().Print(first);
-        await Assert.That(printed.Contains("public action Place -> Order", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(printed.Contains("Place: public action -> Order", StringComparison.Ordinal)).IsTrue();
         var second = Apply(printed);
         await Assert.That(EntityOf(second, "Customer").Actions.Single().Visibility).IsEqualTo(Visibility.Public);
         await Assert.That(new DomainDslPrinter().Print(second)).IsEqualTo(printed);
@@ -141,8 +141,8 @@ public class MemberVisibilityTests {
         var poly = """
             domain Test
 
-            public entity Order {
-              public action Pay {
+            Order: public entity {
+              Pay: public action {
               }
               Open: stage {
                 Pay: action {
@@ -163,12 +163,12 @@ public class MemberVisibilityTests {
         var poly = """
             domain Test
 
-            public entity Order {
+            Order: public entity {
               Open: stage {
                 Pay: action {
                 }
               }
-              public action Pay {
+              Pay: public action {
               }
             }
             """;
@@ -183,11 +183,11 @@ public class MemberVisibilityTests {
         var poly = """
             domain Test
 
-            public entity Order {
+            Order: public entity {
               Total: Number
               Hidden: action {
               }
-              public action Shown {
+              Shown: public action {
               }
             }
             """;
@@ -202,10 +202,10 @@ public class MemberVisibilityTests {
         var poly = """
             domain Test
 
-            public entity Order {
+            Order: public entity {
               Total: Number
               Open: stage {
-                public action Close {
+                Close: public action {
                 }
                 Keep: action {
                 }
@@ -229,7 +229,7 @@ public class MemberVisibilityTests {
         var poly = """
             domain Test
 
-            public entity Item table("INVENTORY") {
+            Item: public entity table("INVENTORY") {
               Total: Number
             }
             """;
@@ -239,7 +239,7 @@ public class MemberVisibilityTests {
         await Assert.That(EntityOf(domain, "Item").Visibility).IsEqualTo(Visibility.Public);
 
         var printed = new DomainDslPrinter(TestCatalogs.Core.Authoring.Annotations).Print(domain);
-        await Assert.That(printed.Contains("public entity Item table(\"INVENTORY\") {", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(printed.Contains("Item: public entity table(\"INVENTORY\") {", StringComparison.Ordinal)).IsTrue();
 
         var again = Apply(printed, session);
         await Assert.That(EntityOf(again, "Item").Visibility).IsEqualTo(Visibility.Public);

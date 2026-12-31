@@ -25,8 +25,8 @@ public sealed class FunctionCallExpressionTests {
           IsThirty: policy { Total is Add(1, 2) * 10 }
         }
 
-        function Add(a: Number, b: Number): Number = a + b
-        function Square(a: Number): Number = a * a
+        Add: function (a: Number, b: Number) -> Number = a + b
+        Square: function (a: Number) -> Number = a * a
         """;
 
     private static EvolutionResult Apply(string poly) =>
@@ -52,7 +52,7 @@ public sealed class FunctionCallExpressionTests {
         {{functions}}
         """;
 
-    private const string AddFn = "function Add(a: Number, b: Number): Number = a + b";
+    private const string AddFn = "Add: function (a: Number, b: Number) -> Number = a + b";
 
     // ── parse + analyze ─────────────────────────────────────────
 
@@ -76,7 +76,7 @@ public sealed class FunctionCallExpressionTests {
               Add: Number default(0)
               IsZero: policy { Add is 0 }
             }
-            function Add(a: Number, b: Number): Number = a + b
+            Add: function (a: Number, b: Number) -> Number = a + b
             """);
         await Assert.That(result.Succeeded).IsTrue();
         var policy = result.Root!.Types.OfType<Entity>().Single().Policies.Single();
@@ -91,7 +91,7 @@ public sealed class FunctionCallExpressionTests {
               Total: Number default(0)
               Reset: action { assign Total to Seven() }
             }
-            function Seven(): Number = 7
+            Seven: function () -> Number = 7
             """);
         await Assert.That(result.Succeeded).IsTrue();
     }
@@ -115,7 +115,7 @@ public sealed class FunctionCallExpressionTests {
 
     [Test]
     public async Task WriteRead_CallInsideFunctionBody_IsIdempotent() {
-        var poly = WithFunctions(AddFn + "\nfunction Add3(a: Number, b: Number, c: Number): Number = Add(Add(a, b), c)");
+        var poly = WithFunctions(AddFn + "\nAdd3: function (a: Number, b: Number, c: Number) -> Number = Add(Add(a, b), c)");
         var first = new DomainDslPrinter().Print(Apply(poly).Root!);
         await Assert.That(first).Contains("Add(Add(a, b), c)");
         var second = new DomainDslPrinter().Print(Apply(first).Root!);
@@ -157,7 +157,7 @@ public sealed class FunctionCallExpressionTests {
     [Test]
     public async Task Analyze_DirectRecursion_ReportsDMFUN004() {
         var message = Diagnostic(
-            WithFunctions("function Loop(a: Number): Number = Loop(a)", "assign Total to Loop(1)"), "DMFUN004");
+            WithFunctions("Loop: function (a: Number) -> Number = Loop(a)", "assign Total to Loop(1)"), "DMFUN004");
         await Assert.That(message).Contains("Loop");
     }
 
@@ -165,8 +165,8 @@ public sealed class FunctionCallExpressionTests {
     public async Task Analyze_MutualRecursion_ReportsDMFUN004() {
         var message = Diagnostic(
             WithFunctions("""
-                function Ping(a: Number): Number = Pong(a)
-                function Pong(a: Number): Number = Ping(a)
+                Ping: function (a: Number) -> Number = Pong(a)
+                Pong: function (a: Number) -> Number = Ping(a)
                 """, "assign Total to Ping(1)"), "DMFUN004");
         await Assert.That(message).IsNotEmpty();
     }
@@ -174,14 +174,14 @@ public sealed class FunctionCallExpressionTests {
     [Test]
     public async Task Analyze_FunctionBodyReadsEntityState_ReportsDMFUN005() {
         var message = Diagnostic(
-            WithFunctions("function Peek(a: Number): Number = Total + a", "assign Total to Peek(1)"), "DMFUN005");
+            WithFunctions("Peek: function (a: Number) -> Number = Total + a", "assign Total to Peek(1)"), "DMFUN005");
         await Assert.That(message).Contains("Total");
     }
 
     [Test]
     public async Task Analyze_FunctionBodyTypeDiffersFromReturnType_ReportsDMFUN006() {
         var message = Diagnostic(
-            WithFunctions("function Bad(a: Number): Text = a + 1"), "DMFUN006");
+            WithFunctions("Bad: function (a: Number) -> Text = a + 1"), "DMFUN006");
         await Assert.That(message).Contains("Bad");
     }
 
@@ -198,7 +198,7 @@ public sealed class FunctionCallExpressionTests {
             Cart: entity {
               Total: Number default(Add(1, 2))
             }
-            function Add(a: Number, b: Number): Number = a + b
+            Add: function (a: Number, b: Number) -> Number = a + b
             """, "DMFUN008");
         await Assert.That(message).Contains("Add");
     }
@@ -268,7 +268,7 @@ public sealed class FunctionCallExpressionTests {
               Compute: action { assign Total to Add(match { Qty > 3 -> 10, Qty > 1 -> 5, else -> 1 }, 1) }
             }
 
-            function Add(a: Number, b: Number): Number = a + b
+            Add: function (a: Number, b: Number) -> Number = a + b
             """;
         await Assert.That(Apply(poly).Succeeded).IsTrue();
 
@@ -297,7 +297,7 @@ public sealed class FunctionCallExpressionTests {
               Compute: action { assign Total to match { Qty > 3 -> Add(match { Qty > 4 -> 10, else -> 20 }, 3), else -> 4 } }
             }
 
-            function Add(a: Number, b: Number): Number = a + b
+            Add: function (a: Number, b: Number) -> Number = a + b
             """;
         await Assert.That(Apply(poly).Succeeded).IsTrue();
 

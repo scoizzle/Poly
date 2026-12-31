@@ -436,14 +436,14 @@ public class PolyCliTests {
     private const string WorkspaceBilling = """
         domain Billing
 
-        public value ChargeRequest {
+        ChargeRequest: public value {
           Amount: Number
           Currency: Text
         }
 
-        public entity Ledger key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text
-          public action Charge (request: ChargeRequest) {
+          Charge: public action (request: ChargeRequest) {
           }
         }
         """;
@@ -500,19 +500,19 @@ public class PolyCliTests {
         const string billing = """
             domain Billing
 
-            public enum Meter { Documents, Writes }
+            Meter: public enum { Documents, Writes }
 
-            public value UsageCharge {
+            UsageCharge: public value {
               Meter: Meter
               Quantity: Number
             }
 
-            public entity Entitlement key(Id) {
+            Entitlement: public entity key(Id) {
               Id: Text
               Limit: Number
-              public action View (request: UsageCharge) {
+              View: public action (request: UsageCharge) {
               }
-              public action Update (request: UsageCharge) {
+              Update: public action (request: UsageCharge) {
                 assign Limit to Limit
               }
             }
@@ -1040,15 +1040,15 @@ public class PolyCliTests {
     private const string V13Authoring = """
         domain Authoring
 
-        public value ProposalAcceptedPayload {
+        ProposalAcceptedPayload: public value {
           documentId: Text
           revision: Number
         }
 
-        public entity Proposal key(Id) {
+        Proposal: public entity key(Id) {
           Id: Text
           Open: stage {
-            public action Accept (request: ProposalAcceptedPayload) {
+            Accept: public action (request: ProposalAcceptedPayload) {
               transition to Accepted
             }
           }
@@ -1075,17 +1075,17 @@ public class PolyCliTests {
     private const string V13Billing = """
         domain Billing
 
-        public enum Meter { Documents, Writes }
+        Meter: public enum { Documents, Writes }
 
-        public value UsageCharge {
+        UsageCharge: public value {
           Meter: Meter
           Quantity: Number
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Limit: Number
-          public action View (request: UsageCharge) {
+          View: public action (request: UsageCharge) {
           }
         }
         """;
@@ -1305,16 +1305,16 @@ public class PolyCliTests {
     public async Task Build_DirectoryWorkspace_LowercaseOwnerAndDecimalPayload_MapsContractTypes() {
         const string billing = """
             domain billing
-            public enum Unit { Day, Month }
-            public value Money {
+            Unit: public enum { Day, Month }
+            Money: public value {
               Amount: Decimal
               At: Date
               Ref: Uuid
               Unit: Unit
             }
-            public entity Ledger key(Id) {
+            Ledger: public entity key(Id) {
               Id: Text
-              public action Charge (request: Money) { }
+              Charge: public action (request: Money) { }
             }
             """;
         const string mcp = """

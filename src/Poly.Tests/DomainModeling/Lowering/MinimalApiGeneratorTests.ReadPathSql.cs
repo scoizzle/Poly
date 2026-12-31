@@ -240,7 +240,7 @@ public partial class MinimalApiGeneratorTests {
     public async Task ReadDto_OmitsNonPublicProperty_AndPreservesPublicOrdering() {
         var domain = ParseDomain("""
             domain Shop
-            public entity Order key(Id) {
+            Order: public entity key(Id) {
               Id: Text unique prefixed("ord_")
               Label: Text default("")
             }
@@ -280,12 +280,12 @@ public partial class MinimalApiGeneratorTests {
     public async Task ReadDto_IncludesCurrentStageOnParentsAndChildren_AndProjectsDetailAndList() {
         var domain = ParseDomain("""
             domain Workflow
-            public entity Note {
+            Note: public entity {
               Body: Text
               Draft: stage { }
               Published: stage { }
             }
-            public entity Ticket key(Id) {
+            Ticket: public entity key(Id) {
               Id: Text unique
               Title: Text
               notes: many Note

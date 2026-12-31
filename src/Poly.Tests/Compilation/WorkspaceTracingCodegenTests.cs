@@ -29,19 +29,19 @@ public sealed class WorkspaceTracingCodegenTests {
         domain Billing
         uses sqlite
 
-        public entity Account key(Id) {
+        Account: public entity key(Id) {
           Id: Text
           Active: Boolean default(true)
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Title: Text default("")
           Limit: Number default(0)
           account: Account
           Positive: policy { Limit > 0 }
           OwnerActive: policy { account.Active }
-          public action Bump { assign Limit to Limit + 1 }
+          Bump: public action { assign Limit to Limit + 1 }
         }
         """;
 
@@ -68,11 +68,11 @@ public sealed class WorkspaceTracingCodegenTests {
         domain Producer
         uses sqlite
 
-        public entity Run key(Id) {
+        Run: public entity key(Id) {
           Id: Text
           Title: Text default("")
           Draft: stage {
-            public action Publish { transition to Published }
+            Publish: public action { transition to Published }
           }
           Published: stage { }
         }

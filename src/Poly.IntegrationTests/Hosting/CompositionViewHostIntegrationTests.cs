@@ -14,7 +14,7 @@ public sealed class CompositionViewHostIntegrationTests {
         domain Authoring
         uses sqlite
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           Title: Text
           Revision: Number
@@ -26,7 +26,7 @@ public sealed class CompositionViewHostIntegrationTests {
         uses authoring
         uses http
 
-        public DocumentView: view (documentId: Document.Id) {
+        DocumentView: public view (documentId: Document.Id) {
           route GET "/api/documents/{documentId}"
           notFoundNull "bff.draft_not_found"
           document: Document where Id == documentId

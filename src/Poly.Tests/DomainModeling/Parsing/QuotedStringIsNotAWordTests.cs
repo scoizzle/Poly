@@ -72,23 +72,21 @@ public sealed class QuotedStringIsNotAWordTests {
         await Assert.That(roots[1].Children.Count).IsEqualTo(0);
     }
 
-    // Outline.marked.kind (DslOutline.cs:365) is unreachable for a string once :166 checks the word; the
-    // kind of `public value V` is still the word.
-    // Outline.marked.name (DslOutline.cs:366): `public value 5 { }` is labelled "5", the source slice.
+    // A quoted modifier word after `:` is not a visibility mark, so the declaration kind is unknown.
     [Test]
-    public async Task OutlineMarkedName_QuotedName_IsLabelledBySourceSlice() {
-        var roots = Roots(Doc("public value \"V\" { N: Text }"));
-        await Assert.That(roots[1].Kind).IsEqualTo("value");
-        await Assert.That(roots[1].Name).IsEqualTo("\"V\"");
+    public async Task OutlineMarkedKind_QuotedKind_IsUnknownNotAValueType() {
+        var roots = Roots(Doc("V: public \"value\" { N: Text }"));
+        await Assert.That(roots[1].Kind).IsEqualTo("unknown");
+        await Assert.That(roots[1].Name).IsEqualTo("V");
     }
 
-    // Outline.member.public-action (DslOutline.cs:479): `public action 5 { }` is labelled "5".
+    // A public action member is still classified as an action in the post-colon modifier slot.
     [Test]
-    public async Task OutlinePublicAction_QuotedName_IsLabelledBySourceSlice() {
-        var roots = Roots(Doc("X: entity {\n  public action \"Go\" { }\n}"));
+    public async Task OutlinePublicAction_IsAnActionMember() {
+        var roots = Roots(Doc("X: entity {\n  Go: public action { }\n}"));
         var action = roots[1].Children.Single();
         await Assert.That(action.Kind).IsEqualTo("action");
-        await Assert.That(action.Name).IsEqualTo("\"Go\"");
+        await Assert.That(action.Name).IsEqualTo("Go");
     }
 
     // Edit.top-kind (PolyEdit.cs:439): `T: 5` is classed an entity and appended after the last entity; a quoted

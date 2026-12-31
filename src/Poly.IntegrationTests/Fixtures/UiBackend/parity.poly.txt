@@ -19,7 +19,7 @@ SubstrateKind: enum {
   Container
 }
 
-public enum ParityVerdict {
+ParityVerdict: public enum {
   Match,
   Diverge,
   Unmapped,
@@ -46,7 +46,7 @@ SeedCoverage: enum {
   Complete
 }
 
-public entity ParityReport key(Id) {
+ParityReport: public entity key(Id) {
   Id: Text unique prefixed("parity_")
   documentRevision: Text length(1, 512)
   usesContainer: Boolean default(false)
@@ -75,7 +75,7 @@ public entity ParityReport key(Id) {
 
   // Complete completes the report once, validates the passed row count against
   // the actual rows, and publishes actual state.
-  public action Complete (rowCount: Number)
+  Complete: public action (rowCount: Number)
     require not completed
     require rowCount >= 0
     require rowCount == count rows
@@ -85,7 +85,7 @@ public entity ParityReport key(Id) {
 
   // Cross-domain direct call seam for Cutover: confirms the completed report ran
   // on a verified container substrate.
-  public action CheckContainerReady (subjectText: Text)
+  CheckContainerReady: public action (subjectText: Text)
     require completed
     require usesContainer
     require Length(subjectText) > 0

@@ -13,4 +13,7 @@ public readonly record struct CSharpToken(CSharpTokenKind Kind, string Text, int
 
     /// <summary>1-based column of the position just past the token's last source character; 0 when unknown.</summary>
     public int EndCol { get; init; }
+
+    /// <summary>True when an identifier was spelled with a leading <c>@</c> escape.</summary>
+    public bool AtPrefixed { get; init; }
 }

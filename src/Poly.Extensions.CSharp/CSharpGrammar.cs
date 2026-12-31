@@ -97,6 +97,23 @@ public static class CSharpGrammar {
         CSharpTokenKind.KwChar => "char",
         CSharpTokenKind.KwString => "string",
         CSharpTokenKind.KwObject => "object",
+        CSharpTokenKind.KwAbstract => "abstract",
+        CSharpTokenKind.KwChecked => "checked",
+        CSharpTokenKind.KwDelegate => "delegate",
+        CSharpTokenKind.KwEvent => "event",
+        CSharpTokenKind.KwExplicit => "explicit",
+        CSharpTokenKind.KwExtern => "extern",
+        CSharpTokenKind.KwFixed => "fixed",
+        CSharpTokenKind.KwImplicit => "implicit",
+        CSharpTokenKind.KwLock => "lock",
+        CSharpTokenKind.KwOperator => "operator",
+        CSharpTokenKind.KwParams => "params",
+        CSharpTokenKind.KwRef => "ref",
+        CSharpTokenKind.KwSizeof => "sizeof",
+        CSharpTokenKind.KwStackalloc => "stackalloc",
+        CSharpTokenKind.KwUnchecked => "unchecked",
+        CSharpTokenKind.KwUnsafe => "unsafe",
+        CSharpTokenKind.KwVirtual => "virtual",
         CSharpTokenKind.LBrace => "{",
         CSharpTokenKind.RBrace => "}",
         CSharpTokenKind.LParen => "(",
@@ -148,14 +165,19 @@ public static class CSharpGrammar {
 
     private static Ref<CSharpToken, CSharpTokenKind> R(string rule) => new(rule);
     private static Value<CSharpToken, CSharpTokenKind> V(CSharpTokenKind kind, string name) => new(kind, name);
+    internal static bool IsContextualKeyword(string text) => text is
+        "record" or "async" or "await" or "get" or "set" or "init" or "var" or "yield" or "required";
 
     private static Grammar<CSharpToken, CSharpTokenKind> Build() {
         var b = new GrammarBuilder<CSharpToken, CSharpTokenKind>();
 
         // ── names ────────────────────────────────────────────────────────────
         b.Define("name")
-            .Pattern("simple").Value(CSharpTokenKind.Identifier, "name").Commit()
-            .Pattern("qualified").Value(CSharpTokenKind.Identifier, "head").Kind(CSharpTokenKind.Dot).Ref("name").Commit();
+            .Pattern("simple").Predicate(static token =>
+                    token.Kind == CSharpTokenKind.Identifier && (token.AtPrefixed || !IsContextualKeyword(token.Text)), "name").Commit()
+            .Pattern("qualified").Predicate(static token =>
+                    token.Kind == CSharpTokenKind.Identifier && (token.AtPrefixed || !IsContextualKeyword(token.Text)), "head")
+                .Kind(CSharpTokenKind.Dot).Ref("name").Commit();
 
         // ── using / namespace ────────────────────────────────────────────────
         b.Define("using")
@@ -181,9 +203,9 @@ public static class CSharpGrammar {
             .Pattern("readonly").Kind(CSharpTokenKind.KwReadonly).Commit()
             .Pattern("volatile").Kind(CSharpTokenKind.KwVolatile).Commit()
             .Pattern("override").Kind(CSharpTokenKind.KwOverride).Commit()
-            .Pattern("async").Kind(CSharpTokenKind.KwAsync).Commit()
+            .Pattern("async").Word(CSharpTokenKind.Identifier, "async", static token => string.Equals(token.Text, "async", StringComparison.Ordinal)).Commit()
             .Pattern("sealed").Kind(CSharpTokenKind.KwSealed).Commit()
-            .Pattern("required").Kind(CSharpTokenKind.KwRequired).Commit();
+            .Pattern("required").Word(CSharpTokenKind.Identifier, "required", static token => string.Equals(token.Text, "required", StringComparison.Ordinal)).Commit();
 
         // ── types (read surface; the writer renders types through these too) ──
         b.Define("type")
@@ -223,18 +245,18 @@ public static class CSharpGrammar {
                 .Optional(R("attributes")).Optional(R("modifiers")).Kind(CSharpTokenKind.KwStruct)
                 .Value(CSharpTokenKind.Identifier, "name").Optional(R("generic-params")).Optional(R("lineage")).Ref("type-body").Commit()
             .Pattern("record-struct")
-                .Optional(R("attributes")).Optional(R("modifiers")).Kind(CSharpTokenKind.KwRecord)
+                .Optional(R("attributes")).Optional(R("modifiers")).Word(CSharpTokenKind.Identifier, "record", static token => string.Equals(token.Text, "record", StringComparison.Ordinal))
                 .Kind(CSharpTokenKind.KwStruct).Value(CSharpTokenKind.Identifier, "name")
                 .Optional(R("generic-params")).Optional(R("params")).Optional(R("lineage")).Ref("type-body").Commit()
             .Pattern("record-struct-semi")
-                .Optional(R("attributes")).Optional(R("modifiers")).Kind(CSharpTokenKind.KwRecord)
+                .Optional(R("attributes")).Optional(R("modifiers")).Word(CSharpTokenKind.Identifier, "record", static token => string.Equals(token.Text, "record", StringComparison.Ordinal))
                 .Kind(CSharpTokenKind.KwStruct).Value(CSharpTokenKind.Identifier, "name")
                 .Optional(R("generic-params")).Optional(R("params")).Optional(R("lineage")).Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("record")
-                .Optional(R("attributes")).Optional(R("modifiers")).Kind(CSharpTokenKind.KwRecord)
+                .Optional(R("attributes")).Optional(R("modifiers")).Word(CSharpTokenKind.Identifier, "record", static token => string.Equals(token.Text, "record", StringComparison.Ordinal))
                 .Value(CSharpTokenKind.Identifier, "name").Optional(R("generic-params")).Optional(R("params")).Optional(R("lineage")).Ref("type-body").Commit()
             .Pattern("record-semi")
-                .Optional(R("attributes")).Optional(R("modifiers")).Kind(CSharpTokenKind.KwRecord)
+                .Optional(R("attributes")).Optional(R("modifiers")).Word(CSharpTokenKind.Identifier, "record", static token => string.Equals(token.Text, "record", StringComparison.Ordinal))
                 .Value(CSharpTokenKind.Identifier, "name").Optional(R("generic-params")).Optional(R("params")).Optional(R("lineage")).Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("interface")
                 .Optional(R("attributes")).Optional(R("modifiers")).Kind(CSharpTokenKind.KwInterface)
@@ -275,6 +297,10 @@ public static class CSharpGrammar {
             .Pattern("property")
                 .Optional(R("attributes")).Optional(R("modifiers")).Ref("type").Value(CSharpTokenKind.Identifier, "name")
                 .Ref("property-body").Optional(R("property-init")).Commit()
+            .Pattern("nested-record")
+                .Optional(R("attributes")).Optional(R("modifiers")).Word(CSharpTokenKind.Identifier, "record", static token => string.Equals(token.Text, "record", StringComparison.Ordinal))
+                .Value(CSharpTokenKind.Identifier, "name").Optional(R("generic-params")).Optional(R("params"))
+                .Optional(R("lineage")).Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("method")
                 .Optional(R("attributes")).Optional(R("modifiers")).Ref("type").Value(CSharpTokenKind.Identifier, "name")
                 .Optional(R("generic-params")).Ref("params").Ref("method-body").Commit()
@@ -290,10 +316,6 @@ public static class CSharpGrammar {
                 .Value(CSharpTokenKind.Identifier, "interface").Kind(CSharpTokenKind.Dot)
                 .Value(CSharpTokenKind.Identifier, "name")
                 .Optional(R("generic-params")).Ref("params").Ref("method-body").Commit()
-            .Pattern("nested-record")
-                .Optional(R("attributes")).Optional(R("modifiers")).Kind(CSharpTokenKind.KwRecord)
-                .Value(CSharpTokenKind.Identifier, "name").Optional(R("generic-params")).Optional(R("params"))
-                .Optional(R("lineage")).Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("ctor")
                 .Optional(R("attributes")).Optional(R("modifiers")).Value(CSharpTokenKind.Identifier, "name").Ref("params")
                 .Optional(R("ctor-base")).Ref("ctor-body").Commit();
@@ -305,13 +327,13 @@ public static class CSharpGrammar {
         b.Define("property-init")
             .Pattern("init").Kind(CSharpTokenKind.Assign).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit();
         b.Define("accessor")
-            .Pattern("get-semi").Kind(CSharpTokenKind.KwGet).Kind(CSharpTokenKind.Semicolon).Commit()
-            .Pattern("set-semi").Kind(CSharpTokenKind.KwSet).Kind(CSharpTokenKind.Semicolon).Commit()
-            .Pattern("init-semi").Kind(CSharpTokenKind.KwInit).Kind(CSharpTokenKind.Semicolon).Commit()
-            .Pattern("get-arrow").Kind(CSharpTokenKind.KwGet).Kind(CSharpTokenKind.Arrow).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit()
-            .Pattern("set-arrow").Kind(CSharpTokenKind.KwSet).Kind(CSharpTokenKind.Arrow).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit()
-            .Pattern("set-mod-semi").Ref("modifier").Kind(CSharpTokenKind.KwSet).Kind(CSharpTokenKind.Semicolon).Commit()
-            .Pattern("set-mod-arrow").Ref("modifier").Kind(CSharpTokenKind.KwSet).Kind(CSharpTokenKind.Arrow).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit();
+            .Pattern("get-semi").Word(CSharpTokenKind.Identifier, "get", static token => string.Equals(token.Text, "get", StringComparison.Ordinal)).Kind(CSharpTokenKind.Semicolon).Commit()
+            .Pattern("set-semi").Word(CSharpTokenKind.Identifier, "set", static token => string.Equals(token.Text, "set", StringComparison.Ordinal)).Kind(CSharpTokenKind.Semicolon).Commit()
+            .Pattern("init-semi").Word(CSharpTokenKind.Identifier, "init", static token => string.Equals(token.Text, "init", StringComparison.Ordinal)).Kind(CSharpTokenKind.Semicolon).Commit()
+            .Pattern("get-arrow").Word(CSharpTokenKind.Identifier, "get", static token => string.Equals(token.Text, "get", StringComparison.Ordinal)).Kind(CSharpTokenKind.Arrow).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit()
+            .Pattern("set-arrow").Word(CSharpTokenKind.Identifier, "set", static token => string.Equals(token.Text, "set", StringComparison.Ordinal)).Kind(CSharpTokenKind.Arrow).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit()
+            .Pattern("set-mod-semi").Ref("modifier").Word(CSharpTokenKind.Identifier, "set", static token => string.Equals(token.Text, "set", StringComparison.Ordinal)).Kind(CSharpTokenKind.Semicolon).Commit()
+            .Pattern("set-mod-arrow").Ref("modifier").Word(CSharpTokenKind.Identifier, "set", static token => string.Equals(token.Text, "set", StringComparison.Ordinal)).Kind(CSharpTokenKind.Arrow).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit();
         b.Define("method-body")
             .Pattern("block").Ref("block").Commit()
             .Pattern("arrow").Kind(CSharpTokenKind.Arrow).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit()
@@ -334,14 +356,14 @@ public static class CSharpGrammar {
             .Pattern("param").Optional(R("attributes")).Ref("type").Value(CSharpTokenKind.Identifier, "name").Optional(R("param-default")).Commit()
             .Pattern("param-out").Optional(R("attributes")).Kind(CSharpTokenKind.KwOut).Ref("type").Value(CSharpTokenKind.Identifier, "name").Optional(R("param-default")).Commit()
             .Pattern("param-params").Optional(R("attributes"))
-                .Word(CSharpTokenKind.Identifier, "params", static token => string.Equals(token.Text, "params", StringComparison.Ordinal))
+                .Kind(CSharpTokenKind.KwParams)
                 .Ref("type").Value(CSharpTokenKind.Identifier, "name").Commit()
             .Pattern("param-ref-readonly").Optional(R("attributes"))
-                .Word(CSharpTokenKind.Identifier, "ref", static token => string.Equals(token.Text, "ref", StringComparison.Ordinal))
+                .Kind(CSharpTokenKind.KwRef)
                 .Kind(CSharpTokenKind.KwReadonly).Ref("type").Value(CSharpTokenKind.Identifier, "name")
                 .Optional(R("param-default")).Commit()
             .Pattern("param-ref").Optional(R("attributes"))
-                .Word(CSharpTokenKind.Identifier, "ref", static token => string.Equals(token.Text, "ref", StringComparison.Ordinal))
+                .Kind(CSharpTokenKind.KwRef)
                 .Ref("type").Value(CSharpTokenKind.Identifier, "name").Optional(R("param-default")).Commit()
             .Pattern("param-in").Optional(R("attributes")).Kind(CSharpTokenKind.KwIn).Ref("type")
                 .Value(CSharpTokenKind.Identifier, "name").Optional(R("param-default")).Commit()
@@ -394,7 +416,7 @@ public static class CSharpGrammar {
             .Pattern("try").Kind(CSharpTokenKind.KwTry).Ref("block").Repeat("catch", min: 0).Optional(R("finally")).Commit()
             .Pattern("using").Kind(CSharpTokenKind.KwUsing).Kind(CSharpTokenKind.LParen).Ref("using-resource")
                 .Kind(CSharpTokenKind.RParen).Ref("statement").Commit()
-            .Pattern("using-decl").Kind(CSharpTokenKind.KwUsing).Kind(CSharpTokenKind.KwVar)
+            .Pattern("using-decl").Kind(CSharpTokenKind.KwUsing).Word(CSharpTokenKind.Identifier, "var", static token => string.Equals(token.Text, "var", StringComparison.Ordinal))
                 .Value(CSharpTokenKind.Identifier, "name").Kind(CSharpTokenKind.Assign).Ref("expr")
                 .Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("local-function").Ref("local-function").Commit()
@@ -403,11 +425,11 @@ public static class CSharpGrammar {
             .Pattern("throw").Kind(CSharpTokenKind.KwThrow).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("break").Kind(CSharpTokenKind.KwBreak).Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("continue").Kind(CSharpTokenKind.KwContinue).Kind(CSharpTokenKind.Semicolon).Commit()
-            .Pattern("yield-return").Kind(CSharpTokenKind.KwYield).Kind(CSharpTokenKind.KwReturn).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit()
-            .Pattern("yield-break").Kind(CSharpTokenKind.KwYield).Kind(CSharpTokenKind.KwBreak).Kind(CSharpTokenKind.Semicolon).Commit()
+            .Pattern("yield-return").Word(CSharpTokenKind.Identifier, "yield", static token => string.Equals(token.Text, "yield", StringComparison.Ordinal)).Kind(CSharpTokenKind.KwReturn).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit()
+            .Pattern("yield-break").Word(CSharpTokenKind.Identifier, "yield", static token => string.Equals(token.Text, "yield", StringComparison.Ordinal)).Kind(CSharpTokenKind.KwBreak).Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("goto").Kind(CSharpTokenKind.KwGoto).Value(CSharpTokenKind.Identifier, "target").Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("label").Value(CSharpTokenKind.Identifier, "label").Value(CSharpTokenKind.Colon, "colon").Ref("statement").Commit()
-            .Pattern("var-decl").Kind(CSharpTokenKind.KwVar).Value(CSharpTokenKind.Identifier, "name")
+            .Pattern("var-decl").Word(CSharpTokenKind.Identifier, "var", static token => string.Equals(token.Text, "var", StringComparison.Ordinal)).Value(CSharpTokenKind.Identifier, "name")
                 .Kind(CSharpTokenKind.Assign).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("const-decl").Kind(CSharpTokenKind.KwConst).Ref("type").Value(CSharpTokenKind.Identifier, "name")
                 .Kind(CSharpTokenKind.Assign).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit()
@@ -420,13 +442,13 @@ public static class CSharpGrammar {
         b.Define("else")
             .Pattern("else").Kind(CSharpTokenKind.KwElse).Ref("statement").Commit();
         b.Define("foreach-decl")
-            .Pattern("var").Kind(CSharpTokenKind.KwVar).Commit()
+            .Pattern("var").Word(CSharpTokenKind.Identifier, "var", static token => string.Equals(token.Text, "var", StringComparison.Ordinal)).Commit()
             .Pattern("typed").Ref("type").Commit();
         b.Define("local-function")
             .Pattern("method").Optional(R("attributes")).Optional(R("modifiers")).Ref("type")
                 .Value(CSharpTokenKind.Identifier, "name").Optional(R("generic-params")).Ref("params").Ref("method-body").Commit();
         b.Define("for-init")
-            .Pattern("var-decl").Kind(CSharpTokenKind.KwVar).Value(CSharpTokenKind.Identifier, "name")
+            .Pattern("var-decl").Word(CSharpTokenKind.Identifier, "var", static token => string.Equals(token.Text, "var", StringComparison.Ordinal)).Value(CSharpTokenKind.Identifier, "name")
                 .Kind(CSharpTokenKind.Assign).Ref("expr").Commit()
             .Pattern("typed-decl").Ref("type").Value(CSharpTokenKind.Identifier, "name")
                 .Kind(CSharpTokenKind.Assign).Ref("expr").Commit()
@@ -459,7 +481,7 @@ public static class CSharpGrammar {
         b.Define("finally")
             .Pattern("finally").Kind(CSharpTokenKind.KwFinally).Ref("block").Commit();
         b.Define("using-resource")
-            .Pattern("declare").Kind(CSharpTokenKind.KwVar).Value(CSharpTokenKind.Identifier, "name")
+            .Pattern("declare").Word(CSharpTokenKind.Identifier, "var", static token => string.Equals(token.Text, "var", StringComparison.Ordinal)).Value(CSharpTokenKind.Identifier, "name")
                 .Kind(CSharpTokenKind.Assign).Ref("expr").Commit()
             .Pattern("expr").Ref("expr").Commit();
 
@@ -514,7 +536,7 @@ public static class CSharpGrammar {
             .Pattern("unary-minus").Kind(CSharpTokenKind.Minus).Ref("expr-unary").Commit()
             .Pattern("not").Kind(CSharpTokenKind.Bang).Ref("expr-unary").Commit()
             .Pattern("bitwise-not").Kind(CSharpTokenKind.Tilde).Ref("expr-unary").Commit()
-            .Pattern("await").Kind(CSharpTokenKind.KwAwait).Ref("expr-unary").Commit()
+            .Pattern("await").Word(CSharpTokenKind.Identifier, "await", static token => string.Equals(token.Text, "await", StringComparison.Ordinal)).Ref("expr-unary").Commit()
             .Pattern("postfix").Ref("expr-postfix").Commit();
         b.Define("expr-postfix")
             .Pattern("postfix").Ref("expr-primary").Repeat("postfix-tail").Commit();
@@ -594,6 +616,8 @@ public static class CSharpGrammar {
             .Pattern("new-target").Kind(CSharpTokenKind.KwNew).Ref("args").Commit()
             .Pattern("new").Kind(CSharpTokenKind.KwNew).Ref("type").Ref("args").Commit()
             .Pattern("new-array").Kind(CSharpTokenKind.KwNew).Ref("type").Value(CSharpTokenKind.LBracket, "open").Ref("guard-expr").Value(CSharpTokenKind.RBracket, "close").Commit()
+            .Pattern("checked-invoke").Kind(CSharpTokenKind.KwChecked).Ref("args").Commit()
+            .Pattern("unchecked-invoke").Kind(CSharpTokenKind.KwUnchecked).Ref("args").Commit()
             .Pattern("type-keyword").Ref("type-keyword").Commit();
         b.Define("switch-arms")
             .Pattern("list").Ref("switch-arm").Repeat("switch-arm-tail")
@@ -622,7 +646,7 @@ public static class CSharpGrammar {
             .Pattern("parenthesized").Kind(CSharpTokenKind.LParen).Ref("pattern").Kind(CSharpTokenKind.RParen).Commit()
             .Pattern("discard").Word(CSharpTokenKind.Identifier, "_",
                     static token => string.Equals(token.Text, "_", StringComparison.Ordinal)).Commit()
-            .Pattern("var").Kind(CSharpTokenKind.KwVar).Value(CSharpTokenKind.Identifier, "name").Commit()
+            .Pattern("var").Word(CSharpTokenKind.Identifier, "var", static token => string.Equals(token.Text, "var", StringComparison.Ordinal)).Value(CSharpTokenKind.Identifier, "name").Commit()
             .Pattern("relational-lt").Kind(CSharpTokenKind.Lt).Ref("expr-shift").Commit()
             .Pattern("relational-le").Kind(CSharpTokenKind.LtEq).Ref("expr-shift").Commit()
             .Pattern("relational-gt").Kind(CSharpTokenKind.Gt).Ref("expr-shift").Commit()
@@ -684,6 +708,8 @@ public static class CSharpGrammar {
                 .Optional(R("collection-list")).Value(CSharpTokenKind.RBracket, "close").Commit()
             .Pattern("new").Kind(CSharpTokenKind.KwNew).Ref("type").Ref("args").Commit()
             .Pattern("new-array").Kind(CSharpTokenKind.KwNew).Ref("type").Value(CSharpTokenKind.LBracket, "open").Ref("expr").Value(CSharpTokenKind.RBracket, "close").Commit()
+            .Pattern("checked-invoke").Kind(CSharpTokenKind.KwChecked).Ref("args").Commit()
+            .Pattern("unchecked-invoke").Kind(CSharpTokenKind.KwUnchecked).Ref("args").Commit()
             .Pattern("anonymous-object").Kind(CSharpTokenKind.KwNew).Value(CSharpTokenKind.LBrace, "open")
                 .Ref("anonymous-member-list").Value(CSharpTokenKind.RBrace, "close").Commit()
             .Pattern("lambda-ident").Optional(R("async-kw")).Value(CSharpTokenKind.Identifier, "param").Kind(CSharpTokenKind.Arrow).Ref("expr").Commit()
@@ -693,14 +719,14 @@ public static class CSharpGrammar {
             .Pattern("lambda-block-parens").Optional(R("async-kw")).Kind(CSharpTokenKind.LParen)
                 .Optional(R("lambda-param-list")).Kind(CSharpTokenKind.RParen).Kind(CSharpTokenKind.Arrow).Ref("block").Commit()
             .Pattern("generic-name").Value(CSharpTokenKind.Identifier, "name").Ref("type-args").Commit()
-            .Pattern("out-var").Kind(CSharpTokenKind.KwOut).Kind(CSharpTokenKind.KwVar).Value(CSharpTokenKind.Identifier, "name").Commit()
+            .Pattern("out-var").Kind(CSharpTokenKind.KwOut).Word(CSharpTokenKind.Identifier, "var", static token => string.Equals(token.Text, "var", StringComparison.Ordinal)).Value(CSharpTokenKind.Identifier, "name").Commit()
             .Pattern("out-ident").Kind(CSharpTokenKind.KwOut).Value(CSharpTokenKind.Identifier, "name").Commit()
             .Pattern("out-typed").Kind(CSharpTokenKind.KwOut).Ref("type").Value(CSharpTokenKind.Identifier, "name").Commit()
             .Pattern("arg-ref-readonly")
-                .Word(CSharpTokenKind.Identifier, "ref", static token => string.Equals(token.Text, "ref", StringComparison.Ordinal))
+                .Kind(CSharpTokenKind.KwRef)
                 .Kind(CSharpTokenKind.KwReadonly).Ref("expr-unary").Commit()
             .Pattern("arg-ref")
-                .Word(CSharpTokenKind.Identifier, "ref", static token => string.Equals(token.Text, "ref", StringComparison.Ordinal))
+                .Kind(CSharpTokenKind.KwRef)
                 .Ref("expr-unary").Commit()
             .Pattern("arg-in").Kind(CSharpTokenKind.KwIn).Ref("expr-unary").Commit()
             .Pattern("arg-scoped")
@@ -724,7 +750,7 @@ public static class CSharpGrammar {
             .Pattern("string").Kind(CSharpTokenKind.KwString).Commit()
             .Pattern("object").Kind(CSharpTokenKind.KwObject).Commit();
         b.Define("async-kw")
-            .Pattern("async").Kind(CSharpTokenKind.KwAsync).Commit();
+            .Pattern("async").Word(CSharpTokenKind.Identifier, "async", static token => string.Equals(token.Text, "async", StringComparison.Ordinal)).Commit();
         b.Define("lambda-param")
             .Pattern("typed").Ref("type").Value(CSharpTokenKind.Identifier, "name").Optional(R("param-default")).Commit()
             .Pattern("bare").Value(CSharpTokenKind.Identifier, "name").Optional(R("param-default")).Commit();

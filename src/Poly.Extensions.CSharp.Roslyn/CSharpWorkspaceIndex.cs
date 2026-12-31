@@ -61,9 +61,10 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     private readonly Dictionary<string, CSharpReferenceAnswer> _searchCache = new(StringComparer.Ordinal);
     private readonly Queue<string> _searchCacheOrder = new();
     private readonly object _cacheGate = new();
-    // Roslyn is the default: the Poly tokenizer diverges on contextual keywords, interpolation holes and
-    // unsupported string forms (#1847-#1851), so it cannot back the prefilter until those close.
-    private static readonly ICSharpIdentifierLexer IdentifierLexer = new RoslynCSharpIdentifierLexer();
+    // Poly's tokenizer is the default; Roslyn's lexer stays the fallback when Poly refuses malformed
+    // source, so an index query still keeps its conservative prefilter.
+    private static readonly ICSharpIdentifierLexer IdentifierLexer = new PolyCSharpIdentifierLexer();
+    private static readonly ICSharpIdentifierLexer FallbackIdentifierLexer = new RoslynCSharpIdentifierLexer();
     private readonly ConcurrentDictionary<string, string> _identifierStrings = new(StringComparer.Ordinal);
 
     private sealed record RawDocument(string File, string Text) {
@@ -1124,7 +1125,14 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             var hash = document.ContentHash;
             if (state.Identifiers.TryGetValue(document.File, out var cached) && cached.ContentHash == hash)
                 return cached.Names;
-            var names = IdentifierLexer.LexIdentifiers(document.Text, out var complete, cancellationToken);
+            IReadOnlySet<string> names;
+            bool complete;
+            try {
+                names = IdentifierLexer.LexIdentifiers(document.Text, out complete, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException) {
+                names = FallbackIdentifierLexer.LexIdentifiers(document.Text, out complete, cancellationToken);
+            }
             var interned = new HashSet<string>(names.Count, StringComparer.Ordinal);
             foreach (var name in names)
                 interned.Add(_identifierStrings.GetOrAdd(name, name));

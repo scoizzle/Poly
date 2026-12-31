@@ -2,11 +2,11 @@ using System.Text;
 
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
-using Poly.Extensions.Http;
 using Poly.DomainModeling.Ontology;
+using Poly.Extensions.Http;
+using Poly.Extensions.Storage.Sqlite;
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Extensions.Storage.Sqlite;
 using Poly.Tests.Docs;
 using Poly.Tests.Interpretation;
 
@@ -209,6 +209,34 @@ public class OverloadSweepTests {
          "  System.ArgumentException.ctor(System.String,System.String)\n",
          "  System.ArgumentException.ctor(System.String,System.String)\n  System.InvalidOperationException.ctor(System.String)\n",
          "Subscription runtime support orders the shared state guard exception after the argument guard; identical overloads bind at both sites."),
+        ("csharp src/Poly.Tests/Interpretation/CSharpGeneratorTests.cs #9",
+         "  errors: 3\n",
+         "  errors: 1\n",
+         "checked/unchecked expressions now fold to a checked cast or their operand instead of an unresolved invocation of a variable named checked/unchecked; the remaining errors are the snippet's surrounding context."),
+        ("csharp src/Poly.Tests/Interpretation/CSharpGeneratorTests.cs #10",
+         "  errors: 3\n",
+         "  errors: 1\n",
+         "checked/unchecked expressions now fold to a checked cast or their operand instead of an unresolved invocation of a variable named checked/unchecked; the remaining errors are the snippet's surrounding context."),
+        ("csharp src/Poly.Tests/Interpretation/CSharpGeneratorTests.cs #11",
+         "  errors: 3\n",
+         "  errors: 1\n",
+         "checked/unchecked expressions now fold to a checked cast or their operand instead of an unresolved invocation of a variable named checked/unchecked; the remaining errors are the snippet's surrounding context."),
+        ("csharp src/Poly.Tests/Interpretation/CSharpGeneratorTests.cs #14",
+         "  errors: 3\n",
+         "  errors: 1\n",
+         "checked/unchecked expressions now fold to a checked cast or their operand instead of an unresolved invocation of a variable named checked/unchecked; the remaining errors are the snippet's surrounding context."),
+        ("csharp src/Poly.Tests/Interpretation/CSharpGeneratorTests.cs #91",
+         "  errors: 3\n",
+         "  errors: 1\n",
+         "checked/unchecked expressions now fold to a checked cast or their operand instead of an unresolved invocation of a variable named checked/unchecked; the remaining errors are the snippet's surrounding context."),
+        ("csharp src/Poly.Tests/Interpretation/Vm/Abi/ValueCastTests.cs #12",
+         "  errors: 4\n",
+         "  errors: 2\n",
+         "checked/unchecked expressions now fold to a checked cast or their operand instead of an unresolved invocation of a variable named checked/unchecked; the remaining errors are the snippet's surrounding context."),
+        ("csharp src/Poly.Tests/Interpretation/Vm/Abi/ValueCastTests.cs #13",
+         "  errors: 4\n",
+         "  errors: 2\n",
+         "checked/unchecked expressions now fold to a checked cast or their operand instead of an unresolved invocation of a variable named checked/unchecked; the remaining errors are the snippet's surrounding context."),
     ];
 
     /// <summary>

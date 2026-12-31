@@ -161,4 +161,30 @@ public enum CSharpTokenKind {
     // Null-conditional element access `?[` (adjacent tokens), distinct from a
     // conditional expression whose true branch starts with a collection `? [`.
     QuestionLBracket,
+
+    // Reserved keywords outside the exported subset, kept distinct so the
+    // tokenizer matches Roslyn's identifier set.
+    KwAbstract,
+    KwChecked,
+    KwDelegate,
+    KwEvent,
+    KwExplicit,
+    KwExtern,
+    KwFixed,
+    KwImplicit,
+    KwLock,
+    KwOperator,
+    KwParams,
+    KwRef,
+    KwSizeof,
+    KwStackalloc,
+    KwUnchecked,
+    KwUnsafe,
+    KwVirtual,
+
+    // Interpolated string forms outside the exported read/write subset, scanned
+    // whole so the identifier lexer sees their holes without mis-reading quotes
+    // or rejecting the form.
+    VerbatimInterpolatedStringLiteral,
+    RawInterpolatedStringLiteral,
 }

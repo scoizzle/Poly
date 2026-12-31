@@ -8,9 +8,10 @@ namespace Poly.Extensions.CSharp.Roslyn;
 /// code path, and the fallback identifier scan remains a superset.
 /// </summary>
 internal static class RoslynNesting {
-    // Roslyn parses 2000 nested delimiters safely on a 1.5 MB stack; 2048 leaves headroom
-    // below the crash point while still allowing the existing 512-post-parse depth ledger to keep its tree.
-    internal const int MaxDepth = 2048;
+    // Nested interpolation holes recurse more deeply per raw brace than ordinary delimiters: 1000
+    // nested delimiters/holes scan safely on a default-stack worker thread, while 1500 nested holes
+    // overflow. 1000 leaves headroom below that crash point and above the 512 post-parse depth ledger.
+    internal const int MaxDepth = 1000;
 
     internal static bool ExceedsLimit(string text) {
         var paren = 0;

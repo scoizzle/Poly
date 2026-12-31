@@ -496,4 +496,28 @@ public class CSharpReaderTests {
         var twice = CSharpLanguage.Write(CSharpLanguage.Read(once));
         await Assert.That(twice).IsEqualTo(once);
     }
+
+    [Test]
+    public async Task Read_InterpolatedFormsOutsideSubset_FailClosed() {
+        await Assert.That(() => CSharpLanguage.Read("class C { void M() { @$\"x\"; } }"))
+            .Throws<FormatException>();
+        await Assert.That(() => CSharpLanguage.Read("class C { void M() { $\"\"\"x\"\"\"; } }"))
+            .Throws<FormatException>();
+        await Assert.That(() => CSharpLanguage.Read("class C { void M() { $$\"\"\"{{x}}\"\"\"; } }"))
+            .Throws<FormatException>();
+    }
+
+    [Test]
+    public async Task Read_CheckedExpression_FailsClosed() {
+        await Assert.That(() => CSharpLanguage.Read("class C { int M(int a) => checked(a + 1); }"))
+            .Throws<FormatException>();
+    }
+
+    [Test]
+    public async Task Read_UncheckedExpression_FoldsToOperandNotInvoke() {
+        var text = CSharpLanguage.Write(CSharpLanguage.Read("class C { int M(int a) => unchecked(a + 1); }"));
+
+        await Assert.That(text).Contains("a + 1");
+        await Assert.That(text).DoesNotContain("@unchecked");
+    }
 }

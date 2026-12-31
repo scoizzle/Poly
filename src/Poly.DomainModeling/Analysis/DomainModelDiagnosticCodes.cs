@@ -165,6 +165,9 @@ internal static class DomainModelDiagnosticCodes {
     /// <summary>A view is declared in a domain that loads storage or a storage vendor; views cannot persist.</summary>
     public const string ViewStorageUnsupported = "DMVIEW012";
 
+    /// <summary>A view failure mapping has an invalid code, status, alias, or duplicate mapping.</summary>
+    public const string ViewInvalidFailure = "DMVIEW013";
+
     // Composition action routes (#1826 / #1862).
 
     /// <summary>A routed action is declared in a domain that loads storage or a storage vendor.</summary>
@@ -184,6 +187,9 @@ internal static class DomainModelDiagnosticCodes {
 
     /// <summary>A composition action declares a route without the domain opting into <c>uses http</c>.</summary>
     public const string ActionRouteHttpRequired = "DMACT006";
+
+    /// <summary>An action route failure mapping has an invalid code, status, alias, or duplicate mapping.</summary>
+    public const string ActionRouteInvalidFailure = "DMACT007";
 
     public const string SemanticTypeCompatibility = "DMSEM003";
     public const string SemanticConstraintMismatch = "DMSEM004";

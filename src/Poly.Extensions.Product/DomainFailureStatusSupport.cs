@@ -18,7 +18,7 @@ public static class DomainFailureStatusSupport {
     internal static CompilationUnitNode Unit() =>
         new([], "Poly.Runtime", [Definition()], null);
 
-    internal static string Source() => new CSharpWriter(name => name, "Poly.Runtime").Write(Unit());
+    public static string Source() => new CSharpWriter(name => name, "Poly.Runtime").Write(Unit());
 
     private static readonly IReadOnlyList<(FailureKind Kind, int Status)> Rows = [
         (FailureKind.Link, 409),
@@ -48,6 +48,13 @@ public static class DomainFailureStatusSupport {
         throw new ArgumentOutOfRangeException(nameof(kind), kind, "No HTTP status is defined for this domain failure kind.");
     }
 
+    /// <summary>
+    /// The same canonical kind table, with an optional modeled route override. The override only
+    /// changes the wire status after the kind is known to be a real member of the closed table.
+    /// </summary>
+    public static int HttpStatus(FailureKind kind, int? statusOverride) =>
+        statusOverride ?? HttpStatus(kind);
+
     private static TypeDefinitionNode Definition() {
         var kind = new Parameter("kind", SupportType("DomainFailureKind"));
         var body = new List<Node>();
@@ -68,10 +75,20 @@ public static class DomainFailureStatusSupport {
             [kind],
             new Block(body),
             IsStatic: true);
+        var overrideStatus = new Parameter("statusOverride",
+            new OptionalTypeReference(TypeReference.To(typeof(int))));
+        var httpWithOverride = new MethodDefinitionNode(
+            "Http",
+            TypeReference.To(typeof(int)),
+            [kind, overrideStatus],
+            new Block(new Return(new Coalesce(
+                overrideStatus,
+                new Invoke(new Member(SupportType("DomainFailureStatus"), "Http"), kind)))),
+            IsStatic: true);
         return new TypeDefinitionNode(
             "DomainFailureStatus",
             "Poly.Runtime",
-            Methods: [http]) { IsStatic = true };
+            Methods: [http, httpWithOverride]) { IsStatic = true };
     }
 
     private static NamedTypeReference SupportType(string name) =>

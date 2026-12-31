@@ -162,7 +162,7 @@ public sealed class HttpContractEmitterTests {
 
         var problem = model.Types.Single(type => type.Name == "Problem");
         await Assert.That(problem.Properties.Select(property => property.Name).ToList())
-            .IsEquivalentTo(["type", "title", "status", "detail", "instance", "code", "elementPath", "guard"]);
+            .IsEquivalentTo(["type", "title", "status", "detail", "instance", "code", "alias", "elementPath", "guard"]);
 
         var order = model.Types.Single(type => type.Name == "Order");
         var orderPropertyNames = order.Properties.Select(property => property.Name).ToList();

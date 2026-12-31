@@ -97,6 +97,10 @@ public sealed partial class DomainDslPrinter {
             _sb.Append(" \"");
             _sb.Append(EscapeStringLiteral(route.Path));
             _sb.AppendLine("\"");
+            if (route.Failures is not null) {
+                foreach (var failure in route.Failures)
+                    PrintFailureContractEntry(failure, indent + "  ");
+            }
         }
 
         // Effects

@@ -39,7 +39,13 @@ public sealed record HttpContractType(
 /// <summary>One path parameter of an HTTP contract operation.</summary>
 public sealed record HttpContractParameter(string Name, string Type, HttpContractConstraints? Constraints = null);
 
-/// <summary>One HTTP operation with its request/response contract and stable not-found code.</summary>
+/// <summary>One modeled failure entry carried by the shared HTTP contract: canonical code, status and optional alias.</summary>
+public sealed record HttpContractFailure(
+    string Code,
+    int? Status = null,
+    string? Alias = null);
+
+/// <summary>One HTTP operation with its request/response contract, stable not-found code and failure contract.</summary>
 public sealed record HttpContractOperation(
     string OperationId,
     string Method,
@@ -49,7 +55,10 @@ public sealed record HttpContractOperation(
     string? Response,
     int SuccessStatus,
     string? NotFoundNullCode,
-    IReadOnlyList<string> FailureCodes);
+    IReadOnlyList<string> FailureCodes) {
+    /// <summary>Modeled status/alias entries for canonical failure codes carried beside <see cref="FailureCodes"/>.</summary>
+    public IReadOnlyList<HttpContractFailure> Failures { get; init; } = [];
+}
 
 /// <summary>The machine-readable HTTP contract of one domain.</summary>
 public sealed record HttpContractModel(

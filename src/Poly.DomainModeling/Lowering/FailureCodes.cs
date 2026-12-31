@@ -33,6 +33,13 @@ public static class FailureCodes {
     public static string At(string? domainName, string? elementPath, FailureKind kind) =>
         Element(domainName, elementPath, kind.ToString());
 
+    /// <summary>
+    /// The canonical model-derived code for a view whose projection or not-found source is missing:
+    /// <c>{Domain}.{View}.NotFound</c>. Public aliases stay separate on the view contract.
+    /// </summary>
+    public static string ViewNotFound(string? domainName, string viewName) =>
+        Element(domainName, viewName, "NotFound");
+
     /// <summary>True when a guard name would collide with a kind-level or stage/guard namespace id.</summary>
     public static bool IsReservedGuardId(string id) {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);

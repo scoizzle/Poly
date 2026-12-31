@@ -3025,6 +3025,10 @@ public sealed class CSharpWriter {
              index = text.IndexOf(identifier, index + 1, StringComparison.Ordinal)) {
             var before = index == 0
                 || !(char.IsLetterOrDigit(text[index - 1]) || text[index - 1] == '_');
+            if (index > 0 && text[index - 1] == '.') {
+                index = index + identifier.Length - 1;
+                continue;
+            }
             var afterIndex = index + identifier.Length;
             var after = afterIndex == text.Length
                 || !(char.IsLetterOrDigit(text[afterIndex]) || text[afterIndex] == '_');

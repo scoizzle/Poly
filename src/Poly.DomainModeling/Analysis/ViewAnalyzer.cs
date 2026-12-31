@@ -1,5 +1,6 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
@@ -153,10 +154,41 @@ internal sealed class ViewAnalyzer : INodeAnalyzer {
         ValidateSources(context, domain, view, parameters);
         ValidateFields(context, domain, view, sourceNames);
 
-        if (view.NotFoundNullCode is { } code && string.IsNullOrWhiteSpace(code))
+        if (view.NotFoundNullAlias is { } alias && string.IsNullOrWhiteSpace(alias))
             Report(context, domain,
-                $"View '{view.Name}' notFoundNull code must not be blank.",
+                $"View '{view.Name}' notFoundNull alias must not be blank.",
                 DomainModelDiagnosticCodes.ViewInvalidNotFoundNull);
+        var canonicalNotFound = FailureCodes.ViewNotFound(domain.Name, view.Name);
+        var operationAliases = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (view.NotFoundNull && view.NotFoundNullAlias is { } notFoundAlias && !string.IsNullOrWhiteSpace(notFoundAlias))
+            operationAliases[notFoundAlias] = canonicalNotFound;
+        FailureContractValidation.Validate(
+            context, domain, view.Failures, $"View '{view.Name}'", DomainModelDiagnosticCodes.ViewInvalidFailure,
+            isKnownCode: code => string.Equals(code, canonicalNotFound, StringComparison.Ordinal),
+            unknownCodeMessage: $"View '{view.Name}' can only map its canonical not-found code '{canonicalNotFound}'.",
+            operationAliases: operationAliases);
+        if (view.Failures is { Count: > 0 }) {
+            if (!view.NotFoundNull) {
+                Report(context, domain,
+                    $"View '{view.Name}' declares failure mappings but no notFoundNull declaration; add 'notFoundNull' so the mapped code can fire.",
+                    DomainModelDiagnosticCodes.ViewInvalidFailure);
+            }
+            foreach (var entry in view.Failures) {
+                if (entry.Status is { } status && status != 404) {
+                    Report(context, domain,
+                        $"View '{view.Name}' not-found failure '{entry.Code}' must keep status 404 because the contract treats it as null-on-404; got {status}.",
+                        DomainModelDiagnosticCodes.ViewInvalidFailure);
+                }
+                if (string.Equals(entry.Code, canonicalNotFound, StringComparison.Ordinal)
+                    && entry.Alias is { } mappingAlias
+                    && view.NotFoundNullAlias is { } declaredAlias
+                    && !string.Equals(mappingAlias, declaredAlias, StringComparison.Ordinal)) {
+                    Report(context, domain,
+                        $"View '{view.Name}' declares two aliases for not-found code '{canonicalNotFound}': '{declaredAlias}' and '{mappingAlias}'.",
+                        DomainModelDiagnosticCodes.ViewInvalidFailure);
+                }
+            }
+        }
     }
 
     private static void ValidateRoute(

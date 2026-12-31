@@ -6562,15 +6562,19 @@ Poly.DomainModeling.Ontology.Domain.Views.get -> System.Collections.Generic.IRea
 Poly.DomainModeling.Ontology.Domain.Views.init -> void
 Poly.DomainModeling.Ontology.DomainView
 Poly.DomainModeling.Ontology.DomainView.<Clone>$() -> Poly.DomainModeling.Ontology.DomainView!
-Poly.DomainModeling.Ontology.DomainView.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewParameter!>! Parameters, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewSource!>! Sources, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewField!>! Fields, out string! RoutePath, out string? NotFoundNullCode, out Poly.DomainModeling.Ontology.Visibility Visibility) -> void
-Poly.DomainModeling.Ontology.DomainView.DomainView(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewParameter!>! Parameters, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewSource!>! Sources, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewField!>! Fields, string! RoutePath, string? NotFoundNullCode, Poly.DomainModeling.Ontology.Visibility Visibility = Poly.DomainModeling.Ontology.Visibility.Internal) -> void
+Poly.DomainModeling.Ontology.DomainView.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewParameter!>! Parameters, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewSource!>! Sources, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewField!>! Fields, out string! RoutePath, out string? NotFoundNullAlias, out Poly.DomainModeling.Ontology.Visibility Visibility, out bool NotFoundNull, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.FailureContractEntry!>? Failures) -> void
+Poly.DomainModeling.Ontology.DomainView.DomainView(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewParameter!>! Parameters, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewSource!>! Sources, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewField!>! Fields, string! RoutePath, string? NotFoundNullAlias, Poly.DomainModeling.Ontology.Visibility Visibility = Poly.DomainModeling.Ontology.Visibility.Internal, bool NotFoundNull = false, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.FailureContractEntry!>? Failures = null) -> void
 Poly.DomainModeling.Ontology.DomainView.Equals(Poly.DomainModeling.Ontology.DomainView? other) -> bool
 Poly.DomainModeling.Ontology.DomainView.Fields.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewField!>!
 Poly.DomainModeling.Ontology.DomainView.Fields.init -> void
 Poly.DomainModeling.Ontology.DomainView.Name.get -> string!
 Poly.DomainModeling.Ontology.DomainView.Name.init -> void
-Poly.DomainModeling.Ontology.DomainView.NotFoundNullCode.get -> string?
-Poly.DomainModeling.Ontology.DomainView.NotFoundNullCode.init -> void
+Poly.DomainModeling.Ontology.DomainView.NotFoundNullAlias.get -> string?
+Poly.DomainModeling.Ontology.DomainView.NotFoundNullAlias.init -> void
+Poly.DomainModeling.Ontology.DomainView.NotFoundNull.get -> bool
+Poly.DomainModeling.Ontology.DomainView.NotFoundNull.init -> void
+Poly.DomainModeling.Ontology.DomainView.Failures.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.FailureContractEntry!>?
+Poly.DomainModeling.Ontology.DomainView.Failures.init -> void
 Poly.DomainModeling.Ontology.DomainView.Parameters.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewParameter!>!
 Poly.DomainModeling.Ontology.DomainView.Parameters.init -> void
 Poly.DomainModeling.Ontology.DomainView.RoutePath.get -> string!
@@ -6663,13 +6667,15 @@ Poly.DomainModeling.Ontology.Action.Route.get -> Poly.DomainModeling.Ontology.Ac
 Poly.DomainModeling.Ontology.Action.Route.init -> void
 Poly.DomainModeling.Ontology.ActionRoute
 Poly.DomainModeling.Ontology.ActionRoute.<Clone>$() -> Poly.DomainModeling.Ontology.ActionRoute!
-Poly.DomainModeling.Ontology.ActionRoute.ActionRoute(string! Method, string! Path) -> void
-Poly.DomainModeling.Ontology.ActionRoute.Deconstruct(out string! Method, out string! Path) -> void
+Poly.DomainModeling.Ontology.ActionRoute.ActionRoute(string! Method, string! Path, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.FailureContractEntry!>? Failures = null) -> void
+Poly.DomainModeling.Ontology.ActionRoute.Deconstruct(out string! Method, out string! Path, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.FailureContractEntry!>? Failures) -> void
 Poly.DomainModeling.Ontology.ActionRoute.Equals(Poly.DomainModeling.Ontology.ActionRoute? other) -> bool
 Poly.DomainModeling.Ontology.ActionRoute.Method.get -> string!
 Poly.DomainModeling.Ontology.ActionRoute.Method.init -> void
 Poly.DomainModeling.Ontology.ActionRoute.Path.get -> string!
 Poly.DomainModeling.Ontology.ActionRoute.Path.init -> void
+Poly.DomainModeling.Ontology.ActionRoute.Failures.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.FailureContractEntry!>?
+Poly.DomainModeling.Ontology.ActionRoute.Failures.init -> void
 override Poly.DomainModeling.Evolution.SetActionRouteChange.<Clone>$() -> Poly.DomainModeling.Evolution.SetActionRouteChange!
 override Poly.DomainModeling.Evolution.SetActionRouteChange.Equals(object? obj) -> bool
 override Poly.DomainModeling.Evolution.SetActionRouteChange.GetHashCode() -> int
@@ -6682,3 +6688,20 @@ static Poly.DomainModeling.Evolution.SetActionRouteChange.operator !=(Poly.Domai
 static Poly.DomainModeling.Evolution.SetActionRouteChange.operator ==(Poly.DomainModeling.Evolution.SetActionRouteChange? left, Poly.DomainModeling.Evolution.SetActionRouteChange? right) -> bool
 static Poly.DomainModeling.Ontology.ActionRoute.operator !=(Poly.DomainModeling.Ontology.ActionRoute? left, Poly.DomainModeling.Ontology.ActionRoute? right) -> bool
 static Poly.DomainModeling.Ontology.ActionRoute.operator ==(Poly.DomainModeling.Ontology.ActionRoute? left, Poly.DomainModeling.Ontology.ActionRoute? right) -> bool
+Poly.DomainModeling.Ontology.FailureContractEntry
+Poly.DomainModeling.Ontology.FailureContractEntry.<Clone>$() -> Poly.DomainModeling.Ontology.FailureContractEntry!
+Poly.DomainModeling.Ontology.FailureContractEntry.Alias.get -> string?
+Poly.DomainModeling.Ontology.FailureContractEntry.Alias.init -> void
+Poly.DomainModeling.Ontology.FailureContractEntry.Code.get -> string!
+Poly.DomainModeling.Ontology.FailureContractEntry.Code.init -> void
+Poly.DomainModeling.Ontology.FailureContractEntry.Deconstruct(out string! Code, out int? Status, out string? Alias) -> void
+Poly.DomainModeling.Ontology.FailureContractEntry.Equals(Poly.DomainModeling.Ontology.FailureContractEntry? other) -> bool
+Poly.DomainModeling.Ontology.FailureContractEntry.FailureContractEntry(string! Code, int? Status = null, string? Alias = null) -> void
+Poly.DomainModeling.Ontology.FailureContractEntry.Status.get -> int?
+Poly.DomainModeling.Ontology.FailureContractEntry.Status.init -> void
+override Poly.DomainModeling.Ontology.FailureContractEntry.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.FailureContractEntry.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.FailureContractEntry.ToString() -> string!
+static Poly.DomainModeling.Ontology.FailureContractEntry.operator !=(Poly.DomainModeling.Ontology.FailureContractEntry? left, Poly.DomainModeling.Ontology.FailureContractEntry? right) -> bool
+static Poly.DomainModeling.Ontology.FailureContractEntry.operator ==(Poly.DomainModeling.Ontology.FailureContractEntry? left, Poly.DomainModeling.Ontology.FailureContractEntry? right) -> bool
+static Poly.DomainModeling.Lowering.FailureCodes.ViewNotFound(string? domainName, string! viewName) -> string!

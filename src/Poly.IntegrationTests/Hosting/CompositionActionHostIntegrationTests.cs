@@ -14,6 +14,7 @@ public sealed class CompositionActionHostIntegrationTests {
     private const string Authoring = """
         domain Authoring
         uses sqlite
+        uses http
 
         public entity Document key(Id) {
           Id: Text
@@ -64,8 +65,13 @@ public sealed class CompositionActionHostIntegrationTests {
           }
           SaveBlocked: action (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{docId}/counters/{counterId}/blocked"
+            failure Zeta.Counter.Blocked.Empty status 409 alias "bff.empty"
             invoke doc.Rename(title: request.text)
             invoke counter.Blocked
+          }
+          GhostSave: action -> DraftView {
+            route PUT "/api/documents/{docId}/counters/{counterId}/ghost"
+            invoke counter.Bump
           }
         }
         """;
@@ -292,12 +298,45 @@ public sealed class CompositionActionHostIntegrationTests {
                     // Failure: the second owning-domain action rejects the write; both domains roll back.
                     using (var failure = await client.PutAsJsonAsync(
                         "/api/documents/doc_1/counters/c_blocked/blocked", new { text = "Should Roll Back" })) {
-                        Check(failure.StatusCode == HttpStatusCode.UnprocessableEntity,
-                            $"PUT blocked returned {(int)failure.StatusCode}, expected 422");
+                        Check(failure.StatusCode == HttpStatusCode.Conflict,
+                            $"PUT blocked returned {(int)failure.StatusCode}, expected modeled override 409");
                         var body = await failure.Content.ReadAsStringAsync();
                         using var problem = JsonDocument.Parse(body);
-                        Check(!string.IsNullOrWhiteSpace(JsonString(problem.RootElement, "code")),
-                            $"Expected a canonical failure code, got body {body}");
+                        Check(JsonString(problem.RootElement, "code") == "Zeta.Counter.Blocked.Empty",
+                            $"Expected canonical failure code Zeta.Counter.Blocked.Empty, got body {body}");
+                        Check(JsonString(problem.RootElement, "alias") == "bff.empty",
+                            $"Expected alias bff.empty, got body {body}");
+                    }
+
+                    // Not-found view: canonical model-derived code plus the declared bff.* alias.
+                    using (var missingView = await client.GetAsync("/api/documents/doc_missing/draft")) {
+                        Check(missingView.StatusCode == HttpStatusCode.NotFound,
+                            $"GET missing view returned {(int)missingView.StatusCode}, expected 404");
+                        var body = await missingView.Content.ReadAsStringAsync();
+                        using var problem = JsonDocument.Parse(body);
+                        Check(JsonString(problem.RootElement, "code") == "Bff.DraftView.NotFound",
+                            $"Expected canonical view code Bff.DraftView.NotFound, got body {body}");
+                        Check(JsonString(problem.RootElement, "alias") == "bff.draft_not_found",
+                            $"Expected alias bff.draft_not_found, got body {body}");
+                    }
+
+                    // #1900: the write succeeds but the response view source is missing; the view
+                    // check runs inside the shared transaction so the write rolls back and the
+                    // response is the view's modeled 404 Problem.
+                    using (var ghost = await client.PutAsync(
+                        "/api/documents/doc_missing/counters/c_ok/ghost", content: null)) {
+                        Check(ghost.StatusCode == HttpStatusCode.NotFound,
+                            $"PUT ghost returned {(int)ghost.StatusCode}, expected 404");
+                        var body = await ghost.Content.ReadAsStringAsync();
+                        using var problem = JsonDocument.Parse(body);
+                        Check(JsonString(problem.RootElement, "code") == "Bff.DraftView.NotFound",
+                            $"Expected canonical view code Bff.DraftView.NotFound, got body {body}");
+                        Check(JsonString(problem.RootElement, "alias") == "bff.draft_not_found",
+                            $"Expected alias bff.draft_not_found, got body {body}");
+                    }
+                    using (var db = new ZetaDbContext(zetaOptions)) {
+                        var total = db.Set<Counter>().Single(row => row.Id == "c_ok").Total;
+                        Check(total == 1, $"Missing response view did not roll back the write: total={total}");
                     }
                     using (var db = new AuthoringDbContext(authoringOptions)) {
                         var title = db.Set<Document>().Single(row => row.Id == "doc_1").Title;

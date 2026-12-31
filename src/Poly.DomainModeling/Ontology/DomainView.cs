@@ -13,7 +13,7 @@ public sealed record ViewSource(string Name, string Entity, string KeyField, str
 public sealed record ViewField(string Name, string SourceName, string FieldName);
 
 /// <summary>
-/// A named read-only view over imported public entities: its route, optional not-found code,
+/// A named read-only view over imported public entities: its route, optional not-found contract,
 /// sources, parameters and projected fields. Slice 2 supports GET routes, single-column key
 /// sources and direct source member fields; analysis owns the resolution rules.
 /// </summary>
@@ -23,5 +23,7 @@ public sealed record DomainView(
     IReadOnlyList<ViewSource> Sources,
     IReadOnlyList<ViewField> Fields,
     string RoutePath,
-    string? NotFoundNullCode,
-    Visibility Visibility = Visibility.Internal);
+    string? NotFoundNullAlias,
+    Visibility Visibility = Visibility.Internal,
+    bool NotFoundNull = false,
+    IReadOnlyList<FailureContractEntry>? Failures = null);

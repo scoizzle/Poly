@@ -520,11 +520,12 @@ public DocumentView: view (documentId: Document.Id) {
 - **Parameters** are a comma-separated `name: TypeRef` list (possibly empty), reusing primitive types, imported named constrained types, and property references such as `Document.Id`. A parameter has no `optional` mark and no inline constraints; either is a positioned parse error.
 - **Body statements** may appear in any order:
   1. `route GET "/path/{param}"` — exactly one per view, unique within its domain ignoring case. Only `GET` is supported; another method word is a positioned parse error. The quoted path starts with `/`, placeholders and parameters agree by exact name (case-insensitive duplicates or placeholder/parameter case conflicts are refused), placeholders are unique ignoring case, adjacent placeholders (`}{`) are refused, and every declared parameter appears in the path (`DMVIEW004`).
-  2. `notFoundNull "code"` — optional; the quoted code must not be blank (`DMVIEW010`).
-  3. `sourceName: EntityName where KeyField == paramName` — names an imported public keyed entity's single-column `key(...)` schema and a declared parameter whose base scalar type matches the key field (`DMVIEW005`–`DMVIEW008`, `DMVIEW011`). A composite key is refused in this slice.
-  4. `fieldName: sourceName.FieldName` — reads one exported field directly from a declared source (a key field resolves from the entity key schema when the field surface omits it). Nested access is refused (`DMVIEW009`).
+  2. `notFoundNull` or `notFoundNull "alias"` — optional; declares the view's canonical model-derived not-found failure code `{Domain}.{View}.NotFound` (HTTP 404). The optional quoted `bff.*` alias must not be blank (`DMVIEW010`), and stays beside the canonical code on the wire.
+  3. `failure <code> [status 404] [alias "<public-code>"]` — optional modeled mapping for the view's canonical not-found code `{Domain}.{View}.NotFound`; the view must declare `notFoundNull`, any other code is refused (`DMVIEW013`), status must stay 404 (the client contract is null-on-404), and alias must be non-blank/unique. Out-of-range status or blank alias is a positioned parse error. This mapping can override the `notFoundNull` alias in both the contract and host.
+  4. `sourceName: EntityName where KeyField == paramName` — names an imported public keyed entity's single-column `key(...)` schema and a declared parameter whose base scalar type matches the key field (`DMVIEW005`–`DMVIEW008`, `DMVIEW011`). A composite key is refused in this slice.
+  5. `fieldName: sourceName.FieldName` — reads one exported field directly from a declared source (a key field resolves from the entity key schema when the field surface omits it). Nested access is refused (`DMVIEW009`).
 - View names are unique against domain declarations, imported contract enum/value/entity/reference names and other views (`DMVIEW001`), parameter names are unique (`DMVIEW002`), and parameter/source/field names share one member namespace (`DMVIEW003`). Generated PascalCase field properties must also stay distinct, differ from the view record name and avoid record-synthesized members (`ToString`, `GetHashCode`, `Equals`, `Deconstruct`, `EqualityContract`) (`DMVIEW003`).
-- **Generated output:** a domain with views emits `<Domain>Views.cs` with a `sealed record` per view (PascalCase fields typed from the imported contract surface, `?` on optional fields); a view domain with `uses http` also emits an `http-contract` artifact (view records, referenced imported enum/value types, shared `Problem` record, one `GET` operation per view). Two view domains in a workspace cannot map the same GET path (case-insensitive): `DSL0004` is reported on every duplicate document and no host is generated. Otherwise `Host/Program.cs` maps each view's route as a composition host over each producer's `IDbContextFactory` — `UseSqlite`/`UseSqlServer` for a vendor or `UseInMemoryDatabase` for a generic producer (Host.csproj pins the InMemory package) — with usings only for what the views use. A sourced view projects directly with `AsNoTracking` + key `Where` + `Select` and `SingleOrDefaultAsync`, shares one `await using` context per producer across its sources, and returns a 404 `Results.Problem` carrying `notFoundNull` immediately after the first missing source; a source-less view maps a synchronous lambda returning `Results.Ok` with no token. Imported enum fields enable `JsonStringEnumConverter` on the host. The project is a library with no runnable host (`dotnet build`), not a web project.
+- **Generated output:** a domain with views emits `<Domain>Views.cs` with a `sealed record` per view (PascalCase fields typed from the imported contract surface, `?` on optional fields); a view domain with `uses http` also emits an `http-contract` artifact (view records, referenced imported enum/value types, shared `Problem` record, one `GET` operation per view). Two view domains in a workspace cannot map the same GET path (case-insensitive): `DSL0004` is reported on every duplicate document and no host is generated. Otherwise `Host/Program.cs` maps each view's route as a composition host over each producer's `IDbContextFactory` — `UseSqlite`/`UseSqlServer` for a vendor or `UseInMemoryDatabase` for a generic producer (Host.csproj pins the InMemory package) — with usings only for what the views use. A sourced view projects directly with `AsNoTracking` + key `Where` + `Select` and `SingleOrDefaultAsync`, shares one `await using` context per producer across its sources, and returns a 404 `Results.Problem` immediately after the first missing source with the canonical `{Domain}.{View}.NotFound` code and declared alias; a source-less view maps a synchronous lambda returning `Results.Ok` with no token. Imported enum fields enable `JsonStringEnumConverter` on the host. The project is a library with no runnable host (`dotnet build`), not a web project.
 - **Slice scope:** GET routes, single-column keys, and direct source fields only; computed field expressions are later slices.
 
 ### Composition action routes (writes)
@@ -541,12 +542,15 @@ DraftOps: entity {
   doc: Document
   SaveDraft: action (request: SaveDraftRequest) -> DraftView {
     route PUT "/api/documents/{docId}/draft"
+    failure Authoring.Document.SaveDraft.AtHeadRevision status 409 alias "bff.draft_stale"
+    failure MissingTarget status 404 alias "bff.not_found"
     invoke doc.Rename(title: request.text)
   }
 }
 ```
 
-- A routed action with a view result returns that declared view as the HTTP response (`200`); a void routed action returns `204`. The action's owning-domain invariants run in the composition entry's one shared transaction, and a failure rolls back every participating producer domain.
+- A routed action with a view result returns that declared view as the HTTP response (`200`); a void routed action returns `204`. The action's owning-domain invariants and response-view projection run in one shared transaction, and a failure or missing response-view source rolls back every participating producer domain. A missing response-view source returns the view's modeled not-found Problem (404 canonical code plus declared alias).
+- `failure <code> [status <http-status>] [alias "<public-code>"]` statements on a routed action declare canonical `#1835` failure codes with optional HTTP status overrides and `bff.*` aliases. The generated host maps `DomainFailure` by canonical code and kind through the shared status table (never by message or guard text) and writes the canonical code plus alias into the Problem body; manifests (`failures`), OpenAPI (`x-poly-failures`) and the typed client (`PolyApiException.Alias`) carry the same contract. Duplicate codes/aliases and malformed codes are refused (`DMACT007`); out-of-range status or blank alias is a positioned parse error.
 - A `route` on a domain that loads storage or a storage vendor is refused (`DMACT001`); invalid paths, placeholders or duplicate routes are `DMACT002`; a result that is not a view, a route on a non-initial stage action, or a view response without a route is `DMACT003`; more than one body parameter, a GET/DELETE body, or a non-payload body type is `DMACT004`; a view response whose parameters do not match the route bindings is `DMACT005`.
 - In a workspace, a composition domain with views or routed actions and `uses http` stays a library project while the generated `Host/Program.cs` maps each route over its producer `IDbContextFactory`s and calls the generated composition entry; the same `http-contract` artifact feeds `operations.json`, OpenAPI 3.1 and the typed `PolyApiClient`, including request value DTOs and view responses.
 Subscriptions are the only cross-entity and cross-domain observable surface. A consuming
@@ -2473,10 +2477,11 @@ stable `operationId`, `domain`, `method`, `path`, `pathParameters`, `request`, `
 `successStatus` (`201` create, `204` bodyless void action, `200` read or valued action),
 `failureCodes` (the model-declared codes for the operation's action/create prefix, its entity
 constraint codes, and its route/handler not-found/conflict/entity-reference codes; cascaded
-failures propagated from other invoked or subscribed domains are not enumerated), `errors` for
-400/401/403/404/409/422/500 and `notFoundNull`), `ApiContract/openapi.json` (OpenAPI 3.1.0
+failures propagated from other invoked or subscribed domains are not enumerated), `failures`
+(modeled status/alias entries `{ code, status?, alias? }` beside the canonical codes), `errors`
+for 400/401/403/404/409/422/500 and `notFoundNull` (canonical code)), `ApiContract/openapi.json` (OpenAPI 3.1.0
 matching the manifest, carrying constraints and defaults, `x-poly-domain`,
-`x-poly-failure-codes` from the same route-model array and `x-poly-notFoundNull`, with
+`x-poly-failure-codes` from the same route-model array, `x-poly-failures`, and `x-poly-notFoundNull`, with
 System.Text.Json-style nullability: `type: [T, "null"]` for inline schemas and `$ref` + null
 `anyOf` only for references; when two domains mount the same method and path the document is split
 into per-domain `ApiContract/openapi.<Domain>.json` so keys stay unique), and `ApiClient/` (a
@@ -2484,9 +2489,11 @@ into per-domain `ApiContract/openapi.<Domain>.json` so keys stay unique), and `A
 `Poly.Generated.Client`, an injected `HttpClient`, a `CancellationToken` on every method,
 `JsonSerializerDefaults.Web` with `JsonStringEnumConverter` matching the host's enum wire format,
 framework types written `global::`-qualified so domain type names cannot shadow them, and
-`PolyApiException(StatusCode, Problem)` with a `Code` property; a detail route returns null on
-404 only for the declared `notFoundNull` stable problem code, which the generated detail routes
-emit as the `Problem` extension `code`). Detail not-found codes keep their established lowercase
+`PolyApiException(StatusCode, Problem)` with `Code` (canonical problem code) and `Alias`
+(declared `bff.*` alias) properties; a nullable route or composition view returns null on 404 only
+for its declared canonical `notFoundNull` code, while the host emits the canonical code plus any
+declared alias as `Problem` extensions `code` and `alias`. The shared `Problem` record carries
+both). Detail not-found codes keep their established lowercase
 snake form (`<domain>.<entity>_not_found`) while all other model failure codes use the
 dot-separated model-name scheme above. Operation ids are always
 `<DomainStem><Lineage>Async` — domain stem plus the operation's own entity/action lineage

@@ -85,7 +85,7 @@ public sealed partial class DomainResolver {
             || (Current.Kind == TokenKind.Identifier && Current.TextEquals("route"))) {
             if (Current.Kind == TokenKind.Identifier && Current.TextEquals("route")) {
                 if (route is not null)
-                    throw Error($"Action '{actionName}' declares more than one route.");
+                    throw Error($"Action '{actionName}' declares more than one route in its header.");
                 route = ParseActionRoute(actionName);
                 continue;
             }
@@ -148,16 +148,26 @@ public sealed partial class DomainResolver {
 
         Expect(TokenKind.LBrace);
 
-        // Parse route metadata and effects
+        // Parse route metadata, modeled failure mappings and effects
+        List<FailureContractEntry>? failures = null;
         var effects = new List<Effect>();
         while (Current.Kind != TokenKind.RBrace && Current.Kind != TokenKind.EndOfFile) {
             if (Current.Kind == TokenKind.Identifier && Current.TextEquals("route")) {
                 if (route is not null)
-                    throw Error($"Action '{actionName}' declares more than one route.");
+                    throw Error($"Action '{actionName}' declares more than one route in its body.");
                 route = ParseActionRoute(actionName);
                 continue;
             }
+            if (Current.Kind == TokenKind.Identifier && Current.TextEquals("failure")) {
+                (failures ??= []).Add(ParseFailureContractEntry());
+                continue;
+            }
             effects.Add(ParseLocatedEffect());
+        }
+        if (failures is not null) {
+            if (route is null)
+                throw Error($"Action '{actionName}' declares a failure mapping without a route.");
+            route = route with { Failures = failures };
         }
 
         foreach (var e in effects) {

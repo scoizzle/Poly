@@ -234,8 +234,10 @@ public sealed class CompositionViewHostIntegrationTests {
                         using var problem = JsonDocument.Parse(body);
                         Check(JsonString(problem.RootElement, "status") == "404",
                             $"Expected problem status 404, got body {body}");
-                        Check(JsonString(problem.RootElement, "code") == "bff.draft_not_found",
-                            $"Expected problem code bff.draft_not_found, got body {body}");
+                        Check(JsonString(problem.RootElement, "code") == "Bff.DocumentView.NotFound",
+                            $"Expected canonical problem code Bff.DocumentView.NotFound, got body {body}");
+                        Check(JsonString(problem.RootElement, "alias") == "bff.draft_not_found",
+                            $"Expected problem alias bff.draft_not_found, got body {body}");
                     }
 
                     Console.WriteLine("ok");

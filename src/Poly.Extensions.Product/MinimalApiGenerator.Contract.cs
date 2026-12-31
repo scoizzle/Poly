@@ -221,6 +221,7 @@ public sealed partial class MinimalApiGenerator {
             new("detail", "string?", null),
             new("instance", "string?", null),
             new("code", "string?", null),
+            new("alias", "string?", null),
             new("elementPath", "string?", null),
             new("guard", "string?", null),
         ];

@@ -74,7 +74,8 @@ public sealed class ViewDslTests {
         await Assert.That(view.Name).IsEqualTo("DocumentView");
         await Assert.That(view.Visibility).IsEqualTo(Visibility.Public);
         await Assert.That(view.RoutePath).IsEqualTo("/api/documents/{documentId}");
-        await Assert.That(view.NotFoundNullCode).IsEqualTo("bff.draft_not_found");
+        await Assert.That(view.NotFoundNull).IsTrue();
+        await Assert.That(view.NotFoundNullAlias).IsEqualTo("bff.draft_not_found");
         await Assert.That(view.Parameters.Count).IsEqualTo(1);
         await Assert.That(view.Parameters[0].Name).IsEqualTo("documentId");
         await Assert.That(view.Parameters[0].Type.TypeName).IsEqualTo("Text");
@@ -420,4 +421,157 @@ public sealed class ViewDslTests {
 
         public void Register(SessionBuilder builder) => builder.AddContract(surface, ContractContributions.NoBodies);
     }
+
+    [Test]
+    public async Task ParseThenPrint_ViewNotFoundNullBareAndFailureMapping_RoundTrip() {
+        const string view = """
+            domain Bff
+            uses authoring
+            uses http
+
+            public DocumentView: view (documentId: Document.Id) {
+              route GET "/api/documents/{documentId}"
+              notFoundNull
+              failure Bff.DocumentView.NotFound status 404 alias "bff.not_found"
+              document: Document where Id == documentId
+              id: document.Id
+            }
+            """;
+        var result = Compile(("authoring.poly", Authoring), ("bff.poly", view));
+        await Assert.That(File(result, "bff.poly").Succeeded).IsTrue().Because(Diagnostics(result));
+        var declared = File(result, "bff.poly").Domain!.Views.Single();
+        await Assert.That(declared.NotFoundNull).IsTrue();
+        await Assert.That(declared.NotFoundNullAlias).IsNull();
+        await Assert.That(declared.Failures).IsEquivalentTo(new[] {
+            new FailureContractEntry("Bff.DocumentView.NotFound", 404, "bff.not_found"),
+        });
+        var printed = new DomainDslPrinter().Print(File(result, "bff.poly").Domain!);
+        await Assert.That(printed).Contains("  notFoundNull\n");
+        await Assert.That(printed).Contains("  failure Bff.DocumentView.NotFound status 404 alias \"bff.not_found\"");
+        var reprintedResult = Compile(("authoring.poly", Authoring), ("bff.poly", printed));
+        await Assert.That(File(reprintedResult, "bff.poly").Succeeded).IsTrue().Because(Diagnostics(reprintedResult));
+        await Assert.That(new DomainDslPrinter().Print(File(reprintedResult, "bff.poly").Domain!)).IsEqualTo(printed);
+    }
+
+    [Test]
+    public async Task Analyze_InvalidViewFailureMapping_ReportsParseOrDmview013() {
+        const string blankAlias = """
+            domain Bff
+            uses authoring
+            uses http
+
+            DocumentView: view (documentId: Text) {
+              route GET "/api/documents/{documentId}"
+              failure MissingTarget status 404 alias "   "
+              document: Document where Id == documentId
+              id: document.Id
+            }
+            """;
+        var blankResult = Compile(("authoring.poly", Authoring), ("bff.poly", blankAlias));
+        await Assert.That(File(blankResult, "bff.poly").Succeeded).IsFalse();
+        await Assert.That(ErrorCodes(blankResult)).Contains("DSL0001").Because(Diagnostics(blankResult));
+
+        const string duplicate = """
+            domain Bff
+            uses authoring
+            uses http
+
+            DocumentView: view (documentId: Text) {
+              route GET "/api/documents/{documentId}"
+              notFoundNull
+              failure Bff.DocumentView.NotFound status 404 alias "bff.first"
+              failure Bff.DocumentView.NotFound status 404 alias "bff.second"
+              document: Document where Id == documentId
+              id: document.Id
+            }
+            """;
+        var duplicateResult = Compile(("authoring.poly", Authoring), ("bff.poly", duplicate));
+        await Assert.That(ErrorCodes(duplicateResult)).Contains(DomainModelDiagnosticCodes.ViewInvalidFailure)
+            .Because(Diagnostics(duplicateResult));
+    }
+
+
+    [Test]
+    public async Task Parse_FieldsNamedFailureStatusAndAlias_AreNotMistakenForFailureSyntax() {
+        const string view = """
+            domain Bff
+            uses authoring
+            uses http
+
+            public DocumentView: view (documentId: Document.Id) {
+              route GET "/api/documents/{documentId}"
+              notFoundNull
+              failure Bff.DocumentView.NotFound alias "bff.x"
+              status: document.Title
+              alias: document.Title
+              failure: document.Title
+              document: Document where Id == documentId
+              documentIdField: document.Id
+            }
+            """;
+        var result = Compile(("authoring.poly", Authoring), ("bff.poly", view));
+        await Assert.That(File(result, "bff.poly").Succeeded).IsTrue().Because(Diagnostics(result));
+        var declared = File(result, "bff.poly").Domain!.Views.Single();
+        await Assert.That(declared.Fields.Select(field => field.Name).ToList())
+            .Contains("status");
+        await Assert.That(declared.Fields.Select(field => field.Name).ToList())
+            .Contains("alias");
+        await Assert.That(declared.Fields.Select(field => field.Name).ToList())
+            .Contains("failure");
+    }
+
+
+    [Test]
+    public async Task Analyze_ViewNotFoundMapping_RequiresNotFoundNullAndStatus404() {
+        const string noNotFoundNull = """
+            domain Bff
+            uses authoring
+            uses http
+
+            DocumentView: view (documentId: Text) {
+              route GET "/api/documents/{documentId}"
+              failure Bff.DocumentView.NotFound alias "bff.missing"
+              document: Document where Id == documentId
+              id: document.Id
+            }
+            """;
+        var noNotFoundResult = Compile(("authoring.poly", Authoring), ("bff.poly", noNotFoundNull));
+        await Assert.That(ErrorCodes(noNotFoundResult)).Contains(DomainModelDiagnosticCodes.ViewInvalidFailure)
+            .Because(Diagnostics(noNotFoundResult));
+
+        const string non404 = """
+            domain Bff
+            uses authoring
+            uses http
+
+            DocumentView: view (documentId: Text) {
+              route GET "/api/documents/{documentId}"
+              notFoundNull
+              failure Bff.DocumentView.NotFound status 410 alias "bff.gone"
+              document: Document where Id == documentId
+              id: document.Id
+            }
+            """;
+        var non404Result = Compile(("authoring.poly", Authoring), ("bff.poly", non404));
+        await Assert.That(ErrorCodes(non404Result)).Contains(DomainModelDiagnosticCodes.ViewInvalidFailure)
+            .Because(Diagnostics(non404Result));
+
+        const string otherCode = """
+            domain Bff
+            uses authoring
+            uses http
+
+            DocumentView: view (documentId: Text) {
+              route GET "/api/documents/{documentId}"
+              notFoundNull
+              failure MissingTarget status 404 alias "bff.missing"
+              document: Document where Id == documentId
+              id: document.Id
+            }
+            """;
+        var otherResult = Compile(("authoring.poly", Authoring), ("bff.poly", otherCode));
+        await Assert.That(ErrorCodes(otherResult)).Contains(DomainModelDiagnosticCodes.ViewInvalidFailure)
+            .Because(Diagnostics(otherResult));
+    }
+
 }

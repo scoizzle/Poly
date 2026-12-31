@@ -2,8 +2,6 @@
 
 #nullable enable
 
-using System;
-
 namespace Poly.Runtime;
 
 public static class DomainFailureStatus
@@ -76,4 +74,5 @@ public static class DomainFailureStatus
         }
         throw new System.ArgumentOutOfRangeException("kind", kind, "No HTTP status is defined for this domain failure kind.");
     }
+    public static int Http(DomainFailureKind kind, int? statusOverride) => statusOverride ?? DomainFailureStatus.Http(kind);
 }

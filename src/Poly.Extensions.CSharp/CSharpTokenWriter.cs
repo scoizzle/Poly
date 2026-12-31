@@ -117,7 +117,8 @@ public sealed class CSharpTokenWriter : ITokenWriter<CSharpTokenKind> {
         or CSharpTokenKind.StringLiteral or CSharpTokenKind.CharLiteral
         || (kind >= CSharpTokenKind.KwUsing && kind <= CSharpTokenKind.KwObject)
         || kind is CSharpTokenKind.KwSealed or CSharpTokenKind.KwOut
-            or CSharpTokenKind.KwStruct or CSharpTokenKind.KwRequired;
+            or CSharpTokenKind.KwStruct or CSharpTokenKind.KwRequired
+        || (kind >= CSharpTokenKind.KwAbstract && kind <= CSharpTokenKind.KwVirtual);
 
     private static bool StartsWordLike(string text) =>
         text.Length > 0 && (char.IsLetterOrDigit(text[0]) || text[0] is '_' or '@' or '"' or '\'');

@@ -815,6 +815,30 @@ public class PolyImpactToolTests {
     }
 
     [Test]
+    public async Task Workspace_DeepInterpolationHole_FallsBackWithCoverageGapInsteadOfOverflowing() {
+        var root = Fixture();
+        var expression = new string('(', 5000) + "Target.Value()" + new string(')', 5000);
+        Write(root, "App/Deep.cs",
+            "using Lib;\npublic class Deep { public string M() => $\"{" + expression + "}\"; }\n");
+        var tool = new ImpactTool(new ImpactQueries(false, new CodeRoot(root)));
+
+        var answer = await Answer(tool, "Lib.Target.Value", "Test.slnx");
+
+        await Assert.That((string)answer["status"]!).IsEqualTo("resolved").Because(answer.ToJsonString());
+        await Assert.That((bool)answer["coverage"]!["complete"]!).IsFalse().Because(answer.ToJsonString());
+        await Assert.That(answer["coverage"]!["entries"]!.AsArray().Any(entry =>
+            (string)entry!["code"]! == "too-complex" && (string)entry["file"]! == "App/Deep.cs"))
+            .IsTrue().Because(answer.ToJsonString());
+
+        var nearMissTool = new ImpactTool(new ImpactQueries(false, new CodeRoot(root)));
+        var nearMiss = await Answer(nearMissTool, "Lib.Target.Valu", "Test.slnx");
+        await Assert.That((string)nearMiss["status"]!).IsEqualTo("notFound").Because(nearMiss.ToJsonString());
+        await Assert.That(nearMiss["coverage"]!["entries"]!.AsArray().Any(entry =>
+            (string)entry!["code"]! == "too-complex" && (string)entry["file"]! == "App/Deep.cs"))
+            .IsTrue().Because(nearMiss.ToJsonString());
+    }
+
+    [Test]
     public async Task Workspace_CodePrefilter_FindsReferencesAfterInterpolatedAndRawStrings() {
         var root = HostingTestSupport.TempDir();
         Write(root, "Lib/Lib.csproj", """

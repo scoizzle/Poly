@@ -129,6 +129,7 @@ public static class NodeFacts {
             DoWhileLoop => Fact<DoWhileLoop>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
             Equal => Fact<Equal>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
             FieldDefinitionNode => Inert<FieldDefinitionNode>(Producers.Writer | Producers.Reader),
+            ExtensionBlockNode => Inert<ExtensionBlockNode>(Producers.Writer | Producers.Reader),
             ForEachLoop => Fact<ForEachLoop>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Write | NodeEffect.Throws),
             ForLoop => Fact<ForLoop>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
             GotoStatement => Fact<GotoStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),

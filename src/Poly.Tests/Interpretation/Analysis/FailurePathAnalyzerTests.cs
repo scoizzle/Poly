@@ -1903,6 +1903,134 @@ public class FailurePathAnalyzerTests {
     }
 
     [Test]
+    public async Task ManyBranchingCalls_KeepConditionSetsMinimal() {
+        var branches = string.Concat(
+            Enumerable.Range(1, 18).Select(index =>
+                $"        if (x > {index}) B(); else C();\n"));
+        var source = $$"""
+            class C {
+                static void B() { }
+                static void C() { }
+                static void M(int x) {
+                    if (x > 0) B();
+            {{branches}}        }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var callable = result.Callables.Single(static item => item.Member == "C.M");
+        await Assert.That(callable.ReturnsNormally).IsTrue();
+        await Assert.That(callable.AlwaysRaises).IsFalse();
+    }
+
+    [Test]
+    public async Task StaleRangesFromTryLoopsIncrementsAndOutArguments_DoNotHideSwallowedFailure() {
+        const string source = """
+            using System;
+            using System.Collections.Generic;
+            class C {
+                static int F() => 5;
+                static void W() { }
+                void TryWrite() {
+                    int n = 0;
+                    try { n = F(); W(); } catch (Exception) { }
+                    if (n == 0) throw new InvalidOperationException();
+                }
+                void LoopWrite(List<int> xs) {
+                    int n = 0;
+                    foreach (var x in xs) n = 1;
+                    try { W(); } catch (Exception) { }
+                    if (n == 0) throw new InvalidOperationException();
+                }
+                void Increment() {
+                    int n = 0;
+                    n++;
+                    try { W(); } catch (Exception) { }
+                    if (n == 0) throw new InvalidOperationException();
+                }
+                void OutWrite(string s) {
+                    int n = 0;
+                    int.TryParse(s, out n);
+                    try { W(); } catch (Exception) { }
+                    if (n == 0) throw new InvalidOperationException();
+                }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
+        await Assert.That(failures.Select(static fact => fact.Member ?? string.Empty).Order(StringComparer.Ordinal).ToArray())
+            .IsEquivalentTo([
+                "C.Increment()", "C.LoopWrite(System.Collections.Generic.List<int>)",
+                "C.OutWrite(string)", "C.TryWrite()"
+            ]);
+    }
+
+    [Test]
+    public async Task TryCatchSentinelThenConditionalThrow_ReportsOnlyPathsThatDoNotThrow() {
+        const string source = """
+            using System;
+            using System.Buffers;
+            class C {
+                static int F() => 0;
+                [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+                static void InvalidEnvelope() => throw new InvalidOperationException();
+                void NegativeSentinel() {
+                    int d = 0;
+                    try { d = F(); } catch (Exception) { d = -1; }
+                    if (d < 0) throw new InvalidOperationException();
+                }
+                void HelperSentinel() {
+                    int d = 0;
+                    try { d = F(); } catch (Exception) { d = -1; }
+                    if (d < 0) InvalidEnvelope();
+                }
+                void LengthSentinel(ReadOnlySpan<byte> destination) {
+                    int decoded;
+                    try { decoded = F(); } catch (Exception) { decoded = -1; }
+                    if (decoded != destination.Length) InvalidEnvelope();
+                }
+                void ParameterSentinel(int uncompressedLength) {
+                    _ = ArrayPool<byte>.Shared.Rent(uncompressedLength);
+                    int decoded;
+                    try { decoded = F(); } catch (Exception) { decoded = -1; }
+                    if (decoded != uncompressedLength) InvalidEnvelope();
+                }
+                int ParameterSentinelWithReturn(int uncompressedLength) {
+                    _ = ArrayPool<byte>.Shared.Rent(uncompressedLength);
+                    int decoded;
+                    try { decoded = F(); } catch (Exception) { decoded = -1; }
+                    if (decoded != uncompressedLength) { InvalidEnvelope(); }
+                    return decoded;
+                }
+                void UnknownSentinel(int x) {
+                    int d = 0;
+                    try { d = F(); } catch (Exception) { d = -1; }
+                    if (d < x) throw new InvalidOperationException();
+                }
+                void FalseSentinel() {
+                    int d = 0;
+                    try { d = F(); } catch (Exception) { d = -1; }
+                    if (d > 0) throw new InvalidOperationException();
+                }
+                void SentinelReturns() {
+                    int d = 0;
+                    try { d = F(); } catch (Exception) { d = -1; }
+                    if (d < 0) return;
+                }
+                void DirectDoesNotReturn() {
+                    try { } catch { }
+                    InvalidEnvelope();
+                }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
+        await Assert.That(failures.Select(static fact => fact.Member ?? string.Empty).Order(StringComparer.Ordinal).ToArray())
+            .IsEquivalentTo([
+                "C.FalseSentinel()", "C.SentinelReturns()", "C.UnknownSentinel(int)"
+            ]);
+    }
+
+    [Test]
     public async Task TryCatchContinuation_DoesNotCrossCallableOrLoopBoundaries() {
         const string source = """
             using System;

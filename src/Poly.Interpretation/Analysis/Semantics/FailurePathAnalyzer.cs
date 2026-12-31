@@ -444,7 +444,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             return;
         if (rules.Language == "csharp" && HandlesCSharpFailure(context, clause))
             return;
-        if (flow.Fallthrough && ContinuationAlwaysThrows(context, tryCatch, flow, rules, walk))
+        if (flow.Fallthrough && ContinuationAlwaysThrows(context, tryCatch, clause, flow, rules, walk))
             return;
         var observation = NormalObservation(flow);
         var site = rules.HandlerSite(handler.BodyEmpty, handler.CatchesAll, handler.HasFilter);
@@ -485,9 +485,11 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     }
 
     private static bool ContinuationAlwaysThrows(
-        AnalysisContext context, TryCatchFinally tryCatch, FailurePathFlow handlerFlow,
+        AnalysisContext context, TryCatchFinally tryCatch, CatchClause clause, FailurePathFlow handlerFlow,
         IFailurePathRules rules, FailurePathWalk walk) {
-        var continuation = ContinuationAfter(context, tryCatch, rules, walk);
+        var ranges = ContinuationRanges(context, clause, tryCatch, rules, walk);
+        var continuation = ContinuationAfter(context, tryCatch, rules, walk, ranges);
+        continuation = TreatProvenRaisesAsThrow(continuation);
         if (continuation.Fallthrough || continuation.ReturnVoid || continuation.ReturnValue
             || continuation.Break || continuation.Continue
             || !(continuation.ThrowRethrow || continuation.ThrowReplacement))
@@ -498,8 +500,78 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             && (joined.ThrowRethrow || joined.ThrowReplacement);
     }
 
+    private static RangeEnvironment? ContinuationRanges(
+        AnalysisContext context, CatchClause clause, TryCatchFinally tryCatch,
+        IFailurePathRules rules, FailurePathWalk walk) {
+        if (context.TypeSystem.Rule<ITypeShapeRules>() is null)
+            return null;
+        var ranges = new RangeEnvironment();
+        var chain = walk.Ancestors.Reverse().ToArray();
+        var index = Array.FindIndex(chain, node => ReferenceEquals(node, tryCatch));
+        if (index > 0 && chain[index - 1] is Block parent) {
+            var tryIndex = parent.Nodes.ToList().FindIndex(node => ReferenceEquals(node, tryCatch));
+            if (tryIndex >= 0) {
+                for (var i = 0; i < tryIndex; i++)
+                    _ = Evaluate(context, parent.Nodes[i], rules, ranges);
+            }
+        }
+        // The try may have written locals before throwing (or not thrown at all); the handler and the
+        // continuation see an unknown value for each such write until the handler assigns one.
+        ForgetWritten(context, tryCatch.TryBlock, ranges);
+        _ = Evaluate(context, clause.Body, rules, ranges);
+        ForgetWritten(context, tryCatch.FinallyBlock, ranges);
+        return ranges;
+    }
+
+    private static FailurePathFlow TreatProvenRaisesAsThrow(FailurePathFlow flow) {
+        static bool IsProvenRaises(FailurePathObservation observation) =>
+            observation is { Clears: true, AlwaysRaises: true };
+        var fallthrough = flow.Fallthrough && !IsProvenRaises(flow.FallthroughObs);
+        var returnVoid = flow.ReturnVoid && !IsProvenRaises(flow.ReturnObs);
+        var returnValue = flow.ReturnValue && !IsProvenRaises(flow.ReturnObs);
+        var breaks = flow.Break && !IsProvenRaises(flow.BreakObs);
+        var continues = flow.Continue && !IsProvenRaises(flow.ContinueObs);
+        var replaced = flow.ThrowReplacement
+            || (flow.Fallthrough && fallthrough == false)
+            || ((flow.ReturnVoid || flow.ReturnValue) && returnVoid == false && returnValue == false)
+            || (flow.Break && !breaks)
+            || (flow.Continue && !continues);
+        if (!replaced)
+            return flow;
+        return new FailurePathFlow(
+            fallthrough, fallthrough ? flow.FallthroughObs : FailurePathObservation.None,
+            returnVoid, returnValue, returnVoid || returnValue ? flow.ReturnObs : FailurePathObservation.None,
+            flow.ThrowRethrow, true,
+            breaks, breaks ? flow.BreakObs : FailurePathObservation.None,
+            continues, continues ? flow.ContinueObs : FailurePathObservation.None);
+    }
+
+    private static void ForgetWritten(AnalysisContext context, Node? node, RangeEnvironment? ranges) {
+        if (ranges is null || node is null)
+            return;
+        foreach (var name in ConversionMetadataAnalyzer.CollectWrittenNames(context, node))
+            ranges.Forget(name);
+    }
+
+    private static void ForgetWrittenVariables(AnalysisContext context, Node node, RangeEnvironment? ranges) {
+        if (ranges is null)
+            return;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        CollectVariableNames(node, names);
+        foreach (var name in names)
+            ranges.Forget(name);
+    }
+
+    private static void CollectVariableNames(Node node, HashSet<string> names) {
+        if (node is Variable variable)
+            names.Add(variable.Name);
+        foreach (var child in node.Children)
+            CollectVariableNames(child, names);
+    }
+
     private static FailurePathFlow ContinuationAfter(
-        AnalysisContext context, TryCatchFinally tryCatch, IFailurePathRules rules, FailurePathWalk walk) {
+        AnalysisContext context, TryCatchFinally tryCatch, IFailurePathRules rules, FailurePathWalk walk,
+        RangeEnvironment? ranges = null) {
         var chain = walk.Ancestors.Reverse().ToArray();
         if (chain.Length == 0 || !ReferenceEquals(chain[^1], tryCatch))
             return FailurePathFlow.Normal;
@@ -515,7 +587,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             // after the loop, so an enclosing throw cannot be assumed for a swallowed failure in an iteration.
             if (parent is WhileLoop or DoWhileLoop or ForLoop or ForEachLoop)
                 return UncertainControlBoundary(after);
-            if (TailWithinParent(context, parent, child, rules) is not { } tail)
+            if (TailWithinParent(context, parent, child, rules, ranges) is not { } tail)
                 return UncertainControlBoundary(after);
             after = FailurePathFlow.Then(after, tail);
         }
@@ -529,28 +601,28 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             : FailurePathFlow.Normal;
 
     private static FailurePathFlow? TailWithinParent(
-        AnalysisContext context, Node parent, Node child, IFailurePathRules rules) {
+        AnalysisContext context, Node parent, Node child, IFailurePathRules rules, RangeEnvironment? ranges = null) {
         switch (parent) {
             case Block block: {
                     for (var i = 0; i < block.Nodes.Count; i++) {
                         if (!ReferenceEquals(block.Nodes[i], child))
                             continue;
                         return i + 1 < block.Nodes.Count
-                            ? EvaluateSequence(context, block.Nodes.Skip(i + 1), rules)
+                            ? EvaluateSequence(context, block.Nodes.Skip(i + 1), rules, ranges)
                             : FailurePathFlow.Normal;
                     }
                     return block.Variables.Any(variable => ReferenceEquals(variable, child))
-                        ? EvaluateSequence(context, block.Nodes, rules)
+                        ? EvaluateSequence(context, block.Nodes, rules, ranges)
                         : FailurePathFlow.Normal;
                 }
             case UsingStatement usingStatement:
                 return ReferenceEquals(usingStatement.Resource, child)
-                    ? Evaluate(context, usingStatement.Body, rules)
+                    ? Evaluate(context, usingStatement.Body, rules, ranges)
                     : FailurePathFlow.Normal;
             case TryCatchFinally tryCatch:
                 return ReferenceEquals(tryCatch.FinallyBlock, child) || tryCatch.FinallyBlock is not { } finallyBlock
                     ? FailurePathFlow.Normal
-                    : Evaluate(context, finallyBlock, rules);
+                    : Evaluate(context, finallyBlock, rules, ranges);
             // A branch completing normally continues after the statement that owns it; the enclosing chain adds
             // the continuation after that statement.
             case IfStatement or SwitchStatement or LabelDeclaration:
@@ -752,52 +824,56 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     // ── Local handler-path evaluation ──
 
     private static FailurePathFlow Evaluate(
-        AnalysisContext context, Node node, IFailurePathRules rules) {
+        AnalysisContext context, Node node, IFailurePathRules rules, RangeEnvironment? ranges = null) {
         ExecutionStack.Ensure();
+        if (ranges is not null && context.GetMetadata<WrittenVariableMetadata>(node) is not null)
+            ForgetWrittenVariables(context, node, ranges);
         switch (node) {
             case Block block:
-                return EvaluateSequence(context, block.Nodes, rules);
+                return EvaluateSequence(context, block.Nodes, rules, ranges);
+            case Assignment assignment:
+                return EvaluateAssignment(context, assignment, rules, ranges);
             case ThrowStatement throwStatement:
                 return throwStatement.IsRethrow ? FailurePathFlow.Rethrow : FailurePathFlow.Replacement;
             case ThrowExpression:
                 return FailurePathFlow.Replacement;
             case Return ret:
-                return EvaluateReturn(context, ret, rules);
+                return EvaluateReturn(context, ret, rules, ranges);
             case IfStatement conditional:
-                return EvaluateIf(context, conditional, rules);
+                return EvaluateIf(context, conditional, rules, ranges);
             case WhileLoop loop:
-                return EvaluateLoop(context, loop.Condition, loop.Body, rules);
+                return EvaluateLoop(context, loop.Condition, loop.Body, rules, ranges);
             case DoWhileLoop loop:
-                return EvaluateDoWhile(context, loop, rules);
+                return EvaluateDoWhile(context, loop, rules, ranges);
             case ForLoop loop:
-                return EvaluateFor(context, loop, rules);
+                return EvaluateFor(context, loop, rules, ranges);
             case ForEachLoop loop:
-                return EvaluateForEach(context, loop, rules);
+                return EvaluateForEach(context, loop, rules, ranges);
             case SwitchStatement switchStatement:
-                return EvaluateSwitch(context, switchStatement, rules);
+                return EvaluateSwitch(context, switchStatement, rules, ranges);
             case SwitchExpression switchExpression:
-                return EvaluateSwitchExpression(context, switchExpression, rules);
+                return EvaluateSwitchExpression(context, switchExpression, rules, ranges);
             case TryCatchFinally tryCatch:
-                return EvaluateTry(context, tryCatch, rules);
+                return EvaluateTry(context, tryCatch, rules, ranges);
             case UsingStatement usingStatement:
                 return FailurePathFlow.Then(
-                    Evaluate(context, usingStatement.Resource, rules),
-                    Evaluate(context, usingStatement.Body, rules));
+                    Evaluate(context, usingStatement.Resource, rules, ranges),
+                    Evaluate(context, usingStatement.Body, rules, ranges));
             case LabelDeclaration labeled:
-                return Evaluate(context, labeled.Statement, rules);
+                return Evaluate(context, labeled.Statement, rules, ranges);
             case And and: {
-                    var left = Evaluate(context, and.LeftHandValue, rules);
-                    var right = Evaluate(context, and.RightHandValue, rules);
+                    var left = Evaluate(context, and.LeftHandValue, rules, ranges);
+                    var right = Evaluate(context, and.RightHandValue, rules, ranges);
                     return FailurePathFlow.Union(left, FailurePathFlow.Then(left, right));
                 }
             case Or or: {
-                    var left = Evaluate(context, or.LeftHandValue, rules);
-                    var right = Evaluate(context, or.RightHandValue, rules);
+                    var left = Evaluate(context, or.LeftHandValue, rules, ranges);
+                    var right = Evaluate(context, or.RightHandValue, rules, ranges);
                     return FailurePathFlow.Union(left, FailurePathFlow.Then(left, right));
                 }
             case IOptionalEvaluationNode optional: {
-                    var required = Evaluate(context, optional.Required, rules);
-                    var whenPresent = Evaluate(context, optional.Optional, rules);
+                    var required = Evaluate(context, optional.Required, rules, ranges);
+                    var whenPresent = Evaluate(context, optional.Optional, rules, ranges);
                     return FailurePathFlow.Union(required, FailurePathFlow.Then(required, whenPresent));
                 }
             case BreakStatement:
@@ -813,56 +889,75 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             case Lambda:
                 return FailurePathFlow.Normal;
             case ExtensionNode or Statement:
-                return EvaluateOpaqueOrChildren(context, node, rules);
+                return EvaluateOpaqueOrChildren(context, node, rules, ranges);
             case Conditional conditional:
-                return EvaluateConditional(context, conditional, rules);
+                return EvaluateConditional(context, conditional, rules, ranges);
             case Coalesce coalesce: {
-                    var left = Evaluate(context, coalesce.LeftHandValue, rules);
-                    var right = FailurePathFlow.Then(left, Evaluate(context, coalesce.RightHandValue, rules));
+                    var left = Evaluate(context, coalesce.LeftHandValue, rules, ranges);
+                    var right = FailurePathFlow.Then(left, Evaluate(context, coalesce.RightHandValue, rules, ranges));
                     return FailurePathFlow.Union(left, right);
                 }
             case Invoke or New or TargetTypedNew:
-                return EvaluateCall(context, node, rules);
+                return EvaluateCall(context, node, rules, ranges);
             case Poly.AbstractSyntax.Nodes.Expression expression:
-                return EvaluateChildren(context, expression.Children, rules);
+                return EvaluateChildren(context, expression.Children, rules, ranges);
             default:
-                return EvaluateChildren(context, node.Children, rules);
+                return EvaluateChildren(context, node.Children, rules, ranges);
         }
     }
 
+    private static FailurePathFlow EvaluateAssignment(
+        AnalysisContext context, Assignment assignment, IFailurePathRules rules, RangeEnvironment? ranges) {
+        var value = Evaluate(context, assignment.Value, rules, ranges);
+        var destination = Evaluate(context, assignment.Destination, rules, ranges);
+        var flow = FailurePathFlow.Then(value, destination);
+        if (ranges is not null
+            && context.TypeSystem.Rule<ITypeShapeRules>() is { } shapes
+            && assignment.Destination is Variable variable) {
+            if (assignment.IsCompound) {
+                ranges.Forget(variable.Name);
+            }
+            else {
+                ranges.InvalidatePredicatesReading(variable.Name);
+                ranges.Set(variable.Name, ExplicitCastAnalysis.RangeOf(context, assignment.Value, ranges, shapes));
+            }
+        }
+        return flow;
+    }
+
     private static FailurePathFlow EvaluateOpaqueOrChildren(
-        AnalysisContext context, Node node, IFailurePathRules rules) {
+        AnalysisContext context, Node node, IFailurePathRules rules, RangeEnvironment? ranges = null) {
         var flow = FailurePathFlow.Normal;
         var hasChildren = false;
         foreach (var child in node.Children) {
             hasChildren = true;
-            flow = FailurePathFlow.Then(flow, Evaluate(context, child, rules));
+            flow = FailurePathFlow.Then(flow, Evaluate(context, child, rules, ranges));
         }
         return hasChildren ? flow : flow.WithNormalObservation(FailurePathObservation.OpaqueOnly);
     }
 
     private static FailurePathFlow EvaluateSequence(
-        AnalysisContext context, IEnumerable<Node> nodes, IFailurePathRules rules) {
+        AnalysisContext context, IEnumerable<Node> nodes, IFailurePathRules rules, RangeEnvironment? ranges = null) {
         var flow = FailurePathFlow.Normal;
         foreach (var node in nodes)
-            flow = FailurePathFlow.Then(flow, Evaluate(context, node, rules));
+            flow = FailurePathFlow.Then(flow, Evaluate(context, node, rules, ranges));
         return flow;
     }
 
     private static FailurePathFlow EvaluateChildren(
-        AnalysisContext context, IEnumerable<Node> children, IFailurePathRules rules) {
+        AnalysisContext context, IEnumerable<Node> children, IFailurePathRules rules, RangeEnvironment? ranges = null) {
         var flow = FailurePathFlow.Normal;
         foreach (var child in children)
-            flow = FailurePathFlow.Then(flow, Evaluate(context, child, rules));
+            flow = FailurePathFlow.Then(flow, Evaluate(context, child, rules, ranges));
         return flow;
     }
 
     private static FailurePathFlow EvaluateReturn(
-        AnalysisContext context, Return ret, IFailurePathRules rules) {
+        AnalysisContext context, Return ret, IFailurePathRules rules, RangeEnvironment? ranges = null) {
         if (ret.Value is null)
             return new FailurePathFlow(false, FailurePathObservation.None, true, false,
                 FailurePathObservation.None, false, false);
-        var value = Evaluate(context, ret.Value, rules);
+        var value = Evaluate(context, ret.Value, rules, ranges);
         if (!value.Fallthrough)
             return new FailurePathFlow(false, FailurePathObservation.None, false, false,
                 FailurePathObservation.None, value.ThrowRethrow, value.ThrowReplacement);
@@ -871,146 +966,237 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     }
 
     private static FailurePathFlow EvaluateIf(
-        AnalysisContext context, IfStatement conditional, IFailurePathRules rules) {
-        var condition = Evaluate(context, conditional.Condition, rules);
-        if (TryConstantCondition(context, conditional.Condition, out var test)) {
+        AnalysisContext context, IfStatement conditional, IFailurePathRules rules, RangeEnvironment? ranges = null) {
+        var condition = Evaluate(context, conditional.Condition, rules, ranges);
+        if (TryConstantCondition(context, conditional.Condition, ranges, out var test)) {
             if (test)
-                return FailurePathFlow.Then(condition, Evaluate(context, conditional.ThenBranch, rules));
+                return FailurePathFlow.Then(condition, Evaluate(context, conditional.ThenBranch, rules, ranges));
             return conditional.ElseBranch is null
                 ? condition
-                : FailurePathFlow.Then(condition, Evaluate(context, conditional.ElseBranch, rules));
+                : FailurePathFlow.Then(condition, Evaluate(context, conditional.ElseBranch, rules, ranges));
         }
-        var thenFlow = FailurePathFlow.Then(condition, Evaluate(context, conditional.ThenBranch, rules));
+        var shapes = context.TypeSystem.Rule<ITypeShapeRules>();
+        RangeEnvironment? thenRanges = null;
+        RangeEnvironment? elseRanges = null;
+        if (ranges is not null && shapes is not null) {
+            thenRanges = ranges.Clone();
+            elseRanges = ranges.Clone();
+            ExplicitCastAnalysis.ApplyAssumptions(context, conditional.Condition, true, thenRanges, shapes);
+            ExplicitCastAnalysis.ApplyAssumptions(context, conditional.Condition, false, elseRanges, shapes);
+        }
+        var thenFlow = FailurePathFlow.Then(condition,
+            Evaluate(context, conditional.ThenBranch, rules, thenRanges ?? ranges));
         var elseFlow = conditional.ElseBranch is null
             ? condition
-            : FailurePathFlow.Then(condition, Evaluate(context, conditional.ElseBranch, rules));
+            : FailurePathFlow.Then(condition,
+                Evaluate(context, conditional.ElseBranch, rules, elseRanges ?? ranges));
+        if (ranges is not null) {
+            RangeEnvironment? merged = null;
+            if (thenFlow.Fallthrough && thenRanges is not null)
+                merged = thenRanges;
+            if (elseFlow.Fallthrough && elseRanges is not null) {
+                if (merged is null)
+                    merged = elseRanges;
+                else
+                    merged.UnionWith(elseRanges);
+            }
+            if (merged is not null)
+                ranges.Apply(merged);
+        }
         return FailurePathFlow.Union(thenFlow, elseFlow);
     }
 
     private static FailurePathFlow EvaluateConditional(
-        AnalysisContext context, Conditional conditional, IFailurePathRules rules) {
-        var condition = Evaluate(context, conditional.Condition, rules);
-        if (TryConstantCondition(context, conditional.Condition, out var test)) {
+        AnalysisContext context, Conditional conditional, IFailurePathRules rules, RangeEnvironment? ranges = null) {
+        var condition = Evaluate(context, conditional.Condition, rules, ranges);
+        if (TryConstantCondition(context, conditional.Condition, ranges, out var test)) {
             return FailurePathFlow.Then(condition,
-                Evaluate(context, test ? conditional.IfTrue : conditional.IfFalse, rules));
+                Evaluate(context, test ? conditional.IfTrue : conditional.IfFalse, rules, ranges));
         }
-        var ifTrue = FailurePathFlow.Then(condition, Evaluate(context, conditional.IfTrue, rules));
-        var ifFalse = FailurePathFlow.Then(condition, Evaluate(context, conditional.IfFalse, rules));
+        var shapes = context.TypeSystem.Rule<ITypeShapeRules>();
+        RangeEnvironment? trueRanges = null;
+        RangeEnvironment? falseRanges = null;
+        if (ranges is not null && shapes is not null) {
+            trueRanges = ranges.Clone();
+            falseRanges = ranges.Clone();
+            ExplicitCastAnalysis.ApplyAssumptions(context, conditional.Condition, true, trueRanges, shapes);
+            ExplicitCastAnalysis.ApplyAssumptions(context, conditional.Condition, false, falseRanges, shapes);
+        }
+        var ifTrue = FailurePathFlow.Then(condition,
+            Evaluate(context, conditional.IfTrue, rules, trueRanges ?? ranges));
+        var ifFalse = FailurePathFlow.Then(condition,
+            Evaluate(context, conditional.IfFalse, rules, falseRanges ?? ranges));
+        if (ranges is not null && trueRanges is not null && falseRanges is not null) {
+            trueRanges.UnionWith(falseRanges);
+            ranges.Apply(trueRanges);
+        }
         return FailurePathFlow.Union(ifTrue, ifFalse);
     }
 
     private static FailurePathFlow EvaluateLoop(
-        AnalysisContext context, Node? conditionNode, Node? bodyNode, IFailurePathRules rules) {
-        var condition = conditionNode is null ? FailurePathFlow.Normal : Evaluate(context, conditionNode, rules);
+        AnalysisContext context, Node? conditionNode, Node? bodyNode, IFailurePathRules rules,
+        RangeEnvironment? ranges = null) {
+        var localRanges = ranges?.Clone();
+        var condition = conditionNode is null ? FailurePathFlow.Normal
+            : Evaluate(context, conditionNode, rules, localRanges);
         var body = bodyNode is null
             ? FailurePathFlow.Normal
-            : PromoteContinueToFallthrough(Evaluate(context, bodyNode, rules));
+            : PromoteContinueToFallthrough(Evaluate(context, bodyNode, rules, localRanges?.Clone()));
         var constant = conditionNode is null
-            || (TryConstantCondition(context, conditionNode, out var value) && value);
-        if (conditionNode is null || constant)
-            return LoopExitFromBreak(FailurePathFlow.Then(condition, body));
-        if (TryConstantCondition(context, conditionNode, out var falseValue) && !falseValue)
-            return condition;
-        var enter = FailurePathFlow.Then(condition, body);
-        var afterBreak = ConvertBreakToFallthrough(enter);
-        return DropContinue(FailurePathFlow.Union(condition, afterBreak));
+            || (TryConstantCondition(context, conditionNode, localRanges, out var value) && value);
+        var result = conditionNode is null || constant
+            ? LoopExitFromBreak(FailurePathFlow.Then(condition, body))
+            : TryConstantCondition(context, conditionNode, localRanges, out var falseValue) && !falseValue
+                ? condition
+                : DropContinue(FailurePathFlow.Union(condition, ConvertBreakToFallthrough(FailurePathFlow.Then(condition, body))));
+        ForgetWritten(context, conditionNode, ranges);
+        ForgetWritten(context, bodyNode, ranges);
+        return result;
     }
 
     private static FailurePathFlow EvaluateDoWhile(
-        AnalysisContext context, DoWhileLoop loop, IFailurePathRules rules) {
-        var body = PromoteContinueToFallthrough(Evaluate(context, loop.Body, rules));
-        var condition = Evaluate(context, loop.Condition, rules);
-        if (TryConstantCondition(context, loop.Condition, out var constant)) {
-            if (constant)
-                return LoopExitFromBreak(body);
-            return ConvertBreakToFallthrough(FailurePathFlow.Then(body, condition));
-        }
-        return ConvertBreakToFallthrough(FailurePathFlow.Then(body, condition));
+        AnalysisContext context, DoWhileLoop loop, IFailurePathRules rules, RangeEnvironment? ranges = null) {
+        var localRanges = ranges?.Clone();
+        var body = PromoteContinueToFallthrough(Evaluate(context, loop.Body, rules, localRanges));
+        var condition = Evaluate(context, loop.Condition, rules, localRanges?.Clone());
+        var result = TryConstantCondition(context, loop.Condition, localRanges, out var constant) && constant
+            ? LoopExitFromBreak(body)
+            : ConvertBreakToFallthrough(FailurePathFlow.Then(body, condition));
+        ForgetWritten(context, loop, ranges);
+        return result;
     }
 
     private static FailurePathFlow EvaluateFor(
-        AnalysisContext context, ForLoop loop, IFailurePathRules rules) {
+        AnalysisContext context, ForLoop loop, IFailurePathRules rules, RangeEnvironment? ranges = null) {
+        var localRanges = ranges?.Clone();
         var initializer = loop.Initializer is null
             ? FailurePathFlow.Normal
-            : Evaluate(context, loop.Initializer, rules);
+            : Evaluate(context, loop.Initializer, rules, localRanges);
         var condition = loop.Condition is null
             ? FailurePathFlow.Normal
-            : Evaluate(context, loop.Condition, rules);
-        var body = PromoteContinueToFallthrough(Evaluate(context, loop.Body, rules));
+            : Evaluate(context, loop.Condition, rules, localRanges);
+        var body = PromoteContinueToFallthrough(Evaluate(context, loop.Body, rules, localRanges?.Clone()));
         var increment = loop.Increment is null
             ? FailurePathFlow.Normal
-            : Evaluate(context, loop.Increment, rules);
+            : Evaluate(context, loop.Increment, rules, localRanges?.Clone());
         var iteration = FailurePathFlow.Then(body, increment);
+        FailurePathFlow result;
         if (loop.Condition is null
-            || (TryConstantCondition(context, loop.Condition, out var constant) && constant)) {
+            || (TryConstantCondition(context, loop.Condition, localRanges, out var constant) && constant)) {
             var enter = FailurePathFlow.Then(condition, iteration);
-            return FailurePathFlow.Then(initializer, LoopExitFromBreak(enter));
+            result = FailurePathFlow.Then(initializer, LoopExitFromBreak(enter));
         }
-        if (TryConstantCondition(context, loop.Condition, out var falseValue) && !falseValue)
-            return FailurePathFlow.Then(initializer, condition);
-        var entered = FailurePathFlow.Then(condition, iteration);
-        var afterBreak = ConvertBreakToFallthrough(entered);
-        var loopFlow = DropContinue(FailurePathFlow.Union(condition, afterBreak));
-        return FailurePathFlow.Then(initializer, loopFlow);
+        else if (TryConstantCondition(context, loop.Condition, localRanges, out var falseValue) && !falseValue) {
+            result = FailurePathFlow.Then(initializer, condition);
+        }
+        else {
+            var entered = FailurePathFlow.Then(condition, iteration);
+            var afterBreak = ConvertBreakToFallthrough(entered);
+            var loopFlow = DropContinue(FailurePathFlow.Union(condition, afterBreak));
+            result = FailurePathFlow.Then(initializer, loopFlow);
+        }
+        ForgetWritten(context, loop, ranges);
+        return result;
     }
 
     private static FailurePathFlow EvaluateForEach(
-        AnalysisContext context, ForEachLoop loop, IFailurePathRules rules) {
-        var collection = Evaluate(context, loop.Collection, rules);
-        var body = PromoteContinueToFallthrough(Evaluate(context, loop.Body, rules));
+        AnalysisContext context, ForEachLoop loop, IFailurePathRules rules, RangeEnvironment? ranges = null) {
+        var collection = Evaluate(context, loop.Collection, rules, ranges);
+        var body = PromoteContinueToFallthrough(Evaluate(context, loop.Body, rules, ranges?.Clone()));
         var enter = FailurePathFlow.Then(collection, body);
         var afterBreak = ConvertBreakToFallthrough(enter);
-        return FailurePathFlow.Union(collection, afterBreak);
+        var result = FailurePathFlow.Union(collection, afterBreak);
+        ForgetWritten(context, loop, ranges);
+        return result;
     }
 
     private static FailurePathFlow EvaluateSwitch(
-        AnalysisContext context, SwitchStatement switchStatement, IFailurePathRules rules) {
-        var value = Evaluate(context, switchStatement.Value, rules);
+        AnalysisContext context, SwitchStatement switchStatement, IFailurePathRules rules, RangeEnvironment? ranges = null) {
+        var value = Evaluate(context, switchStatement.Value, rules, ranges);
         var arms = FailurePathFlow.None;
+        RangeEnvironment? merged = null;
         foreach (var item in switchStatement.Cases) {
-            var body = ConvertBreakToFallthrough(Evaluate(context, item.Body, rules));
+            var armRanges = ranges?.Clone();
+            var body = ConvertBreakToFallthrough(Evaluate(context, item.Body, rules, armRanges));
             if (item.Guard is { } guard)
-                body = FailurePathFlow.Then(Evaluate(context, guard, rules), body);
-            body = FailurePathFlow.Then(Evaluate(context, item.Pattern, rules), body);
+                body = FailurePathFlow.Then(Evaluate(context, guard, rules, armRanges), body);
+            body = FailurePathFlow.Then(Evaluate(context, item.Pattern, rules, armRanges), body);
             arms = FailurePathFlow.Union(arms, body);
+            if (armRanges is not null)
+                MergeRanges(ref merged, armRanges);
         }
-        if (switchStatement.DefaultCase is { } defaultCase)
+        if (switchStatement.DefaultCase is { } defaultCase) {
+            var armRanges = ranges?.Clone();
             arms = FailurePathFlow.Union(arms,
-                ConvertBreakToFallthrough(Evaluate(context, defaultCase, rules)));
-        else
+                ConvertBreakToFallthrough(Evaluate(context, defaultCase, rules, armRanges)));
+            if (armRanges is not null)
+                MergeRanges(ref merged, armRanges);
+        }
+        else {
             arms = FailurePathFlow.Union(arms, FailurePathFlow.Normal);
+        }
+        if (ranges is not null && merged is not null)
+            ranges.Apply(merged);
         return FailurePathFlow.Then(value, arms);
     }
 
     private static FailurePathFlow EvaluateSwitchExpression(
-        AnalysisContext context, SwitchExpression switchExpression, IFailurePathRules rules) {
-        var subject = Evaluate(context, switchExpression.Subject, rules);
+        AnalysisContext context, SwitchExpression switchExpression, IFailurePathRules rules,
+        RangeEnvironment? ranges = null) {
+        var subject = Evaluate(context, switchExpression.Subject, rules, ranges);
         if (switchExpression.Arms.Count == 0)
             return subject;
         var arms = FailurePathFlow.None;
+        RangeEnvironment? merged = null;
         foreach (var arm in switchExpression.Arms) {
-            var value = Evaluate(context, arm.Value, rules);
+            var armRanges = ranges?.Clone();
+            var value = Evaluate(context, arm.Value, rules, armRanges);
             if (arm.Guard is { } guard)
-                value = FailurePathFlow.Then(Evaluate(context, guard, rules), value);
-            value = FailurePathFlow.Then(Evaluate(context, arm.Pattern, rules), value);
+                value = FailurePathFlow.Then(Evaluate(context, guard, rules, armRanges), value);
+            value = FailurePathFlow.Then(Evaluate(context, arm.Pattern, rules, armRanges), value);
             arms = FailurePathFlow.Union(arms, value);
+            if (armRanges is not null)
+                MergeRanges(ref merged, armRanges);
         }
+        if (ranges is not null && merged is not null)
+            ranges.Apply(merged);
         return FailurePathFlow.Then(subject, arms);
     }
 
+    private static void MergeRanges(ref RangeEnvironment? merged, RangeEnvironment next) {
+        if (merged is null)
+            merged = next;
+        else
+            merged.UnionWith(next);
+    }
+
     private static FailurePathFlow EvaluateTry(
-        AnalysisContext context, TryCatchFinally tryCatch, IFailurePathRules rules) {
-        var tryFlow = Evaluate(context, tryCatch.TryBlock, rules);
+        AnalysisContext context, TryCatchFinally tryCatch, IFailurePathRules rules, RangeEnvironment? ranges = null) {
+        var tryRanges = ranges?.Clone();
+        var tryFlow = Evaluate(context, tryCatch.TryBlock, rules, tryRanges);
         var catches = tryCatch.CatchClauses ?? [];
         var result = tryFlow;
+        RangeEnvironment? merged = tryFlow.Fallthrough ? tryRanges : null;
         if (catches.Count > 0) {
             var caught = FailurePathFlow.None;
-            foreach (var clause in catches)
-                caught = FailurePathFlow.Union(caught, Evaluate(context, clause.Body, rules));
+            foreach (var clause in catches) {
+                var catchRanges = ranges?.Clone();
+                ForgetWritten(context, tryCatch.TryBlock, catchRanges);
+                var clauseFlow = Evaluate(context, clause.Body, rules, catchRanges);
+                caught = FailurePathFlow.Union(caught, clauseFlow);
+                if (clauseFlow.Fallthrough && catchRanges is not null)
+                    MergeRanges(ref merged, catchRanges);
+            }
             result = FailurePathFlow.Union(tryFlow, caught);
         }
-        if (tryCatch.FinallyBlock is { } finallyBlock)
-            result = ApplyFinally(result, Evaluate(context, finallyBlock, rules));
+        if (tryCatch.FinallyBlock is { } finallyBlock) {
+            var finallyRanges = merged?.Clone();
+            result = ApplyFinally(result, Evaluate(context, finallyBlock, rules, finallyRanges));
+            if (result.Fallthrough)
+                merged = finallyRanges;
+        }
+        if (ranges is not null && merged is not null)
+            ranges.Apply(merged);
         return result;
     }
 
@@ -1066,8 +1252,10 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     }
 
     private static FailurePathFlow EvaluateCall(
-        AnalysisContext context, Node call, IFailurePathRules rules) {
-        var flow = EvaluateChildren(context, call.Children, rules);
+        AnalysisContext context, Node call, IFailurePathRules rules, RangeEnvironment? ranges = null) {
+        var flow = EvaluateChildren(context, call.Children, rules, ranges);
+        if (ranges is not null)
+            ApplyCallRangeFacts(context, call, ranges);
         var member = context.GetResolvedMember(call)
             ?? context.GetResolvedMember(context.GetEffectiveNode(call));
         var kind = rules.ClassifyCall(member);
@@ -1086,7 +1274,27 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         return flow.WithNormalObservation(observation);
     }
 
-    private static bool TryConstantCondition(AnalysisContext context, Node? node, out bool value) {
+    private static void ApplyCallRangeFacts(
+        AnalysisContext context, Node call, RangeEnvironment ranges) {
+        if (call is not Invoke invoke || invoke.Arguments.Length == 0)
+            return;
+        var member = context.GetResolvedMember(invoke)
+            ?? context.GetResolvedMember(context.GetEffectiveNode(invoke));
+        if (member is null || member.Name != "Rent")
+            return;
+        var declaring = member.DeclaringTypeDefinition.FullName;
+        if (!declaring.StartsWith("System.Buffers.ArrayPool", StringComparison.Ordinal))
+            return;
+        if (invoke.Arguments[0] is not Variable variable)
+            return;
+        ranges.Set(variable.Name, new ValueRange(0, int.MaxValue, false));
+    }
+
+    private static bool TryConstantCondition(AnalysisContext context, Node? node, out bool value) =>
+        TryConstantCondition(context, node, null, out value);
+
+    private static bool TryConstantCondition(
+        AnalysisContext context, Node? node, RangeEnvironment? ranges, out bool value) {
         value = false;
         if (node is null)
             return false;
@@ -1104,7 +1312,128 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             value = effectiveMetadata;
             return true;
         }
-        return false;
+        return ranges is not null && TryDecideRangeCondition(context, effective, ranges, out value);
+    }
+
+    private static bool TryDecideRangeCondition(
+        AnalysisContext context, Node node, RangeEnvironment ranges, out bool value) {
+        value = false;
+        if (context.TypeSystem.Rule<ITypeShapeRules>() is not { } shapes)
+            return false;
+        switch (node) {
+            case Not not:
+                if (TryDecideRangeCondition(context, context.GetEffectiveNode(not.Value), ranges, out var inner)) {
+                    value = !inner;
+                    return true;
+                }
+                return false;
+            case And and:
+                if (TryDecideRangeCondition(context, context.GetEffectiveNode(and.LeftHandValue), ranges, out var andLeft)) {
+                    if (!andLeft) {
+                        value = false;
+                        return true;
+                    }
+                    return TryDecideRangeCondition(context, context.GetEffectiveNode(and.RightHandValue), ranges, out value);
+                }
+                return false;
+            case Or or:
+                if (TryDecideRangeCondition(context, context.GetEffectiveNode(or.LeftHandValue), ranges, out var orLeft)) {
+                    if (orLeft) {
+                        value = true;
+                        return true;
+                    }
+                    return TryDecideRangeCondition(context, context.GetEffectiveNode(or.RightHandValue), ranges, out value);
+                }
+                return false;
+            case Equal or NotEqual or LessThan or LessThanOrEqual or GreaterThan or GreaterThanOrEqual: {
+                    var (leftNode, rightNode, comparison, negate) = node switch {
+                        Equal equal => (equal.LeftHandValue, equal.RightHandValue, RangeComparison.Equal, false),
+                        NotEqual notEqual => (notEqual.LeftHandValue, notEqual.RightHandValue, RangeComparison.Equal, true),
+                        LessThan less => (less.LeftHandValue, less.RightHandValue, RangeComparison.LessThan, false),
+                        LessThanOrEqual less => (less.LeftHandValue, less.RightHandValue, RangeComparison.LessThanOrEqual, false),
+                        GreaterThan greater => (greater.LeftHandValue, greater.RightHandValue, RangeComparison.GreaterThan, false),
+                        GreaterThanOrEqual greater => (greater.LeftHandValue, greater.RightHandValue, RangeComparison.GreaterThanOrEqual, false),
+                        _ => throw new InvalidOperationException("unreachable"),
+                    };
+                    var left = ExplicitCastAnalysis.RangeOf(context, leftNode, ranges, shapes);
+                    var right = ExplicitCastAnalysis.RangeOf(context, rightNode, ranges, shapes);
+                    if (!DecideRangeComparison(left, right, comparison, out var result))
+                        return false;
+                    value = negate ? !result : result;
+                    return true;
+                }
+            default:
+                return false;
+        }
+    }
+
+    private enum RangeComparison {
+        Equal,
+        LessThan,
+        LessThanOrEqual,
+        GreaterThan,
+        GreaterThanOrEqual,
+    }
+
+    private static bool DecideRangeComparison(
+        ValueRange left, ValueRange right, RangeComparison comparison, out bool value) {
+        value = false;
+        if (left.Fractional || right.Fractional)
+            return false;
+        switch (comparison) {
+            case RangeComparison.Equal:
+                if (left.Max < right.Min || right.Max < left.Min) {
+                    value = false;
+                    return true;
+                }
+                if (left.Min == left.Max && right.Min == right.Max) {
+                    value = left.Min == right.Min;
+                    return true;
+                }
+                return false;
+            case RangeComparison.LessThan:
+                if (left.Max < right.Min) {
+                    value = true;
+                    return true;
+                }
+                if (left.Min >= right.Max) {
+                    value = false;
+                    return true;
+                }
+                return false;
+            case RangeComparison.LessThanOrEqual:
+                if (left.Max <= right.Min) {
+                    value = true;
+                    return true;
+                }
+                if (left.Min > right.Max) {
+                    value = false;
+                    return true;
+                }
+                return false;
+            case RangeComparison.GreaterThan:
+                if (left.Min > right.Max) {
+                    value = true;
+                    return true;
+                }
+                if (left.Max <= right.Min) {
+                    value = false;
+                    return true;
+                }
+                return false;
+            case RangeComparison.GreaterThanOrEqual:
+                if (left.Min >= right.Max) {
+                    value = true;
+                    return true;
+                }
+                if (left.Max < right.Min) {
+                    value = false;
+                    return true;
+                }
+                return false;
+            default:
+                return false;
+        }
     }
 
     private static FailurePathFlow ConvertBreakToFallthrough(FailurePathFlow flow) {
@@ -1312,12 +1641,8 @@ internal readonly record struct FailurePathObservation(
             left.Opaque || right.Opaque);
     }
 
-    private static void AddCondition(List<FailurePathCondition> conditions, IReadOnlyList<FailurePathConditionAtom> atoms) {
-        if (conditions.Any(existing => existing.Atoms.Count == atoms.Count
-                && existing.Atoms.Zip(atoms).All(static pair => pair.First == pair.Second)))
-            return;
-        conditions.Add(atoms.Count == 0 ? FailurePathCondition.True : new FailurePathCondition(atoms));
-    }
+    private static void AddCondition(List<FailurePathCondition> conditions, IReadOnlyList<FailurePathConditionAtom> atoms) =>
+        FailurePathConditionSet.Add(conditions, atoms);
 }
 
 internal readonly record struct FailurePathFlow(

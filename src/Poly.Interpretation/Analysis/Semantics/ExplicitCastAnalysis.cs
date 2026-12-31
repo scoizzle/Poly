@@ -427,6 +427,8 @@ internal static class ExplicitCastAnalysis {
                 return RangeOfConstant(constant.Value);
             case TypeCast cast:
                 return TypeRange(context, node, shapes);
+            case Member member when IsNonNegativeLength(context, member):
+                return ValueRange.Integral(0, int.MaxValue);
             case UnaryMinus minus: {
                     var operand = RangeOf(context, minus.Operand, ranges, shapes);
                     return new ValueRange(SatNeg(operand.Max), SatNeg(operand.Min), operand.Fractional);
@@ -466,6 +468,22 @@ internal static class ExplicitCastAnalysis {
             default:
                 return TypeRange(context, node, shapes);
         }
+    }
+
+    private static bool IsNonNegativeLength(AnalysisContext context, Member member) {
+        if (!string.Equals(member.MemberName, "Length", StringComparison.Ordinal))
+            return false;
+        var receiver = context.GetResolvedType(member.Value)
+            ?? context.GetResolvedType(context.GetEffectiveNode(member.Value));
+        if (receiver is null)
+            return false;
+        var name = receiver.FullName;
+        return name.EndsWith("[]", StringComparison.Ordinal)
+            || name is "System.String" or "System.Array"
+            || name.StartsWith("System.Span<", StringComparison.Ordinal)
+            || name.StartsWith("System.ReadOnlySpan<", StringComparison.Ordinal)
+            || name.StartsWith("System.Memory<", StringComparison.Ordinal)
+            || name.StartsWith("System.ReadOnlyMemory<", StringComparison.Ordinal);
     }
 
     public static ValueRange TypeRange(AnalysisContext context, Node node, ITypeShapeRules shapes) {

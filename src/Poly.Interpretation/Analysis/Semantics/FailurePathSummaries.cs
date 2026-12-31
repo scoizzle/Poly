@@ -79,6 +79,51 @@ public sealed record FailurePathCondition(IReadOnlyList<FailurePathConditionAtom
     }
 }
 
+/// <summary>Builds path-condition sets as antichains: a condition with more required call outcomes than another
+/// condition is redundant, so keeping only the minimal sets avoids exponential DNF growth on long methods while
+/// preserving whether any path can be proved normal or raising.</summary>
+internal static class FailurePathConditionSet {
+    public static void Add(
+        List<FailurePathCondition> conditions, IReadOnlyList<FailurePathConditionAtom> atoms) {
+        IReadOnlyList<FailurePathConditionAtom> normalized = atoms;
+        if (HasDuplicates(atoms)) {
+            var unique = new List<FailurePathConditionAtom>(atoms.Count);
+            foreach (var atom in atoms) {
+                if (!unique.Contains(atom))
+                    unique.Add(atom);
+            }
+            normalized = unique;
+        }
+        foreach (var existing in conditions) {
+            if (existing.Atoms.Count <= normalized.Count && IsSubset(existing.Atoms, normalized))
+                return;
+        }
+        for (var i = conditions.Count - 1; i >= 0; i--) {
+            if (normalized.Count <= conditions[i].Atoms.Count && IsSubset(normalized, conditions[i].Atoms))
+                conditions.RemoveAt(i);
+        }
+        conditions.Add(normalized.Count == 0
+            ? FailurePathCondition.True : new FailurePathCondition(normalized));
+    }
+
+    private static bool HasDuplicates(IReadOnlyList<FailurePathConditionAtom> atoms) {
+        for (var i = 0; i < atoms.Count; i++)
+            for (var j = 0; j < i; j++)
+                if (atoms[i] == atoms[j])
+                    return true;
+        return false;
+    }
+
+    private static bool IsSubset(
+        IReadOnlyList<FailurePathConditionAtom> subset, IReadOnlyList<FailurePathConditionAtom> superset) {
+        foreach (var atom in subset) {
+            if (!superset.Contains(atom))
+                return false;
+        }
+        return true;
+    }
+}
+
 /// <summary>One source callable's local effects and call edges, published by the shared failure-path pass before
 /// package-level summaries resolve recursion and cross-document edges.</summary>
 public sealed record FailureCallableEffect(

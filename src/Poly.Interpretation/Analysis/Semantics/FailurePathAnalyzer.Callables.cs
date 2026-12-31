@@ -385,10 +385,6 @@ internal sealed partial class FailurePathAnalyzer {
         return result;
     }
 
-    private static void AddCondition(List<FailurePathCondition> conditions, IReadOnlyList<FailurePathConditionAtom> atoms) {
-        if (conditions.Any(existing => existing.Atoms.Count == atoms.Count
-                && existing.Atoms.Zip(atoms).All(static pair => pair.First == pair.Second)))
-            return;
-        conditions.Add(atoms.Count == 0 ? FailurePathCondition.True : new FailurePathCondition(atoms));
-    }
+    private static void AddCondition(List<FailurePathCondition> conditions, IReadOnlyList<FailurePathConditionAtom> atoms) =>
+        FailurePathConditionSet.Add(conditions, atoms);
 }

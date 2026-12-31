@@ -298,4 +298,42 @@ public class ExplicitCastAnalysisTests {
             """);
         await Assert.That(Findings(result, "CNV0003")).IsEmpty();
     }
+
+    [Test]
+    public async Task CompoundAssignment_WithConstantRight_UsesConstantConvertedOperatorResult() {
+        var result = Read("""
+            class C {
+                void BitOr(uint v, int x) { v |= 0x20; v |= x; }
+                void Multiply(uint dist, int x) { dist *= 656; dist *= x; }
+                void ByteOr(byte b) { b |= 0x80; }
+            }
+            """);
+        var lossy = result.Findings.Where(static finding => finding.Code == "CNV0001"
+            && finding.Traits.Contains("Lossy")).ToArray();
+        // Only `v |= x` and `dist *= x` have a runtime int right operand: uint op int promotes both to long.
+        await Assert.That(lossy.Length).IsEqualTo(2);
+        await Assert.That(lossy.All(static finding =>
+            finding.SourceType == "long" && finding.TargetType == "uint")).IsTrue();
+        await Assert.That(lossy.All(static finding => finding.Span.Line == 3 || finding.Span.Line == 4)).IsTrue();
+        await Assert.That(lossy.Any(static finding => finding.Span.Line == 3)).IsTrue();
+        await Assert.That(lossy.Any(static finding => finding.Span.Line == 4)).IsTrue();
+    }
+
+    [Test]
+    public async Task ExplicitConstantCastInParamsArgument_IsNotLossyAndKeepsBoxingSeparate() {
+        var result = Read("""
+            class C {
+                static void Add(params object[] a) { }
+                void M(int i) => Add(i, -1, (short)0, (short)0);
+            }
+            """);
+        var rareCast = result.Findings.Where(static finding => finding.SourceType == "int"
+            && finding.TargetType == "short").ToArray();
+        await Assert.That(rareCast).IsEmpty();
+        var boxed = result.Findings.Where(static finding => finding.SourceType == "short"
+            && finding.TargetType == "object").ToArray();
+        await Assert.That(boxed.Length).IsEqualTo(2);
+        await Assert.That(boxed.All(static finding => finding.Category == "csharp.boxing"
+            && !finding.Traits.Contains("Lossy"))).IsTrue();
+    }
 }

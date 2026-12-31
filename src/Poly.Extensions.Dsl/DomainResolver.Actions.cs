@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
+using Poly.Grammar;
 
 using TokenKind = Poly.Extensions.Dsl.DslTokenKind;
 using Poly.DomainModeling.Ontology.Effects;
@@ -78,8 +79,16 @@ public sealed partial class DomainResolver {
             ]);
         }
 
-        // Stage gates and require policies (collected — resolved after entity body)
-        while (Current.Kind == TokenKind.When || Current.Kind == TokenKind.Require) {
+        ActionRoute? route = null;
+        // Stage gates, route metadata and require policies (collected — resolved after entity body)
+        while (Current.Kind == TokenKind.When || Current.Kind == TokenKind.Require
+            || (Current.Kind == TokenKind.Identifier && Current.TextEquals("route"))) {
+            if (Current.Kind == TokenKind.Identifier && Current.TextEquals("route")) {
+                if (route is not null)
+                    throw Error($"Action '{actionName}' declares more than one route.");
+                route = ParseActionRoute(actionName);
+                continue;
+            }
             if (Current.Kind == TokenKind.When)
                 // #492 (G-05): the guide lists `action when Stage` as unsupported, and dropping the
                 // clause silently registers an action that runs in every stage.
@@ -139,17 +148,52 @@ public sealed partial class DomainResolver {
 
         Expect(TokenKind.LBrace);
 
-        // Parse effects
+        // Parse route metadata and effects
         var effects = new List<Effect>();
-        while (Current.Kind != TokenKind.RBrace) {
+        while (Current.Kind != TokenKind.RBrace && Current.Kind != TokenKind.EndOfFile) {
+            if (Current.Kind == TokenKind.Identifier && Current.TextEquals("route")) {
+                if (route is not null)
+                    throw Error($"Action '{actionName}' declares more than one route.");
+                route = ParseActionRoute(actionName);
+                continue;
+            }
             effects.Add(ParseLocatedEffect());
         }
 
         foreach (var e in effects) {
             changes.Add(new AddEffectToActionChange(_currentEntityName, actionName, e, StageName: stageName));
         }
+        if (route is not null)
+            changes.Add(new SetActionRouteChange(_currentEntityName, actionName, route, StageName: stageName));
 
         Expect(TokenKind.RBrace);
+    }
+
+    private static readonly HashSet<string> ActionRouteMethods = new(StringComparer.Ordinal) {
+        "GET", "POST", "PUT", "PATCH", "DELETE",
+    };
+
+    /// <summary><c>route METHOD "/path"</c> inside an action body.</summary>
+    private ActionRoute ParseActionRoute(string actionName) {
+        Advance(); // 'route'
+        var methodToken = Current;
+        var method = ExpectIdentifier(TokenKind.Identifier, "route method");
+        if (!ActionRouteMethods.Contains(method)) {
+            throw GrammarError.Error(
+                $"Action '{actionName}' route method '{method}' is not a supported HTTP method.",
+                methodToken.Line, methodToken.Col);
+        }
+        if (Current.Kind != TokenKind.StringLiteral)
+            throw Error($"Expected a quoted route path after 'route {method}', got '{Shown(Current)}'");
+        var pathToken = Current;
+        var path = pathToken.Unescape();
+        if (!path.StartsWith("/", StringComparison.Ordinal)) {
+            throw GrammarError.Error(
+                $"Action '{actionName}' route path must start with '/', got \"{path}\".",
+                pathToken.Line, pathToken.Col);
+        }
+        Advance();
+        return new ActionRoute(method, path);
     }
 
     /// <summary>

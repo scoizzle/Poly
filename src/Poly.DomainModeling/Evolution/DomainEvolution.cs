@@ -551,6 +551,9 @@ public sealed class EvolutionBuilder {
     public EvolutionBuilder SetActionResult(string entityName, string actionName, InvocationResult result) =>
         Apply(new SetActionResultChange(entityName, actionName, result));
 
+    public EvolutionBuilder SetActionRoute(string entityName, string actionName, ActionRoute route) =>
+        Apply(new SetActionRouteChange(entityName, actionName, route));
+
     // --- Remove methods for completeness of the public API ---
 
     public EvolutionBuilder RemoveEntity(string name) =>

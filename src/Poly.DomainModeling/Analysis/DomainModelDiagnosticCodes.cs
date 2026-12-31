@@ -165,6 +165,26 @@ internal static class DomainModelDiagnosticCodes {
     /// <summary>A view is declared in a domain that loads storage or a storage vendor; views cannot persist.</summary>
     public const string ViewStorageUnsupported = "DMVIEW012";
 
+    // Composition action routes (#1826 / #1862).
+
+    /// <summary>A routed action is declared in a domain that loads storage or a storage vendor.</summary>
+    public const string ActionRouteStorageUnsupported = "DMACT001";
+
+    /// <summary>An action route path is missing, malformed, duplicated, or its placeholders do not bind its parameters.</summary>
+    public const string ActionRouteInvalidRoute = "DMACT002";
+
+    /// <summary>A routed action names a response or stage shape a composition action route cannot serve.</summary>
+    public const string ActionRouteUnsupportedShape = "DMACT003";
+
+    /// <summary>A routed action has more than one request body parameter or a non-payload request type.</summary>
+    public const string ActionRouteRequestUnsupported = "DMACT004";
+
+    /// <summary>A routed action's response view parameters do not match its route bindings.</summary>
+    public const string ActionRouteViewMismatch = "DMACT005";
+
+    /// <summary>A composition action declares a route without the domain opting into <c>uses http</c>.</summary>
+    public const string ActionRouteHttpRequired = "DMACT006";
+
     public const string SemanticTypeCompatibility = "DMSEM003";
     public const string SemanticConstraintMismatch = "DMSEM004";
     public const string SemanticReferenceResolution = "DMSEM005";

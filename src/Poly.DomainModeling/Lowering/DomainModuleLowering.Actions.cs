@@ -72,7 +72,7 @@ public sealed partial class DomainModuleLowering {
         bool validateArguments = false,
         IReadOnlyList<SubscriptionHook>? subscriptionHooks = null,
         List<TypeDefinitionNode>? types = null) {
-        var isVoid = action.Result is not { Members.Count: > 0 };
+        var isVoid = action.Result is not { Members.Count: > 0 } || IsViewReturn(domain, action);
         var subHooks = subscriptionHooks is null
             ? []
             : SubscriptionHooksForAction(subscriptionHooks, [action]);
@@ -410,7 +410,7 @@ public sealed partial class DomainModuleLowering {
         // Stage copies of one name are distinct actions and may declare different results.
         // The merged method returns the typed slot when any copy yields a value; a void
         // copy then succeeds with no value. Typed copies must agree on the type.
-        static bool IsVoidAction(Action a) => a.Result is not { Members.Count: > 0 };
+        bool IsVoidAction(Action a) => a.Result is not { Members.Count: > 0 } || IsViewReturn(domain, a);
         var typedVariants = variants.Where(v => !IsVoidAction(v.Action)).ToList();
         var typedRepresentative = typedVariants.Count > 0 ? typedVariants[0].Action : null;
         if (typedRepresentative is not null) {
@@ -563,6 +563,11 @@ public sealed partial class DomainModuleLowering {
     }
 
     // ── Lowering helpers ────────────────────────────────────────
+
+    /// <summary>True when the action's declared result is a named view; the HTTP host projects the response view.</summary>
+    internal static bool IsViewReturn(Domain domain, Action action) =>
+        action.Result.Members.Count > 0
+        && domain.Views.Any(view => string.Equals(view.Name, action.Result.Members[0].Type.TypeName, StringComparison.Ordinal));
 
     internal static Node? LowerActionToMethodBody(
         Entity entity, Action action,

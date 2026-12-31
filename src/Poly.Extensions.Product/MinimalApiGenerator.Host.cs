@@ -240,11 +240,11 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
         if (http is null && storage is null)
             return ArtifactContribution.From([]);
 
-        // A view-only composition domain defines no entities or persistence; its views emit
-        // through ViewArtifactContributor and the workspace Host, so this contributor emits no
-        // per-domain Program.cs (and must not refuse the produce pass).
-        if (storage is null && domain.Views.Count > 0
-            && !domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Any())
+        // A non-persistent composition domain (views and/or routed actions) has no per-domain
+        // host; its contract emits through ViewArtifactContributor and the workspace Host, so
+        // this contributor emits no per-domain Program.cs and must not refuse the produce pass.
+        if (storage is null && (domain.Views.Count > 0 || domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>()
+                .Any(entity => entity.Actions.Concat(entity.InitialStage?.Actions ?? []).Any(action => action.Route is not null))))
             return ArtifactContribution.From([]);
 
         if (storage is null || aggregate is null) {

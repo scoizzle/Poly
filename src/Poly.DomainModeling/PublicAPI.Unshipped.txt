@@ -6646,3 +6646,39 @@ static Poly.DomainModeling.Ontology.ViewParameter.operator !=(Poly.DomainModelin
 static Poly.DomainModeling.Ontology.ViewParameter.operator ==(Poly.DomainModeling.Ontology.ViewParameter? left, Poly.DomainModeling.Ontology.ViewParameter? right) -> bool
 static Poly.DomainModeling.Ontology.ViewSource.operator !=(Poly.DomainModeling.Ontology.ViewSource? left, Poly.DomainModeling.Ontology.ViewSource? right) -> bool
 static Poly.DomainModeling.Ontology.ViewSource.operator ==(Poly.DomainModeling.Ontology.ViewSource? left, Poly.DomainModeling.Ontology.ViewSource? right) -> bool
+Poly.DomainModeling.Evolution.EvolutionBuilder.SetActionRoute(string! entityName, string! actionName, Poly.DomainModeling.Ontology.ActionRoute! route) -> Poly.DomainModeling.Evolution.EvolutionBuilder!
+Poly.DomainModeling.Evolution.SetActionRouteChange
+Poly.DomainModeling.Evolution.SetActionRouteChange.ActionName.get -> string!
+Poly.DomainModeling.Evolution.SetActionRouteChange.ActionName.init -> void
+Poly.DomainModeling.Evolution.SetActionRouteChange.Deconstruct(out string! EntityName, out string! ActionName, out Poly.DomainModeling.Ontology.ActionRoute! Route, out string? StageName) -> void
+Poly.DomainModeling.Evolution.SetActionRouteChange.EntityName.get -> string!
+Poly.DomainModeling.Evolution.SetActionRouteChange.EntityName.init -> void
+Poly.DomainModeling.Evolution.SetActionRouteChange.Equals(Poly.DomainModeling.Evolution.SetActionRouteChange? other) -> bool
+Poly.DomainModeling.Evolution.SetActionRouteChange.Route.get -> Poly.DomainModeling.Ontology.ActionRoute!
+Poly.DomainModeling.Evolution.SetActionRouteChange.Route.init -> void
+Poly.DomainModeling.Evolution.SetActionRouteChange.SetActionRouteChange(string! EntityName, string! ActionName, Poly.DomainModeling.Ontology.ActionRoute! Route, string? StageName = null) -> void
+Poly.DomainModeling.Evolution.SetActionRouteChange.StageName.get -> string?
+Poly.DomainModeling.Evolution.SetActionRouteChange.StageName.init -> void
+Poly.DomainModeling.Ontology.Action.Route.get -> Poly.DomainModeling.Ontology.ActionRoute?
+Poly.DomainModeling.Ontology.Action.Route.init -> void
+Poly.DomainModeling.Ontology.ActionRoute
+Poly.DomainModeling.Ontology.ActionRoute.<Clone>$() -> Poly.DomainModeling.Ontology.ActionRoute!
+Poly.DomainModeling.Ontology.ActionRoute.ActionRoute(string! Method, string! Path) -> void
+Poly.DomainModeling.Ontology.ActionRoute.Deconstruct(out string! Method, out string! Path) -> void
+Poly.DomainModeling.Ontology.ActionRoute.Equals(Poly.DomainModeling.Ontology.ActionRoute? other) -> bool
+Poly.DomainModeling.Ontology.ActionRoute.Method.get -> string!
+Poly.DomainModeling.Ontology.ActionRoute.Method.init -> void
+Poly.DomainModeling.Ontology.ActionRoute.Path.get -> string!
+Poly.DomainModeling.Ontology.ActionRoute.Path.init -> void
+override Poly.DomainModeling.Evolution.SetActionRouteChange.<Clone>$() -> Poly.DomainModeling.Evolution.SetActionRouteChange!
+override Poly.DomainModeling.Evolution.SetActionRouteChange.Equals(object? obj) -> bool
+override Poly.DomainModeling.Evolution.SetActionRouteChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.SetActionRouteChange.ToString() -> string!
+override Poly.DomainModeling.Ontology.ActionRoute.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.ActionRoute.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.ActionRoute.ToString() -> string!
+override sealed Poly.DomainModeling.Evolution.SetActionRouteChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+static Poly.DomainModeling.Evolution.SetActionRouteChange.operator !=(Poly.DomainModeling.Evolution.SetActionRouteChange? left, Poly.DomainModeling.Evolution.SetActionRouteChange? right) -> bool
+static Poly.DomainModeling.Evolution.SetActionRouteChange.operator ==(Poly.DomainModeling.Evolution.SetActionRouteChange? left, Poly.DomainModeling.Evolution.SetActionRouteChange? right) -> bool
+static Poly.DomainModeling.Ontology.ActionRoute.operator !=(Poly.DomainModeling.Ontology.ActionRoute? left, Poly.DomainModeling.Ontology.ActionRoute? right) -> bool
+static Poly.DomainModeling.Ontology.ActionRoute.operator ==(Poly.DomainModeling.Ontology.ActionRoute? left, Poly.DomainModeling.Ontology.ActionRoute? right) -> bool

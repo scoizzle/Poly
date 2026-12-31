@@ -169,13 +169,15 @@ public sealed class ProjectOutput {
                 stale.Add(manifestPath);
             return new ProjectOutput(directory, null, session, [], stale, removeEmptyDirectory: true);
         }
-        var viewOnlyComposition = unit.Domain is { } viewDomain
-            && viewDomain.Views.Count > 0
-            && !viewDomain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Any();
+        // A non-persistent composition domain (no generated DbContext) stays a library even
+        // when it opts into `uses http`; the workspace Host is the runnable composition host.
+        var compositionLibrary = unit.Domain is { } compositionDomain
+            && !unit.Files.Any(file => string.Equals(
+                file.FileName, $"{compositionDomain.Name}DbContext.cs", StringComparison.Ordinal));
         string? projectFile = null;
         if (outputs.Any(output => output.Name.EndsWith(".cs", StringComparison.Ordinal))) {
             var project = new OutputFile(ContributedFile.Type, $"{name}.csproj",
-                CSharpHostDependencies.ProjectFile(session, projectReferences, asLibrary: viewOnlyComposition));
+                CSharpHostDependencies.ProjectFile(session, projectReferences, asLibrary: compositionLibrary));
             outputs.Add(project);
             projectFile = Path.Combine(directory, project.Name);
         }
@@ -198,7 +200,7 @@ public sealed class ProjectOutput {
         writes.Add((manifestPath, JsonSerializer.Serialize(new { version = ManifestVersion, files = owned }, _manifestJson) + "\n"));
         if (writes.FirstOrDefault(write => new FileInfo(write.Item1).LinkTarget is not null).Item1 is { } link)
             return new ProjectOutputRefusal($"'{link}' is a link, and writing through it would change a file outside the build. Remove it and build again.");
-        return new ProjectOutput(directory, projectFile, session, writes, removed, asLibrary: viewOnlyComposition);
+        return new ProjectOutput(directory, projectFile, session, writes, removed, asLibrary: compositionLibrary);
     }
 
     /// <summary>The contract aliases whose simple name is actually referenced by a generated source file.

@@ -796,6 +796,43 @@ public PolyEngine: port {
 - The generated host emits `Host/CompositionPorts.cs` with one typed `I<Port>Port` interface whose methods return `Task<DomainResult<ResultType>>`, an unavailable fallback that answers `MissingHandler`, and modeled request-constraint validation over the body value type's `length`, `range` and `pattern` facets. Register the implementation through `CompositionHost.Build(args, services => services.AddSingleton<I<Port>Port>(...))`; DI registration is the in-process boundary hook (no subprocess).
 - `Host/CompositionHost.cs` maps each operation's method and path, binds path and JSON body parameters, validates modeled request constraints (`{Domain}.{Port}.{Operation}.{Property}.{Length|Range|Pattern}`), calls the interface, maps returned `DomainFailure`s through the shared ProblemDetails transport, and returns `200` with the result record. The operations also flow through the single IR-driven `http-contract` manifest, OpenAPI and typed client.
 
+### Modeled seeding (`seed`)
+
+A persistent domain may declare idempotent seed records over its own entities:
+
+<!-- poly-verify: valid -->
+```poly
+domain SeedAuthoring
+uses sqlite
+
+public entity Tenant key(Alias) {
+  Alias: Text unique length(1, 64)
+  Name: Text length(1, 128)
+}
+
+public entity Project key(Alias) {
+  Alias: Text unique length(1, 64)
+  Name: Text
+  tenant: Tenant
+}
+
+seed Westline {
+  Tenant natural Alias {
+    Alias: "westline"
+    Name: "Westline Fuel"
+  }
+  Project natural Alias {
+    tenant: Tenant("westline")
+    Alias: "proj_demo"
+    Name: "Westline BFF"
+  }
+}
+```
+
+- `seed Name { Entity natural KeyField, ... { Field: value ... } ... }` (or `Name: seed`) declares records created through each entity's generated `Create` factory. Natural key fields must be unique (marked `unique` or the entity key) scalar properties supplied as literal values; fields must be create slots, all required slots must be supplied, and scalar literals must match the slot type (`Text`, `Number`/`Int`, `Boolean`, `Decimal`, `Float`/`Double`, `Guid`, or a local enum member). Records may reference earlier records by natural key (`tenant: Tenant("westline")`), which binds the required navigation value; references must point at a record in the same seed block and may not form a cycle.
+- `SeedAnalyzer` fails closed on domains without a relational `sqlite`/`sqlserver` vendor, duplicate seed/field names, unknown entities/fields, non-unique natural keys, unsupported literal types, missing required slots, duplicate natural keys, dangling references and cycles (`DMSEED001`–`DMSEED004`); a seed in a workspace with no composition HTTP host is refused (`DSL0004`), and standalone single-domain hosts refuse seed blocks too.
+- **Generated output:** `<Domain>/<Domain>Seeding.cs` holds an idempotent `SeedAsync(db, ct)` that looks up each record by its natural key and creates only missing rows in dependency order (one save per created record inside the caller's transaction). `Host/CompositionSchema.cs` registers a `CompositionSchemaService` hosted service that creates each seed domain's schema (stamping/checking the SQLite schema id) at host start, independent of seeding. `Host/CompositionSeeding.cs` registers a `CompositionSeedingService` hosted service that runs each seed domain's seeder in its own transaction, commits or rolls back, and honors `Poly:Seeding:Enabled=false` (or removing the hosted service in the `CompositionHost.Build` DI callback). `CompositionSeeding.SeedAsync(IServiceProvider, ct)` exposes the same modeled operation for an embedding host to invoke again; a repeat run finds every natural key and is a no-op.
+
 ### What makes a property optional at create
 
 Properties are **required at create by default**: every property without `optional`

@@ -41,6 +41,9 @@ public sealed record Domain(
     /// <summary>Named in-process port declarations, in authored order.</summary>
     public IReadOnlyList<DomainPort> Ports { get; init; } = [];
 
+    /// <summary>Modeled seed blocks, in authored order.</summary>
+    public IReadOnlyList<DomainSeed> Seeds { get; init; } = [];
+
     /// <summary>
     /// Per-member "not understood" ledger from the front end that loaded this domain. Metadata only:
     /// ledger entries are not <see cref="Children"/> and nothing in the ledger is executed or generated.

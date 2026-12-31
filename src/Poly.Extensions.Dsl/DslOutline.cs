@@ -195,7 +195,7 @@ public sealed class DslOutline {
     }
 
     private sealed class Builder(string text, List<DslToken> tokens) : IDisposable {
-        private static readonly HashSet<string> TopKinds = ["entity", "enum", "value", "contract", "view", "port"];
+        private static readonly HashSet<string> TopKinds = ["entity", "enum", "value", "contract", "view", "port", "seed"];
 
         private readonly int[] _match = MatchBraces(tokens);
 
@@ -227,7 +227,7 @@ public sealed class DslOutline {
                 if (t.Kind == DslTokenKind.Public && i + 2 < tokens.Count
                     && (tokens[i + 1].Kind == DslTokenKind.Entity
                         || DslGrammar.IsValueWord(tokens[i + 1])
-                        || (tokens[i + 1].Kind == DslTokenKind.Identifier && (tokens[i + 1].TextEquals("view") || tokens[i + 1].TextEquals("port"))))) {
+                        || (tokens[i + 1].Kind == DslTokenKind.Identifier && (tokens[i + 1].TextEquals("view") || tokens[i + 1].TextEquals("port") || tokens[i + 1].TextEquals("seed"))))) {
                     i = MarkedTop(i, nodes);
                     continue;
                 }
@@ -392,9 +392,10 @@ public sealed class DslOutline {
             if (t.Kind == DslTokenKind.Public && i + 2 < tokens.Count
                 && (tokens[i + 1].Kind == DslTokenKind.Entity
                     || DslGrammar.IsValueWord(tokens[i + 1])
-                    || (tokens[i + 1].Kind == DslTokenKind.Identifier && (tokens[i + 1].TextEquals("view") || tokens[i + 1].TextEquals("port"))))) {
+                    || (tokens[i + 1].Kind == DslTokenKind.Identifier && (tokens[i + 1].TextEquals("view") || tokens[i + 1].TextEquals("port") || tokens[i + 1].TextEquals("seed"))))) {
                 kind = tokens[i + 1].Kind == DslTokenKind.Entity ? "entity"
                     : tokens[i + 1].Kind == DslTokenKind.Identifier && tokens[i + 1].TextEquals("port") ? "port"
+                    : tokens[i + 1].Kind == DslTokenKind.Identifier && tokens[i + 1].TextEquals("seed") ? "seed"
                     : tokens[i + 1].Kind == DslTokenKind.Identifier ? "view"
                     : "value";
                 skip = 3;

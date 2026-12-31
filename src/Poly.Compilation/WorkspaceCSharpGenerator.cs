@@ -89,6 +89,7 @@ public static class WorkspaceCSharpGenerator {
         var referencedAccess = ReferencedAccessMembers(workspaceUnits);
         var hostTypeNames = new HashSet<string>(StringComparer.Ordinal) {
             "WorkspaceComposition", "WorkspaceContractResults", "CompositionHost", "ProblemDetailsTransport",
+            "CompositionSeeding", "CompositionSeedingService", "CompositionSchemaService",
         };
         foreach (var port in domains.SelectMany(entry => entry.Domain.Ports)) {
             hostTypeNames.Add(PortInterfaceName(port.Name));
@@ -146,7 +147,18 @@ public static class WorkspaceCSharpGenerator {
             .ToList();
         if (compositionHttpDomains.Count > 0)
             hasCompositionViews = true;
+        var seedDomains = domains
+            .Where(entry => entry.Domain.Seeds.Count > 0)
+            .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
+            .ToList();
+        foreach (var seedDomain in seedDomains) {
+            if (!seedDomain.HasDbContext)
+                throw new InvalidOperationException(
+                    $"Seed domain '{seedDomain.Domain.Name}' has no generated DbContext; seeds require a persistent owning domain.");
+        }
         var hostProducers = CollectCompositionHostProducers(domains, compositionHttpDomains, compositionPlans);
+        foreach (var seedDomain in seedDomains)
+            hostProducers.TryAdd(seedDomain.Domain.Name, ProducerFromEntry(seedDomain));
         var compositionViewsNeedInMemory = hostProducers.Values.Any(ProducerNeedsInMemory);
         var hubTypeNames = new Dictionary<(string Domain, string Hub), string>();
         var usedHubNames = new HashSet<string>(hostTypeNames, StringComparer.Ordinal);
@@ -177,10 +189,19 @@ public static class WorkspaceCSharpGenerator {
                 files.Add(new WorkspaceGeneratedFile($"Host/{hubClassName}.cs", EmitHub(domain, hub, hubClassName, surfaceIndex)));
             }
         }
+        foreach (var seedDomain in seedDomains) {
+            files.Add(new WorkspaceGeneratedFile(
+                $"{Escape(seedDomain.Domain.Name)}/{Escape(seedDomain.Domain.Name)}Seeding.cs",
+                EmitDomainSeeding(seedDomain)));
+        }
         if (compositionHttpDomains.Any(entry => entry.Domain.Ports.Count > 0)) {
             files.Add(new WorkspaceGeneratedFile("Host/CompositionPorts.cs", EmitCompositionPorts(compositionHttpDomains)));
         }
         if (compositionHttpDomains.Count > 0) {
+            if (seedDomains.Count > 0) {
+                files.Add(new WorkspaceGeneratedFile("Host/CompositionSeeding.cs", EmitCompositionSeeding(seedDomains)));
+                files.Add(new WorkspaceGeneratedFile("Host/CompositionSchema.cs", EmitCompositionSchema(seedDomains)));
+            }
             files.Add(new WorkspaceGeneratedFile("Host/Program.cs", EmitCompositionProgram()));
             files.Add(new WorkspaceGeneratedFile("Host/CompositionHost.cs", EmitCompositionViewHost(
                 domains, compositionHttpDomains, compositionPlans, hostProducers, accessAdapters, surfaceIndex, hubTypeNames)));
@@ -533,6 +554,7 @@ public static class WorkspaceCSharpGenerator {
         var hasConfiguration = producersByName.Values.Any(ProducerNeedsConfiguration);
         var hasHubs = hubs.Count > 0;
         var hasPorts = ports.Count > 0;
+        var hasSeeding = producersByName.Values.Any(item => item.Entry.Domain.Seeds.Count > 0);
         var hasHubNotices = noticesByAction.Count > 0;
         var usesImportedEnum = AnyViewUsesImportedEnum(viewDomains) || hasActionRoutes || hasHubs || hasPorts;
 
@@ -559,7 +581,7 @@ public static class WorkspaceCSharpGenerator {
             header.AppendLine("using Microsoft.EntityFrameworkCore.Storage;");
         if (hasConfiguration)
             header.AppendLine("using Microsoft.Extensions.Configuration;");
-        if (hasSources || usesImportedEnum || hasActionRoutes || hasHubs || hasPorts)
+        if (hasSources || usesImportedEnum || hasActionRoutes || hasHubs || hasPorts || hasSeeding)
             header.AppendLine("using Microsoft.Extensions.DependencyInjection;");
         header.AppendLine();
 
@@ -579,6 +601,10 @@ public static class WorkspaceCSharpGenerator {
                 sb.AppendLine(
                     $"{Escape(builderName)}.Services.AddSingleton<global::Poly.Generated.Host.{PortInterfaceName(port.Name)}, global::Poly.Generated.Host.{PortFallbackName(port.Name)}>();");
             }
+        }
+        if (hasSeeding) {
+            sb.AppendLine($"{Escape(builderName)}.Services.AddHostedService<global::Poly.Generated.Host.CompositionSchemaService>();");
+            sb.AppendLine($"{Escape(builderName)}.Services.AddHostedService<global::Poly.Generated.Host.CompositionSeedingService>();");
         }
         if (usesImportedEnum) {
             sb.AppendLine(
@@ -1250,6 +1276,334 @@ public static class WorkspaceCSharpGenerator {
             }
         }
         """;
+
+    private static SeedRecord? FindSeedRecord(DomainSeed seed, string entity, IReadOnlyList<object> keyValues) {
+        foreach (var record in seed.Records) {
+            if (!string.Equals(record.Entity, entity, StringComparison.Ordinal))
+                continue;
+            if (record.NaturalKey.Count != keyValues.Count)
+                continue;
+            var matches = true;
+            for (var index = 0; index < keyValues.Count; index++) {
+                var field = record.Fields.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, record.NaturalKey[index], StringComparison.Ordinal));
+                if (field is null
+                    || field.Value.Kind != SeedValueKind.Literal
+                    || !Equals(field.Value.Literal, keyValues[index])) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (matches)
+                return record;
+        }
+        return null;
+    }
+
+    private static IReadOnlyList<(int Index, SeedRecord Record)> OrderSeedRecords(DomainSeed seed) {
+        var indices = Enumerable.Range(0, seed.Records.Count).ToList();
+        var recordIndex = new Dictionary<SeedRecord, int>();
+        for (var index = 0; index < seed.Records.Count; index++)
+            recordIndex[seed.Records[index]] = index;
+        var dependencies = new Dictionary<int, List<int>>();
+        for (var index = 0; index < seed.Records.Count; index++) {
+            var record = seed.Records[index];
+            var deps = new List<int>();
+            foreach (var field in record.Fields) {
+                if (field.Value.Kind != SeedValueKind.Reference)
+                    continue;
+                var target = FindSeedRecord(seed, field.Value.ReferenceEntity ?? "", field.Value.ReferenceKey ?? []);
+                if (target is null)
+                    continue;
+                if (recordIndex.TryGetValue(target, out var targetIndex)
+                    && targetIndex != index && !deps.Contains(targetIndex))
+                    deps.Add(targetIndex);
+            }
+            dependencies[index] = deps;
+        }
+        var ordered = new List<int>();
+        var state = new Dictionary<int, int>();
+        void Visit(int index) {
+            if (state.TryGetValue(index, out var mark)) {
+                if (mark == 1)
+                    throw new InvalidOperationException($"Seed '{seed.Name}' has a cyclic record reference.");
+                return;
+            }
+            state[index] = 1;
+            foreach (var dependency in dependencies[index])
+                Visit(dependency);
+            state[index] = 2;
+            ordered.Add(index);
+        }
+        foreach (var index in indices)
+            Visit(index);
+        return ordered.Select(index => (index, seed.Records[index])).ToList();
+    }
+
+    private static string SeedLiteralExpression(Domain domain, string typeName, object? literal) {
+        if (domain.Types.OfType<EnumType>().FirstOrDefault(type =>
+            string.Equals(type.Name, typeName, StringComparison.Ordinal)) is { } enumType) {
+            var member = literal as string ?? "";
+            return $"global::{CSharpEmit.CSharpNamespace(domain)}.{Escape(enumType.Name)}.{Escape(member)}";
+        }
+        return typeName switch {
+            "Text" or "String" => $"\"{EscapeViewString(literal as string ?? "")}\"",
+            "Boolean" or "Bool" => literal is true ? "true" : "false",
+            "Number" or "Int64" => Poly.DomainModeling.Ontology.NumberText.Format(literal) + "L",
+            "Int" or "Int32" => Poly.DomainModeling.Ontology.NumberText.Format(literal),
+            "Decimal" => Poly.DomainModeling.Ontology.NumberText.Format(literal) + "m",
+            "Float" or "Double" => Poly.DomainModeling.Ontology.NumberText.Format(literal) + "d",
+            "Float32" => Poly.DomainModeling.Ontology.NumberText.Format(literal) + "f",
+            "Uuid" or "Guid" => $"global::System.Guid.Parse(\"{(literal as string ?? "")}\")",
+            _ => throw new InvalidOperationException(
+                $"Seed value type '{typeName}' is not supported by the seed emitter."),
+        };
+    }
+
+    private static string EmitDomainSeeding(DomainEntry entry) {
+        var domain = entry.Domain;
+        var ns = CSharpEmit.CSharpNamespace(domain);
+        var entities = domain.Types.OfType<Entity>().ToDictionary(entity => entity.Name, StringComparer.Ordinal);
+        var sb = new StringBuilder();
+        sb.AppendLine("// <auto-generated/>");
+        sb.AppendLine();
+        sb.AppendLine("#nullable enable");
+        sb.AppendLine();
+        sb.AppendLine("using System;");
+        sb.AppendLine("using System.Linq;");
+        sb.AppendLine("using Microsoft.EntityFrameworkCore;");
+        sb.AppendLine();
+        sb.AppendLine($"namespace {ns};");
+        sb.AppendLine();
+        sb.AppendLine($"public static class {Escape(domain.Name)}Seeding");
+        sb.AppendLine("{");
+        sb.AppendLine($"    public static async global::System.Threading.Tasks.Task SeedAsync(");
+        sb.AppendLine($"        global::{ns}.{Escape(domain.Name)}DbContext db,");
+        sb.AppendLine("        global::System.Threading.CancellationToken ct = default)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        ArgumentNullException.ThrowIfNull(db);");
+        foreach (var seed in domain.Seeds) {
+            var ordered = OrderSeedRecords(seed);
+            var allReferences = new HashSet<SeedRecord>();
+            foreach (var record in seed.Records) {
+                foreach (var field in record.Fields) {
+                    if (field.Value.Kind != SeedValueKind.Reference)
+                        continue;
+                    var target = FindSeedRecord(seed, field.Value.ReferenceEntity ?? "", field.Value.ReferenceKey ?? []);
+                    if (target is not null)
+                        allReferences.Add(target);
+                }
+            }
+            var recordIndex = new Dictionary<SeedRecord, int>();
+            for (var index = 0; index < seed.Records.Count; index++)
+                recordIndex[seed.Records[index]] = index;
+            foreach (var (index, record) in ordered) {
+                var entity = entities[record.Entity];
+                var structure = entry.Analysis!.GetStructure(entity)
+                    ?? throw new InvalidOperationException($"Seed '{seed.Name}' entity '{record.Entity}' has no structure facts.");
+                var slots = structure.CreateSlots
+                    .Where(slot => slot.Kind is not (CreateSlotKind.Generated or CreateSlotKind.ActionInitialized))
+                    .ToList();
+                var valuesByName = record.Fields.ToDictionary(field => field.Name, field => field.Value, StringComparer.Ordinal);
+                var predicates = new List<string>();
+                foreach (var keyField in record.NaturalKey) {
+                    var property = entity.Properties.First(item => string.Equals(item.Name, keyField, StringComparison.Ordinal));
+                    var keyValue = valuesByName[keyField].Literal;
+                    predicates.Add(
+                        $"row.{Escape(DomainTypeMapping.ToPascalCase(keyField))} == {SeedLiteralExpression(domain, property.Type.TypeName, keyValue)}");
+                }
+                var variable = $"seedRecord{index}";
+                var referenced = allReferences.Contains(record);
+                if (referenced) {
+                    sb.AppendLine($"        global::{ns}.{Escape(record.Entity)} {variable};");
+                }
+                sb.AppendLine("        {");
+                sb.AppendLine(
+                    $"            var existing = await db.Set<global::{ns}.{Escape(record.Entity)}>().FirstOrDefaultAsync(row => {string.Join(" && ", predicates)}, ct).ConfigureAwait(false);");
+                if (referenced) {
+                    sb.AppendLine($"            if (existing is not null) {variable} = existing;");
+                    sb.AppendLine("            else {");
+                }
+                else {
+                    sb.AppendLine("            if (existing is null) {");
+                }
+                var callArguments = new List<string>();
+                foreach (var slot in slots) {
+                    if (!valuesByName.TryGetValue(slot.Name, out var fieldValue))
+                        continue;
+                    string expression;
+                    if (slot.Shape == CreateSlotShape.Reference) {
+                        var target = FindSeedRecord(seed, fieldValue.ReferenceEntity ?? "", fieldValue.ReferenceKey ?? [])
+                            ?? throw new InvalidOperationException(
+                                $"Seed '{seed.Name}' record '{record.Entity}' field '{slot.Name}' references no seeded record.");
+                        expression = $"seedRecord{recordIndex[target]}";
+                    }
+                    else {
+                        expression = SeedLiteralExpression(domain, slot.Type.TypeName, fieldValue.Literal);
+                    }
+                    callArguments.Add($"{Escape(DomainTypeMapping.ToCamelCase(slot.Name))}: {expression}");
+                }
+                var call = $"global::{ns}.{Escape(record.Entity)}.Create({string.Join(", ", callArguments)})";
+                const string indent = "                ";
+                sb.AppendLine($"{indent}var created = {call};");
+                sb.AppendLine($"{indent}if (!created.IsSuccess)");
+                sb.AppendLine($"{indent}    throw new InvalidOperationException(\"Seed '{EscapeViewString(seed.Name)}' record '{EscapeViewString(record.Entity)}' failed: \" + (created.Error?.Code ?? \"unknown\") + \" \" + (created.Error?.Message ?? \"\"));");
+                if (referenced) {
+                    sb.AppendLine($"{indent}{variable} = created.Value;");
+                    sb.AppendLine($"{indent}db.Set<global::{ns}.{Escape(record.Entity)}>().Add({variable});");
+                }
+                else {
+                    sb.AppendLine($"{indent}db.Set<global::{ns}.{Escape(record.Entity)}>().Add(created.Value);");
+                }
+                sb.AppendLine($"{indent}await db.SaveChangesAsync(ct).ConfigureAwait(false);");
+                sb.AppendLine("            }");
+                sb.AppendLine("        }");
+            }
+        }
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
+    private static string EmitCompositionSchema(IReadOnlyList<DomainEntry> seedDomains) {
+        var sb = new StringBuilder();
+        sb.AppendLine("// <auto-generated/>");
+        sb.AppendLine();
+        sb.AppendLine("#nullable enable");
+        sb.AppendLine();
+        sb.AppendLine("using System;");
+        sb.AppendLine("using System.Linq;");
+        sb.AppendLine("using System.Threading;");
+        sb.AppendLine("using System.Threading.Tasks;");
+        sb.AppendLine("using Microsoft.EntityFrameworkCore;");
+        sb.AppendLine("using Microsoft.Extensions.DependencyInjection;");
+        sb.AppendLine("using Microsoft.Extensions.Hosting;");
+        sb.AppendLine();
+        sb.AppendLine("namespace Poly.Generated.Host;");
+        sb.AppendLine();
+        sb.AppendLine("public sealed class CompositionSchemaService : IHostedService");
+        sb.AppendLine("{");
+        sb.AppendLine("    private readonly IServiceProvider _services;");
+        sb.AppendLine();
+        sb.AppendLine("    public CompositionSchemaService(IServiceProvider services) => _services = services;");
+        sb.AppendLine();
+        sb.AppendLine("    public async Task StartAsync(CancellationToken cancellationToken)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        using var scope = _services.CreateScope();");
+        sb.AppendLine("        var sp = scope.ServiceProvider;");
+        for (var seedIndex = 0; seedIndex < seedDomains.Count; seedIndex++) {
+            var seedDomain = seedDomains[seedIndex];
+            var producer = ProducerFromEntry(seedDomain);
+            var vendor = CommitBoundaryFacts(seedDomain.Domain);
+            sb.AppendLine(
+                $"        await using var db{seedIndex} = await sp.GetRequiredService<IDbContextFactory<{producer.DbContextType}>>().CreateDbContextAsync(cancellationToken).ConfigureAwait(false);");
+            if (vendor == "sqlite") {
+                var schemaId = MinimalApiGenerator.SchemaId(seedDomain.Domain, seedDomain.Analysis!)
+                    .ToString(System.Globalization.CultureInfo.InvariantCulture);
+                sb.AppendLine($"        var created{seedIndex} = await db{seedIndex}.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false);");
+                sb.AppendLine($"        if (created{seedIndex})");
+                sb.AppendLine("        {");
+                sb.AppendLine($"            await db{seedIndex}.Database.ExecuteSqlRawAsync(\"PRAGMA user_version = {schemaId}\", cancellationToken).ConfigureAwait(false);");
+                sb.AppendLine("        }");
+                sb.AppendLine("        else");
+                sb.AppendLine("        {");
+                sb.AppendLine($"            var found{seedIndex} = (await db{seedIndex}.Database.SqlQueryRaw<int>(\"SELECT user_version AS Value FROM pragma_user_version\").ToListAsync(cancellationToken).ConfigureAwait(false)).Single();");
+                sb.AppendLine($"            if (found{seedIndex} == 0)");
+                sb.AppendLine($"                throw new InvalidOperationException(\"The database for seed domain '{EscapeViewString(seedDomain.Domain.Name)}' has tables but no schema id; delete it or run from another directory.\");");
+                sb.AppendLine($"            if (found{seedIndex} != {schemaId})");
+                sb.AppendLine($"                throw new InvalidOperationException(\"The database for seed domain '{EscapeViewString(seedDomain.Domain.Name)}' was created by a different version of the model (schema id \" + found{seedIndex} + \", expected {schemaId}).\");");
+                sb.AppendLine("        }");
+            }
+            else {
+                sb.AppendLine($"        await db{seedIndex}.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false);");
+            }
+        }
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
+    private static string CommitBoundaryFacts(Domain domain) {
+        var session = RuntimeAnalysisCache.Session(domain);
+        var catalog = session.Options.Catalog;
+        foreach (var id in session.Extensions.Concat(domain.Extensions).Distinct(StringComparer.Ordinal)) {
+            var library = catalog.TryResolve(id) switch {
+                Poly.DomainModeling.Compile.LibraryLookup lookup => lookup.Library,
+                _ => null,
+            };
+            if (library is Poly.DomainModeling.Compile.IStoreVendorLibrary vendor)
+                return vendor.StoreVendorId;
+        }
+        return "";
+    }
+
+    private static string EmitCompositionSeeding(IReadOnlyList<DomainEntry> seedDomains) {
+        var sb = new StringBuilder();
+        sb.AppendLine("// <auto-generated/>");
+        sb.AppendLine();
+        sb.AppendLine("#nullable enable");
+        sb.AppendLine();
+        sb.AppendLine("using System;");
+        sb.AppendLine("using System.Threading;");
+        sb.AppendLine("using System.Threading.Tasks;");
+        sb.AppendLine("using Microsoft.EntityFrameworkCore;");
+        sb.AppendLine("using Microsoft.EntityFrameworkCore.Storage;");
+        sb.AppendLine("using Microsoft.Extensions.Configuration;");
+        sb.AppendLine("using Microsoft.Extensions.DependencyInjection;");
+        sb.AppendLine("using Microsoft.Extensions.Hosting;");
+        sb.AppendLine("using Poly.Runtime;");
+        sb.AppendLine();
+        sb.AppendLine("namespace Poly.Generated.Host;");
+        sb.AppendLine();
+        sb.AppendLine("public static class CompositionSeeding");
+        sb.AppendLine("{");
+        sb.AppendLine("    public static async Task SeedAsync(IServiceProvider services, CancellationToken ct = default)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        ArgumentNullException.ThrowIfNull(services);");
+        sb.AppendLine("        using var scope = services.CreateScope();");
+        sb.AppendLine("        var sp = scope.ServiceProvider;");
+        for (var seedIndex = 0; seedIndex < seedDomains.Count; seedIndex++) {
+            var seedDomain = seedDomains[seedIndex];
+            var ns = CSharpEmit.CSharpNamespace(seedDomain.Domain);
+            var producer = ProducerFromEntry(seedDomain);
+            sb.AppendLine(
+                $"        await using var seedDb{seedIndex} = await sp.GetRequiredService<IDbContextFactory<{producer.DbContextType}>>().CreateDbContextAsync(ct).ConfigureAwait(false);");
+            sb.AppendLine($"        await using var seedTransaction{seedIndex} = await seedDb{seedIndex}.Database.BeginTransactionAsync(ct).ConfigureAwait(false);");
+            sb.AppendLine($"        using var seedScope{seedIndex} = WorkspaceTransactionScope.Enter(seedTransaction{seedIndex}.GetDbTransaction());");
+            sb.AppendLine("        try");
+            sb.AppendLine("        {");
+            sb.AppendLine($"            await global::{ns}.{Escape(seedDomain.Domain.Name)}Seeding.SeedAsync(seedDb{seedIndex}, ct).ConfigureAwait(false);");
+            sb.AppendLine($"            await seedTransaction{seedIndex}.CommitAsync(ct).ConfigureAwait(false);");
+            sb.AppendLine("        }");
+            sb.AppendLine("        catch");
+            sb.AppendLine("        {");
+            sb.AppendLine($"            await PolyRuntimeStorage.RollbackQuietlyAsync(seedTransaction{seedIndex}).ConfigureAwait(false);");
+            sb.AppendLine("            throw;");
+            sb.AppendLine("        }");
+        }
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("public sealed class CompositionSeedingService : IHostedService");
+        sb.AppendLine("{");
+        sb.AppendLine("    private readonly IServiceProvider _services;");
+        sb.AppendLine("    private readonly bool _enabled;");
+        sb.AppendLine();
+        sb.AppendLine("    public CompositionSeedingService(IServiceProvider services, IConfiguration configuration)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        _services = services;");
+        sb.AppendLine("        _enabled = !string.Equals(configuration[\"Poly:Seeding:Enabled\"], \"false\", StringComparison.OrdinalIgnoreCase);");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    public Task StartAsync(CancellationToken cancellationToken) =>");
+        sb.AppendLine("        _enabled ? CompositionSeeding.SeedAsync(_services, cancellationToken) : Task.CompletedTask;");
+        sb.AppendLine();
+        sb.AppendLine("    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
 
     private static string EmitHub(
         DomainEntry domain,

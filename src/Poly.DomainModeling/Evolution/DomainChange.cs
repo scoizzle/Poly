@@ -1197,6 +1197,27 @@ public sealed record RemovePortChange(string Name) : DomainChange {
     internal override string GetDescription() => $"Remove port '{Name}'";
 }
 
+/// <summary>Adds a modeled seed block to the domain.</summary>
+public sealed record AddSeedChange(DomainSeed Seed) : DomainChange {
+    internal override void ApplyTo(DomainMutationContext context) {
+        ArgumentNullException.ThrowIfNull(Seed);
+        context.Seeds.Add(Seed);
+    }
+
+    internal override string GetDescription() => $"Add seed '{Seed.Name}'";
+}
+
+/// <summary>Removes a modeled seed block by name.</summary>
+public sealed record RemoveSeedChange(string Name) : DomainChange {
+    internal override void ApplyTo(DomainMutationContext context) {
+        RemoveAllWithGuard(context, context.Seeds,
+            seed => string.Equals(seed.Name, Name, StringComparison.Ordinal),
+            $"Seed '{Name}' not found — nothing to remove");
+    }
+
+    internal override string GetDescription() => $"Remove seed '{Name}'";
+}
+
 public sealed record RemovePolicyFromRelationshipChange(
     string SourceEntityName,
     string RelationshipName,

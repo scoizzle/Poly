@@ -614,6 +614,14 @@ public sealed class EvolutionBuilder {
     public EvolutionBuilder RemovePort(string name) =>
         Apply(new RemovePortChange(name));
 
+    /// <summary>Adds a modeled seed block.</summary>
+    public EvolutionBuilder AddSeed(DomainSeed seed) =>
+        Apply(new AddSeedChange(seed));
+
+    /// <summary>Removes a modeled seed block by name.</summary>
+    public EvolutionBuilder RemoveSeed(string name) =>
+        Apply(new RemoveSeedChange(name));
+
     // --- Relationship stage/policy builder methods ---
 
     public EvolutionBuilder AddStageToRelationship(string sourceEntityName, string relationshipName, string stageName) {

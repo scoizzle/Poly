@@ -40,6 +40,7 @@ public static class DomainModelAnalyzer {
         new ActionRouteAnalyzer(),
         new HubAnalyzer(),
         new PortAnalyzer(),
+        new SeedAnalyzer(),
         new ConstructionInvariantAnalyzer(),
         new ActionParameterEnvelopePass(),
         new EffectAnalyzer(),

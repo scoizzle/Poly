@@ -2939,6 +2939,32 @@ Item: entity {
   Color: Color default(Red)
   Status: MemberStatus default(Active)
 }
+##### guide/valid/domain SeedAuthoring	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[sqlite]+implicit	printed	97BF5DFF
+domain SeedAuthoring
+uses sqlite
+
+public entity Tenant key(Alias) {
+  Alias: Text unique length(1, 64)
+  Name: Text length(1, 128)
+}
+
+public entity Project key(Alias) {
+  Alias: Text unique length(1, 64)
+  Name: Text
+  tenant: one Tenant
+}
+
+Westline: seed {
+  Tenant natural Alias {
+    Alias: "westline"
+    Name: "Westline Fuel"
+  }
+  Project natural Alias {
+    tenant: Tenant("westline")
+    Alias: "proj_demo"
+    Name: "Westline BFF"
+  }
+}
 ##### guide/fragment/Token: entity {	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	A68D9644
 domain GuideTop
 

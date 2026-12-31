@@ -248,6 +248,13 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
                 .Any(entity => entity.Actions.Concat(entity.InitialStage?.Actions ?? []).Any(action => action.Route is not null))))
             return ArtifactContribution.From([]);
 
+        if (domain.Seeds.Count > 0 && !Poly.DomainModeling.Lowering.DomainAccess.WorkspaceDomainApi(domain)) {
+            return ArtifactContribution.Refused(new ArtifactRefusal(
+                $"Domain '{domain.Name}' declares modeled seeds, which are emitted only by the workspace composition host. Build the domain in a workspace with a composition host, or remove the seed block from a standalone host build.",
+                $"{domain.Name}/{domain.Seeds[0].Name}",
+                domain.Location));
+        }
+
         if (storage is null || aggregate is null) {
             throw new InvalidOperationException(
                 "HTTP artifacts require storage and aggregate analysis metadata.");

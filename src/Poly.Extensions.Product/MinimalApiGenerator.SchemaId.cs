@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.Extensions.Storage;
 using Poly.AbstractSyntax.Nodes;
 
 using Poly.Interpretation;
@@ -15,6 +17,20 @@ public sealed partial class MinimalApiGenerator {
     /// SQLite's <c>PRAGMA user_version</c>, with 0 left to mean "no id"). Its input is <see cref="SchemaIdInput"/>.
     /// </summary>
     internal int SchemaId() => FoldSchemaId(SchemaIdInput());
+
+    /// <summary>The same SQLite schema id for a compiled workspace domain, read from its analysis storage model.</summary>
+    public static int SchemaId(Domain domain, AnalysisResult analysis) {
+        ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(analysis);
+        var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)?.Storage
+            ?? throw new InvalidOperationException(
+                $"Domain '{domain.Name}' has no storage mapping metadata for a schema id.");
+        var generator = new DbContextGenerator(
+            domain, storage,
+            includeOutbox: DbContextGenerator.IncludesOutbox(domain),
+            includeInbox: DbContextGenerator.IncludesInbox(domain));
+        return FoldSchemaId(NormalizeSchemaIdInput(generator.SchemaIdInput()));
+    }
 
     /// <summary>
     /// What the schema id hashes: the physical schema the emitted DbContext creates — every table, column

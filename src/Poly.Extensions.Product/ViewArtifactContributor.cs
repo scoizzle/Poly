@@ -2,10 +2,16 @@ using System.Text;
 using System.Text.Json;
 
 using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
+
+using Action = Poly.DomainModeling.Ontology.Action;
+using ValueType = Poly.DomainModeling.Ontology.ValueType;
+using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Contract;
+using Poly.DomainModeling.Ontology.Effects;
 using Poly.Extensions.CSharp;
 using Poly.Extensions.Http;
 using Poly.Extensions.Storage;
@@ -39,26 +45,29 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(catalog);
 
-        if (domain.Views.Count == 0)
+        var routedActions = RoutedActions(domain);
+        if (domain.Views.Count == 0 && routedActions.Count == 0)
             return ArtifactContribution.From([]);
 
         if (analysis.GetMetadata<StorageMappingMetadata>(domain) is not null) {
-            var firstView = domain.Views[0];
+            var firstView = domain.Views.FirstOrDefault();
+            var owner = firstView is not null ? $"view '{firstView.Name}'" : $"action route '{routedActions[0].Action.Name}'";
             return ArtifactContribution.Refused(new ArtifactRefusal(
-                $"Domain '{domain.Name}' declares view '{firstView.Name}' alongside storage metadata; "
-                + "view domains must not declare persistence or a storage provider.",
-                $"{domain.Name}/{firstView.Name}",
+                $"Domain '{domain.Name}' declares {owner} alongside storage metadata; "
+                + "composition domains must not declare persistence or a storage provider.",
+                $"{domain.Name}/{firstView?.Name ?? routedActions[0].Action.Name}",
                 domain.Location));
         }
 
         var resolvedViews = domain.Views.Select(view => ResolveView(domain, view)).ToList();
-        var artifacts = new List<Artifact> {
-            ContributedFile.Create(
+        var artifacts = new List<Artifact>();
+        if (resolvedViews.Count > 0) {
+            artifacts.Add(ContributedFile.Create(
                 domain,
                 $"{domain.Name}Views.cs",
                 WriteViewsSource(domain, resolvedViews),
-                nameof(ViewArtifactContributor)),
-        };
+                nameof(ViewArtifactContributor)));
+        }
 
         var http = analysis.GetMetadata<HttpSurfaceMetadata>(domain) is not null;
         var storage = analysis.GetMetadata<StorageMappingMetadata>(domain) is not null;
@@ -69,9 +78,25 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
                     ArtifactId.Create([domain.Name, "http-contract"], HttpContractModel.ArtifactType),
                     HttpContractModel.Producer,
                     []),
-                BuildHttpContract(domain, resolvedViews)));
+                BuildHttpContract(domain, analysis, resolvedViews, routedActions)));
         }
         return ArtifactContribution.From(artifacts);
+    }
+
+    private sealed record RoutedAction(Entity Entity, Action Action, ActionRoute Route);
+
+    private static IReadOnlyList<RoutedAction> RoutedActions(Domain domain) {
+        var result = new List<RoutedAction>();
+        foreach (var entity in domain.Types.OfType<Entity>()) {
+            var actions = entity.InitialStage is { } initial
+                ? entity.Actions.Concat(initial.Actions)
+                : entity.Actions;
+            foreach (var action in actions) {
+                if (action.Route is { } route)
+                    result.Add(new RoutedAction(entity, action, route));
+            }
+        }
+        return result;
     }
 
     private sealed record ResolvedField(
@@ -185,12 +210,18 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
         return $"global::Poly.Generated.{owner}.{EscapeIdentifier(ContractValueShape.ClrTypeName(field.TypeName))}";
     }
 
-    private static HttpContractModel BuildHttpContract(Domain domain, IReadOnlyList<ResolvedView> views) {
+    private static HttpContractModel BuildHttpContract(
+        Domain domain,
+        AnalysisResult analysis,
+        IReadOnlyList<ResolvedView> views,
+        IReadOnlyList<RoutedAction> routedActions) {
         var types = new List<HttpContractType>();
         var typeKeys = new HashSet<(string Domain, string Name)>();
-        void AddType(HttpContractType type) {
-            if (typeKeys.Add((type.Domain, type.Name)))
-                types.Add(type);
+        bool AddType(HttpContractType type) {
+            if (!typeKeys.Add((type.Domain, type.Name)))
+                return false;
+            types.Add(type);
+            return true;
         }
 
         foreach (var resolved in views) {
@@ -209,79 +240,278 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
 
         AddType(MinimalApiGenerator.ProblemContractType());
 
-        var pending = new Queue<ResolvedField>();
-        var queued = new HashSet<(string Contract, string TypeName)>();
-        void Enqueue(ResolvedField field) {
-            if (field.Contract is null || ContractValueShape.IsBuiltInClrType(field.TypeName))
+        var pending = new Queue<(ImportedContract? Contract, string TypeName)>();
+        var queued = new HashSet<(string Owner, string TypeName)>();
+        void Enqueue(ImportedContract? contract, string typeName) {
+            if (ContractValueShape.IsBuiltInClrType(typeName))
                 return;
-            if (queued.Add((field.Contract.SourceIdentifier, field.TypeName)))
-                pending.Enqueue(field);
+            var owner = contract?.Name ?? domain.Name;
+            if (queued.Add((owner, typeName)))
+                pending.Enqueue((contract, typeName));
         }
         foreach (var resolved in views) {
             foreach (var field in resolved.Fields)
-                Enqueue(field);
+                Enqueue(field.Contract, field.TypeName);
         }
-        while (pending.Count > 0) {
-            var field = pending.Dequeue();
-            var contract = field.Contract!;
-            if (contract.Enums.FirstOrDefault(item =>
-                    string.Equals(item.Name, field.TypeName, StringComparison.Ordinal)) is { } enumType) {
-                AddType(new HttpContractType(
-                    contract.SourceIdentifier,
-                    enumType.Name,
-                    HttpContractTypeKind.Enum,
-                    [],
-                    [.. enumType.MemberNames]));
-                continue;
-            }
-            var valueType = contract.Types.FirstOrDefault(item =>
-                string.Equals(item.Name, field.TypeName, StringComparison.Ordinal));
-            if (valueType is null)
-                continue;
-            var properties = ContractValueShape.Members(contract, valueType)
-                .Select(member => {
-                    var memberField = new ResolvedField(
-                        new ViewField(member.Name, "", member.DomainName),
-                        member.TypeName,
-                        false,
-                        contract,
-                        member.IsEnum);
-                    Enqueue(memberField);
-                    return new HttpContractProperty(
-                        JsonNamingPolicy.CamelCase.ConvertName(member.Name),
-                        ContractValueShape.IsBuiltInClrType(member.TypeName)
-                            ? ContractValueShape.ClrTypeName(member.TypeName)
-                            : ContractValueShape.ClrTypeName(member.TypeName));
-                })
-                .ToList();
-            AddType(new HttpContractType(
-                contract.SourceIdentifier,
-                valueType.Name,
-                HttpContractTypeKind.Record,
-                properties,
+
+        var localValues = domain.Types.OfType<ValueType>()
+            .ToDictionary(type => type.Name, StringComparer.Ordinal);
+        var localEnums = domain.Types.OfType<EnumType>()
+            .ToDictionary(type => type.Name, StringComparer.Ordinal);
+
+        var operations = new List<HttpContractOperation>();
+        foreach (var resolved in views) {
+            operations.Add(new HttpContractOperation(
+                $"{DomainStem(domain.Name)}Get{resolved.View.Name}Async",
+                "GET",
+                resolved.View.RoutePath,
+                resolved.View.Parameters
+                    .Select(parameter => new HttpContractParameter(
+                        parameter.Name,
+                        ContractValueShape.ClrTypeName(parameter.Type.TypeName)))
+                    .ToList(),
+                null,
+                resolved.View.NotFoundNullCode is null ? resolved.View.Name : resolved.View.Name + "?",
+                200,
+                resolved.View.NotFoundNullCode,
                 []));
         }
 
-        var operations = views.Select(resolved => new HttpContractOperation(
-            $"{DomainStem(domain.Name)}Get{resolved.View.Name}Async",
-            "GET",
-            resolved.View.RoutePath,
-            resolved.View.Parameters
-                .Select(parameter => new HttpContractParameter(
-                    parameter.Name,
-                    ContractValueShape.ClrTypeName(parameter.Type.TypeName)))
-                .ToList(),
-            null,
-            resolved.View.NotFoundNullCode is null ? resolved.View.Name : resolved.View.Name + "?",
-            200,
-            resolved.View.NotFoundNullCode,
-            [])).ToList();
+        foreach (var routed in routedActions) {
+            var action = routed.Action;
+            var placeholders = ExtractPlaceholders(routed.Route.Path);
+            var createBindings = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (analysis.GetStructure(routed.Entity) is { } structure) {
+                foreach (var slot in structure.CreateSlots.Where(slot =>
+                    slot.Kind == CreateSlotKind.Required && slot.Default is null)) {
+                    createBindings[slot.Name] = slot.Type.TypeName;
+                }
+            }
+            var actionBindings = action.Parameters.ToDictionary(
+                parameter => parameter.Name,
+                parameter => parameter.Type.TypeName,
+                StringComparer.Ordinal);
+            var pathParameters = new List<HttpContractParameter>();
+            foreach (var placeholder in placeholders) {
+                if (actionBindings.TryGetValue(placeholder, out var actionType)) {
+                    var parameter = action.Parameters.First(p => p.Name == placeholder);
+                    var clrType = HttpScalarType(actionType);
+                    pathParameters.Add(new HttpContractParameter(
+                        placeholder, clrType, BuildContractConstraints(parameter.Constraints, clrType)));
+                }
+                else if (createBindings.TryGetValue(placeholder, out var createType)) {
+                    pathParameters.Add(new HttpContractParameter(placeholder, HttpScalarType(createType)));
+                }
+                else {
+                    throw new InvalidOperationException(
+                        $"Action route '{routed.Entity.Name}.{action.Name}' placeholder '{placeholder}' binds no parameter.");
+                }
+            }
+            var bodyParameters = action.Parameters.Where(parameter =>
+                !placeholders.Contains(parameter.Name, StringComparer.Ordinal)).ToList();
+            string? requestType = null;
+            foreach (var body in bodyParameters) {
+                requestType = HttpFieldTypeForType(body.Type.TypeName);
+                Enqueue(null, body.Type.TypeName);
+            }
+            string? responseType = null;
+            string? notFoundNull = null;
+            if (action.Result.Members.Count > 0) {
+                var view = domain.Views.First(candidate =>
+                    string.Equals(candidate.Name, action.Result.Members[0].Type.TypeName, StringComparison.Ordinal));
+                notFoundNull = view.NotFoundNullCode;
+                responseType = notFoundNull is null ? view.Name : view.Name + "?";
+            }
+            var operationId = $"{DomainStem(domain.Name)}{routed.Entity.Name}{DomainTypeMapping.ToPascalCase(action.Name)}Async";
+            operations.Add(new HttpContractOperation(
+                operationId,
+                routed.Route.Method,
+                routed.Route.Path,
+                pathParameters,
+                requestType,
+                responseType,
+                responseType is null ? 204 : 200,
+                notFoundNull,
+                []));
+        }
+
+        // Walk view field and request payload types into manifest schema records/enums.
+        while (pending.Count > 0) {
+            var (contract, typeName) = pending.Dequeue();
+            if (contract is not null) {
+                if (contract.Enums.FirstOrDefault(item =>
+                        string.Equals(item.Name, typeName, StringComparison.Ordinal)) is { } enumType) {
+                    AddType(new HttpContractType(
+                        contract.SourceIdentifier,
+                        enumType.Name,
+                        HttpContractTypeKind.Enum,
+                        [],
+                        [.. enumType.MemberNames]));
+                    continue;
+                }
+                if (contract.Types.FirstOrDefault(item =>
+                        string.Equals(item.Name, typeName, StringComparison.Ordinal)) is { } valueType) {
+                    var properties = ContractValueShape.Members(contract, valueType)
+                        .Select(member => {
+                            Enqueue(contract, member.TypeName);
+                            return new HttpContractProperty(
+                                JsonNamingPolicy.CamelCase.ConvertName(member.Name),
+                                ContractValueShape.ClrTypeName(member.TypeName),
+                                null);
+                        })
+                        .ToList();
+                    AddType(new HttpContractType(
+                        contract.SourceIdentifier,
+                        valueType.Name,
+                        HttpContractTypeKind.Record,
+                        properties,
+                        []));
+                    continue;
+                }
+                if (contract.EntityKeys.FirstOrDefault(key =>
+                        string.Equals(key.ReferenceTypeName, typeName, StringComparison.Ordinal)) is { } entityKey) {
+                    var properties = ContractValueShape.EntityReferenceMembers(contract, entityKey)
+                        .Select(member => {
+                            Enqueue(contract, member.TypeName);
+                            return new HttpContractProperty(
+                                JsonNamingPolicy.CamelCase.ConvertName(member.Name),
+                                ContractValueShape.ClrTypeName(member.TypeName),
+                                null);
+                        })
+                        .ToList();
+                    AddType(new HttpContractType(
+                        contract.SourceIdentifier,
+                        entityKey.ReferenceTypeName,
+                        HttpContractTypeKind.Record,
+                        properties,
+                        []));
+                }
+                continue;
+            }
+            if (localEnums.TryGetValue(typeName, out var localEnum)) {
+                AddType(new HttpContractType(
+                    domain.Name,
+                    localEnum.Name,
+                    HttpContractTypeKind.Enum,
+                    [],
+                    [.. localEnum.MemberNames]));
+                continue;
+            }
+            if (localValues.TryGetValue(typeName, out var localValue)) {
+                var properties = new List<HttpContractProperty>();
+                foreach (var property in localValue.Properties) {
+                    var clrType = ContractValueShape.IsBuiltInClrType(property.Type.TypeName)
+                        ? ContractValueShape.ClrTypeName(property.Type.TypeName)
+                        : property.Type.TypeName;
+                    properties.Add(new HttpContractProperty(
+                        JsonNamingPolicy.CamelCase.ConvertName(DomainTypeMapping.ToPascalCase(property.Name)),
+                        clrType,
+                        ContractDefault(domain, property),
+                        BuildContractConstraints(property.Constraints, clrType)));
+                    Enqueue(null, property.Type.TypeName);
+                }
+                AddType(new HttpContractType(
+                    domain.Name,
+                    localValue.Name,
+                    HttpContractTypeKind.Record,
+                    properties,
+                    []));
+                continue;
+            }
+            foreach (var candidate in domain.ImportedContracts) {
+                if (candidate.Types.Any(item => string.Equals(item.Name, typeName, StringComparison.Ordinal))
+                    || candidate.Enums.Any(item => string.Equals(item.Name, typeName, StringComparison.Ordinal))
+                    || candidate.EntityKeys.Any(key => string.Equals(key.ReferenceTypeName, typeName, StringComparison.Ordinal))) {
+                    Enqueue(candidate, typeName);
+                    break;
+                }
+            }
+        }
+
 
         return new HttpContractModel(
             domain.Name,
             CSharpEmit.CSharpNamespace(domain),
             types,
             operations);
+    }
+
+    private static IReadOnlyList<string> ExtractPlaceholders(string path) {
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var index = 0;
+        while (index < path.Length) {
+            var open = path.IndexOf('{', index);
+            if (open < 0)
+                break;
+            var close = path.IndexOf('}', open + 1);
+            if (close < 0)
+                break;
+            var name = path[(open + 1)..close];
+            if (seen.Add(name))
+                result.Add(name);
+            index = close + 1;
+        }
+        return result;
+    }
+
+    private static string HttpScalarType(string typeName) {
+        if (!ContractValueShape.IsBuiltInClrType(typeName))
+            return HttpFieldTypeForType(typeName);
+        var clr = ContractValueShape.ClrTypeName(typeName);
+        if (clr == "byte[]")
+            throw new InvalidOperationException($"Route parameter type '{typeName}' has no scalar HTTP mapping.");
+        return clr;
+    }
+
+    private static string HttpFieldTypeForType(string typeName) =>
+        ContractValueShape.IsBuiltInClrType(typeName)
+            ? ContractValueShape.ClrTypeName(typeName)
+            : typeName;
+
+    private static HttpContractConstraints? BuildContractConstraints(IEnumerable<Constraint> constraints, string clrType) {
+        int? minLength = null;
+        int? maxLength = null;
+        JsonElement? minimum = null;
+        JsonElement? maximum = null;
+        string? pattern = null;
+        foreach (var constraint in constraints) {
+            switch (constraint) {
+                case LengthConstraint length when clrType == "string":
+                    minLength = length.MinLength;
+                    maxLength = length.MaxLength;
+                    break;
+                case RangeConstraint range when clrType is "long" or "int" or "decimal" or "double" or "float" or "short" or "byte":
+                    if (range.Minimum is not null)
+                        minimum = JsonSerializer.SerializeToElement(range.Minimum);
+                    if (range.Maximum is not null)
+                        maximum = JsonSerializer.SerializeToElement(range.Maximum);
+                    break;
+                case PatternConstraint patternConstraint when clrType == "string":
+                    pattern = patternConstraint.Pattern;
+                    break;
+            }
+        }
+        var result = new HttpContractConstraints(minLength, maxLength, minimum, maximum, pattern);
+        return result.IsEmpty ? null : result;
+    }
+
+    private static JsonElement? ContractDefault(Domain domain, Property property) {
+        var expression = property.Constraints.OfType<DefaultValueConstraint>().FirstOrDefault()?.Expression;
+        if (expression is null)
+            return null;
+        object? value = expression switch {
+            Literal literal => literal.Value is char character ? character.ToString() : literal.Value,
+            PropertyAccess access when domain.Types.OfType<EnumType>().Any(type =>
+                    string.Equals(type.Name, property.Type.TypeName, StringComparison.Ordinal)
+                    && type.MemberNames.Contains(access.Name, StringComparer.Ordinal))
+                || domain.ImportedContracts.Any(contract => contract.Enums.Any(type =>
+                    string.Equals(type.Name, property.Type.TypeName, StringComparison.Ordinal)
+                    && type.MemberNames.Contains(access.Name, StringComparer.Ordinal)))
+                => access.Name,
+            _ => null,
+        };
+        return value is null ? null : JsonSerializer.SerializeToElement(value);
     }
 
     private static string HttpFieldType(ResolvedField field) {

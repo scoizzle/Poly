@@ -36,7 +36,8 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
                     context.SetMetadata(parameter, new FunctionParameterUsage());
                 break;
             case InvocationResult.Member resultMember:
-                ResolveTypeReference(context, resultMember.Type, resultMember, $"Result member '{resultMember.Name}'");
+                ResolveTypeReference(context, resultMember.Type, resultMember, $"Result member '{resultMember.Name}'",
+                    allowView: true);
                 break;
             case Relationship relationship:
                 ValidateRelationship(context, relationship, context.GetTypeLookup()?.Domain);
@@ -222,13 +223,18 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
         AnalysisContext context,
         DomainTypeReference typeReference,
         Node reportNode,
-        string usage) {
+        string usage,
+        bool allowView = false) {
         ArgumentNullException.ThrowIfNull(typeReference);
         if (typeReference.Issue is not null)
             return;
 
         var lookup = context.GetTypeLookup();
         if (lookup is null)
+            return;
+
+        if (allowView && typeReference.ReferenceOwner is null
+            && lookup.Domain.Views.Any(view => string.Equals(view.Name, typeReference.TypeName, StringComparison.Ordinal)))
             return;
 
         if (!lookup.Types.TryGetValue(typeReference.TypeName, out var type)) {

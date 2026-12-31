@@ -20,5 +20,8 @@ public sealed record Action(
     /// </summary>
     public Visibility Visibility { get; init; } = Visibility.Internal;
 
+    /// <summary>Optional explicit HTTP route metadata for a composition action.</summary>
+    public ActionRoute? Route { get; init; }
+
     public sealed override IEnumerable<Node> Children => [.. Parameters, Result, .. Policies, .. Effects];
 }

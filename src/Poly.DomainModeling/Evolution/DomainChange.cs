@@ -576,6 +576,21 @@ public sealed record SetActionResultChange(
     internal override string GetDescription() => $"Set result for Action '{ActionName}' on Entity '{EntityName}'";
 }
 
+public sealed record SetActionRouteChange(
+    string EntityName,
+    string ActionName,
+    ActionRoute Route,
+    string? StageName = null
+) : DomainChange {
+    internal override void ApplyTo(DomainMutationContext context) {
+        context.UpdateAction(EntityName, ActionName, a => a with { Route = Route },
+            $"Action '{ActionName}' on Entity '{EntityName}' not found — cannot set route",
+            searchStages: true, stageName: StageName);
+    }
+
+    internal override string GetDescription() => $"Set route for Action '{ActionName}' on Entity '{EntityName}'";
+}
+
 public sealed record AddValueTypeChange(
     string Name,
     IReadOnlyList<Property> Properties,

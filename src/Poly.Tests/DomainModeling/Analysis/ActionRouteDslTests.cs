@@ -1,0 +1,208 @@
+using Poly.Compilation;
+using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Ontology;
+using Poly.Extensions.Product;
+
+namespace Poly.Tests.DomainModeling.Analysis;
+
+/// <summary>
+/// Slice 3 (#1826 / #1862): composition action route metadata, value requests with property
+/// reference constraints, view responses, and action-route analysis failures.
+/// </summary>
+public sealed class ActionRouteDslTests {
+    private const string Authoring = """
+        domain Authoring
+
+        public entity Document key(Id) {
+          Id: Text
+          Title: Text length(1, 80)
+          public action Rename (title: Text) { assign Title to title }
+        }
+        """;
+
+    private const string BffRouted = """
+        domain Bff
+
+        uses authoring
+        uses http
+
+        public DraftView: view (docId: Document.Id) {
+          route GET "/api/documents/{docId}/draft"
+          document: Document where Id == docId
+          id: document.Id
+          title: document.Title
+        }
+
+        public value SaveRequest {
+          text: Document.Title
+        }
+
+        Ops: entity {
+          doc: Document
+          Save: action (request: SaveRequest) -> DraftView {
+            route PUT "/api/documents/{docId}/draft"
+            invoke doc.Rename(title: request.text)
+          }
+        }
+        """;
+
+    private static WorkspaceCompiler Compiler() =>
+        HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds);
+
+    private static WorkspaceCompileResult Compile(params (string File, string Text)[] documents) =>
+        Compiler().Analyze([.. documents.Select(document => new WorkspaceDocument(document.File, document.Text))]);
+
+    private static CompileResult File(WorkspaceCompileResult result, string name) =>
+        result.Documents.Single(document => Path.GetFileName(document.File) == name);
+
+    private static string Diagnostics(WorkspaceCompileResult result) =>
+        string.Join("; ", result.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}"));
+
+    private static IReadOnlyList<string> ErrorCodes(WorkspaceCompileResult result, string file = "bff.poly") =>
+        [.. File(result, file).Diagnostics.Where(diagnostic => diagnostic.IsError).Select(diagnostic => diagnostic.Code)];
+
+    private static string Consumer(string action) => $$"""
+        domain Bff
+
+        uses authoring
+        uses http
+
+        public DraftView: view (docId: Document.Id) {
+          route GET "/api/documents/{docId}"
+          document: Document where Id == docId
+          id: document.Id
+          title: document.Title
+        }
+
+        public value SaveRequest {
+          text: Document.Title
+        }
+
+        Ops: entity {
+          doc: Document
+          {{action}}
+        }
+        """;
+
+    [Test]
+    public async Task ParseThenPrint_ActionRouteAndViewResponse_RoundTrip() {
+        var result = Compile(("authoring.poly", Authoring), ("bff.poly", BffRouted));
+        var document = File(result, "bff.poly");
+        await Assert.That(document.Succeeded).IsTrue().Because(Diagnostics(result));
+
+        var entity = document.Domain!.Types.OfType<Entity>().Single(candidate => candidate.Name == "Ops");
+        var action = entity.Actions.Single(candidate => candidate.Name == "Save");
+        await Assert.That(action.Route).IsEqualTo(new ActionRoute("PUT", "/api/documents/{docId}/draft"));
+        await Assert.That(action.Result.Members.Single().Type.TypeName).IsEqualTo("DraftView");
+
+        var printed = new DomainDslPrinter().Print(document.Domain!);
+        await Assert.That(printed).Contains("route PUT \"/api/documents/{docId}/draft\"");
+        var reprintedResult = Compile(("authoring.poly", Authoring), ("bff.poly", printed));
+        await Assert.That(File(reprintedResult, "bff.poly").Succeeded).IsTrue()
+            .Because(Diagnostics(reprintedResult));
+        var reprinted = new DomainDslPrinter().Print(File(reprintedResult, "bff.poly").Domain!);
+        await Assert.That(reprinted).IsEqualTo(printed);
+    }
+
+    [Test]
+    public async Task Parse_RouteHeaderFormBeforeBody_IsAccepted() {
+        var consumer = Consumer("""
+            Save: action (request: SaveRequest) -> DraftView
+              route PUT "/api/documents/{docId}"
+            {
+              invoke doc.Rename(title: "x")
+            }
+            """);
+        var result = Compile(("authoring.poly", Authoring), ("bff.poly", consumer));
+        await Assert.That(File(result, "bff.poly").Succeeded).IsTrue().Because(Diagnostics(result));
+        var action = File(result, "bff.poly").Domain!.Types.OfType<Entity>().Single()
+            .Actions.Single(candidate => candidate.Name == "Save");
+        await Assert.That(action.Route).IsEqualTo(new ActionRoute("PUT", "/api/documents/{docId}"));
+    }
+
+    [Test]
+    public async Task Analyze_BadActionRoutes_ReportDiagnostics() {
+        var unknownPlaceholder = Consumer("""
+            Save: action (request: SaveRequest) -> DraftView {
+              route PUT "/api/documents/{missing}"
+              invoke doc.Rename(title: "x")
+            }
+            """);
+        var duplicateWithView = Consumer("""
+            Save: action (request: SaveRequest) -> DraftView {
+              route GET "/api/documents/{docId}"
+              invoke doc.Rename(title: "x")
+            }
+            """);
+        var viewMismatch = Consumer("""
+            Save: action (request: SaveRequest) -> DraftView {
+              route PUT "/api/items/{otherId}"
+              invoke doc.Rename(title: "x")
+            }
+            """);
+        var storageDomain = """
+            domain Bff
+            uses sqlite
+            uses authoring
+
+            Ops: entity key(Id) {
+              Id: Text
+              doc: Document
+              Save: action (request: Text) {
+                route PUT "/api/documents/{docId}"
+              }
+            }
+            """;
+
+        var unknown = Compile(("authoring.poly", Authoring), ("bff.poly", unknownPlaceholder));
+        await Assert.That(ErrorCodes(unknown)).Contains(DomainModelDiagnosticCodes.ActionRouteInvalidRoute)
+            .Because(Diagnostics(unknown));
+
+        var duplicate = Compile(("authoring.poly", Authoring), ("bff.poly", duplicateWithView));
+        await Assert.That(ErrorCodes(duplicate)).Contains(DomainModelDiagnosticCodes.ActionRouteInvalidRoute)
+            .Because(Diagnostics(duplicate));
+
+        var mismatch = Compile(("authoring.poly", Authoring), ("bff.poly", viewMismatch));
+        await Assert.That(ErrorCodes(mismatch)).Contains(DomainModelDiagnosticCodes.ActionRouteViewMismatch)
+            .Because(Diagnostics(mismatch));
+
+        var storage = Compile(("authoring.poly", Authoring), ("bff.poly", storageDomain));
+        await Assert.That(ErrorCodes(storage)).Contains(DomainModelDiagnosticCodes.ActionRouteStorageUnsupported)
+            .Because(Diagnostics(storage));
+    }
+
+    [Test]
+    public async Task Analyze_MultipleBodyParametersAndStageRoute_ReportUnsupportedShape() {
+        var twoBodies = Consumer("""
+            Save: action (first: SaveRequest, second: SaveRequest) -> DraftView {
+              route PUT "/api/documents/{docId}"
+              invoke doc.Rename(title: "x")
+            }
+            """);
+        var twoBodyResult = Compile(("authoring.poly", Authoring), ("bff.poly", twoBodies));
+        await Assert.That(ErrorCodes(twoBodyResult)).Contains(DomainModelDiagnosticCodes.ActionRouteRequestUnsupported)
+            .Because(Diagnostics(twoBodyResult));
+
+        const string stageRoute = """
+            domain Bff
+            uses authoring
+
+            public value SaveRequest {
+              text: Document.Title
+            }
+
+            Ops: entity {
+              doc: Document
+              Draft: stage { }
+              Later: stage {
+                Save: action (request: SaveRequest) {
+                  route PUT "/api/documents/{docId}"
+                }
+              }
+            }
+            """;
+        var stageResult = Compile(("authoring.poly", Authoring), ("bff.poly", stageRoute));
+        await Assert.That(ErrorCodes(stageResult)).Contains(DomainModelDiagnosticCodes.ActionRouteUnsupportedShape)
+            .Because(Diagnostics(stageResult));
+    }
+}

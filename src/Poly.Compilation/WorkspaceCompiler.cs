@@ -276,12 +276,13 @@ public sealed class WorkspaceCompiler {
     }
 
     /// <summary>
-    /// Refuses one GET route path mapped by views in more than one domain (case-insensitive, as
-    /// ASP.NET route matching is). Both documents get a <c>DSL0004</c> refusal so no host is
-    /// generated with an ambiguous route map.
+    /// Refuses one method and route path mapped by views or routed composition actions in more than
+    /// one domain (case-insensitive, as ASP.NET route matching is). Both documents get a
+    /// <c>DSL0004</c> refusal so no host is generated with an ambiguous route map.
     /// </summary>
     private static void RejectDuplicateViewRoutes(List<CompileResult> completed, IReadOnlyList<Node> nodes) {
-        var byRoute = new Dictionary<string, List<(int Index, string Domain, string View)>>(StringComparer.OrdinalIgnoreCase);
+        var byRoute = new Dictionary<(string Method, string Path), List<(int Index, string Domain, string Owner)>>(
+            RouteKeyComparer.Instance);
         for (var index = 0; index < completed.Count; index++) {
             var unit = completed[index];
             if (unit.Domain is not { } domain || !unit.Succeeded)
@@ -289,26 +290,38 @@ public sealed class WorkspaceCompiler {
             foreach (var view in domain.Views) {
                 if (string.IsNullOrEmpty(view.RoutePath))
                     continue;
-                if (!byRoute.TryGetValue(view.RoutePath, out var list))
-                    byRoute[view.RoutePath] = list = [];
-                list.Add((index, domain.Name, view.Name));
+                var key = ("GET", view.RoutePath);
+                if (!byRoute.TryGetValue(key, out var list))
+                    byRoute[key] = list = [];
+                list.Add((index, domain.Name, $"view '{domain.Name}.{view.Name}'"));
+            }
+            foreach (var entity in domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>()) {
+                var initialActions = entity.InitialStage?.Actions ?? [];
+                foreach (var action in entity.Actions.Concat(initialActions)) {
+                    if (action.Route is not { } route)
+                        continue;
+                    var key = (route.Method.ToUpperInvariant(), route.Path);
+                    if (!byRoute.TryGetValue(key, out var list))
+                        byRoute[key] = list = [];
+                    list.Add((index, domain.Name, $"action '{domain.Name}.{entity.Name}.{action.Name}'"));
+                }
             }
         }
 
         var errors = new Dictionary<int, List<CompileDiagnostic>>();
-        foreach (var (route, entries) in byRoute) {
+        foreach (var ((method, route), entries) in byRoute) {
             var domains = entries.Select(entry => entry.Domain).Distinct(StringComparer.Ordinal).ToList();
             if (domains.Count < 2)
                 continue;
             foreach (var entry in entries) {
                 var others = entries
                     .Where(candidate => candidate.Index != entry.Index)
-                    .Select(candidate => $"'{candidate.Domain}.{candidate.View}'")
+                    .Select(candidate => $"'{candidate.Owner}'")
                     .Distinct(StringComparer.Ordinal)
                     .OrderBy(name => name, StringComparer.Ordinal);
                 var message =
-                    $"View '{entry.Domain}.{entry.View}' maps GET route '{route}', which is also mapped by "
-                    + $"{string.Join(", ", others)}. A workspace cannot map one GET route in more than one view domain.";
+                    $"{Capitalize(entry.Owner)} maps {method} route '{route}', which is also mapped by "
+                    + $"{string.Join(", ", others)}. A workspace cannot map one route in more than one domain.";
                 var node = nodes[entry.Index];
                 var diagnostic = new DiagnosticBuilder(node.Source.File, node.Source.Text)
                     .Unplaced(Severities.Error, DiagnosticCodes.Refused, message);
@@ -326,6 +339,20 @@ public sealed class WorkspaceCompiler {
             };
         }
     }
+
+    private sealed class RouteKeyComparer : IEqualityComparer<(string Method, string Path)> {
+        public static readonly RouteKeyComparer Instance = new();
+        public bool Equals((string Method, string Path) x, (string Method, string Path) y) =>
+            string.Equals(x.Method, y.Method, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(x.Path, y.Path, StringComparison.OrdinalIgnoreCase);
+        public int GetHashCode((string Method, string Path) obj) =>
+            HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Method),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Path));
+    }
+
+    private static string Capitalize(string text) =>
+        string.IsNullOrEmpty(text) ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
     private static IReadOnlyList<SubscriptionHook> ComposeSubscriptionHooks(IReadOnlyList<CompileResult> units) {
         var byDomain = new Dictionary<string, CompileResult>(StringComparer.Ordinal);

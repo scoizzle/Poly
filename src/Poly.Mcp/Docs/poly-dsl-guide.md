@@ -526,6 +526,29 @@ public DocumentView: view (documentId: Document.Id) {
 - View names are unique against domain declarations, imported contract enum/value/entity/reference names and other views (`DMVIEW001`), parameter names are unique (`DMVIEW002`), and parameter/source/field names share one member namespace (`DMVIEW003`). Generated PascalCase field properties must also stay distinct, differ from the view record name and avoid record-synthesized members (`ToString`, `GetHashCode`, `Equals`, `Deconstruct`, `EqualityContract`) (`DMVIEW003`).
 - **Generated output:** a domain with views emits `<Domain>Views.cs` with a `sealed record` per view (PascalCase fields typed from the imported contract surface, `?` on optional fields); a view domain with `uses http` also emits an `http-contract` artifact (view records, referenced imported enum/value types, shared `Problem` record, one `GET` operation per view). Two view domains in a workspace cannot map the same GET path (case-insensitive): `DSL0004` is reported on every duplicate document and no host is generated. Otherwise `Host/Program.cs` maps each view's route as a composition host over each producer's `IDbContextFactory` — `UseSqlite`/`UseSqlServer` for a vendor or `UseInMemoryDatabase` for a generic producer (Host.csproj pins the InMemory package) — with usings only for what the views use. A sourced view projects directly with `AsNoTracking` + key `Where` + `Select` and `SingleOrDefaultAsync`, shares one `await using` context per producer across its sources, and returns a 404 `Results.Problem` carrying `notFoundNull` immediately after the first missing source; a source-less view maps a synchronous lambda returning `Results.Ok` with no token. Imported enum fields enable `JsonStringEnumConverter` on the host. The project is a library with no runnable host (`dotnet build`), not a web project.
 - **Slice scope:** GET routes, single-column keys, and direct source fields only; computed field expressions are later slices.
+
+### Composition action routes (writes)
+
+A non-persistent composition domain's entity action may declare one explicit HTTP route statement (`route METHOD "/path"`), either in the action header or as a statement in the action body (printed canonically in the body). Supported methods are `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` and `OPTIONS`. The route path uses `/` segments and `{placeholder}` names that bind required composition-entity keys (for example the derived `docId` from `doc: Document`) or action parameters by exact name. Parameters not bound in the path form the JSON request body; at most one body parameter is supported and it may be a `value` type whose properties carry inherited `#1807` property-reference/named-type constraints.
+
+<!-- poly-verify: skip:illustration owner:M-02 -->
+```poly
+public value SaveDraftRequest {
+  text: Document.Title
+}
+
+DraftOps: entity {
+  doc: Document
+  SaveDraft: action (request: SaveDraftRequest) -> DraftView {
+    route PUT "/api/documents/{docId}/draft"
+    invoke doc.Rename(title: request.text)
+  }
+}
+```
+
+- A routed action with a view result returns that declared view as the HTTP response (`200`); a void routed action returns `204`. The action's owning-domain invariants run in the composition entry's one shared transaction, and a failure rolls back every participating producer domain.
+- A `route` on a domain that loads storage or a storage vendor is refused (`DMACT001`); invalid paths, placeholders or duplicate routes are `DMACT002`; a result that is not a view, a route on a non-initial stage action, or a view response without a route is `DMACT003`; more than one body parameter or a non-payload body type is `DMACT004`; a view response whose parameters do not match the route bindings is `DMACT005`.
+- In a workspace, a composition domain with views or routed actions and `uses http` stays a library project while the generated `Host/Program.cs` maps each route over its producer `IDbContextFactory`s and calls the generated composition entry; the same `http-contract` artifact feeds `operations.json`, OpenAPI 3.1 and the typed `PolyApiClient`, including request value DTOs and view responses.
 Subscriptions are the only cross-entity and cross-domain observable surface. A consuming
 entity declares `when <relationship> <Stage> [as peer] { ... }` (see section 7);
 producers never declare or name events. Top-level `event` declarations, `bind`
@@ -3015,6 +3038,9 @@ What an author or a client may rely on in this release, what may still change, a
   refusal says the chain is too deep and to shorten it, never aborting the process (a legal 200-link plain chain runs).
 - **The JSON body of an entity**: its declared scalars (camel-cased member names) and, when the entity has stages,
   `currentStage`. A `Binary` member is base64, System.Text.Json's own `byte[]` encoding (#905).
+- **Composition action routes** (§ *Composition action routes (writes)*): a non-persistent composition action may declare
+  `route METHOD "/path"` with one JSON value body and a declared view response; the generated host and the shared
+  manifest/OpenAPI/client agree on the method, path, DTOs and operation id.
 - **The HTTP failure shape**: a failure the domain raises is ProblemDetails whose `title` is the failure kind and
   whose `code` extension is the stable model-derived failure code (see *Require Gates* and *HTTP failures*, sections 9
   and 11). The statuses are `400` for `Required`, `Range`, `Length`, `Pattern`, `Enum`,

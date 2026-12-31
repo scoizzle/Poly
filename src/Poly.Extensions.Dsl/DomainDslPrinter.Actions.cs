@@ -90,6 +90,15 @@ public sealed partial class DomainDslPrinter {
 
         _sb.AppendLine(" {");
 
+        if (action.Route is { } route) {
+            _sb.Append(indent);
+            _sb.Append("  route ");
+            _sb.Append(route.Method);
+            _sb.Append(" \"");
+            _sb.Append(EscapeStringLiteral(route.Path));
+            _sb.AppendLine("\"");
+        }
+
         // Effects
         foreach (var effect in action.Effects) {
             _sb.Append(indent);

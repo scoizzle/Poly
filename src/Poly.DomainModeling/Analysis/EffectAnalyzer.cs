@@ -215,6 +215,8 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         if (action.Result.Members.Count == 0) return;
 
         var expectedType = action.Result.Members[0].Type.TypeName;
+        if (domain.Views.Any(view => string.Equals(view.Name, expectedType, StringComparison.Ordinal)))
+            return;
         if (lookup.Types.TryGetValue(expectedType, out var dt) && dt is not Entity) {
             context.ReportError(
                 action,
@@ -252,6 +254,8 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         if (action.Result.Members.Count == 0) return true;
 
         var expectedType = action.Result.Members[0].Type.TypeName;
+        if (domain.Views.Any(view => string.Equals(view.Name, expectedType, StringComparison.Ordinal)))
+            return true;
         if (lookup.Types.TryGetValue(expectedType, out var dt) && dt is not Entity)
             return true; // non-entity return already reported (DMEFF009)
         if (action.Effects.Count == 0)

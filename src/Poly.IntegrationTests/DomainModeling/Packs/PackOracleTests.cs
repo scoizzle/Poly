@@ -15,6 +15,7 @@ namespace Poly.IntegrationTests.DomainModeling.Packs;
 /// <c>OracleSubset</c> (the two PR-tier domains, OQ-10) or <c>OracleFull</c>. The harness's own
 /// mechanics (cache, timeout, orphan hook, sweep) carry no oracle category.
 /// </summary>
+[NotInParallel("ChildProcessSlots")]
 public class PackOracleTests {
     public static IEnumerable<Func<PackOracleDomain>> SubsetFixtures() =>
         PackOracleDomains.Subset.Select<PackOracleDomain, Func<PackOracleDomain>>(d => () => d);

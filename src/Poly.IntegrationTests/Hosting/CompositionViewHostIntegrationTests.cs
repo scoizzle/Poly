@@ -79,22 +79,13 @@ public sealed class CompositionViewHostIntegrationTests {
             """);
         await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), ProgramSource);
 
-        // Hold the second child slot while the harness runs so no concurrent PackOracle test can
-        // recycle a child PID behind this host process; PolyProcess.RunAsync takes the other slot.
-        await ChildProcessGate.AcquireAsync(CancellationToken.None);
-        ProcessResult run;
-        try {
-            run = await PolyProcess.RunAsync(new ChildSpec("run",
-                ["--project", Path.Combine(harness, "Harness.csproj"), "--", hostDll!]) {
-                Env = PolyProcess.Children.Env(new Dictionary<string, string?> {
-                    ["HARNESS_DOTNET"] = PackOracle.LauncherPath(),
-                }),
-                Timeout = TimeSpan.FromMinutes(4),
-            });
-        }
-        finally {
-            ChildProcessGate.Release();
-        }
+        var run = await PolyProcess.RunAsync(new ChildSpec("run",
+            ["--project", Path.Combine(harness, "Harness.csproj"), "--", hostDll!]) {
+            Env = PolyProcess.Children.Env(new Dictionary<string, string?> {
+                ["HARNESS_DOTNET"] = PackOracle.LauncherPath(),
+            }),
+            Timeout = TimeSpan.FromMinutes(4),
+        });
         await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stdout + run.Stderr);
         await Assert.That(run.Stdout.Trim()).IsEqualTo("ok");
     }

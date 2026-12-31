@@ -94,6 +94,7 @@ public sealed class PackOracle : IAsyncDisposable {
     private static readonly ConcurrentDictionary<string, Lazy<Task<CompiledApp>>> _apps = new();
     private static readonly ConcurrentDictionary<PackOracle, byte> _live = new();
     private static readonly ConcurrentBag<int> _recordedChildPids = [];
+    private static readonly ConcurrentDictionary<int, DateTime> _recordedChildStarts = new();
     private static readonly AsyncLocal<string?> _launcherOverride = new();
     private static readonly Lazy<bool> _initialised = new(Initialise);
     private static readonly Lazy<string> _hookPath = new(EmitHook);
@@ -155,6 +156,45 @@ public sealed class PackOracle : IAsyncDisposable {
 
     /// <summary>Every child pid this process ever started, for the "no survivor" check.</summary>
     public static IReadOnlyCollection<int> RecordedChildPids => _recordedChildPids;
+
+    /// <summary>
+    /// True only when the recorded pid still names the child this harness started. A process that
+    /// exited and whose pid was later reused by another live process is not a survivor.
+    /// </summary>
+    public static bool IsRecordedChildAlive(int pid) {
+        if (!IsProcessAlive(pid))
+            return false;
+        if (!_recordedChildStarts.TryGetValue(pid, out var expected) || expected == DateTime.MinValue)
+            return true;
+        try {
+            using var process = Process.GetProcessById(pid);
+            return process.StartTime.ToUniversalTime() == expected;
+        }
+        catch (ArgumentException) {
+            return false;
+        }
+        catch (InvalidOperationException) {
+            return false;
+        }
+        catch (System.ComponentModel.Win32Exception) {
+            return true;
+        }
+        catch (UnauthorizedAccessException) {
+            return true;
+        }
+    }
+
+    private static DateTime SafeStartTimeUtc(Process process) {
+        try {
+            return process.StartTime.ToUniversalTime();
+        }
+        catch (InvalidOperationException) {
+            return DateTime.MinValue;
+        }
+        catch (System.ComponentModel.Win32Exception) {
+            return DateTime.MinValue;
+        }
+    }
 
     private static string Root => Path.Combine(Path.GetTempPath(), "poly-oracle");
 
@@ -239,6 +279,7 @@ public sealed class PackOracle : IAsyncDisposable {
             process.Start();
             started = true;
             _recordedChildPids.Add(process.Id);
+            _recordedChildStarts[process.Id] = SafeStartTimeUtc(process);
             // Drain both pipes before any file work: a chatty child must never block on a full pipe while
             // the harness reads StartTime and writes the pidfile.
             process.BeginOutputReadLine();

@@ -22,7 +22,7 @@ public class PackOracleTests {
     [After(Class)]
     public static async Task NoRecordedChildSurvivesTheClass() {
         // Every child this class ever booted, checked by pid (kill -0 semantics), not by a machine-wide pgrep.
-        var alive = PackOracle.RecordedChildPids.Where(PackOracle.IsProcessAlive).ToArray();
+        var alive = PackOracle.RecordedChildPids.Where(PackOracle.IsRecordedChildAlive).ToArray();
         await Assert.That(alive).IsEmpty();
     }
 

@@ -155,19 +155,24 @@ public sealed partial class DomainModuleLowering {
             provenance?.AddMethod(entity.Name, factsMethodName, actionPath, actionLocation);
             var factsTypeName = entity.Name + DomainTypeMapping.ToPascalCase(methodName) + "Facts";
             _ = BuildActionFactsType(factsTypeName, realizedFacts, types);
+            var handlerParameters = subHooks
+                .Select(hook => new Parameter(
+                    SubscriptionHookFacts.HandlerParameterName(hook),
+                    new OptionalTypeReference(new NamedTypeReference(SubscriptionHookFacts.InterfaceName(hook)))))
+                .DistinctBy(parameter => parameter.Name)
+                .ToList();
             var wrapper = BuildAggregateFactsCall(entity, action, domain, analysis, returnType, quantifierHelpers,
-                body, realizedFacts, factsTypeName, factsMethodName, out var factsMethodParameters);
+                body, realizedFacts, factsTypeName, factsMethodName, handlerParameters, out var factsMethodParameters);
             provenance?.AnchorSubtree(wrapper, actionPath, actionLocation);
             AddScopedActionMethods(methods, methodName, returnType, mappedParameters, wrapper,
                 DomainAccess.Demote(
                     access ?? DomainAccess.ForAction(domain, action), domain,
                     [.. action.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]));
-            methods.Add(new MethodDefinitionNode(
-                factsMethodName,
-                returnType,
-                Parameters: factsMethodParameters,
-                Body: body,
-                AccessModifier: AccessModifier.Internal));
+            AddScopedActionMethods(methods, factsMethodName, returnType, factsMethodParameters, body,
+                AccessModifier.Internal,
+                prologue: dispatch.Prologue,
+                success: dispatch.Success,
+                extraLocals: dispatch.Locals);
             return;
         }
         AddScopedActionMethods(methods, methodName, returnType,
@@ -212,7 +217,7 @@ public sealed partial class DomainModuleLowering {
     private static Block BuildAggregateFactsCall(
         Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, Node returnType,
         QuantifierHelperSink? quantifierHelpers, Block factsBody, IReadOnlyList<ActionAggregateFact> facts,
-        string factsTypeName, string factsMethodName,
+        string factsTypeName, string factsMethodName, IReadOnlyList<Parameter> runtimeParameters,
         out List<Parameter> factsMethodParameters) {
         var read = new HashSet<string>(StringComparer.Ordinal);
         CollectParameterNames(factsBody, read);
@@ -221,6 +226,10 @@ public sealed partial class DomainModuleLowering {
             .Select(parameter => new Parameter(parameter.Name, MapDomainTypeRef(parameter.Type, domain, analysis)))
             .ToList();
         var arguments = factsMethodParameters.Select(parameter => (Node)new Parameter(parameter.Name)).ToList();
+        foreach (var runtimeParameter in runtimeParameters) {
+            factsMethodParameters.Add(runtimeParameter);
+            arguments.Add(new Parameter(runtimeParameter.Name));
+        }
         var factsParameter = new Parameter("facts", new NamedTypeReference(factsTypeName));
         factsMethodParameters.Add(factsParameter);
         var context = InlineGuardContext(action, entity, domain, analysis, new LocalNames(), returnType, action.Name,

@@ -576,8 +576,9 @@ subscription named from its identity components, e.g.
 `IProjectionResultRunPublishedSubscriber` with only
 `Task<DomainResult> HandleAsync(string aggregateId, long version, ..., CancellationToken ct = default)`,
 and threads an optional handler parameter (`projectionResultRunPublishedSubscriber`)
-through producer actions that transition into the subscribed stage. Generated workspace Host `ProjectionResultRunPublishedSubscriberAdapter`s
-implement only `HandleAsync` and call the consumer's generated
+through producer actions that transition into the subscribed stage (an aggregate-facts action threads it through the
+facts method too). Generated workspace Host `ProjectionResultRunPublishedSubscriberAdapter`s implement only `HandleAsync`,
+are registered in DI so routed composition actions dispatch them synchronously in the shared transaction, and call the consumer's generated
 `ApplyProjectionResultRunPublishedAsync` method (backed by the entity's
 `ApplyProjectionResultRunPublished`) inside the producer's ambient transaction, enlisting a same-target consumer `DbContext`
 through `PolyRuntimeStorage.RequireAmbientTransaction` and failing closed with
@@ -831,7 +832,7 @@ seed Westline {
 
 - `seed Name { Entity natural KeyField, ... { Field: value ... } ... }` (or `Name: seed`) declares records created through each entity's generated `Create` factory. Natural key fields must be unique (marked `unique` or the entity key) scalar properties supplied as literal values; fields must be create slots, all required slots must be supplied, and scalar literals must match the slot type (`Text`, `Number`/`Int`, `Boolean`, `Decimal`, `Float`/`Double`, `Guid`, or a local enum member). Records may reference earlier records by natural key (`tenant: Tenant("westline")`), which binds the required navigation value; references must point at a record in the same seed block and may not form a cycle.
 - `SeedAnalyzer` fails closed on domains without a relational `sqlite`/`sqlserver` vendor, duplicate seed/field names, unknown entities/fields, non-unique natural keys, unsupported literal types, missing required slots, duplicate natural keys, dangling references and cycles (`DMSEED001`–`DMSEED004`); a seed in a workspace with no composition HTTP host is refused (`DSL0004`), and standalone single-domain hosts refuse seed blocks too.
-- **Generated output:** `<Domain>/<Domain>Seeding.cs` holds an idempotent `SeedAsync(db, ct)` that looks up each record by its natural key and creates only missing rows in dependency order (one save per created record inside the caller's transaction). `Host/CompositionSchema.cs` registers a `CompositionSchemaService` hosted service that creates each seed domain's schema (stamping/checking the SQLite schema id) at host start, independent of seeding. `Host/CompositionSeeding.cs` registers a `CompositionSeedingService` hosted service that runs each seed domain's seeder in its own transaction, commits or rolls back, and honors `Poly:Seeding:Enabled=false` (or removing the hosted service in the `CompositionHost.Build` DI callback). `CompositionSeeding.SeedAsync(IServiceProvider, ct)` exposes the same modeled operation for an embedding host to invoke again; a repeat run finds every natural key and is a no-op.
+- **Generated output:** `<Domain>/<Domain>Seeding.cs` holds an idempotent `SeedAsync(db, ct)` that looks up each record by its natural key and creates only missing rows in dependency order (one save per created record inside the caller's transaction). `Host/CompositionSchema.cs` registers a `CompositionSchemaService` hosted service that creates the schema of every persistent producer registered in the composition Host (seeded or not; stamping newly created SQLite databases with the schema id, and checking it for seed domains) at host start, independent of seeding. `Host/CompositionSeeding.cs` registers a `CompositionSeedingService` hosted service that runs each seed domain's seeder in its own transaction, commits or rolls back, and honors `Poly:Seeding:Enabled=false` (or removing the hosted service in the `CompositionHost.Build` DI callback). `CompositionSeeding.SeedAsync(IServiceProvider, ct)` exposes the same modeled operation for an embedding host to invoke again; a repeat run finds every natural key and is a no-op.
 
 ### What makes a property optional at create
 
@@ -3141,9 +3142,12 @@ What an author or a client may rely on in this release, what may still change, a
   `Arithmetic`, `Argument` and `Constraint`; `409` for `Stage`, `Link`, `Unique` and `Conflict` (a save that lost a
   concurrent update is `Conflict`; two concurrent creates of one key give one `201` and `409 Unique` for the rest, from
   the unique index); `422` for `Policy`; `500` for `Cascade`; and `404` with title `Not Found` for an unknown id. A `404`
-  from a detail route carries the entity's not-found code; other host `404` responses carry the kind-level `NotFound`. A body
-  the host's JSON binder refuses (a wrong JSON type, an unknown enum string, a JSON `null` for an action argument) is
-  a `400` with an empty body, not ProblemDetails (see *Known wrong*).
+  from a detail route carries the entity's not-found code; other host `404` responses carry the kind-level `NotFound`. In
+  the workspace composition Host a malformed or incomplete value request body (a missing required member, a wrong JSON
+  type, or invalid JSON) answers `400` ProblemDetails with a canonical `code` and `elementPath`, and a cross-domain missing
+  target on a routed action answers `404` ProblemDetails preserving its canonical code; in the standalone host a body the
+  JSON binder refuses (a wrong JSON type, an unknown enum string, a JSON `null` for an action argument) is still a `400`
+  with an empty body, not ProblemDetails (see *Known wrong*).
 
 ### Not stable
 
@@ -3202,8 +3206,8 @@ What the id does not cover, and what that costs:
   created inside a parent action, or a key set by an action `assign`, still takes the module's own semantics: the row is
   stored and its detail route cannot read a `/` key back (removed by F-13).
 - **Optional and defaulted properties in a create body** (HTTP): they are ignored, because the create DTO carries the
-  required scalars only; the simulator accepts them (P-11). A wrong JSON type, or an unknown enum string for a required
-  enum, answers `400` with an empty body (P-14).
+  required scalars only; the simulator accepts them (P-11). In the standalone host a wrong JSON type, or an unknown enum
+  string for a required enum, answers `400` with an empty body (P-14).
 - **Names**: an action named `Add` on an entity that has a `many` link and a `unique` property (#934) fails to
   build. A domain named like a C# keyword is refused, and a domain named `DateTime`
   that declares a `DateTime` property does not compile (CS0118) (E-10).

@@ -140,7 +140,9 @@ internal sealed class AnalyzeQueries(params IEnumerable<ISourcePackageFrontEnd> 
                     .Select(static finding => finding.Id)
                     .ToHashSet(StringComparer.Ordinal);
                 var extra = result.Conversions
-                    .Where(fact => !present.Contains(fact.Id))
+                    // An explicit cast with a possible loss has its own finding; when it was suppressed, the
+                    // catalog still carries the fact, but no finding is synthesized for it.
+                    .Where(fact => !present.Contains(fact.Id) && !fact.LossSuppressed)
                     .Select(fact => AnalysisFinding.ForConversion(fact, "CNV0001", "information",
                         $"{(fact.IsImplicit ? "implicit" : "explicit")} conversion from '{fact.SourceType}' to '{fact.TargetType}'"))
                     .ToList();

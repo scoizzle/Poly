@@ -1,0 +1,209 @@
+using Poly.Extensions.CSharp.Roslyn;
+using Poly.Extensions.Ingestion;
+
+using AnalysisFinding = Poly.Extensions.Ingestion.AnalysisFinding;
+
+namespace Poly.Tests.Ingestion;
+
+public class ExplicitCastAnalysisTests {
+    private static IngestResult Read(string source) =>
+        RoslynPackage.Read("using System;\n" + source);
+
+    private static IReadOnlyList<AnalysisFinding> Findings(IngestResult result, string code) =>
+        [.. result.Findings.Where(finding => finding.Code == code)];
+
+    private static IReadOnlyList<AnalysisFinding> ExplicitFindings(IngestResult result) =>
+        [.. result.Findings.Where(finding => finding.Code is "CNV0002" or "CNV0003")];
+
+    [Test]
+    public async Task FloatingToIntegralCast_IsWarningDistinctFromImplicitInformation() {
+        var result = Read("""
+            class C {
+                long Truncate(double d) => (long)d;
+                int OutOfRange(double d) => (int)d;
+                float Implicit(int i) => i;
+            }
+            """);
+        var explicitFindings = Findings(result, "CNV0002");
+        var implicitFindings = Findings(result, "CNV0001");
+        await Assert.That(explicitFindings.Count).IsEqualTo(2);
+        await Assert.That(explicitFindings.All(static finding =>
+            finding.Severity == "warning"
+            && finding.FactKind == AnalysisFactKinds.Conversion
+            && finding.Category == "csharp.numeric.explicit"
+            && finding.Site == ConversionSites.Cast)).IsTrue();
+        await Assert.That(explicitFindings.Any(static finding =>
+            finding.SourceType == "double" && finding.TargetType == "long")).IsTrue();
+        await Assert.That(implicitFindings.Single().Severity).IsEqualTo("information");
+    }
+
+    [Test]
+    public async Task NarrowerAndSignedUnsignedIntegralCasts_AreReported() {
+        var result = Read("""
+            class C {
+                int FromLong(long x) => (int)x;
+                byte FromInt(int x) => (byte)x;
+                uint FromSigned(int x) => (uint)x;
+                long FromUnsigned(ulong x) => (long)x;
+            }
+            """);
+        var reported = Findings(result, "CNV0002");
+        var targets = reported.Select(static finding => finding.TargetType).Order(StringComparer.Ordinal).ToArray();
+        await Assert.That(string.Join(',', targets)).IsEqualTo("byte,int,long,uint");
+    }
+
+    [Test]
+    public async Task DecimalCasts_ToIntegralAndFloating_AreReported() {
+        var result = Read("""
+            class C {
+                int Integral(decimal x) => (int)x;
+                double Precision(decimal x) => (double)x;
+                float Single(decimal x) => (float)x;
+            }
+            """);
+        var reported = Findings(result, "CNV0002");
+        await Assert.That(reported.Count).IsEqualTo(3);
+        await Assert.That(reported.Any(static finding => finding.SourceType == "decimal"
+            && finding.TargetType == "int" && finding.Severity == "warning")).IsTrue();
+        await Assert.That(reported.Any(static finding => finding.SourceType == "decimal"
+            && finding.TargetType == "double")).IsTrue();
+        await Assert.That(reported.Any(static finding => finding.SourceType == "decimal"
+            && finding.TargetType == "float")).IsTrue();
+    }
+
+    [Test]
+    public async Task LongOrUlongToDouble_IsReportedOnlyAbove2Pow53() {
+        var result = Read("""
+            class C {
+                double Long(long x) => (double)x;
+                double ULong(ulong x) => (double)x;
+                double SmallConstant() => (double)5000L;
+                double BoundaryConstant() => (double)9007199254740992L;
+                double AboveConstant() => (double)9007199254740993L;
+                double Guarded(long x) {
+                    if (x < -9007199254740992L || x > 9007199254740992L) return 0;
+                    return (double)x;
+                }
+            }
+            """);
+        var reported = Findings(result, "CNV0002");
+        await Assert.That(reported.Count).IsEqualTo(3);
+        await Assert.That(reported.Any(static finding => finding.SourceType == "long"
+            && finding.TargetType == "double" && finding.Member!.EndsWith("Long(long)", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(reported.Any(static finding => finding.SourceType == "ulong"
+            && finding.TargetType == "double" && finding.Member!.EndsWith("ULong(ulong)", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(reported.Any(static finding => finding.Span.Line == 7)).IsTrue();
+        await Assert.That(reported.All(static finding => finding.Member is null
+            || (!finding.Member.Contains("SmallConstant", StringComparison.Ordinal)
+                && !finding.Member.Contains("BoundaryConstant", StringComparison.Ordinal)
+                && !finding.Member.Contains("Guarded", StringComparison.Ordinal)))).IsTrue();
+    }
+
+    [Test]
+    public async Task InRangeConstantsAndMasks_AreSuppressed() {
+        var result = Read("""
+            class C {
+                byte Constant() => (byte)5;
+                short NegativeConstant() => (short)-100;
+                int ExactDouble() => (int)2.0;
+                long ExactFloatingConstant() => (long)1e3d;
+                byte Mask(int x) => (byte)(x & 0xFF);
+                short ShortMask(int x) => (short)(x & 0x7FFF);
+                byte BothBytes(int a, byte b) => (byte)(a & b);
+                byte XorBytes(byte a, byte b) => (byte)(a ^ b);
+            }
+            """);
+        await Assert.That(ExplicitFindings(result)).IsEmpty();
+    }
+
+    [Test]
+    public async Task PriorRangeGuardsAndClamps_AreSuppressed() {
+        var result = Read("""
+            class C {
+                byte EarlyExit(int x) {
+                    if (x < 0 || x > 255) return 0;
+                    return (byte)x;
+                }
+                byte BranchGuard(int x) {
+                    if (x >= 0 && x <= 255) return (byte)x;
+                    return 0;
+                }
+                byte PatternGuard(int x) {
+                    if (x is >= 0 and <= 255) return (byte)x;
+                    return 0;
+                }
+                byte Clamp(int x) {
+                    x = Math.Clamp(x, 0, 255);
+                    return (byte)x;
+                }
+                byte MinMax(int x) {
+                    x = Math.Min(Math.Max(x, 0), 255);
+                    return (byte)x;
+                }
+                byte Ternary(int x) {
+                    x = x < 0 ? 0 : x > 255 ? 255 : x;
+                    return (byte)x;
+                }
+            }
+            """);
+        await Assert.That(ExplicitFindings(result)).IsEmpty();
+    }
+
+    [Test]
+    public async Task RoundedOperands_AreSuppressed() {
+        var result = Read("""
+            class C {
+                int Floor(double d) => (int)Math.Floor(d);
+                int Ceiling(double d) => (int)Math.Ceiling(d);
+                int Round(double d) => (int)Math.Round(d);
+                int Truncate(double d) => (int)Math.Truncate(d);
+                int DecimalRound(decimal d) => (int)decimal.Round(d);
+            }
+            """);
+        await Assert.That(ExplicitFindings(result)).IsEmpty();
+    }
+
+    [Test]
+    public async Task CheckedCastsAreGuardedWhileUncheckedCastsReport() {
+        var result = Read("""
+            class C {
+                int CheckedExpression(double d) => checked((int)d);
+                int CheckedBlock(double d) { checked { return (int)d; } }
+                int UncheckedExpression(double d) => unchecked((int)d);
+                short CheckedArithmetic(int a, int b) { checked { return (short)(a + b); } }
+                long CheckedMultiply(long a, long b) => checked(a * b);
+            }
+            """);
+        var reported = Findings(result, "CNV0002");
+        await Assert.That(reported.Count).IsEqualTo(1);
+        await Assert.That(reported[0].Span.Line).IsEqualTo(5);
+        await Assert.That(Findings(result, "CNV0003")).IsEmpty();
+    }
+
+    [Test]
+    public async Task UncheckedArithmeticNarrowingAndOverflow_AreFlagged() {
+        var result = Read("""
+            class C {
+                byte Sum(int a, int b) => (byte)(a + b);
+                long Product(long a, long b) => a * b;
+            }
+            """);
+        var narrowing = Findings(result, "CNV0002");
+        var overflow = Findings(result, "CNV0003");
+        await Assert.That(narrowing.Count).IsEqualTo(1);
+        await Assert.That(narrowing[0].TargetType).IsEqualTo("byte");
+        await Assert.That(overflow.Count).IsEqualTo(1);
+        await Assert.That(overflow[0].Category).IsEqualTo("csharp.numeric.overflow");
+        await Assert.That(overflow[0].Severity).IsEqualTo("warning");
+    }
+
+    [Test]
+    public async Task FloatingNarrowingCast_IsReported() {
+        var result = Read("class C { float Narrow(double d) => (float)d; }");
+        var reported = Findings(result, "CNV0002");
+        await Assert.That(reported.Count).IsEqualTo(1);
+        await Assert.That(reported[0].SourceType).IsEqualTo("double");
+        await Assert.That(reported[0].TargetType).IsEqualTo("float");
+        await Assert.That(reported[0].Severity).IsEqualTo("warning");
+    }
+}

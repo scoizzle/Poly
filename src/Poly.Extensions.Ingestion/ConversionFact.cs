@@ -56,6 +56,9 @@ public sealed record ConversionFact(
     public string? Constant { get; } = Constant;
     public int Occurrence { get; } = Occurrence >= 0
         ? Occurrence : throw new ArgumentOutOfRangeException(nameof(Occurrence));
+    /// <summary>True when the explicit cast was proven value-preserving at this site, so the lossy finding was
+    /// suppressed even though the type pair keeps its <see cref="ConversionTraits.Lossy"/> fact.</summary>
+    public bool LossSuppressed { get; init; }
 
     /// <summary>
     /// The conversion's identity within its package: a SHA-256 over the language, span, types, kind, site, whether it is

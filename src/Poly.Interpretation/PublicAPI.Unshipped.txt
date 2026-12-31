@@ -1627,3 +1627,5 @@ Poly.Interpretation.Contracts.ContractField.Patterns.get -> System.Collections.G
 Poly.Interpretation.Contracts.ContractField.Patterns.init -> void
 Poly.Interpretation.Contracts.ContractField.EqualsValues.get -> System.Collections.Generic.IReadOnlyList<object!>!
 Poly.Interpretation.Contracts.ContractField.EqualsValues.init -> void
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.ExplicitCastSuppressed.get -> bool
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.ExplicitCastSuppressed.init -> void

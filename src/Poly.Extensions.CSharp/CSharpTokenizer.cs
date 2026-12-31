@@ -1209,7 +1209,7 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
         while (_pos < _text.Length && IsWordPart(PeekChar()))
             AdvanceChar();
         var word = _text[start.._pos];
-        return new CSharpToken(WordToKind(word, atPrefixed), word, startLine, startCol);
+        return new CSharpToken(WordToKind(word, atPrefixed), word, startLine, startCol) { AtPrefixed = atPrefixed };
     }
 
     private static bool IsDigitInRadix(char ch, int radix) => radix switch {

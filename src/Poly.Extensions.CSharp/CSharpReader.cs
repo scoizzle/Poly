@@ -1811,8 +1811,14 @@ public static class CSharpReader {
                     return new Constant(false);
                 case "null":
                     return new Constant(null);
-                case "ident":
-                    return new Variable(Capture(match, "name")) { Location = LocationOf(match) };
+                case "ident": {
+                        var token = CapturedToken(match, "name");
+                        if (!token.AtPrefixed && CSharpGrammar.IsContextualKeyword(token.Text))
+                            throw GrammarError.Error(
+                                $"Contextual keyword '{token.Text}' is not an expression identifier here.",
+                                token.Line, token.Col);
+                        return new Variable(token.Text) { Location = LocationOf(match) };
+                    }
                 case "this":
                     return new ThisReference();
                 case "base":
@@ -1838,15 +1844,25 @@ public static class CSharpReader {
                     return new New(FoldType(match.Children[0]), [.. FoldArgList(match.Children[1])]);
                 case "new-array":
                     return new NewArray(FoldType(match.Children[0]), FoldExpr(match.Children[1]));
+                case "checked-invoke": {
+                        var arguments = FoldArgList(match.Children[0]);
+                        if (arguments.Count == 1 && arguments[0] is TypeCast cast)
+                            return new TypeCast(cast.Operand, cast.TargetTypeReference, isChecked: true);
+                        var token = match.Tokens.Count > 0 ? match.Tokens[0] : Current;
+                        throw GrammarError.Error(
+                            "Only a cast inside checked(...) is supported by the exported C# subset.",
+                            token.Line, token.Col);
+                    }
                 case "unchecked-invoke": {
                         var arguments = FoldArgList(match.Children[0]);
-                        if (arguments.Count != 1) {
-                            var token = match.Tokens.Count > 0 ? match.Tokens[0] : Current;
-                            throw GrammarError.Error(
-                                "An unchecked expression takes exactly one argument.",
-                                token.Line, token.Col);
-                        }
-                        return arguments[0];
+                        if (arguments.Count == 1 && arguments[0] is TypeCast cast)
+                            return new TypeCast(cast.Operand, cast.TargetTypeReference, isChecked: false);
+                        if (arguments.Count == 1)
+                            return arguments[0];
+                        var token = match.Tokens.Count > 0 ? match.Tokens[0] : Current;
+                        throw GrammarError.Error(
+                            "An unchecked expression takes exactly one argument.",
+                            token.Line, token.Col);
                     }
                 case "anonymous-object":
                     return new AnonymousObjectCreation(FoldAnonymousMembers(match.Children[0]));

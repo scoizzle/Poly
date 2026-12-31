@@ -234,3 +234,5 @@ Poly.Extensions.CSharp.CSharpTokenKind.KwUnsafe = 136 -> Poly.Extensions.CSharp.
 Poly.Extensions.CSharp.CSharpTokenKind.KwVirtual = 137 -> Poly.Extensions.CSharp.CSharpTokenKind
 Poly.Extensions.CSharp.CSharpTokenKind.VerbatimInterpolatedStringLiteral = 138 -> Poly.Extensions.CSharp.CSharpTokenKind
 Poly.Extensions.CSharp.CSharpTokenKind.RawInterpolatedStringLiteral = 139 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpToken.AtPrefixed.get -> bool
+Poly.Extensions.CSharp.CSharpToken.AtPrefixed.init -> void

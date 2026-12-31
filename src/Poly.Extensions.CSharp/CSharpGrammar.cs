@@ -165,7 +165,7 @@ public static class CSharpGrammar {
 
     private static Ref<CSharpToken, CSharpTokenKind> R(string rule) => new(rule);
     private static Value<CSharpToken, CSharpTokenKind> V(CSharpTokenKind kind, string name) => new(kind, name);
-    private static bool IsContextualKeyword(string text) => text is
+    internal static bool IsContextualKeyword(string text) => text is
         "record" or "async" or "await" or "get" or "set" or "init" or "var" or "yield" or "required";
 
     private static Grammar<CSharpToken, CSharpTokenKind> Build() {
@@ -174,9 +174,9 @@ public static class CSharpGrammar {
         // ── names ────────────────────────────────────────────────────────────
         b.Define("name")
             .Pattern("simple").Predicate(static token =>
-                    token.Kind == CSharpTokenKind.Identifier && !IsContextualKeyword(token.Text), "name").Commit()
+                    token.Kind == CSharpTokenKind.Identifier && (token.AtPrefixed || !IsContextualKeyword(token.Text)), "name").Commit()
             .Pattern("qualified").Predicate(static token =>
-                    token.Kind == CSharpTokenKind.Identifier && !IsContextualKeyword(token.Text), "head")
+                    token.Kind == CSharpTokenKind.Identifier && (token.AtPrefixed || !IsContextualKeyword(token.Text)), "head")
                 .Kind(CSharpTokenKind.Dot).Ref("name").Commit();
 
         // ── using / namespace ────────────────────────────────────────────────
@@ -616,6 +616,7 @@ public static class CSharpGrammar {
             .Pattern("new-target").Kind(CSharpTokenKind.KwNew).Ref("args").Commit()
             .Pattern("new").Kind(CSharpTokenKind.KwNew).Ref("type").Ref("args").Commit()
             .Pattern("new-array").Kind(CSharpTokenKind.KwNew).Ref("type").Value(CSharpTokenKind.LBracket, "open").Ref("guard-expr").Value(CSharpTokenKind.RBracket, "close").Commit()
+            .Pattern("checked-invoke").Kind(CSharpTokenKind.KwChecked).Ref("args").Commit()
             .Pattern("unchecked-invoke").Kind(CSharpTokenKind.KwUnchecked).Ref("args").Commit()
             .Pattern("type-keyword").Ref("type-keyword").Commit();
         b.Define("switch-arms")
@@ -707,6 +708,7 @@ public static class CSharpGrammar {
                 .Optional(R("collection-list")).Value(CSharpTokenKind.RBracket, "close").Commit()
             .Pattern("new").Kind(CSharpTokenKind.KwNew).Ref("type").Ref("args").Commit()
             .Pattern("new-array").Kind(CSharpTokenKind.KwNew).Ref("type").Value(CSharpTokenKind.LBracket, "open").Ref("expr").Value(CSharpTokenKind.RBracket, "close").Commit()
+            .Pattern("checked-invoke").Kind(CSharpTokenKind.KwChecked).Ref("args").Commit()
             .Pattern("unchecked-invoke").Kind(CSharpTokenKind.KwUnchecked).Ref("args").Commit()
             .Pattern("anonymous-object").Kind(CSharpTokenKind.KwNew).Value(CSharpTokenKind.LBrace, "open")
                 .Ref("anonymous-member-list").Value(CSharpTokenKind.RBrace, "close").Commit()

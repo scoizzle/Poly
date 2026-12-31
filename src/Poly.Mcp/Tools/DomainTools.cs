@@ -14,6 +14,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Queries;
 using Poly.Extensions.Storage;
 using Poly.Mcp.Sessions;
+using Poly.Mcp.Surface;
 
 namespace Poly.Mcp.Tools;
 
@@ -61,7 +62,8 @@ internal sealed record EntityDetailData(
     [property: JsonPropertyName("stages")] IReadOnlyList<StageData> Stages,
     [property: JsonPropertyName("actions")] IReadOnlyList<ActionData> Actions,
     [property: JsonPropertyName("policies")] IReadOnlyList<string> Policies,
-    [property: JsonPropertyName("navigations")] IReadOnlyList<NavigationData>? Navigations = null
+    [property: JsonPropertyName("navigations")] IReadOnlyList<NavigationData>? Navigations = null,
+    [property: JsonPropertyName("visibility")] string? Visibility = null
 ) {
     [JsonPropertyName("commitGroups"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<CommitGroupFact>? CommitGroups { get; init; }
@@ -95,7 +97,8 @@ internal sealed record StageData(
 internal sealed record ActionData(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("parameters")] IReadOnlyList<string> Parameters,
-    [property: JsonPropertyName("effectCount")] int EffectCount
+    [property: JsonPropertyName("effectCount")] int EffectCount,
+    [property: JsonPropertyName("visibility")] string? Visibility = null
 );
 
 /// <summary>
@@ -472,6 +475,13 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
         var entityRefusals = BuildSqlGuardRefusals(analysis, domain)
             .Where(r => string.Equals(r.EntityName, detail.Name, StringComparison.Ordinal))
             .ToList();
+        var entityNode = domain.Types.OfType<Entity>()
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, detail.Name, StringComparison.Ordinal));
+        string? ActionVisibility(string actionName) => entityNode?.Actions
+            .Concat(entityNode.Stages.SelectMany(stage => stage.Actions))
+            .FirstOrDefault(action => string.Equals(action.Name, actionName, StringComparison.Ordinal)) is { } action
+                ? InspectService.VisibilityName(action.Visibility)
+                : null;
         var data = new EntityDetailData(
             detail.Name,
             detail.Properties.Select(p => new PropertyData(p.Name, p.TypeName, p.ConstraintCount)).ToList(),
@@ -479,10 +489,11 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
                 s.Name, s.ActionNames,
                 s.Subscriptions.Select(sub => new SubscriptionData(
                     sub.RelationshipName, sub.StageNames, sub.Quantifier, sub.EffectCount)).ToList())).ToList(),
-            detail.Actions.Select(a => new ActionData(a.Name, a.ParameterNames, a.EffectCount)).ToList(),
+            detail.Actions.Select(a => new ActionData(a.Name, a.ParameterNames, a.EffectCount, ActionVisibility(a.Name))).ToList(),
             detail.Policies.Select(p => p.Name).ToList(),
             detail.Navigations.Select(n => new NavigationData(
-                n.RelationshipName, n.RelatedEntityName, n.Role, n.Cardinality, n.SourceOwnsTarget)).ToList()
+                n.RelationshipName, n.RelatedEntityName, n.Role, n.Cardinality, n.SourceOwnsTarget)).ToList(),
+            entityNode is null ? null : InspectService.VisibilityName(entityNode.Visibility)
         ) {
             CommitGroups = entityGroups.Count > 0 ? entityGroups : null,
             ActionWrites = entityWrites.Count > 0 ? entityWrites : null,

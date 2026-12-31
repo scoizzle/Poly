@@ -33,6 +33,18 @@ public sealed record ExpressionPrintFailure(Exception Error);
 /// "relationship Name from ... to ..." form is not printed and is not accepted by the parser.
 /// </summary>
 public sealed partial class DomainDslPrinter {
+    private static string VisibilityMark(Visibility visibility, string kind) => visibility switch {
+        Visibility.Public => $": public {kind}",
+        Visibility.Internal => $": internal {kind}",
+        _ => $": {kind}",
+    };
+
+    private static string VisibilityPrefix(Visibility visibility) => visibility switch {
+        Visibility.Public => "public ",
+        Visibility.Internal => "internal ",
+        _ => "",
+    };
+
     private readonly StringBuilder _sb = new();
     private readonly AnnotationRegistry? _annotations;
     private readonly ExpressionPrintRegistry _expressionBinders = new();

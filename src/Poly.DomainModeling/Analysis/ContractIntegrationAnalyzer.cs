@@ -64,58 +64,95 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
 
     private static void ValidatePublicSurface(AnalysisContext context, Domain domain) {
         foreach (var valueType in domain.Types.OfType<ValueType>()) {
-            if (valueType.Visibility != Visibility.Public)
+            if (valueType.Visibility == Visibility.Private)
                 continue;
             foreach (var property in valueType.Properties) {
                 ReportUnclosedSignature(
                     context, domain, valueType, property.Type,
-                    $"Public value type '{valueType.Name}'",
+                    valueType.Visibility, valueType,
+                    $"{VisibilityLabel(valueType.Visibility)} value type '{valueType.Name}'",
                     $"in property '{property.Name}'");
             }
         }
 
         foreach (var namedType in domain.Types.OfType<NamedConstrainedType>()) {
-            if (namedType.Visibility != Visibility.Public)
+            if (namedType.Visibility == Visibility.Private)
                 continue;
             ReportUnclosedNamedType(context, domain, namedType, namedType.BaseType,
-                $"Public named type '{namedType.Name}'", "as its base type");
+                namedType.Visibility,
+                $"{VisibilityLabel(namedType.Visibility)} named type '{namedType.Name}'", "as its base type");
         }
 
         foreach (var entity in domain.Types.OfType<Entity>()) {
-            if (entity.Visibility == Visibility.Public)
-                ValidatePublicEntityInternalTargets(context, domain, entity);
-            if (entity.Visibility == Visibility.Public)
-                ValidatePublicStageGroups(context, domain, entity);
-            foreach (var action in entity.Actions) {
-                if (action.Visibility == Visibility.Public)
-                    ValidatePublicAction(context, domain, entity, action);
-            }
+            if (entity.Visibility != Visibility.Private)
+                ValidateEntityInternalTargets(context, domain, entity);
+            if (entity.Visibility != Visibility.Private)
+                ValidateStageGroups(context, domain, entity);
+            foreach (var action in entity.Actions)
+                ValidateAction(context, domain, entity, action);
             foreach (var stage in entity.Stages) {
-                foreach (var action in stage.Actions) {
-                    if (action.Visibility == Visibility.Public)
-                        ValidatePublicAction(context, domain, entity, action);
-                }
+                foreach (var action in stage.Actions)
+                    ValidateAction(context, domain, entity, action);
             }
         }
     }
 
     /// <summary>
-    /// L-22 (#604): stage copies of one action name print as ONE method that is public when any copy is
-    /// public. A non-public copy of such a group whose result names an internal type would therefore be
-    /// exported through the public method, so it is reported on that copy like any public signature.
-    /// (Parameter lists must agree across copies, so the public copy's own check already covers them.)
+    /// D6: a member may not be more visible than its owner. A stage copy obeys the same
+    /// owner ceiling as its entity-level action and the rest of its group.
     /// </summary>
-    private static void ValidatePublicStageGroups(AnalysisContext context, Domain domain, Entity entity) {
+    private static void ValidateAction(
+        AnalysisContext context,
+        Domain domain,
+        Entity entity,
+        Action action) {
+        if (action.Visibility > entity.Visibility) {
+            var actionKind = VisibilityLabel(action.Visibility);
+            var ownerKind = VisibilityLabel(entity.Visibility);
+            context.ReportError(
+                action,
+                $"{actionKind} action '{action.Name}' on entity '{entity.Name}' is not reachable: " +
+                $"entity '{entity.Name}' is {ownerKind.ToLowerInvariant()}. Mark '{entity.Name}' " +
+                $"{actionKind.ToLowerInvariant()}, or remove the {actionKind.ToLowerInvariant()} mark from '{action.Name}'.",
+                DomainModelDiagnosticCodes.PublicMemberOnInternalOwner);
+            return;
+        }
+
+        if (action.Visibility == Visibility.Private)
+            return;
+
+        var subject = $"{VisibilityLabel(action.Visibility)} action '{action.Name}' on entity '{entity.Name}'";
+        foreach (var parameter in action.Parameters) {
+            ReportUnclosedSignature(
+                context, domain, action, parameter.Type,
+                action.Visibility, action, subject, $"in parameter '{parameter.Name}'");
+        }
+        foreach (var member in action.Result.Members) {
+            ReportUnclosedSignature(
+                context, domain, action, member.Type,
+                action.Visibility, action, subject, "as its result");
+        }
+    }
+
+    /// <summary>
+    /// L-22 (#604): stage copies of one action name print as ONE method at the group's maximum
+    /// visibility. A lower-visibility copy whose result names a type below that maximum would be
+    /// exported through the stronger method, so it is reported on that copy like any signature.
+    /// (Parameter lists must agree across copies, so the strongest copy's own check covers them.)
+    /// </summary>
+    private static void ValidateStageGroups(AnalysisContext context, Domain domain, Entity entity) {
         var variants = entity.Actions.Concat(entity.Stages.SelectMany(s => s.Actions));
         foreach (var group in variants.GroupBy(a => a.Name, StringComparer.Ordinal)) {
-            if (!group.Any(a => a.Visibility == Visibility.Public))
+            var maxVisibility = group.Max(a => a.Visibility);
+            if (maxVisibility == Visibility.Private)
                 continue;
 
-            foreach (var variant in group.Where(a => a.Visibility != Visibility.Public)) {
+            foreach (var variant in group.Where(a => a.Visibility < maxVisibility)) {
                 foreach (var member in variant.Result.Members) {
                     ReportUnclosedSignature(
                         context, domain, variant, member.Type,
-                        $"Public action '{variant.Name}' on entity '{entity.Name}' (one method across its stage copies)",
+                        maxVisibility, variant,
+                        $"{VisibilityLabel(maxVisibility)} action '{variant.Name}' on entity '{entity.Name}' (one method across its stage copies)",
                         "as the result of a stage copy");
                 }
             }
@@ -124,58 +161,30 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
 
     /// <summary>
     /// L-22 (#604): an entity-typed property (the DSL reads one as a navigation; the model API can build one) of a
-    /// public entity names an internal entity. Persistence ignores such a property, so demoting it would lose its data
-    /// silently, and printing it public is CS0053: an error (not acknowledgeable), positioned on the property.
+    /// non-private entity names a less-visible entity. Persistence ignores such a property, so demoting it would
+    /// lose its data silently: an error (not acknowledgeable), positioned on the property.
     /// A navigation is not an error: it prints internal and the pack maps it explicitly (L-22d, #807).
     /// </summary>
-    private static void ValidatePublicEntityInternalTargets(AnalysisContext context, Domain domain, Entity entity) {
+    private static void ValidateEntityInternalTargets(AnalysisContext context, Domain domain, Entity entity) {
         foreach (var property in DirectRelationshipFacts.GetProperties(domain, entity, context)) {
             var target = context.GetMetadata<ResolvedTypeReferenceMetadata>(property.Type)?.Type as Entity
                 ?? domain.Types.OfType<Entity>().FirstOrDefault(e => e.Name == property.Type.TypeName);
-            if (target is null || !IsDeclaredInDomain(domain, target) || target.Visibility == Visibility.Public)
+            if (target is null || !IsDeclaredInDomain(domain, target) || target.Visibility >= entity.Visibility)
                 continue;
 
+            var ownerKind = VisibilityLabel(entity.Visibility);
+            var targetKind = VisibilityLabel(target.Visibility);
             context.ReportError(
                 property,
-                $"Public entity '{entity.Name}' property '{property.Name}' is typed as internal entity " +
-                $"'{target.Name}'. Mark '{target.Name}' public, or remove the public mark from '{entity.Name}'.",
+                $"{ownerKind} entity '{entity.Name}' property '{property.Name}' is typed as {targetKind.ToLowerInvariant()} entity " +
+                $"'{target.Name}'. Mark '{target.Name}' {ownerKind.ToLowerInvariant()}, or remove the {ownerKind.ToLowerInvariant()} mark from '{entity.Name}'.",
                 DomainModelDiagnosticCodes.PublicEntityPropertyTypedInternalEntity);
-        }
-    }
-
-    private static void ValidatePublicAction(
-        AnalysisContext context,
-        Domain domain,
-        Entity entity,
-        Action action) {
-        if (entity.Visibility != Visibility.Public) {
-            ReportContractFinding(
-                context, domain, action,
-                DomainModelDiagnosticCodes.PublicMemberOnInternalOwner,
-                $"Public action '{action.Name}' on entity '{entity.Name}' is not reachable: " +
-                $"entity '{entity.Name}' is internal. Mark '{entity.Name}' public, or remove " +
-                $"the public mark from '{action.Name}'.");
-            return;
-        }
-
-        var subject = $"Public action '{action.Name}' on entity '{entity.Name}'";
-
-        foreach (var parameter in action.Parameters) {
-            ReportUnclosedSignature(
-                context, domain, action, parameter.Type,
-                subject, $"in parameter '{parameter.Name}'");
-        }
-
-        foreach (var member in action.Result.Members) {
-            ReportUnclosedSignature(
-                context, domain, action, member.Type,
-                subject, "as its result");
         }
     }
 
     /// <summary>
     /// Reports one finding when <paramref name="typeReference"/> resolves to a type this
-    /// domain declares with <see cref="Visibility.Internal"/>. An unresolved reference is
+    /// domain declares with lower visibility than <paramref name="required"/>. An unresolved reference is
     /// skipped: <see cref="DomainCatalogPass"/> already reported the unknown type.
     /// </summary>
     private static void ReportUnclosedSignature(
@@ -183,9 +192,21 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         Domain domain,
         Node reportNode,
         DomainTypeReference typeReference,
+        Visibility required,
+        string subject,
+        string position) =>
+        ReportUnclosedSignature(context, domain, reportNode, typeReference, required, reportNode, subject, position);
+
+    private static void ReportUnclosedSignature(
+        AnalysisContext context,
+        Domain domain,
+        Node reportNode,
+        DomainTypeReference typeReference,
+        Visibility required,
+        Node findingNode,
         string subject,
         string position) {
-        ReportUnclosedNamedType(context, domain, reportNode, typeReference, subject, position);
+        ReportUnclosedNamedType(context, domain, reportNode, typeReference, required, subject, position);
         if (context.GetMetadata<ResolvedTypeReferenceMetadata>(typeReference)
             is not ResolvedTypeReferenceMetadata resolved)
             return;
@@ -193,20 +214,29 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         if (!IsDeclaredInDomain(domain, resolved.Type))
             return;
 
-        var isPublic = resolved.Type switch {
-            Entity entity => entity.Visibility == Visibility.Public,
-            ValueType valueType => valueType.Visibility == Visibility.Public,
+        var isVisible = resolved.Type switch {
+            Entity entity => entity.Visibility >= required,
+            ValueType valueType => valueType.Visibility >= required,
+            // D4 keeps the existing reached-enum reachability for an unmarked (private) enum.
+            // An explicitly family-level (internal) enum is not externally visible.
+            EnumType enumType => enumType.Visibility == Visibility.Private || enumType.Visibility >= required,
             _ => true
         };
-        if (isPublic)
+        if (isVisible)
             return;
 
         var kind = resolved.Type is Entity ? "entity" : "value";
+        var actualVisibility = resolved.Type switch {
+            Entity entity => entity.Visibility,
+            ValueType valueType => valueType.Visibility,
+            _ => Visibility.Public,
+        };
+        var requiredKind = VisibilityLabel(required);
         ReportContractFinding(
-            context, domain, reportNode,
+            context, domain, findingNode,
             DomainModelDiagnosticCodes.PublicSurfaceNotClosed,
-            $"{subject} names internal {kind} type '{resolved.Type.Name}' {position}. " +
-            $"Mark '{resolved.Type.Name}' public, or remove the public mark.");
+            $"{subject} names {VisibilityLabel(actualVisibility).ToLowerInvariant()} {kind} type '{resolved.Type.Name}' {position}. " +
+            $"Mark '{resolved.Type.Name}' {requiredKind.ToLowerInvariant()}, or lower the visibility of the declaration.");
     }
 
     private static void ReportUnclosedNamedType(
@@ -214,20 +244,28 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         Domain domain,
         Node reportNode,
         DomainTypeReference typeReference,
+        Visibility required,
         string subject,
         string position) {
         if (typeReference.NamedType is not { } namedName)
             return;
         var named = domain.Types.OfType<NamedConstrainedType>()
             .FirstOrDefault(candidate => string.Equals(candidate.Name, namedName, StringComparison.Ordinal));
-        if (named is null || named.Visibility == Visibility.Public)
+        if (named is null || named.Visibility >= required)
             return;
+        var requiredKind = VisibilityLabel(required);
         ReportContractFinding(
             context, domain, reportNode,
             DomainModelDiagnosticCodes.PublicSurfaceNotClosed,
-            $"{subject} names internal named type '{named.Name}' {position}. " +
-            $"Mark '{named.Name}' public, or remove the public mark.");
+            $"{subject} names {VisibilityLabel(named.Visibility).ToLowerInvariant()} named type '{named.Name}' {position}. " +
+            $"Mark '{named.Name}' {requiredKind.ToLowerInvariant()}, or lower the visibility of the declaration.");
     }
+
+    private static string VisibilityLabel(Visibility visibility) => visibility switch {
+        Visibility.Public => "Public",
+        Visibility.Internal => "Internal",
+        _ => "Private",
+    };
 
     /// <summary>
     /// Reference identity, not record equality: a contract ACL value type with the same shape

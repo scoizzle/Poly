@@ -15,7 +15,7 @@ public sealed class GeneratedHandlerLinqTests {
         domain LinqUnused
         uses sqlite
 
-        Item: entity key(Id) {
+        Item: internal entity key(Id) {
           Id: Text unique prefixed("itm_")
           Name: Text default("")
           Rename(label: Text): action
@@ -42,7 +42,7 @@ public sealed class GeneratedHandlerLinqTests {
                 domain LinqPlain
                 uses sqlite
 
-                Item: entity key(Id) {
+                Item: internal entity key(Id) {
                   Id: Text unique prefixed("itm_")
                   Name: Text default("")
                   Rename(label: Text): action { assign Name to label }

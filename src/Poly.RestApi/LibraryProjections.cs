@@ -6,7 +6,7 @@ using System.Linq;
 
 namespace Library;
 
-internal static class LibraryProjections
+public static class LibraryProjections
 {
     private static readonly System.Linq.Expressions.Expression<System.Func<Book, BookReadDto>> ToBookReadDtoExpression = row => new BookReadDto(row.Title, row.Author, row.ISBN, row.Pages, row.Genre);
 
@@ -18,41 +18,41 @@ internal static class LibraryProjections
 
     extension(Book)
     {
-        internal static System.Linq.Expressions.Expression<System.Func<Book, BookReadDto>> ToBookReadDto => ToBookReadDtoExpression;
+        public static System.Linq.Expressions.Expression<System.Func<Book, BookReadDto>> ToBookReadDto => ToBookReadDtoExpression;
     }
 
     extension(System.Linq.IQueryable<Book> source)
     {
-        internal System.Linq.IQueryable<BookReadDto> SelectBookReadDto() => source.Select(Book.ToBookReadDto);
+        public System.Linq.IQueryable<BookReadDto> SelectBookReadDto() => source.Select(Book.ToBookReadDto);
     }
 
     extension(Patron)
     {
-        internal static System.Linq.Expressions.Expression<System.Func<Patron, PatronReadDto>> ToPatronReadDto => ToPatronReadDtoExpression;
+        public static System.Linq.Expressions.Expression<System.Func<Patron, PatronReadDto>> ToPatronReadDto => ToPatronReadDtoExpression;
     }
 
     extension(System.Linq.IQueryable<Patron> source)
     {
-        internal System.Linq.IQueryable<PatronReadDto> SelectPatronReadDto() => source.Select(Patron.ToPatronReadDto);
+        public System.Linq.IQueryable<PatronReadDto> SelectPatronReadDto() => source.Select(Patron.ToPatronReadDto);
     }
 
     extension(Fine)
     {
-        internal static System.Linq.Expressions.Expression<System.Func<Fine, FineReadDto>> ToFineReadDto => ToFineReadDtoExpression;
+        public static System.Linq.Expressions.Expression<System.Func<Fine, FineReadDto>> ToFineReadDto => ToFineReadDtoExpression;
     }
 
     extension(System.Linq.IQueryable<Fine> source)
     {
-        internal System.Linq.IQueryable<FineReadDto> SelectFineReadDto() => source.Select(Fine.ToFineReadDto);
+        public System.Linq.IQueryable<FineReadDto> SelectFineReadDto() => source.Select(Fine.ToFineReadDto);
     }
 
     extension(PremiumPatron)
     {
-        internal static System.Linq.Expressions.Expression<System.Func<PremiumPatron, PremiumPatronReadDto>> ToPremiumPatronReadDto => ToPremiumPatronReadDtoExpression;
+        public static System.Linq.Expressions.Expression<System.Func<PremiumPatron, PremiumPatronReadDto>> ToPremiumPatronReadDto => ToPremiumPatronReadDtoExpression;
     }
 
     extension(System.Linq.IQueryable<PremiumPatron> source)
     {
-        internal System.Linq.IQueryable<PremiumPatronReadDto> SelectPremiumPatronReadDto() => source.Select(PremiumPatron.ToPremiumPatronReadDto);
+        public System.Linq.IQueryable<PremiumPatronReadDto> SelectPremiumPatronReadDto() => source.Select(PremiumPatron.ToPremiumPatronReadDto);
     }
 }

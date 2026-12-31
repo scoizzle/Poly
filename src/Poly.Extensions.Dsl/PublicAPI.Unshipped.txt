@@ -585,3 +585,4 @@ static Poly.Extensions.Dsl.TokenReadFailure.operator ==(Poly.Extensions.Dsl.Toke
 ~override Poly.Extensions.Dsl.DslToken.ToString() -> string
 ~override Poly.Extensions.Dsl.PrintMapping.Equals(object obj) -> bool
 ~override Poly.Extensions.Dsl.PrintMapping.ToString() -> string
+Poly.Extensions.Dsl.DslTokenKind.Internal = 72 -> Poly.Extensions.Dsl.DslTokenKind

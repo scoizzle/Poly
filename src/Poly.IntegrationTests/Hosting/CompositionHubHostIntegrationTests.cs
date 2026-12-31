@@ -26,12 +26,12 @@ public sealed class CompositionHubHostIntegrationTests {
         domain Zeta
         uses sqlite
 
-        Counter: public entity key(Id) {
+        Counter: internal entity key(Id) {
           Id: Text
           Total: Number default(0)
           Empty: policy { Total < 1 }
-          Bump: public action { assign Total to Total + 1 }
-          Blocked: public action require Empty { assign Total to Total + 1 }
+          Bump: internal action { assign Total to Total + 1 }
+          Blocked: internal action require Empty { assign Total to Total + 1 }
         }
         """;
 
@@ -61,15 +61,15 @@ public sealed class CompositionHubHostIntegrationTests {
           presence PresenceEntry(documentId: Text, actorName: Text, proposing: Boolean) on document(documentId)
         }
 
-        Ops: entity {
+        Ops: public entity {
           document: Document
           counter: Counter
-          Save: action (request: SaveRequest) -> DraftView {
+          Save: public action (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{documentId}/counters/{counterId}/save"
             invoke document.Rename(title: request.text)
             invoke counter.Bump
           }
-          SaveBlocked: action (request: SaveRequest) -> DraftView {
+          SaveBlocked: public action (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{documentId}/counters/{counterId}/blocked"
             invoke document.Rename(title: request.text)
             invoke counter.Blocked

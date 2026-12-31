@@ -8,7 +8,7 @@ using Poly.Runtime;
 
 namespace Library;
 
-internal class LibraryDbContext : PolyDbContext
+public class LibraryDbContext : PolyDbContext
 {
     private static readonly System.Linq.Expressions.Expression<System.Func<DateTime, DateTime>> _utcDateTimeConverter = v => DateTimeInstant.ToUtc(v);
     private static readonly System.Linq.Expressions.Expression<System.Func<DateTime?, DateTime?>> _nullableUtcDateTimeConverter = v => (v == null ? default(DateTime?) : DateTimeInstant.ToUtc(v.Value));

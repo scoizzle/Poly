@@ -1,6 +1,6 @@
 domain Clinic
 
-VisitState: enum {
+VisitState: public enum {
   Scheduled
   CheckedIn
   InTreatment
@@ -9,49 +9,49 @@ VisitState: enum {
 }
 
 // One-to-one navigation + cross-entity invoke probe
-Doctor: entity {
+Doctor: public entity {
   Name: Text length(3, 60)
   LicenseNo: Text unique pattern("^MD-[0-9]{6}$")
   schedule: one Schedule
 
   // OneToOne source -> target cross-entity invoke
-  StartShift: action {
+  StartShift: public action {
     invoke schedule.Open()
   }
 }
 
-Schedule: entity {
+Schedule: public entity {
   Day: Text
-  Open: action {
+  Open: public action {
     assign State to "open"
   }
   State: Text
 }
 
 // Aggregate root with child under root, action DTO with entity-ref param
-Patient: entity {
+Patient: public entity {
   Name: Text
   visits: many Visit
   // for-invoke with a binder arg from child property
-  CheckInAll: action {
+  CheckInAll: public action {
     for visits as v where v in Scheduled
         invoke v.CheckIn()
   }
 }
 
-Visit: entity {
+Visit: public entity {
   Reason: Text length(2, 200)
   State: VisitState default(Scheduled)
   patient: Patient
   primaryDoctor: Doctor
 
   // Action with an entity-ref param (Doctor) -> action DTO gets doctorId
-  AssignDoctor: action (doctor: Doctor) {
+  AssignDoctor: public action (doctor: Doctor) {
     assign Reason to "assigned"
   }
 
   Scheduled: stage {
-    CheckIn: action {
+    CheckIn: public action {
       transition to CheckedIn
     }
   }

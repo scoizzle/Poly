@@ -2,11 +2,11 @@ domain Payroll
 uses temporal
 uses persistence
 
-PayKind: enum { Salaried, Hourly }
-RunStatus: enum { Draft, Open, Approved, Paid }
-SheetStatus: enum { Draft, Submitted, Approved, Rejected }
+PayKind: public enum { Salaried, Hourly }
+RunStatus: public enum { Draft, Open, Approved, Paid }
+SheetStatus: public enum { Draft, Submitted, Approved, Rejected }
 
-Employee: entity {
+Employee: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   Kind: PayKind default(Salaried)
@@ -15,13 +15,13 @@ Employee: entity {
   Net: Number default(0)
   timesheets: many Timesheet via employee
   Active: stage {
-    Log: action (hours: Number, day: Date) -> Timesheet {
+    Log: public action (hours: Number, day: Date) -> Timesheet {
       create in timesheets {
         Hours: hours
         Day: day
       }
     }
-    Terminate: action { transition to Terminated }
+    Terminate: public action { transition to Terminated }
   }
   Terminated: stage { }
   when all timesheets Approved as sheet {
@@ -29,39 +29,39 @@ Employee: entity {
   }
 }
 
-Timesheet: entity {
+Timesheet: public entity {
   Hours: Number range(0, 400)
   Day: Date default(Today)
   employee: Employee
   Draft: stage {
-    Submit: action { transition to Submitted }
+    Submit: public action { transition to Submitted }
   }
   Submitted: stage {
-    Approve: action { transition to Approved }
-    Reject: action { transition to Rejected }
+    Approve: public action { transition to Approved }
+    Reject: public action { transition to Rejected }
   }
   Approved: stage { }
   Rejected: stage { }
 }
 
-PayRun: entity {
+PayRun: public entity {
   PeriodStart: Date default(Today)
   PeriodEnd: Date
   Total: Number range(0, 10000000) default(0)
   slips: many Payslip via run
   Draft: stage {
     entry { assign Total to 0 }
-    AddSlip: action (amount: Number) -> Payslip {
+    AddSlip: public action (amount: Number) -> Payslip {
       create in slips { Amount: amount }
     }
-    Advance: action {
+    Advance: public action {
       assign PeriodEnd to PeriodStart + 14 Days
     }
-    Approve: action { transition to Approved }
+    Approve: public action { transition to Approved }
   }
   Approved: stage {
     exit { assign Total to Total }
-    Pay: action { transition to Paid }
+    Pay: public action { transition to Paid }
   }
   Paid: stage { }
   when slips Added {
@@ -69,7 +69,7 @@ PayRun: entity {
   }
 }
 
-Payslip: entity {
+Payslip: public entity {
   Amount: Number range(0, 1000000)
   run: PayRun
   Added: stage { }

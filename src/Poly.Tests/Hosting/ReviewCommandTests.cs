@@ -111,7 +111,7 @@ public class ReviewCommandTests {
         await Assert.That(items.Any(item => (string)item!["kind"]! == "property"
             && (string)item["signature"]! == "Never: Text optional")).IsTrue();
         await Assert.That(items.Any(item => (string)item!["kind"]! == "action"
-            && (string)item["signature"]! == "action Go()")).IsTrue();
+            && (string)item["signature"]! == "Go: action()")).IsTrue();
         await Assert.That(items.Any(item => (string)item!["kind"]! == "subscription"
             && (string)item["signature"]! == "when items Dead")).IsTrue();
 
@@ -217,10 +217,10 @@ public class ReviewCommandTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -463,10 +463,10 @@ public class ReviewCommandTests {
             domain Producer
             uses sqlite
 
-            Proposal: public entity key(Id) {
+            Proposal: internal entity key(Id) {
               Id: Text unique
               Title: Text
-              Noop: public action { }
+              Noop: internal action { }
             }
             """);
         Write(dir, "consumer.poly", """

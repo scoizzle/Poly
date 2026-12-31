@@ -18,26 +18,26 @@ public sealed class UnspecifiedProviderStringSqlIntegrationTests {
         domain ProviderParity
         uses persistence
 
-        Entry: entity key(Id) {
+        Entry: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           code: Text default("")
           flag: Boolean default(false)
           ledger: Ledger
         }
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           label: Text default("")
           closed: Boolean default(false)
           entries: many Entry
 
-          AddString: action (codeText: Text)
+          AddString: public action (codeText: Text)
             require none entries where code == codeText
           {
             create in entries { code: codeText }
           }
 
-          AddBoolean: action (mark: Boolean)
+          AddBoolean: public action (mark: Boolean)
             require none entries where flag == mark
           {
             create in entries { flag: mark }

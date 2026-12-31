@@ -258,10 +258,10 @@ public sealed class CommitGroupPlanTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -313,7 +313,7 @@ public sealed class CommitGroupPlanTests {
             domain Consumer
             uses producer
 
-            Holder: public entity key(Id) {
+            Holder: internal entity key(Id) {
               Id: Text
               Flag: Boolean default(false)
               CheckOnly: action (container: ContainerRef) {

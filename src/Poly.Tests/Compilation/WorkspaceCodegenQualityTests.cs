@@ -146,18 +146,18 @@ public sealed class WorkspaceCodegenQualityTests {
             domain Pages
             uses persistence
 
-            Note: public value {
+            Note: internal value {
               body: Text
             }
 
-            Page: public entity key(Id) {
+            Page: internal entity key(Id) {
               Id: Text
               title: Text
               subtitle: Text optional
               slug: Text unique
               entries: many Entry
-              Read: public action (query: Text) { }
-              Rename: public action (title: Text) { assign title to title }
+              Read: internal action (query: Text) { }
+              Rename: internal action (title: Text) { assign title to title }
             }
 
             Entry: entity {

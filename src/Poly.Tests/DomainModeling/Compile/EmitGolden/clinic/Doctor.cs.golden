@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Clinic;
 
-internal class Doctor
+public class Doctor
 {
     private Doctor() { }
     private Doctor(string name, string licenseNo, Clinic.Schedule schedule)
@@ -22,7 +22,7 @@ internal class Doctor
     {
         this.Schedule = child;
     }
-    internal DomainResult StartShift()
+    public DomainResult StartShift()
     {
         if (this.Schedule == null)
         {
@@ -35,7 +35,7 @@ internal class Doctor
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Doctor> Create(string name, string licenseNo, Clinic.Schedule schedule)
+    public static DomainResult<Doctor> Create(string name, string licenseNo, Clinic.Schedule schedule)
     {
         if (name == null)
         {

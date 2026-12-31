@@ -8,7 +8,7 @@ namespace Poly.Extensions.Dsl;
 public sealed partial class DomainDslPrinter {
     private void PrintEntity(Entity entity) {
         _sb.Append(entity.Name);
-        _sb.Append(entity.Visibility == Visibility.Public ? ": public entity" : ": entity");
+        _sb.Append(VisibilityMark(entity.Visibility, "entity"));
 
         foreach (var facet in entity.Facets) {
             _sb.Append(' ');

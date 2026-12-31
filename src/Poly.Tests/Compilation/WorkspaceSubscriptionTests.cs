@@ -13,10 +13,10 @@ public sealed class WorkspaceSubscriptionTests {
         domain Producer
         uses sqlite
 
-        Run: public entity key(Id) {
+        Run: internal entity key(Id) {
           Id: Text unique
           Draft: stage {
-            Publish: public action { transition to Published }
+            Publish: internal action { transition to Published }
           }
           Published: stage { }
         }
@@ -272,10 +272,10 @@ public sealed class WorkspaceSubscriptionTests {
         domain Producer
         uses sqlite
 
-        Run: public entity key(Id) {
+        Run: internal entity key(Id) {
           Id: Text
           Draft: stage {
-            Publish: public action { transition to Published }
+            Publish: internal action { transition to Published }
           }
           Published: stage { }
         }
@@ -384,10 +384,10 @@ public sealed class WorkspaceSubscriptionTests {
             domain Guards
             uses sqlite
 
-            Gate: public entity key(Id) {
+            Gate: internal entity key(Id) {
               Id: Text
               Allowed: Boolean default(false)
-              Block: public action require Allowed { }
+              Block: internal action require Allowed { }
             }
             """;
         const string consumer = """
@@ -429,10 +429,10 @@ public sealed class WorkspaceSubscriptionTests {
             domain Log
             uses sqlite
 
-            Log: public entity key(Id) {
+            Log: internal entity key(Id) {
               Id: Text
               Last: Text default("")
-              Write: public action (value: Text) { assign Last to value }
+              Write: internal action (value: Text) { assign Last to value }
             }
             """;
         const string consumer = """
@@ -488,10 +488,10 @@ public sealed class WorkspaceSubscriptionTests {
             domain Guards
             uses sqlite
 
-            Gate: public entity key(Id) {
+            Gate: internal entity key(Id) {
               Id: Text
               Allowed: Boolean default(false)
-              Block: public action require Allowed { }
+              Block: internal action require Allowed { }
             }
             """;
         const string consumer = """
@@ -627,7 +627,7 @@ public sealed class WorkspaceSubscriptionTests {
             uses sqlite
             uses producer
 
-            Mid: public entity key(Id) {
+            Mid: internal entity key(Id) {
               Id: Text
               run: Run optional
               Draft: stage {
@@ -822,10 +822,10 @@ public sealed class WorkspaceSubscriptionTests {
                 domain D0
                 uses sqlite
 
-                E0: public entity key(Id) {
+                E0: internal entity key(Id) {
                   Id: Text length(1, 64)
                   Draft: stage {
-                    Fire: public action { transition to Observed }
+                    Fire: internal action { transition to Observed }
                   }
                   Observed: stage { }
                 }
@@ -878,11 +878,11 @@ public sealed class WorkspaceSubscriptionTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               At: DateTime
               Draft: stage {
-                Touch: public action { transition to Touched }
+                Touch: internal action { transition to Touched }
               }
               Touched: stage { }
             }
@@ -1294,10 +1294,10 @@ public sealed class WorkspaceSubscriptionTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                Touch: public action { transition to Touched }
+                Touch: internal action { transition to Touched }
               }
               Touched: stage { }
             }
@@ -1391,10 +1391,10 @@ public sealed class WorkspaceSubscriptionTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                Go: public action { transition to Published }
+                Go: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -1504,7 +1504,7 @@ public sealed class WorkspaceSubscriptionTests {
             uses sqlite
             uses producer
 
-            Mid: public entity key(Id) {
+            Mid: internal entity key(Id) {
               Id: Text
               run: Run optional
               Draft: stage {
@@ -1683,11 +1683,11 @@ public sealed class WorkspaceSubscriptionTests {
         domain Producer
         uses sqlite
 
-        Run: public entity key(Id) {
+        Run: internal entity key(Id) {
           Id: Text
           Title: Text default("")
           Draft: stage {
-            Publish: public action { transition to Published }
+            Publish: internal action { transition to Published }
           }
           Published: stage {
             Reopen: action { transition to Draft }
@@ -1932,10 +1932,10 @@ public sealed class WorkspaceSubscriptionTests {
             domain P
             uses sqlite
 
-            Root: public entity key(Id) {
+            Root: internal entity key(Id) {
               Id: Text length(1, 64)
               Draft: stage {
-                Fire: public action { transition to Published }
+                Fire: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -1945,7 +1945,7 @@ public sealed class WorkspaceSubscriptionTests {
             uses sqlserver
             uses p
 
-            AEntity: public entity key(Id) {
+            AEntity: internal entity key(Id) {
               Id: Text length(1, 64)
               root: Root optional
               Idle: stage { }
@@ -1958,7 +1958,7 @@ public sealed class WorkspaceSubscriptionTests {
             uses sqlite
             uses a
 
-            BEntity: public entity key(Id) {
+            BEntity: internal entity key(Id) {
               Id: Text length(1, 64)
               a: AEntity optional
               Idle: stage { }
@@ -1971,7 +1971,7 @@ public sealed class WorkspaceSubscriptionTests {
             uses sqlite
             uses b
 
-            CEntity: public entity key(Id) {
+            CEntity: internal entity key(Id) {
               Id: Text length(1, 64)
               b: BEntity optional
               Idle: stage { }
@@ -1984,7 +1984,7 @@ public sealed class WorkspaceSubscriptionTests {
             uses sqlserver
             uses c
 
-            DEntity: public entity key(Id) {
+            DEntity: internal entity key(Id) {
               Id: Text length(1, 64)
               c: CEntity optional
               Idle: stage { }
@@ -2023,10 +2023,10 @@ public sealed class WorkspaceSubscriptionTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -2071,10 +2071,10 @@ public sealed class WorkspaceSubscriptionTests {
                 domain D0
                 uses sqlite
 
-                E0: public entity key(Id) {
+                E0: internal entity key(Id) {
                   Id: Text length(1, 64)
                   Draft: stage {
-                    Fire: public action { transition to Observed }
+                    Fire: internal action { transition to Observed }
                   }
                   Observed: stage { }
                 }

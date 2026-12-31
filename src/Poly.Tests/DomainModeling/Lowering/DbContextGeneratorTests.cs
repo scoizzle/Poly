@@ -1009,12 +1009,12 @@ public class DbContextGeneratorTests {
             domain Rules
             uses sqlite
             uses http
-            Parent: entity key(Id) {
+            Parent: public entity key(Id) {
               Id: Text unique
               children: many Child
-              Add: action (name: Text) -> Child { create in children { Name: name } }
+              Add: public action (name: Text) -> Child { create in children { Name: name } }
             }
-            Child: entity key(Id) {
+            Child: public entity key(Id) {
               Id: Text unique prefixed("chi_")
               Name: Text
               parent: Parent

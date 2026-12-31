@@ -15,20 +15,20 @@ public sealed class CrossDomainDirectCallCodegenTests {
         domain Billing
         uses sqlite
 
-        Meter: public enum { Documents, Writes }
+        Meter: internal enum { Documents, Writes }
 
-        UsageCharge: public value {
+        UsageCharge: internal value {
           Meter: Meter
           Quantity: Number
         }
 
-        Entitlement: public entity key(Id) {
+        Entitlement: internal entity key(Id) {
           Id: Text
           Limit: Number default(0)
           Title: Text default("")
           Positive: policy { Limit > 0 }
-          View: public action (request: UsageCharge) { }
-          Bump: public action { assign Limit to Limit + 1 }
+          View: internal action (request: UsageCharge) { }
+          Bump: internal action { assign Limit to Limit + 1 }
         }
         """;
 
@@ -227,10 +227,10 @@ public sealed class CrossDomainDirectCallCodegenTests {
             uses http
             uses billing
 
-            Quota: entity {
+            Quota: public entity {
               Id: Text
               entitlement: Entitlement optional
-              Mutate: action { invoke entitlement.Bump }
+              Mutate: public action { invoke entitlement.Bump }
             }
             """;
         var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
@@ -265,10 +265,10 @@ public sealed class CrossDomainDirectCallCodegenTests {
             domain Ledger
             uses sqlite
 
-            Account: public entity key(Id) {
+            Account: internal entity key(Id) {
               Id: Text
               Total: Number default(0)
-              Add: public action { assign Total to Total + 1 }
+              Add: internal action { assign Total to Total + 1 }
             }
             """;
         const string billing = """
@@ -276,10 +276,10 @@ public sealed class CrossDomainDirectCallCodegenTests {
             uses sqlite
             uses ledger
 
-            Entitlement: public entity key(Id) {
+            Entitlement: internal entity key(Id) {
               Id: Text
               account: Account optional
-              Bump: public action { invoke account.Add }
+              Bump: internal action { invoke account.Add }
             }
             """;
         const string mcp = """
@@ -288,10 +288,10 @@ public sealed class CrossDomainDirectCallCodegenTests {
             uses http
             uses billing
 
-            Quota: entity {
+            Quota: public entity {
               Id: Text
               entitlement: Entitlement optional
-              Mutate: action { invoke entitlement.Bump }
+              Mutate: public action { invoke entitlement.Bump }
             }
             """;
         var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
@@ -385,15 +385,15 @@ public sealed class CrossDomainDirectCallCodegenTests {
             domain Producer
             uses sqlite
 
-            Seat: public entity key(Org, Num) {
+            Seat: internal entity key(Org, Num) {
               Org: Text
               Num: Text
               Used: Number default(0)
               Available: policy { Used < 5 }
-              Use: public action { assign Used to Used + 1 }
+              Use: internal action { assign Used to Used + 1 }
             }
 
-            RefDoc: public entity key(A, B) {
+            RefDoc: internal entity key(A, B) {
               A: Text
               B: Text
               Sha: Text default("")

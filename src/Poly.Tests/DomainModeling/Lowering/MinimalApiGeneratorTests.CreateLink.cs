@@ -12,8 +12,8 @@ public partial class MinimalApiGeneratorTests {
 
     private const string SectionPoly = """
         domain Uni
-        Course: entity { Code: Text unique  Title: Text }
-        Section: entity { Cap: Number  Code: Text unique  course: Course }
+        Course: public entity { Code: Text unique  Title: Text }
+        Section: public entity { Cap: Number  Code: Text unique  course: Course }
         """;
 
     [Test]
@@ -44,8 +44,8 @@ public partial class MinimalApiGeneratorTests {
     public async Task CreateRoute_TwoLinksToOneEntityType_GetTwoMembersAndResolveEachKeyInHandler() {
         var host = RenderHost("""
             domain Flights
-            Airport: entity { Code: Text unique  Capacity: Number }
-            Route: entity {
+            Airport: public entity { Code: Text unique  Capacity: Number }
+            Route: public entity {
               Code: Text unique
               origin: Airport
               destination: Airport
@@ -58,8 +58,8 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(HandlerOf(host, "MapPost", "/api/routes")).DoesNotContain("db.Airports");
         var handlers = HostGenerator(CompileForHost("""
             domain Flights
-            Airport: entity { Code: Text unique  Capacity: Number }
-            Route: entity {
+            Airport: public entity { Code: Text unique  Capacity: Number }
+            Route: public entity {
               Code: Text unique
               origin: Airport
               destination: Airport
@@ -75,8 +75,8 @@ public partial class MinimalApiGeneratorTests {
     public async Task CreateRoute_ALinkTargetWithANonStringKey_TypesTheMemberAndHandlerKeyAsTheKey() {
         const string poly = """
             domain Shelves
-            Shelf: entity { Slot: Number unique }
-            Book: entity { Title: Text  shelf: Shelf }
+            Shelf: public entity { Slot: Number unique }
+            Book: public entity { Title: Text  shelf: Shelf }
             """;
         var host = RenderHost(poly);
 
@@ -92,8 +92,8 @@ public partial class MinimalApiGeneratorTests {
     public async Task CreateRoute_ALinkTargetWithAShadowKey_StillHasNoPostRoute() {
         var host = RenderHost("""
             domain Shop
-            Customer: entity { Name: Text }
-            Order: entity { Number: Text  customer: Customer }
+            Customer: public entity { Name: Text }
+            Order: public entity { Number: Text  customer: Customer }
             """);
 
         await Assert.That(host).Contains("MapPost(\"/api/customers\"");
@@ -106,8 +106,8 @@ public partial class MinimalApiGeneratorTests {
     public async Task CreateRoute_ALinkMemberThatWouldShareANameWithAScalar_HasNoPostRoute() {
         var host = RenderHost("""
             domain Clash
-            Course: entity { Code: Text unique }
-            Section: entity { Code: Text unique  CourseId: Text  course: Course }
+            Course: public entity { Code: Text unique }
+            Section: public entity { Code: Text unique  CourseId: Text  course: Course }
             """);
 
         await Assert.That(host).DoesNotContain("MapPost(\"/api/sections\"");
@@ -118,13 +118,13 @@ public partial class MinimalApiGeneratorTests {
     public async Task CreateRoute_ReadingTheLinkAtCreate_LoadsWhatTheCreateReadsThroughTheLinkInHandler() {
         const string poly = """
             domain Chain
-            Region: entity { Code: Text unique  Name: Text }
-            Course: entity {
+            Region: public entity { Code: Text unique  Name: Text }
+            Course: public entity {
               Code: Text unique
               region: owned Region optional
-              MakeRegion: action -> Region { create in region { Code: "r1"  Name: "North" } }
+              MakeRegion: public action -> Region { create in region { Code: "r1"  Name: "North" } }
             }
-            Section: entity {
+            Section: public entity {
               Code: Text unique
               Label: Text optional
               course: Course
@@ -145,16 +145,16 @@ public partial class MinimalApiGeneratorTests {
     public async Task CreateRoute_UnreferencedLinkTargetNavigations_GenerateNoInclude() {
         const string poly = """
             domain ChainNarrow
-            Region: entity { Code: Text unique  courses: many Course }
-            Note: entity { Text: Text }
-            Course: entity {
+            Region: public entity { Code: Text unique  courses: many Course }
+            Note: public entity { Text: Text }
+            Course: public entity {
               Code: Text unique
               Count: Number default(0)
               region: Region
               notes: many Note
-              CountNotes: action { assign Count to count notes }
+              CountNotes: public action { assign Count to count notes }
             }
-            Section: entity { Code: Text unique  course: Course }
+            Section: public entity { Code: Text unique  course: Course }
             """;
         var handlers = HostGenerator(CompileForHost(poly)).RenderHandlers("Ctx");
         await Assert.That(handlers).Contains(
@@ -168,7 +168,7 @@ public partial class MinimalApiGeneratorTests {
     public async Task CreateRoute_OptionalUniqueTextKey_HasNoSlashGuardMember() {
         var host = RenderHost("""
             domain Lab
-            Slot: entity { Name: Text  Tag: Text unique optional }
+            Slot: public entity { Name: Text  Tag: Text unique optional }
             """);
 
         await Assert.That(host).Contains("app.MapPost(\"/api/slots\"");
@@ -180,7 +180,7 @@ public partial class MinimalApiGeneratorTests {
     public async Task CreateRoute_RequiredUniqueTextKey_RefusesSlashBeforeTheSave() {
         var host = RenderHost("""
             domain Lab
-            Slot: entity { Name: Text  Tag: Text unique }
+            Slot: public entity { Name: Text  Tag: Text unique }
             """);
 
         await Assert.That(host).Contains("if (dto.Tag != null && dto.Tag.Contains(\"/\"))");

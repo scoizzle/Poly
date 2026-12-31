@@ -9,14 +9,14 @@ using Poly.Runtime;
 
 namespace Library;
 
-internal enum PatronStage
+public enum PatronStage
 {
     Active = 0,
     Suspended = 1,
     Closed = 2
 }
 
-internal class Patron
+public class Patron
 {
     private readonly List<Loan> _loans = new List<Loan>();
     private readonly List<Fine> _fines = new List<Fine>();
@@ -92,7 +92,7 @@ internal class Patron
         }
         return null;
     }
-    internal DomainResult<Loan> CheckOut(Book book)
+    public DomainResult<Loan> CheckOut(Book book)
     {
         var __validationFailure0 = Patron.__ValidateCheckOut(book);
         if (__validationFailure0 != null)
@@ -135,7 +135,7 @@ internal class Patron
         }
         return __create2;
     }
-    internal DomainResult Suspend()
+    public DomainResult Suspend()
     {
         if (this.CurrentStage != PatronStage.Active)
         {
@@ -147,7 +147,7 @@ internal class Patron
         this.MaxItems = 0L;
         return DomainResult.Success();
     }
-    internal DomainResult CloseAccount()
+    public DomainResult CloseAccount()
     {
         if (this.CurrentStage != PatronStage.Active)
         {
@@ -157,7 +157,7 @@ internal class Patron
         this.Status = PatronStatus.Closed;
         return DomainResult.Success();
     }
-    internal DomainResult Reinstate() => this.__ReinstateWithFacts(new PatronReinstateFacts(this.__AnyLoans0()));
+    public DomainResult Reinstate() => this.__ReinstateWithFacts(new PatronReinstateFacts(this.__AnyLoans0()));
     internal DomainResult __ReinstateWithFacts(PatronReinstateFacts facts)
     {
         if (this.CurrentStage != PatronStage.Suspended)
@@ -219,7 +219,7 @@ internal class Patron
         this.OutstandingFines = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
-    internal static DomainResult<Patron> Create(string name, string email, long maxItems, DateOnly? memberSince = default, PatronStatus? status = default, long? currentBorrowCount = default, long? outstandingFines = default)
+    public static DomainResult<Patron> Create(string name, string email, long maxItems, DateOnly? memberSince = default, PatronStatus? status = default, long? currentBorrowCount = default, long? outstandingFines = default)
     {
         if (name == null)
         {

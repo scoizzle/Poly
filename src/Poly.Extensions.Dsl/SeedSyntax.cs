@@ -21,7 +21,7 @@ public sealed partial class DomainResolver {
     private void ParseSeedKeywordForm(List<DomainChange> changes) {
         Advance();
         var name = ExpectIdentifier(TokenKind.Identifier, "seed name");
-        ParseSeedAfterKind(changes, name, Visibility.Internal);
+        ParseSeedAfterKind(changes, name, Visibility.Private);
     }
 
     private void ParseSeedAfterKind(List<DomainChange> changes, string name, Visibility visibility) {

@@ -13,12 +13,12 @@ Mailer: contract internal mailer v1 {
   Send: outbound operation Message
 }
 
-Book: entity {
+Book: public entity {
   Title: Text
   Isbn: Text unique
 }
 
-Patron: entity {
+Patron: public entity {
   Name: Text
   Email: Text unique
   Status: Text
@@ -30,24 +30,24 @@ Patron: entity {
   AllOverdue: policy { all loans where DueDate < Today }
   HasLoans: policy { loans exists }
 
-  CheckOut: action (book: Book)
+  CheckOut: public action (book: Book)
     require not AtLimit
   {
     create in loans { book: book DueDate: Today + 14 Days }
   }
 
-  RenewAllActive: action {
+  RenewAllActive: public action {
     for loans as loan where loan in Active
         invoke loan.Renew()
   }
 
-  RenewAndTag: action {
+  RenewAndTag: public action {
     for loans as loan where loan in Active
         invoke loan.Renew()
     assign Status to "renewed"
   }
 
-  NotifyPatron: action (message: Message) {
+  NotifyPatron: public action (message: Message) {
     assign Status to "notified"
   }
 
@@ -62,7 +62,7 @@ Patron: entity {
   }
 }
 
-Loan: entity {
+Loan: public entity {
   book: Book
   patron: Patron via loans
   DueDate: Date
@@ -70,15 +70,15 @@ Loan: entity {
   Status: Text default("active")
   Active: stage {
     entry { assign Status to "active" }
-    MarkOverdue: action { transition to Overdue }
-    Return: action {
+    MarkOverdue: public action { transition to Overdue }
+    Return: public action {
       assign ReturnedOn to Today
       transition to Returned
     }
-    Renew: action { assign DueDate to DueDate + 7 Days }
+    Renew: public action { assign DueDate to DueDate + 7 Days }
   }
   Overdue: stage {
-    Return: action {
+    Return: public action {
       assign ReturnedOn to Today
       transition to Returned
     }
@@ -86,7 +86,7 @@ Loan: entity {
   Returned: stage { }
 }
 
-Fine: entity {
+Fine: public entity {
   Amount: Number range(0, )
   Reason: Text
 }

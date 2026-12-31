@@ -6,14 +6,14 @@ using Poly.Runtime;
 
 namespace Library;
 
-internal enum LoanStage
+public enum LoanStage
 {
     Active = 0,
     Overdue = 1,
     Returned = 2
 }
 
-internal class Loan
+public class Loan
 {
     private int _notifyDepth;
     private Loan() { }
@@ -32,7 +32,7 @@ internal class Loan
     {
         this.Patron = child;
     }
-    internal DomainResult MarkOverdue()
+    public DomainResult MarkOverdue()
     {
         if (this.CurrentStage != LoanStage.Active)
         {
@@ -46,7 +46,7 @@ internal class Loan
         }
         return DomainResult.Success();
     }
-    internal DomainResult Return()
+    public DomainResult Return()
     {
         if (this.CurrentStage != LoanStage.Overdue)
         {

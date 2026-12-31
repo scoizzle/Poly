@@ -2,12 +2,12 @@ domain Grep
 
 uses http
 
-Mode: enum {
+Mode: public enum {
   Fixed
   Regex
 }
 
-Query: entity {
+Query: public entity {
   PatternText: Text
   MatchMode: Mode default(Fixed)
   IgnoreCase: Boolean default(false)
@@ -18,17 +18,17 @@ Query: entity {
   sources: many owned Source
 
   Prepared: stage {
-    AddSource: action (path: Text) -> Source {
+    AddSource: public action (path: Text) -> Source {
       create in sources { Path: path }
     }
-    Scan: action {
+    Scan: public action {
       if (Invert is true) {
         for sources as src invoke src.ScanInverted(needle: PatternText)
       } else {
         for sources as src invoke src.Scan(needle: PatternText)
       }
     }
-    Report: action {
+    Report: public action {
       assign TotalHits to sum sources HitCount
       transition to Reported
     }
@@ -41,7 +41,7 @@ Query: entity {
   }
 }
 
-Source: entity {
+Source: public entity {
   Path: Text
   HitCount: Number default(0)
   query: Query via sources
@@ -49,14 +49,14 @@ Source: entity {
   hits: many owned Hit
 
   Unscanned: stage {
-    LoadLine: action (number: Number, content: Text) -> Line {
+    LoadLine: public action (number: Number, content: Text) -> Line {
       create in lines { LineNo: number Content: content }
     }
-    Scan: action (needle: Text) {
+    Scan: public action (needle: Text) {
       for lines as line invoke line.Check(needle: needle)
       transition to Scanned
     }
-    ScanInverted: action (needle: Text) {
+    ScanInverted: public action (needle: Text) {
       for lines as line invoke line.Skew(needle: needle)
       transition to Scanned
     }
@@ -70,18 +70,18 @@ Source: entity {
   }
 }
 
-Line: entity {
+Line: public entity {
   LineNo: Number
   Content: Text
   source: Source via lines
 
   Unmarked: stage {
-    Check: action (needle: Text) {
+    Check: public action (needle: Text) {
       if (Content is needle) {
         transition to Marked
       }
     }
-    Skew: action (needle: Text) {
+    Skew: public action (needle: Text) {
       if (Content is not needle) {
         transition to Marked
       }
@@ -91,7 +91,7 @@ Line: entity {
   Marked: stage { }
 }
 
-Hit: entity {
+Hit: public entity {
   LineNumber: Number
   Content: Text
 }

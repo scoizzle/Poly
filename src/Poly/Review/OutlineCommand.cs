@@ -306,6 +306,15 @@ internal static class OutlineCommand {
         return at < 0 ? value : value[(at + 1)..];
     }
 
+    private static string VisibilityColon(Visibility visibility, string kind) {
+        var mark = visibility switch {
+            Visibility.Public => "public ",
+            Visibility.Internal => "internal ",
+            _ => "",
+        };
+        return kind.Length == 0 ? $": {mark.TrimEnd()}" : $": {mark}{kind}";
+    }
+
     private static void AddDomain(List<ReviewOutlineItem> items, string file, CompileResult analyzed) {
         var domain = analyzed.Domain!;
         var analysis = analyzed.Analysis;
@@ -317,7 +326,7 @@ internal static class OutlineCommand {
             switch (type) {
                 case Entity entity: {
                         Add(file, "entity", entity.Name,
-                            $"{entity.Name}{(entity.Visibility == Visibility.Public ? ": public entity" : ": entity")}", domain.Name);
+                            $"{entity.Name}{VisibilityColon(entity.Visibility, "entity")}", domain.Name);
                         foreach (var property in entity.Properties)
                             Add(file, "property", property.Name, PropertySignature(property), entity.Name);
                         foreach (var navigation in entity.Navigations)
@@ -345,14 +354,14 @@ internal static class OutlineCommand {
                         break;
                     }
                 case EnumType @enum: {
-                        Add(file, "enum", @enum.Name, $"enum {@enum.Name} {{ {string.Join(", ", @enum.MemberNames)} }}", domain.Name);
+                        Add(file, "enum", @enum.Name, $"{@enum.Name}{VisibilityColon(@enum.Visibility, "enum")} {{ {string.Join(", ", @enum.MemberNames)} }}", domain.Name);
                         foreach (var member in @enum.MemberNames)
                             Add(file, "enum-member", member, member, @enum.Name);
                         break;
                     }
                 case Poly.DomainModeling.Ontology.ValueType value: {
                         Add(file, "value", value.Name,
-                            $"{value.Name}{(value.Visibility == Visibility.Public ? ": public value" : ": value")}", domain.Name);
+                            $"{value.Name}{VisibilityColon(value.Visibility, "value")}", domain.Name);
                         foreach (var property in value.Properties)
                             Add(file, "property", property.Name, PropertySignature(property), value.Name);
                         break;
@@ -360,11 +369,20 @@ internal static class OutlineCommand {
                 case PrimitiveType:
                     // Built-in primitives are seeded by the loaded libraries; they are not authored outline entries.
                     break;
+                case NamedConstrainedType named:
+                    Add(file, "type", named.Name, $"{named.Name}{VisibilityColon(named.Visibility, "")}", domain.Name);
+                    break;
                 case DomainType other:
                     Add(file, "type", other.Name, $"{other.Name}", domain.Name);
                     break;
             }
         }
+        foreach (var view in domain.Views)
+            Add(file, "view", view.Name, $"{view.Name}{VisibilityColon(view.Visibility, "view")}", domain.Name);
+        foreach (var hub in domain.Hubs)
+            Add(file, "hub", hub.Name, $"{hub.Name}{VisibilityColon(hub.Visibility, "hub")}", domain.Name);
+        foreach (var port in domain.Ports)
+            Add(file, "port", port.Name, $"{port.Name}{VisibilityColon(port.Visibility, "port")}", domain.Name);
         foreach (var function in domain.Functions) {
             var parameters = string.Join(", ", function.Parameters.Select(property => $"{property.Name}: {property.Type.TypeName}"));
             Add(file, "function", function.Name,
@@ -496,6 +514,7 @@ internal static class OutlineCommand {
         var parameters = string.Join(", ", action.Parameters.Select(parameter => $"{parameter.Name}: {parameter.Type.TypeName}"));
         var result = action.Result.Members.Count == 0 ? "" : $" -> {action.Result.Members[0].Type.TypeName}";
         var entityScope = stageName is null ? entityName : $"{entityName}.{stageName}";
+        var actionSignature = $"{action.Name}{VisibilityColon(action.Visibility, "action")}({parameters}){result}";
         var writeFact = commitPlan?.FindActionWrite(entityName, action.Name, stageName);
         var crossWrites = writeFact?.Writes
             .Where(static write => write.CrossesAggregateBoundary)
@@ -505,7 +524,7 @@ internal static class OutlineCommand {
             .ToList();
         items.Add(new ReviewOutlineItem(
             file, null, null, null, null, "action", action.Name,
-            $"action {action.Name}({parameters}){result}", entityScope,
+            actionSignature, entityScope,
             CrossesAggregateBoundary: writeFact?.CrossesAggregateBoundary,
             CrossAggregateWrites: crossWrites is { Count: > 0 } ? crossWrites : null));
         AddActionInner(action);

@@ -1,15 +1,15 @@
 domain AmbigBackref
 
-User: entity {
+User: public entity {
   Name: Text
   tasks: many Task
 
-  MakeTask: action {
+  MakeTask: public action {
     create in tasks { Title: "x" }
   }
 }
 
-Task: entity {
+Task: public entity {
   Title: Text
   assignedTo: User
   reviewedBy: User

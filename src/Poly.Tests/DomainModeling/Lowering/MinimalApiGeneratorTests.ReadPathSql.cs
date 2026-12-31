@@ -16,7 +16,7 @@ public partial class MinimalApiGeneratorTests {
         domain ParitySql
         uses sqlite
 
-        Record: entity key(Id) {
+        Record: public entity key(Id) {
           Id: Text unique length(1, 128) prefixed("rec_")
           status: Text optional
           code: Text length(40, 64)
@@ -30,14 +30,14 @@ public partial class MinimalApiGeneratorTests {
         domain GuardParity
         uses persistence
 
-        Entry: entity {
+        Entry: internal entity {
           code: Text default("")
         }
 
-        Ledger: entity key(Id) {
+        Ledger: internal entity key(Id) {
           Id: Text unique
           entries: many Entry
-          AddEntry: action (codeText: Text)
+          AddEntry: internal action (codeText: Text)
             require none entries where code == codeText
           {
             create in entries { code: codeText }
@@ -78,35 +78,35 @@ public partial class MinimalApiGeneratorTests {
         domain ExplicitStringColumnSql
         uses sqlite
 
-        NvarcharCode: entity key(Id) {
+        NvarcharCode: internal entity key(Id) {
           Id: Text unique length(1, 128) prefixed("nvc_")
           code: Text column("CODE", "nvarchar(20)")
           NvarcharOpen: policy { code is "OPEN" }
           NvarcharLong: policy { Length(code) > 3 }
         }
 
-        VarcharCode: entity key(Id) {
+        VarcharCode: internal entity key(Id) {
           Id: Text unique length(1, 128) prefixed("vcc_")
           code: Text column("CODE", "varchar(20)")
           VarcharOpen: policy { code is "OPEN" }
           VarcharLong: policy { Length(code) > 3 }
         }
 
-        CharCode: entity key(Id) {
+        CharCode: internal entity key(Id) {
           Id: Text unique length(1, 128) prefixed("chc_")
           code: Text column("CODE", "char(20)")
           CharOpen: policy { code is "OPEN" }
           CharLong: policy { Length(code) > 3 }
         }
 
-        TextCode: entity key(Id) {
+        TextCode: internal entity key(Id) {
           Id: Text unique length(1, 128) prefixed("txc_")
           code: Text column("CODE", "text")
           TextOpen: policy { code is "OPEN" }
           TextLong: policy { Length(code) > 3 }
         }
 
-        UnknownCode: entity key(Id) {
+        UnknownCode: internal entity key(Id) {
           Id: Text unique length(1, 128) prefixed("unc_")
           code: Text column("CODE", "customtext(20)")
           UnknownOpen: policy { code is "OPEN" }
@@ -174,7 +174,7 @@ public partial class MinimalApiGeneratorTests {
             "ToRecordReadDtoExpression = row => new RecordReadDto(row.Id, row.Status, row.Code);");
         await Assert.That(projections).Contains("extension(Record)");
         await Assert.That(projections).Contains(
-            "internal static System.Linq.Expressions.Expression<System.Func<Record, RecordReadDto>> ToRecordReadDto => ToRecordReadDtoExpression;");
+            "public static System.Linq.Expressions.Expression<System.Func<Record, RecordReadDto>> ToRecordReadDto => ToRecordReadDtoExpression;");
         await Assert.That(projections).Contains("extension(System.Linq.IQueryable<Record> source)");
         await Assert.That(projections).DoesNotContain("this System.Linq.IQueryable");
         await Assert.That(program).Contains("db.Records.AsNoTracking().SelectRecordReadDto().ToListAsync()");
@@ -187,17 +187,17 @@ public partial class MinimalApiGeneratorTests {
         domain CallerScopeSql
         uses sqlite
 
-        Tenant: entity key(Id) {
+        Tenant: internal entity key(Id) {
           Id: Text unique prefixed("ten_")
           entitlements: many Entitlement
           AnyWrongTenant: policy { any entitlements where tenant Id != Id }
-          Open: action (entitlementRef: Entitlement)
+          Open: internal action (entitlementRef: Entitlement)
             require entitlementRef tenant Id == Id
           {
           }
         }
 
-        Entitlement: entity key(Id) {
+        Entitlement: internal entity key(Id) {
           Id: Text unique prefixed("ent_")
           tenant: Tenant
         }

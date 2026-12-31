@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace Library;
 
-internal class PremiumPatron
+public class PremiumPatron
 {
     private PremiumPatron() { }
     private PremiumPatron(string name, string email, long rewardPoints, PremiumTier tier, bool priorityAccess)
@@ -26,7 +26,7 @@ internal class PremiumPatron
     public bool IsLoyal() => this.RewardPoints >= 100L;
     public bool HasPriority() => this.PriorityAccess;
     public bool UnlimitedItems() => this.Tier == PremiumTier.Platinum || this.PriorityAccess;
-    internal static DomainResult<PremiumPatron> Create(string name, string email, long rewardPoints, bool priorityAccess, PremiumTier? tier = default)
+    public static DomainResult<PremiumPatron> Create(string name, string email, long rewardPoints, bool priorityAccess, PremiumTier? tier = default)
     {
         if (name == null)
         {

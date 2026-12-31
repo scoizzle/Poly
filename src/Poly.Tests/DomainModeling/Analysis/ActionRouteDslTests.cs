@@ -37,9 +37,9 @@ public sealed class ActionRouteDslTests {
           text: Document.Title
         }
 
-        Ops: entity {
+        Ops: public entity {
           doc: Document
-          Save: action (request: SaveRequest) -> DraftView {
+          Save: public action (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{docId}/draft"
             invoke doc.Rename(title: request.text)
           }
@@ -78,7 +78,7 @@ public sealed class ActionRouteDslTests {
           text: Document.Title
         }
 
-        Ops: entity {
+        Ops: public entity {
           doc: Document
           {{action}}
         }
@@ -107,7 +107,7 @@ public sealed class ActionRouteDslTests {
     [Test]
     public async Task Parse_RouteHeaderFormBeforeBody_IsAccepted() {
         var consumer = Consumer("""
-            Save: action (request: SaveRequest) -> DraftView
+            Save: public action (request: SaveRequest) -> DraftView
               route PUT "/api/documents/{docId}"
             {
               invoke doc.Rename(title: "x")
@@ -123,19 +123,19 @@ public sealed class ActionRouteDslTests {
     [Test]
     public async Task Analyze_BadActionRoutes_ReportDiagnostics() {
         var unknownPlaceholder = Consumer("""
-            Save: action (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route PUT "/api/documents/{missing}"
               invoke doc.Rename(title: "x")
             }
             """);
         var duplicateWithView = Consumer("""
-            Save: action (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route GET "/api/documents/{docId}"
               invoke doc.Rename(title: "x")
             }
             """);
         var viewMismatch = Consumer("""
-            Save: action (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route PUT "/api/items/{otherId}"
               invoke doc.Rename(title: "x")
             }
@@ -145,10 +145,10 @@ public sealed class ActionRouteDslTests {
             uses sqlite
             uses authoring
 
-            Ops: entity key(Id) {
+            Ops: public entity key(Id) {
               Id: Text
               doc: Document
-              Save: action (request: Text) {
+              Save: public action (request: Text) {
                 route PUT "/api/documents/{docId}"
               }
             }
@@ -174,7 +174,7 @@ public sealed class ActionRouteDslTests {
     [Test]
     public async Task Analyze_MultipleBodyParametersAndStageRoute_ReportUnsupportedShape() {
         var twoBodies = Consumer("""
-            Save: action (first: SaveRequest, second: SaveRequest) -> DraftView {
+            Save: public action (first: SaveRequest, second: SaveRequest) -> DraftView {
               route PUT "/api/documents/{docId}"
               invoke doc.Rename(title: "x")
             }
@@ -192,11 +192,11 @@ public sealed class ActionRouteDslTests {
               text: Document.Title
             }
 
-            Ops: entity {
+            Ops: public entity {
               doc: Document
               Draft: stage { }
               Later: stage {
-                Save: action (request: SaveRequest) {
+                Save: public action (request: SaveRequest) {
                   route PUT "/api/documents/{docId}"
                 }
               }
@@ -213,9 +213,9 @@ public sealed class ActionRouteDslTests {
             domain Bff
             uses authoring
 
-            Ops: entity {
+            Ops: public entity {
               doc: Document
-              Touch: action {
+              Touch: public action {
                 route POST "/api/documents/{docId}"
               }
             }
@@ -229,9 +229,9 @@ public sealed class ActionRouteDslTests {
             uses authoring
             uses http
 
-            Ops: entity {
+            Ops: public entity {
               doc: Document
-              Touch: action {
+              Touch: public action {
                 route HEAD "/api/documents/{docId}"
               }
             }
@@ -248,15 +248,15 @@ public sealed class ActionRouteDslTests {
             uses authoring
             uses http
 
-            First: entity {
+            First: public entity {
               doc: Document
-              Save: action (title: Document.Title) {
+              Save: public action (title: Document.Title) {
                 route POST "/api/documents/{docId}"
               }
             }
-            Second: entity {
+            Second: public entity {
               document: Document
-              Save: action (title: Document.Title) {
+              Save: public action (title: Document.Title) {
                 route POST "/api/documents/{documentId}"
               }
             }
@@ -269,7 +269,7 @@ public sealed class ActionRouteDslTests {
     [Test]
     public async Task ParseThenPrint_ModeledFailureMappings_RoundTrip() {
         var consumer = Consumer("""
-            Save: action (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route PUT "/api/documents/{docId}/draft"
               failure Authoring.Document.Title.Required status 422 alias "bff.missing_title"
               failure MissingTarget status 404 alias "bff.not_found"
@@ -295,7 +295,7 @@ public sealed class ActionRouteDslTests {
     [Test]
     public async Task Analyze_InvalidFailureMappings_ReportDmact007() {
         var badStatus = Consumer("""
-            Save: action (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route PUT "/api/documents/{docId}/draft"
               failure MissingTarget status 200 alias "bff.not_found"
               invoke doc.Rename(title: "x")
@@ -305,14 +305,14 @@ public sealed class ActionRouteDslTests {
         await Assert.That(File(badStatusResult, "bff.poly").Succeeded).IsFalse();
         await Assert.That(ErrorCodes(badStatusResult)).Contains("DSL0001").Because(Diagnostics(badStatusResult));
         var badCode = Consumer("""
-            Save: action (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route PUT "/api/documents/{docId}/draft"
               failure NotAKind status 404 alias "bff.not_found"
               invoke doc.Rename(title: "x")
             }
             """);
         var duplicate = Consumer("""
-            Save: action (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route PUT "/api/documents/{docId}/draft"
               failure MissingTarget status 404 alias "bff.first"
               failure MissingTarget status 404 alias "bff.second"
@@ -320,7 +320,7 @@ public sealed class ActionRouteDslTests {
             }
             """);
         var unknownCode = Consumer("""
-            Save: action (request: SaveRequest) -> DraftView {
+            Save: public action (request: SaveRequest) -> DraftView {
               route PUT "/api/documents/{docId}/draft"
               failure Bff.Ops.Save.Typo status 409 alias "bff.typo"
               invoke doc.Rename(title: "x")

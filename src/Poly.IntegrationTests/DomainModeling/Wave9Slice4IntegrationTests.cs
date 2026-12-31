@@ -23,19 +23,19 @@ public sealed class Wave9Slice4IntegrationTests {
         domain Wave9Scoped
         uses sqlite
 
-        Meter: enum { Documents, Writes }
+        Meter: public enum { Documents, Writes }
 
-        Tenant: entity key(Id) {
+        Tenant: public entity key(Id) {
           Id: Text unique prefixed("ten_")
           entitlements: many Entitlement
-          GrantEntitlement: action (meterKind: Meter, limit: Number)
+          GrantEntitlement: public action (meterKind: Meter, limit: Number)
             require none entitlements where meter == meterKind
           {
             create in entitlements { meter: meterKind  limit: limit }
           }
         }
 
-        Entitlement: entity key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           meter: Meter
           limit: Number
@@ -47,21 +47,21 @@ public sealed class Wave9Slice4IntegrationTests {
         domain Wave9Staged
         uses sqlite
 
-        Plan: entity key(Id) {
+        Plan: public entity key(Id) {
           Id: Text unique prefixed("pln_")
           rows: many Row
           Open: stage {
-            AddRow: action (rowName: Text)
+            AddRow: public action (rowName: Text)
               require none rows where name == rowName
             {
               create in rows { name: rowName }
             }
-            Close: action { transition to Closed }
+            Close: public action { transition to Closed }
           }
           Closed: stage { }
         }
 
-        Row: entity {
+        Row: public entity {
           name: Text length(1, 40)
           plan: Plan
         }
@@ -71,28 +71,28 @@ public sealed class Wave9Slice4IntegrationTests {
         domain Wave9Count
         uses sqlite
 
-        Item: entity {
+        Item: public entity {
           active: Boolean default(false)
           counter: Counter
         }
 
-        Counter: entity key(Id) {
+        Counter: public entity key(Id) {
           Id: Text unique prefixed("cnt_")
           total: Number range(0, 100) default(0)
           items: many Item
-          Add: action (flag: Boolean)
+          Add: public action (flag: Boolean)
             require total + 1 <= 100
             require count items where active == true < 2
           {
             create in items { active: flag }
             assign total to total + 1
           }
-          Bump: action (delta: Number)
+          Bump: public action (delta: Number)
             require total + delta <= 100
           {
             assign total to total + delta
           }
-          ExactCount: action (expected: Number)
+          ExactCount: public action (expected: Number)
             require count items == expected
           {
             assign total to total
@@ -260,17 +260,17 @@ public sealed class Wave9Slice4IntegrationTests {
             domain Wave9Unindexable
             uses PROVIDER
 
-            Ledger: entity key(Id) {
+            Ledger: public entity key(Id) {
               Id: Text unique prefixed("led_") column("Id", "varchar(50)")
               entries: many Entry
-              AddEntry: action (codeText: Text)
+              AddEntry: public action (codeText: Text)
                 require none entries where code == codeText
               {
                 create in entries { code: codeText }
               }
             }
 
-            Entry: entity key(Id) {
+            Entry: public entity key(Id) {
               Id: Text unique prefixed("ent_") column("Id", "varchar(50)")
               code: Text
               ledger: Ledger
@@ -338,19 +338,19 @@ public sealed class Wave9Slice4IntegrationTests {
         domain Wave9Rename
         uses sqlite
 
-        Entry: entity key(Id) {
+        Entry: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           code: Text default("")
           ledger: Ledger
-          Rename: action (newCode: Text) {
+          Rename: public action (newCode: Text) {
             assign code to newCode
           }
         }
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           entries: many Entry
-          AddEntry: action (label: Text)
+          AddEntry: public action (label: Text)
             require none entries where code == label
           {
             create in entries { code: label }

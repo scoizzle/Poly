@@ -8,7 +8,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Library;
 
-internal class BookReadDto
+public class BookReadDto
 {
     public BookReadDto(string title, string author, string isbn, long pages, Library.Genre genre)
     {
@@ -25,7 +25,7 @@ internal class BookReadDto
     public Library.Genre Genre { get; }
 }
 
-internal class PatronReadDto
+public class PatronReadDto
 {
     public PatronReadDto(string name, string email, DateOnly memberSince, PatronStatus status, long maxItems, long currentBorrowCount, long outstandingFines, IReadOnlyList<LoanReadDto> loans, IReadOnlyList<FineReadDto> fines, PatronStage currentStage)
     {
@@ -65,7 +65,7 @@ internal class PatronReadDto
     public PatronStage CurrentStage { get; }
 }
 
-internal class LoanReadDto
+public class LoanReadDto
 {
     public LoanReadDto(string? status, DateTime checkedOutAt, DateTime dueDate, DateTime? returnedAt, long timesRenewed, BookReadDto? book, PatronReadDto? borrower, LoanStage currentStage)
     {
@@ -88,7 +88,7 @@ internal class LoanReadDto
     public LoanStage CurrentStage { get; }
 }
 
-internal class FineReadDto
+public class FineReadDto
 {
     public FineReadDto(long amount, string reason, DateTime dateIssued, bool? paid, PatronReadDto? patron, FineStage currentStage)
     {
@@ -107,7 +107,7 @@ internal class FineReadDto
     public FineStage CurrentStage { get; }
 }
 
-internal class PremiumPatronReadDto
+public class PremiumPatronReadDto
 {
     public PremiumPatronReadDto(string name, string email, long rewardPoints, PremiumTier tier, bool priorityAccess)
     {
@@ -124,7 +124,7 @@ internal class PremiumPatronReadDto
     public bool PriorityAccess { get; }
 }
 
-internal record BookDto
+public record BookDto
 {
     [Required]
     public string? Title { get; init; }
@@ -140,7 +140,7 @@ internal record BookDto
     public Library.Genre? Genre { get; init; }
 }
 
-internal record PatronDto
+public record PatronDto
 {
     [Required]
     public string? Name { get; init; }
@@ -156,7 +156,7 @@ internal record PatronDto
     public long? OutstandingFines { get; init; }
 }
 
-internal record PremiumPatronDto
+public record PremiumPatronDto
 {
     [Required]
     public string? Name { get; init; }
@@ -169,7 +169,7 @@ internal record PremiumPatronDto
     public bool? PriorityAccess { get; init; }
 }
 
-internal record CheckOutDto
+public record CheckOutDto
 {
     public string? BookId { get; init; } = default!;
 }

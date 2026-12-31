@@ -21,25 +21,25 @@ public sealed class PolicyAggregateFactIntegrationTests {
         domain Accounting
         uses sqlite
 
-        MappingRow: entity key(Id) {
+        MappingRow: public entity key(Id) {
           Id: Text unique prefixed("row_")
           emitsColumn: Boolean default(false)
           result: ProjectionResult
         }
 
-        ExcludedRow: entity key(Id) {
+        ExcludedRow: public entity key(Id) {
           Id: Text unique prefixed("exc_")
           factPresent: Boolean default(false)
           result: ProjectionResult
         }
 
-        MappingReview: entity key(Id) {
+        MappingReview: public entity key(Id) {
           Id: Text unique prefixed("rev_")
           proposalKey: Text
           result: ProjectionResult
         }
 
-        ProjectionResult: entity key(Id) {
+        ProjectionResult: public entity key(Id) {
           Id: Text unique prefixed("proj_")
           success: Boolean default(false)
           catalogColumns: Number default(0)
@@ -54,15 +54,15 @@ public sealed class PolicyAggregateFactIntegrationTests {
           }
           NoSilentRows: policy { count mappingRows where emitsColumn == false == 0 }
 
-          AddMappingRow: action (emitsColumnValue: Boolean) -> MappingRow {
+          AddMappingRow: public action (emitsColumnValue: Boolean) -> MappingRow {
             create in mappingRows { emitsColumn: emitsColumnValue }
           }
 
-          AddExcludedRow: action (presentValue: Boolean) -> ExcludedRow {
+          AddExcludedRow: public action (presentValue: Boolean) -> ExcludedRow {
             create in excludedRows { factPresent: presentValue }
           }
 
-          ApplyReview: action (proposalKeyText: Text) -> MappingReview
+          ApplyReview: public action (proposalKeyText: Text) -> MappingReview
             require success
             require ColumnAccounting
             require NoSilentRows

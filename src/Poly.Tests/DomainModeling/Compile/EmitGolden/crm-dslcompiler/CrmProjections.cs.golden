@@ -6,7 +6,7 @@ using System.Linq;
 
 namespace Crm;
 
-internal static class CrmProjections
+public static class CrmProjections
 {
     private static readonly System.Linq.Expressions.Expression<System.Func<Site, SiteReadDto>> ToSiteReadDtoExpression = row => new SiteReadDto(row.City, row.Region);
 
@@ -18,41 +18,41 @@ internal static class CrmProjections
 
     extension(Site)
     {
-        internal static System.Linq.Expressions.Expression<System.Func<Site, SiteReadDto>> ToSiteReadDto => ToSiteReadDtoExpression;
+        public static System.Linq.Expressions.Expression<System.Func<Site, SiteReadDto>> ToSiteReadDto => ToSiteReadDtoExpression;
     }
 
     extension(System.Linq.IQueryable<Site> source)
     {
-        internal System.Linq.IQueryable<SiteReadDto> SelectSiteReadDto() => source.Select(Site.ToSiteReadDto);
+        public System.Linq.IQueryable<SiteReadDto> SelectSiteReadDto() => source.Select(Site.ToSiteReadDto);
     }
 
     extension(Product)
     {
-        internal static System.Linq.Expressions.Expression<System.Func<Product, ProductReadDto>> ToProductReadDto => ToProductReadDtoExpression;
+        public static System.Linq.Expressions.Expression<System.Func<Product, ProductReadDto>> ToProductReadDto => ToProductReadDtoExpression;
     }
 
     extension(System.Linq.IQueryable<Product> source)
     {
-        internal System.Linq.IQueryable<ProductReadDto> SelectProductReadDto() => source.Select(Product.ToProductReadDto);
+        public System.Linq.IQueryable<ProductReadDto> SelectProductReadDto() => source.Select(Product.ToProductReadDto);
     }
 
     extension(Lead)
     {
-        internal static System.Linq.Expressions.Expression<System.Func<Lead, LeadReadDto>> ToLeadReadDto => ToLeadReadDtoExpression;
+        public static System.Linq.Expressions.Expression<System.Func<Lead, LeadReadDto>> ToLeadReadDto => ToLeadReadDtoExpression;
     }
 
     extension(System.Linq.IQueryable<Lead> source)
     {
-        internal System.Linq.IQueryable<LeadReadDto> SelectLeadReadDto() => source.Select(Lead.ToLeadReadDto);
+        public System.Linq.IQueryable<LeadReadDto> SelectLeadReadDto() => source.Select(Lead.ToLeadReadDto);
     }
 
     extension(Ticket)
     {
-        internal static System.Linq.Expressions.Expression<System.Func<Ticket, TicketReadDto>> ToTicketReadDto => ToTicketReadDtoExpression;
+        public static System.Linq.Expressions.Expression<System.Func<Ticket, TicketReadDto>> ToTicketReadDto => ToTicketReadDtoExpression;
     }
 
     extension(System.Linq.IQueryable<Ticket> source)
     {
-        internal System.Linq.IQueryable<TicketReadDto> SelectTicketReadDto() => source.Select(Ticket.ToTicketReadDto);
+        public System.Linq.IQueryable<TicketReadDto> SelectTicketReadDto() => source.Select(Ticket.ToTicketReadDto);
     }
 }

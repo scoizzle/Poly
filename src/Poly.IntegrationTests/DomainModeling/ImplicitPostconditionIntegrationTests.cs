@@ -17,9 +17,9 @@ public sealed class ImplicitPostconditionIntegrationTests {
         domain Coverage
         uses sqlite
 
-        CoverageTraceState: enum { Mapped, Unmapped }
+        CoverageTraceState: public enum { Mapped, Unmapped }
 
-        CoverageReport: entity key(Id) {
+        CoverageReport: public entity key(Id) {
           Id: Text unique prefixed("crep_")
           isComplete: Boolean default(false)
           entries: many CoverageEntry
@@ -28,7 +28,7 @@ public sealed class ImplicitPostconditionIntegrationTests {
           CompleteHasNoProblems: policy { not isComplete or count problems == 0 }
           CompleteHasNoUnaccounted: policy { not isComplete or count entries where state is Unmapped == 0 }
 
-          AddEntry: action (pathText: Text, stateValue: CoverageTraceState) -> CoverageEntry
+          AddEntry: public action (pathText: Text, stateValue: CoverageTraceState) -> CoverageEntry
             require not isComplete
             require Length(pathText) > 0
           {
@@ -38,7 +38,7 @@ public sealed class ImplicitPostconditionIntegrationTests {
             }
           }
 
-          MarkComplete: action ()
+          MarkComplete: public action ()
             require not isComplete
             require count problems == 0
             require CompleteHasNoProblems
@@ -48,23 +48,23 @@ public sealed class ImplicitPostconditionIntegrationTests {
           }
         }
 
-        CoverageEntry: entity {
+        CoverageEntry: public entity {
           path: Text length(1, 4096)
           state: CoverageTraceState default(Unmapped)
           report: CoverageReport
         }
 
-        CoverageProblem: entity {
+        CoverageProblem: public entity {
           detail: Text
           report: CoverageReport
         }
 
-        Ticket: entity key(Id) {
+        Ticket: public entity key(Id) {
           Id: Text unique prefixed("tkt_")
           closed: Boolean default(false)
           IsClosed: policy { closed }
           Open: stage {
-            Resolve: action (done: Boolean) {
+            Resolve: public action (done: Boolean) {
               assign closed to done
               transition to Resolved
             }

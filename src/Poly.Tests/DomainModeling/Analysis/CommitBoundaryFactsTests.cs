@@ -32,10 +32,10 @@ public sealed class CommitBoundaryFactsTests {
             domain Producer
             uses acme
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -81,10 +81,10 @@ public sealed class CommitBoundaryFactsTests {
             domain Producer
             uses persistence
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }

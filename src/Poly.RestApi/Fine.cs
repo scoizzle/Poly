@@ -7,13 +7,13 @@ using Poly.Runtime;
 
 namespace Library;
 
-internal enum FineStage
+public enum FineStage
 {
     Unpaid = 0,
     Resolved = 1
 }
 
-internal class Fine
+public class Fine
 {
     private int _notifyDepth;
     private Fine() { }
@@ -35,7 +35,7 @@ internal class Fine
     {
         this.Patron = child;
     }
-    internal DomainResult Pay()
+    public DomainResult Pay()
     {
         if (this.CurrentStage != FineStage.Unpaid)
         {
@@ -58,7 +58,7 @@ internal class Fine
         }
         return DomainResult.Success();
     }
-    internal DomainResult Waive()
+    public DomainResult Waive()
     {
         if (this.CurrentStage != FineStage.Unpaid)
         {

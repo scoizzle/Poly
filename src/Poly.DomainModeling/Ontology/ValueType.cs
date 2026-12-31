@@ -10,7 +10,7 @@ public sealed record ValueType(
     IReadOnlyList<Constraint> Constraints
 ) : DomainType(Name, Properties, Constraints) {
     /// <summary>
-    /// Export visibility. <see cref="Visibility.Internal"/> unless marked <c>public</c>.
+    /// Export visibility. <see cref="Visibility.Private"/> unless marked <c>public</c>.
     /// </summary>
-    public Visibility Visibility { get; init; } = Visibility.Internal;
+    public Visibility Visibility { get; init; } = Visibility.Private;
 }

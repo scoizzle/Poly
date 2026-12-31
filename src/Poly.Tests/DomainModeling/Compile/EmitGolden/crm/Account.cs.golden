@@ -8,13 +8,13 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal enum AccountStage
+public enum AccountStage
 {
     Open = 0,
     Archived = 1
 }
 
-internal class Account
+public class Account
 {
     private readonly List<Contact> _contacts = new List<Contact>();
     private readonly List<Opportunity> _opportunities = new List<Opportunity>();
@@ -112,7 +112,7 @@ internal class Account
         }
         return null;
     }
-    internal DomainResult<Site> PlaceHq(string city, string region)
+    public DomainResult<Site> PlaceHq(string city, string region)
     {
         var __validationFailure0 = Account.__ValidatePlaceHq(city, region);
         if (__validationFailure0 != null)
@@ -146,7 +146,7 @@ internal class Account
         }
         return null;
     }
-    internal DomainResult<Contact> AddContact(string name, string email)
+    public DomainResult<Contact> AddContact(string name, string email)
     {
         var __validationFailure0 = Account.__ValidateAddContact(name, email);
         if (__validationFailure0 != null)
@@ -172,7 +172,7 @@ internal class Account
         }
         return null;
     }
-    internal DomainResult<Contact> ConvertLead(Lead lead)
+    public DomainResult<Contact> ConvertLead(Lead lead)
     {
         var __validationFailure0 = Account.__ValidateConvertLead(lead);
         if (__validationFailure0 != null)
@@ -198,7 +198,7 @@ internal class Account
         }
         return null;
     }
-    internal DomainResult<Opportunity> OpenDeal(string title, long amount)
+    public DomainResult<Opportunity> OpenDeal(string title, long amount)
     {
         var __validationFailure0 = Account.__ValidateOpenDeal(title);
         if (__validationFailure0 != null)
@@ -216,7 +216,7 @@ internal class Account
         }
         return __create0;
     }
-    internal DomainResult Archive()
+    public DomainResult Archive()
     {
         if (this.CurrentStage != AccountStage.Open)
         {
@@ -233,7 +233,7 @@ internal class Account
         }
         return null;
     }
-    internal DomainResult<Ticket> OpenTicket(string subject)
+    public DomainResult<Ticket> OpenTicket(string subject)
     {
         var __validationFailure0 = Account.__ValidateOpenTicket(subject);
         if (__validationFailure0 != null)
@@ -251,7 +251,7 @@ internal class Account
         }
         return __create0;
     }
-    internal DomainResult Restore()
+    public DomainResult Restore()
     {
         if (this.CurrentStage != AccountStage.Archived)
         {
@@ -317,7 +317,7 @@ internal class Account
         this.ClosedTickets = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
-    internal static DomainResult<Account> Create(string name, Crm.Industry industry, Account? parent = default, long? wonCount = default, decimal? openPipeline = default, Site? hq = default, long? closedTickets = default)
+    public static DomainResult<Account> Create(string name, Crm.Industry industry, Account? parent = default, long? wonCount = default, decimal? openPipeline = default, Site? hq = default, long? closedTickets = default)
     {
         if (name == null)
         {

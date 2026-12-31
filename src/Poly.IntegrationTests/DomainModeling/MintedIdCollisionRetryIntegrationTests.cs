@@ -17,12 +17,12 @@ public sealed class MintedIdCollisionRetryIntegrationTests {
         domain MintRetry
         uses sqlite
 
-        Account: entity key(Id) {
+        Account: public entity key(Id) {
           Id: Text unique prefixed("acct_")
           Code: Text unique length(1, 40)
           Label: Text
           notes: many Note
-          Attach: action (noteAccount: Account, noteLabel: Text) -> Note {
+          Attach: public action (noteAccount: Account, noteLabel: Text) -> Note {
             create in notes {
               accountId: noteAccount Id
               account: noteAccount
@@ -31,20 +31,20 @@ public sealed class MintedIdCollisionRetryIntegrationTests {
           }
         }
 
-        Note: entity key(Id) {
+        Note: public entity key(Id) {
           Id: Text unique prefixed("note_")
           accountId: Text
           account: Account
           Label: Text
         }
 
-        Loose: entity key(Id) {
+        Loose: public entity key(Id) {
           Id: Text unique prefixed("lse_")
           Reference: Text
           Label: Text
         }
 
-        Token: entity key(Id) {
+        Token: public entity key(Id) {
           Id: Uuid unique default(Guid)
           Code: Text unique length(1, 40)
           Label: Text

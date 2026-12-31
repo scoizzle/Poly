@@ -17,6 +17,7 @@ public sealed partial class DomainResolver {
     // a later `internal` modifier adds one row here and one grammar pattern under `visibility`.
     private static readonly (TokenKind Kind, Visibility Visibility)[] VisibilityModifiers = [
         (TokenKind.Public, Visibility.Public),
+        (TokenKind.Internal, Visibility.Internal),
     ];
 
     /// <summary>The visibility a <c>visibility</c> row names.</summary>
@@ -35,7 +36,7 @@ public sealed partial class DomainResolver {
                 return true;
             }
         }
-        visibility = Visibility.Internal;
+        visibility = Visibility.Private;
         return false;
     }
 
@@ -46,7 +47,7 @@ public sealed partial class DomainResolver {
             Advance();
             return visibility;
         }
-        return Visibility.Internal;
+        return Visibility.Private;
     }
 
     private bool IsMarkedTopStart() =>
@@ -87,9 +88,10 @@ public sealed partial class DomainResolver {
     private Exception LeadingPublicMemberError() {
         if (Peek(1).Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.Colon) {
             var at = Current;
+            var word = Current.Kind == TokenKind.Internal ? "internal" : "public";
             return GrammarError.Error(
-                "Leading 'public' is not valid on a member declaration. Properties and navigations take no visibility; " +
-                "an action's visibility follows the colon, as in 'Pay: public action (…) { … }'.",
+                $"Leading '{word}' is not valid on a member declaration. Properties and navigations take no visibility; " +
+                $"an action's visibility follows the colon, as in 'Pay: {word} action (…) {{ … }}'.",
                 at.Line, at.Col);
         }
         return LeadingPublicError();
@@ -98,26 +100,34 @@ public sealed partial class DomainResolver {
     /// <summary>A retired leading-<c>public</c> declaration, positioned with the new noun-first spelling as a fix-it.</summary>
     private Exception LeadingPublicError() {
         var at = Current;
+        var word = Current.Kind == TokenKind.Internal ? "internal" : "public";
         return GrammarError.Error(
-            $"Leading 'public' is no longer supported. Write visibility after ':' before the kind: '{LeadingPublicSuggestion()}'.",
+            $"Leading '{word}' is no longer supported. Write visibility after ':' before the kind: '{LeadingPublicSuggestion()}'.",
             at.Line, at.Col);
     }
 
     private string LeadingPublicSuggestion() {
+        var keyword = Current.Kind == TokenKind.Internal ? "internal" : "public";
         var second = Peek(1);
         if (second.Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.Colon) {
             var lineEnd = LineEndAfter(Peek(2).Start + Peek(2).Length);
             var rest = SourceText(Peek(2).Start + Peek(2).Length, lineEnd).Trim();
-            return $"{second.Span}: public {rest}";
+            var marked = rest.StartsWith("seed ", StringComparison.Ordinal) || rest.StartsWith("function ", StringComparison.Ordinal)
+                ? rest
+                : $"{keyword} {rest}";
+            return $"{second.Span}: {marked}";
         }
         if (second.Kind == TokenKind.Identifier || second.Kind is TokenKind.Entity or TokenKind.Enum or TokenKind.Action) {
             var third = Peek(2);
             if (third.Kind == TokenKind.Identifier || third.Kind is TokenKind.Text or TokenKind.NumberType or TokenKind.BooleanType) {
                 var rest = SameLineRemainder(third);
-                return $"{third.Span}: public {second.Span}{rest}";
+                var marker = second.Kind == TokenKind.Identifier && (second.TextEquals("seed") || second.TextEquals("function"))
+                    ? second.Span
+                    : $"{keyword} {second.Span}";
+                return $"{third.Span}: {marker}{rest}";
             }
         }
-        return "Name: public entity { … }";
+        return $"Name: {keyword} entity {{ … }}";
     }
 
     /// <summary>A retired leading-<c>function</c> declaration, positioned with the noun-first spelling as a fix-it.</summary>
@@ -202,6 +212,11 @@ public sealed partial class DomainResolver {
         if (PeekIs(TokenKind.Colon)) {
             var name = Shown(Current);
             var typeWord = Peek(2);
+            if (IsVisibilityModifier(typeWord) && Peek(3).Kind == TokenKind.Identifier && Peek(3).TextEquals("function")) {
+                return GrammarError.Error(
+                    $"Functions take no visibility mark; remove '{Shown(typeWord)}' from function '{name}'.",
+                    typeWord.Line, typeWord.Col);
+            }
             if (typeWord.Kind == TokenKind.Identifier && typeWord.TextEquals("function")) {
                 // The canonical function head is handled before the top-level rejection; a malformed
                 // `Name: function` reaches here only when the colon head did not parse.
@@ -319,7 +334,7 @@ public sealed partial class DomainResolver {
     /// <summary>
     /// <c>Name: Type [facets]</c> — a top-level named constrained scalar type.
     /// </summary>
-    private void ParseNamedConstrainedType(List<DomainChange> changes, Visibility visibility = Visibility.Internal) {
+    private void ParseNamedConstrainedType(List<DomainChange> changes, Visibility visibility = Visibility.Private) {
         // Callers tested `Identifier Colon` (or `public Identifier Colon`) before entering.
         var name = Current.Name();
         Advance(); // name
@@ -347,7 +362,7 @@ public sealed partial class DomainResolver {
     /// <c>Name: public enum { Member1, Member2 }</c>. The marked form's grammar row already
     /// consumed its head and passes <paramref name="declaredName"/>.
     /// </summary>
-    private void ParseEnumType(List<DomainChange> changes, string? declaredName = null, Visibility visibility = Visibility.Internal) {
+    private void ParseEnumType(List<DomainChange> changes, string? declaredName = null, Visibility visibility = Visibility.Private) {
         string name;
         if (declaredName is null) {
             name = ExpectIdentifier(TokenKind.Identifier, "enum type name");
@@ -432,7 +447,7 @@ public sealed partial class DomainResolver {
         var name = ExpectIdentifier(TokenKind.Identifier, "value type name");
         Expect(TokenKind.Colon);
         ExpectWord("value");
-        FinishValueType(changes, name, Visibility.Internal);
+        FinishValueType(changes, name, Visibility.Private);
     }
 
     /// <summary>
@@ -551,7 +566,8 @@ public sealed partial class DomainResolver {
             Advance();
             sourceKind = ContractSourceKind.ExternalProvider;
         }
-        else if (Current.Kind == TokenKind.Identifier && Current.TextEquals("internal")) {
+        else if (Current.Kind == TokenKind.Internal
+            || (Current.Kind == TokenKind.Identifier && Current.TextEquals("internal"))) {
             Advance();
             sourceKind = ContractSourceKind.InternalDomain;
         }

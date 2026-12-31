@@ -256,8 +256,8 @@ public sealed class PublicNavigationClosureTests {
     [Arguments(true, true)]
     [Arguments(false, true)]
     public async Task Analyze_WhenManyToManyNavTargetsPublicEntity_IsNotReported(bool ownerPublic, bool targetPublic) {
-        var item = new Entity("Item", [], [], [], []) with { Visibility = targetPublic ? Visibility.Public : Visibility.Internal };
-        var order = new Entity("Order", [], [], [], []) with { Visibility = ownerPublic ? Visibility.Public : Visibility.Internal };
+        var item = new Entity("Item", [], [], [], []) with { Visibility = targetPublic ? Visibility.Public : Visibility.Private };
+        var order = new Entity("Order", [], [], [], []) with { Visibility = ownerPublic ? Visibility.Public : Visibility.Private };
         var navigation = new Relationship(
             "items", new DomainTypeReference("Order"), new DomainTypeReference("Item"),
             RelationshipCardinality.ManyToMany, []);

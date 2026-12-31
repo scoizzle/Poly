@@ -21,60 +21,60 @@ public sealed class HandlerRuntimeIntegrationTests {
         domain Simpler
         uses sqlite
 
-        Precondition: entity {
+        Precondition: public entity {
           blocked: Boolean default(false)
           profile: Profile
         }
-        Profile: entity key(Id) {
+        Profile: public entity key(Id) {
           Id: Text unique prefixed("prof_")
           status: Text default("new")
           preconditions: many Precondition
           Ready: policy { none preconditions where blocked == true }
-          AddPrecondition: action (blockedFlag: Boolean) {
+          AddPrecondition: public action (blockedFlag: Boolean) {
             create in preconditions { blocked: blockedFlag }
           }
-          Evaluate: action {
+          Evaluate: public action {
             if (Ready) { assign status to "ready" } else { assign status to "blocked" }
           }
         }
 
-        Contradiction: entity {
+        Contradiction: public entity {
           open: Boolean default(false)
           document: Document
         }
-        Document: entity key(Id) {
+        Document: public entity key(Id) {
           Id: Text unique prefixed("doc_")
           contradictions: many Contradiction
-          AddContradiction: action (openFlag: Boolean) {
+          AddContradiction: public action (openFlag: Boolean) {
             create in contradictions { open: openFlag }
           }
           ProduceAllowed: policy { none contradictions where open == true }
         }
 
-        Entitlement: entity {
+        Entitlement: public entity {
           Closed: Boolean default(false)
           Active: policy { not Closed }
         }
-        PeriodWindow: entity key(Id) {
+        PeriodWindow: public entity key(Id) {
           Id: Text unique prefixed("pw_")
           entitlement: Entitlement
           recorded: Boolean default(false)
-          RecordInWindow: action require entitlement Active { assign recorded to true }
+          RecordInWindow: public action require entitlement Active { assign recorded to true }
         }
 
-        AuditLog: entity key(Id) {
+        AuditLog: public entity key(Id) {
           Id: Text unique prefixed("log_")
           entries: many AuditEntry
-          Record: action (message: Text) { create in entries { Message: message } }
+          Record: public action (message: Text) { create in entries { Message: message } }
         }
-        AuditEntry: entity {
+        AuditEntry: public entity {
           Message: Text
         }
 
-        Account: entity key(Id) {
+        Account: public entity key(Id) {
           Id: Text unique length(1, 40)
           Code: Text unique default("code")
-          Rename: action (code: Text) { assign Code to code }
+          Rename: public action (code: Text) { assign Code to code }
         }
         """;
 
@@ -286,7 +286,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         domain CoverageHandler
         uses sqlite
 
-        CoverageReport: entity key(Id) {
+        CoverageReport: public entity key(Id) {
           Id: Text unique prefixed("crep_")
           revision: Number range(1, )
           isComplete: Boolean default(false)
@@ -294,19 +294,19 @@ public sealed class HandlerRuntimeIntegrationTests {
           entries: many CoverageEntry
           CompleteHasNoProblems: policy { not isComplete or count problems == 0 }
           CompleteHasNoUnaccounted: policy { not isComplete or count entries where state == "Unmapped" == 0 }
-          MarkComplete: action require CompleteHasNoUnaccounted { assign isComplete to true }
-          AddProblem: action (kind: Text) -> CoverageProblem {
+          MarkComplete: public action require CompleteHasNoUnaccounted { assign isComplete to true }
+          AddProblem: public action (kind: Text) -> CoverageProblem {
             create in problems { kind: kind }
           }
         }
 
-        CoverageProblem: entity key(Id) {
+        CoverageProblem: public entity key(Id) {
           Id: Text unique prefixed("cprob_")
           kind: Text
           report: CoverageReport
         }
 
-        CoverageEntry: entity key(Id) {
+        CoverageEntry: public entity key(Id) {
           Id: Text unique prefixed("cent_")
           state: Text default("Mapped")
           report: CoverageReport
@@ -416,17 +416,17 @@ public sealed class HandlerRuntimeIntegrationTests {
         domain Scratch
         uses sqlite
 
-        Owner: entity key(Id) {
+        Owner: public entity key(Id) {
           Id: Text unique prefixed("own_")
           Done: Number default(0)
           items: many Item via owner
-          Add: action { create in items { } }
+          Add: public action { create in items { } }
           when items Finished { assign Done to Done + 1 }
         }
-        Item: entity key(Id) {
+        Item: public entity key(Id) {
           Id: Text unique prefixed("itm_")
           owner: Owner
-          Open: stage { Finish: action { transition to Finished } }
+          Open: stage { Finish: public action { transition to Finished } }
           Finished: stage { }
         }
         """;
@@ -490,18 +490,18 @@ public sealed class HandlerRuntimeIntegrationTests {
         domain QueryPolicy
         uses sqlite
 
-        Borrower: entity key(Id) {
+        Borrower: public entity key(Id) {
           Id: Text unique prefixed("bor_")
           loans: many Loan
           HasLate: policy { any loans where Late }
           NoLate: policy { none loans where Late }
           HasOverdue: policy { any loans where overdue == true }
-          AddLoan: action (overdueFlag: Boolean) {
+          AddLoan: public action (overdueFlag: Boolean) {
             create in loans { overdue: overdueFlag }
           }
         }
 
-        Loan: entity key(Id) {
+        Loan: public entity key(Id) {
           Id: Text unique prefixed("loan_")
           overdue: Boolean default(false)
           borrower: Borrower
@@ -568,19 +568,19 @@ public sealed class HandlerRuntimeIntegrationTests {
         domain ReadPlan
         uses sqlite
 
-        Entitlement: entity key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           Active: Boolean default(true)
         }
-        Precondition: entity {
+        Precondition: public entity {
           blocked: Boolean default(false)
           profile: Profile
         }
-        Note: entity {
+        Note: public entity {
           flagged: Boolean default(false)
           profile: Profile
         }
-        Profile: entity key(Id) {
+        Profile: public entity key(Id) {
           Id: Text unique prefixed("prof_")
           status: Text default("new")
           touched: Number default(0)
@@ -589,16 +589,16 @@ public sealed class HandlerRuntimeIntegrationTests {
           notes: many Note
           CheckPreconditions: policy { none preconditions where blocked == true }
           CheckNotes: policy { none notes where flagged == true }
-          AddPrecondition: action (flag: Boolean) {
+          AddPrecondition: public action (flag: Boolean) {
             create in preconditions { blocked: flag }
           }
-          AddNote: action (flag: Boolean) {
+          AddNote: public action (flag: Boolean) {
             create in notes { flagged: flag }
           }
-          Touch: action require entitlement Active {
+          Touch: public action require entitlement Active {
             assign touched to touched + 1
           }
-          Evaluate: action require CheckPreconditions {
+          Evaluate: public action require CheckPreconditions {
             if (CheckNotes) {
               invoke Touch
               assign status to "ok"
@@ -685,7 +685,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         domain Race
         uses sqlite
 
-        Tag: entity key(Id) {
+        Tag: public entity key(Id) {
           Id: Text unique prefixed("tag_")
           Code: Text unique length(1, 20)
         }
@@ -759,17 +759,17 @@ public sealed class HandlerRuntimeIntegrationTests {
         domain WatchOnce
         uses sqlite
 
-        Owner: entity key(Id) {
+        Owner: public entity key(Id) {
           Id: Text unique prefixed("own_")
           Count: Number default(0)
           tickets: many Ticket
-          Add: action -> Ticket { create in tickets { } }
+          Add: public action -> Ticket { create in tickets { } }
           when tickets Done { assign Count to Count + 1 }
         }
 
-        Ticket: entity key(Id) {
+        Ticket: public entity key(Id) {
           Id: Text unique prefixed("tkt_")
-          Open: stage { Close: action { transition to Done } }
+          Open: stage { Close: public action { transition to Done } }
           Done: stage { }
         }
         """;
@@ -810,7 +810,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         domain Threads
         uses sqlite
 
-        Tag: entity key(Id) {
+        Tag: public entity key(Id) {
           Id: Text unique prefixed("tag_")
           code: Text unique
           codeName: Text unique
@@ -857,12 +857,12 @@ public sealed class HandlerRuntimeIntegrationTests {
         domain Threads
         uses sqlite
 
-        Note: entity key(Id) {
+        Note: public entity key(Id) {
           Id: Text unique prefixed("note_")
           label: Text unique
         }
 
-        Tag: entity key(Id) {
+        Tag: public entity key(Id) {
           Id: Text unique prefixed("tag_")
           code: Text unique
           codeName: Text unique
@@ -920,17 +920,17 @@ public sealed class HandlerRuntimeIntegrationTests {
         domain Billing
         uses sqlite
 
-        Account: entity key(Id) {
+        Account: public entity key(Id) {
           Id: Text unique prefixed("acct_")
           Email: Text unique
         }
 
-        Token: entity key(Id) {
+        Token: public entity key(Id) {
           Id: Uuid unique default(Guid)
           Code: Text unique
         }
 
-        Natural: entity key(Code) {
+        Natural: public entity key(Code) {
           Code: Text
         }
         """;

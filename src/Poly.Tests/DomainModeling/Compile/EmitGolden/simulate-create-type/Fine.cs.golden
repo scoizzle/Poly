@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace SimulateCreateType;
 
-internal class Fine
+public class Fine
 {
     private Fine(long amount, string reason)
     {

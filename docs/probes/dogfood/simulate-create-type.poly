@@ -6,7 +6,7 @@ uses storage
 // Expect: Fine registered, unlinked. Patron.fines stays 0; HasFines /
 // HasFineCount false; reverse Fine.patron unlinked. Use create in Rel to link.
 
-Patron: entity {
+Patron: public entity {
   Name: Text
   fines: many Fine
   HasFines: policy { fines exists }
@@ -14,13 +14,13 @@ Patron: entity {
   NoFines: policy { count fines == 0 }
 
   Active: stage {
-    AssessByType: action -> Fine {
+    AssessByType: public action -> Fine {
       create Fine { Amount: 5 Reason: "TypeCreate" }
     }
   }
 }
 
-Fine: entity {
+Fine: public entity {
   Amount: Number range(0, 500)
   Reason: Text
   patron: Patron optional

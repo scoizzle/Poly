@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal class Product
+public class Product
 {
     private Product() { }
     private Product(string sku, string name, decimal listPrice)
@@ -18,7 +18,7 @@ internal class Product
     public string Sku { get; private set; } = default!;
     public string Name { get; private set; } = default!;
     public decimal ListPrice { get; private set; }
-    internal static DomainResult<Product> Create(string sku, string name, decimal listPrice)
+    public static DomainResult<Product> Create(string sku, string name, decimal listPrice)
     {
         if (sku == null)
         {

@@ -21,7 +21,7 @@ public sealed class Wave11DetachedCreateIntegrationTests {
         domain McpTools
         uses sqlite
 
-        ToolDefinition: entity key(Id) {
+        ToolDefinition: public entity key(Id) {
           Id: Text unique prefixed("tool_")
           name: Text unique
           description: Text length(1, 2048)
@@ -31,7 +31,7 @@ public sealed class Wave11DetachedCreateIntegrationTests {
           ClosedSchema: policy { not exposesTenantArgument }
           Available: policy { implemented }
 
-          Define: action (toolName: Text, toolDescription: Text) -> ToolDefinition
+          Define: public action (toolName: Text, toolDescription: Text) -> ToolDefinition
             require Available
             require Length(toolDescription) > 0
             require Length(toolDescription) <= 2048
@@ -48,16 +48,16 @@ public sealed class Wave11DetachedCreateIntegrationTests {
         domain ShadowRoot
         uses sqlite
 
-        Template: entity key(Id) {
+        Template: public entity key(Id) {
           Id: Text unique
           Name: Text
 
-          Spawn: action (label: Text) -> Note {
+          Spawn: public action (label: Text) -> Note {
             create Note { Label: label }
           }
         }
 
-        Note: entity {
+        Note: public entity {
           Label: Text unique
         }
         """;
@@ -66,17 +66,17 @@ public sealed class Wave11DetachedCreateIntegrationTests {
         domain Tickets
         uses sqlite
 
-        Ticket: entity key(TicketId) {
+        Ticket: public entity key(TicketId) {
           TicketId: Text unique prefixed("tic_")
           Memo: Text
           Draft: stage {
-            Cancel: action -> Receipt { create Receipt { Note: "done" } }
-            Activate: action { transition to Active }
+            Cancel: public action -> Receipt { create Receipt { Note: "done" } }
+            Activate: public action { transition to Active }
           }
-          Active: stage { Cancel: action { transition to Closed } }
+          Active: stage { Cancel: public action { transition to Closed } }
           Closed: stage { }
         }
-        Receipt: entity key(ReceiptId) {
+        Receipt: public entity key(ReceiptId) {
           ReceiptId: Text unique prefixed("rcp_")
           Note: Text unique
         }

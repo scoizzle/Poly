@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Clinic;
 
-internal class Schedule
+public class Schedule
 {
     private Schedule() { }
     private Schedule(string day, string state)
@@ -16,12 +16,12 @@ internal class Schedule
     }
     public string Day { get; private set; } = default!;
     public string State { get; private set; } = default!;
-    internal DomainResult Open()
+    public DomainResult Open()
     {
         this.State = "open";
         return DomainResult.Success();
     }
-    internal static DomainResult<Schedule> Create(string day, string state)
+    public static DomainResult<Schedule> Create(string day, string state)
     {
         if (day == null)
         {

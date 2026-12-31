@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace Clinic;
 
-internal class Patient
+public class Patient
 {
     private readonly List<Visit> _visits = new List<Visit>();
     private IReadOnlyList<Visit>? _visitsView;
@@ -25,7 +25,7 @@ internal class Patient
     {
         this._visits.Add(child);
     }
-    internal DomainResult CheckInAll()
+    public DomainResult CheckInAll()
     {
         foreach (var __target0 in new List<Visit>(this.Visits))
         {
@@ -41,7 +41,7 @@ internal class Patient
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Patient> Create(string name)
+    public static DomainResult<Patient> Create(string name)
     {
         if (name == null)
         {

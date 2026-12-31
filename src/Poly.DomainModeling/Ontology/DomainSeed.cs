@@ -26,4 +26,5 @@ public sealed record SeedRecord(
 public sealed record DomainSeed(
     string Name,
     IReadOnlyList<SeedRecord> Records,
-    Visibility Visibility = Visibility.Internal);
+    /// <summary>Seeds take no visibility mark; a non-private value is rejected by analysis (D7).</summary>
+    Visibility Visibility = Visibility.Private);

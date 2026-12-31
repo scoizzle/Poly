@@ -1,16 +1,16 @@
 domain Sessions
 uses temporal
 
-User: entity {
+User: public entity {
   Name: Text
   sessions: many Session
 
-  Login: action -> Session {
+  Login: public action -> Session {
     create in sessions { Token: Guid ExpiresAt: Now + 30 Minutes }
   }
 }
 
-Session: entity {
+Session: public entity {
   Token: Text unique
   ExpiresAt: DateTime
   RefreshedAt: DateTime default(Now)
@@ -18,11 +18,11 @@ Session: entity {
   IsExpired: policy { ExpiresAt < Now }
 
   Active: stage {
-    Refresh: action {
+    Refresh: public action {
       assign ExpiresAt to Now + 30 Minutes
       assign RefreshedAt to Now
     }
-    Logout: action { transition to Ended }
+    Logout: public action { transition to Ended }
   }
   Ended: stage { }
 }

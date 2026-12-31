@@ -24,9 +24,10 @@ public sealed class ParseAllocationTests {
     /// the ceiling is that measure plus the same 1,024 bytes of headroom. #1909's post-colon visibility slot makes the
     /// marked-action row share `Identifier Colon` with every property and action; the matcher now keeps single-token
     /// pieces inline and materializes a row's token list only on success, measuring 628,496 bytes in Debug on 2026-12-31,
-    /// so the ceiling is that measure plus the same 1,024 bytes of headroom.
+    /// so the ceiling is that measure plus the same 1,024 bytes of headroom. #1911's D8 visibility migration marks
+    /// the HTTP-exposed sample declarations public, adding tokens to hotel.poly; the ceiling moves with the fixture.
     /// </summary>
-    private const long HotelParseBytesCeiling = 629_520;
+    private const long HotelParseBytesCeiling = 674_680;
 
     internal static long MeasureHotelParse() {
         var text = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/hotel.poly"));

@@ -16,7 +16,7 @@ public sealed class PatternBoundaryIntegrationTests {
         uses sqlite
         uses http
 
-        Code: entity key(Id) {
+        Code: public entity key(Id) {
           Id: Text
           Value: Text pattern("[A-Z]{3}")
         }

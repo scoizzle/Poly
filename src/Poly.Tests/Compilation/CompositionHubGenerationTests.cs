@@ -17,11 +17,11 @@ public sealed class CompositionHubGenerationTests {
         domain Authoring
         uses sqlite
 
-        Document: public entity key(Id) {
+        Document: internal entity key(Id) {
           Id: Text
           Title: Text
           Revision: Number default(1)
-          Rename: public action (title: Text) { assign Title to title }
+          Rename: internal action (title: Text) { assign Title to title }
         }
         """;
 
@@ -29,12 +29,12 @@ public sealed class CompositionHubGenerationTests {
         domain Zeta
         uses sqlite
 
-        Counter: public entity key(Id) {
+        Counter: internal entity key(Id) {
           Id: Text
           Total: Number default(0)
           Empty: policy { Total < 1 }
-          Bump: public action { assign Total to Total + 1 }
-          Blocked: public action require Empty { assign Total to Total + 1 }
+          Bump: internal action { assign Total to Total + 1 }
+          Blocked: internal action require Empty { assign Total to Total + 1 }
         }
         """;
 
@@ -67,15 +67,15 @@ public sealed class CompositionHubGenerationTests {
           presence PresenceEntry(documentId: Text, actorName: Text, proposing: Boolean) on document(documentId)
         }
 
-        Ops: entity {
+        Ops: public entity {
           document: Document
           counter: Counter
-          Save: action (request: SaveRequest) -> DraftView {
+          Save: public action (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{documentId}/counters/{counterId}/save"
             invoke document.Rename(title: request.text)
             invoke counter.Bump
           }
-          SaveBlocked: action (request: SaveRequest) -> DraftView {
+          SaveBlocked: public action (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{documentId}/counters/{counterId}/blocked"
             invoke document.Rename(title: request.text)
             invoke counter.Blocked
@@ -216,9 +216,9 @@ public sealed class CompositionHubGenerationTests {
               notice Changed(documentId: Text, missing: Number) on absent(documentId) after Ops.Save
             }
 
-            Ops: entity {
+            Ops: public entity {
               document: Document
-              Save: action (request: SaveRequest) {
+              Save: public action (request: SaveRequest) {
                 route PUT "/api/documents/{documentId}/save"
                 invoke document.Rename(title: request.text)
               }
@@ -257,9 +257,9 @@ public sealed class CompositionHubGenerationTests {
               notice Changed(documentId: Number, revision: Number) on document(documentId) after Ops.Save
             }
 
-            Ops: entity {
+            Ops: public entity {
               document: Document
-              Save: action (request: SaveRequest) -> DraftView {
+              Save: public action (request: SaveRequest) -> DraftView {
                 route PUT "/api/documents/{documentId}/save"
                 invoke document.Rename(title: request.text)
               }

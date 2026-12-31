@@ -8,13 +8,13 @@ using Poly.Runtime;
 
 namespace University;
 
-internal enum SectionStage
+public enum SectionStage
 {
     Open = 0,
     Closed = 1
 }
 
-internal class Section
+public class Section
 {
     private readonly List<Enrollment> _enrollments = new List<Enrollment>();
     private readonly List<WaitOffer> _waitlist = new List<WaitOffer>();
@@ -63,7 +63,7 @@ internal class Section
         this._waitlist.Add(child);
         child.AttachSection(this);
     }
-    internal DomainResult Close()
+    public DomainResult Close()
     {
         if (this.CurrentStage != SectionStage.Open)
         {
@@ -86,7 +86,7 @@ internal class Section
         }
         return null;
     }
-    internal DomainResult<WaitOffer> Queue(Student who)
+    public DomainResult<WaitOffer> Queue(Student who)
     {
         var __validationFailure0 = Section.__ValidateQueue(who);
         if (__validationFailure0 != null)
@@ -104,7 +104,7 @@ internal class Section
         }
         return __create0;
     }
-    internal DomainResult StaffLeave()
+    public DomainResult StaffLeave()
     {
         if (this.CurrentStage != SectionStage.Open)
         {
@@ -127,7 +127,7 @@ internal class Section
         }
         return DomainResult.Success();
     }
-    internal DomainResult Reopen()
+    public DomainResult Reopen()
     {
         if (this.CurrentStage != SectionStage.Closed)
         {
@@ -206,7 +206,7 @@ internal class Section
         this.WaitCleared = 1L;
         return DomainResult.Success();
     }
-    internal static DomainResult<Section> Create(long cap, Term offeringTerm, University.Course course, long? seatsTaken = default, University.Instructor? instructor = default, long? offeredSeats = default, long? waitCleared = default)
+    public static DomainResult<Section> Create(long cap, Term offeringTerm, University.Course course, long? seatsTaken = default, University.Instructor? instructor = default, long? offeredSeats = default, long? waitCleared = default)
     {
         if (cap < 1L)
         {

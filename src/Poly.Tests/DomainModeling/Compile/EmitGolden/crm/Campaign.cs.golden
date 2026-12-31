@@ -7,13 +7,13 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal enum CampaignStage
+public enum CampaignStage
 {
     Active = 0,
     Ended = 1
 }
 
-internal class Campaign
+public class Campaign
 {
     private readonly List<CampaignMember> _members = new List<CampaignMember>();
     private IReadOnlyList<CampaignMember>? _membersView;
@@ -42,7 +42,7 @@ internal class Campaign
         }
         return null;
     }
-    internal DomainResult<CampaignMember> Enroll(Contact who)
+    public DomainResult<CampaignMember> Enroll(Contact who)
     {
         var __validationFailure0 = Campaign.__ValidateEnroll(who);
         if (__validationFailure0 != null)
@@ -60,7 +60,7 @@ internal class Campaign
         }
         return __create0;
     }
-    internal DomainResult End()
+    public DomainResult End()
     {
         if (this.CurrentStage != CampaignStage.Active)
         {
@@ -69,7 +69,7 @@ internal class Campaign
         this.CurrentStage = CampaignStage.Ended;
         return DomainResult.Success();
     }
-    internal static DomainResult<Campaign> Create(string name)
+    public static DomainResult<Campaign> Create(string name)
     {
         if (name == null)
         {

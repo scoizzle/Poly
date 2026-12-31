@@ -88,6 +88,7 @@ internal static class PatternRowAllowList {
         PatternRowEntry.Row(Dsl, PatternRowEntryKind.ReaderHead, "top", "enum", HandPrintedUntil("G-29"), "G-29"),
         PatternRowEntry.Row(Dsl, PatternRowEntryKind.ReaderHead, "top", "entity", HandPrintedUntil("G-30"), "G-30"),
         PatternRowEntry.Row(Dsl, PatternRowEntryKind.ReaderHead, "visibility", "public", HandPrintedUntil("G-29"), "G-29"),
+        PatternRowEntry.Row(Dsl, PatternRowEntryKind.ReaderHead, "visibility", "internal", HandPrintedUntil("G-29"), "G-29"),
         PatternRowEntry.Row(Dsl, PatternRowEntryKind.ReaderHead, "marked-top", "entity", HandPrintedUntil("G-30"), "G-30"),
         PatternRowEntry.Row(Dsl, PatternRowEntryKind.ReaderHead, "marked-top", "value", HandPrintedUntil("G-29"), "G-29"),
         PatternRowEntry.Row(Dsl, PatternRowEntryKind.ReaderHead, "marked-top", "enum", HandPrintedUntil("G-29"), "G-29"),

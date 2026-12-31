@@ -6,14 +6,14 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal enum LeadStage
+public enum LeadStage
 {
     New = 0,
     Converted = 1,
     Dead = 2
 }
 
-internal class Lead
+public class Lead
 {
     private Lead() { }
     private Lead(string name, string email, string company, Crm.Account? account)
@@ -33,7 +33,7 @@ internal class Lead
     {
         this.Account = child;
     }
-    internal DomainResult Convert()
+    public DomainResult Convert()
     {
         if (this.CurrentStage != LeadStage.New)
         {
@@ -48,7 +48,7 @@ internal class Lead
         this.CurrentStage = LeadStage.Converted;
         return DomainResult.Success();
     }
-    internal DomainResult Disqualify()
+    public DomainResult Disqualify()
     {
         if (this.CurrentStage != LeadStage.New)
         {
@@ -58,7 +58,7 @@ internal class Lead
         return DomainResult.Success();
     }
     public bool HasAccount() => this.Account != null;
-    internal static DomainResult<Lead> Create(string name, string email, string company, Crm.Account? account = default)
+    public static DomainResult<Lead> Create(string name, string email, string company, Crm.Account? account = default)
     {
         if (name == null)
         {

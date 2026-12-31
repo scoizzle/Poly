@@ -16,7 +16,7 @@ public sealed class CompositionViewRegressionTests {
         domain Authoring
         uses sqlite
 
-        Document: public entity key(Id) {
+        Document: internal entity key(Id) {
           Id: Text
           Title: Text
           Revision: Number
@@ -89,21 +89,21 @@ public sealed class CompositionViewRegressionTests {
     [Test]
     public async Task Analyze_DuplicatePlaceholders_ReportsDmview004() {
         var duplicate = Consumer("""
-            DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/{documentId}/again/{documentId}"
               document: Document where Id == documentId
               title: document.Title
             }
             """);
         var duplicateCaseInsensitive = Consumer("""
-            DocumentView: view (id: Text, Id: Text) {
+            DocumentView: public view (id: Text, Id: Text) {
               route GET "/a/{id}/b/{Id}"
               document: Document where Id == id
               title: document.Title
             }
             """);
         var adjacent = Consumer("""
-            DocumentView: view (a: Text, b: Text) {
+            DocumentView: public view (a: Text, b: Text) {
               route GET "/api/{a}{b}"
               document: Document where Id == a
               title: document.Title
@@ -119,13 +119,13 @@ public sealed class CompositionViewRegressionTests {
     [Test]
     public async Task Analyze_TwoViewsWithSameRoute_ReportsDmview004() {
         var view = Consumer("""
-            DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               title: document.Title
             }
 
-            OtherView: view (documentId: Text) {
+            OtherView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               title: document.Title
@@ -164,7 +164,7 @@ public sealed class CompositionViewRegressionTests {
     public async Task Analyze_FieldCSharpNameCollisions_ReportDmview003() {
         var cases = new[] {
             """
-            DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -172,14 +172,14 @@ public sealed class CompositionViewRegressionTests {
             }
             """,
             """
-            DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               documentView: document.Title
             }
             """,
             """
-            DocumentView: view (documentId: Text) {
+            DocumentView: public view (documentId: Text) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               toString: document.Title
@@ -205,7 +205,7 @@ public sealed class CompositionViewRegressionTests {
             uses authoring
             uses http
 
-            Note: entity key(Id) {
+            Note: public entity key(Id) {
               Id: Text
             }
 
@@ -241,9 +241,9 @@ public sealed class CompositionViewRegressionTests {
             domain Authoring
             uses sqlite
 
-            DocStatus: public enum { Draft, Published }
+            DocStatus: internal enum { Draft, Published }
 
-            Document: public entity key(Id) {
+            Document: internal entity key(Id) {
               Id: Text
               Status: DocStatus
             }

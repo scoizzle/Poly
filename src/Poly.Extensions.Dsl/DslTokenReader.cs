@@ -300,6 +300,7 @@ public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind>
         "exit" => DslTokenKind.Exit,
         "as" => DslTokenKind.As,
         "public" => DslTokenKind.Public,
+        "internal" => DslTokenKind.Internal,
         _ => DslTokenKind.Identifier,
     };
 }

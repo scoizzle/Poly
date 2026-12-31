@@ -7,14 +7,14 @@ using Poly.Runtime;
 
 namespace Fleet;
 
-internal enum TruckStage
+public enum TruckStage
 {
     Idle = 0,
     EnRoute = 1,
     OutOfService = 2
 }
 
-internal class Truck
+public class Truck
 {
     private Truck() { }
     private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status)
@@ -30,7 +30,7 @@ internal class Truck
     public long CurrentLoad { get; private set; }
     public TruckStatus Status { get; private set; }
     public TruckStage CurrentStage { get; private set; }
-    internal DomainResult Load(long weight)
+    public DomainResult Load(long weight)
     {
         var __arithLeft0 = this.CurrentLoad;
         var __arithRight1 = weight;
@@ -50,7 +50,7 @@ internal class Truck
         this.CurrentLoad = __assignValue2;
         return DomainResult.Success();
     }
-    internal DomainResult Dispatch()
+    public DomainResult Dispatch()
     {
         this.CurrentStage = TruckStage.EnRoute;
         this.Status = TruckStatus.EnRoute;

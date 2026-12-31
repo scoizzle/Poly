@@ -67,6 +67,9 @@ internal sealed record InspectedElement(
 
     [JsonPropertyName("sqlGuardRefusals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<SqlGuardRefusalFact>? SqlGuardRefusals { get; init; }
+
+    [JsonPropertyName("visibility"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Visibility { get; init; }
 }
 
 internal sealed record ElementMatchData(
@@ -329,8 +332,9 @@ internal static class InspectService {
     }
 
     private static InspectOutcome DescribeEnum(ElementRef element, EnumType enumType) {
-        var summary = $"Enum '{element.Name}' with {enumType.MemberNames.Count} member(s): {string.Join(", ", enumType.MemberNames)}.";
-        return Ok(element, summary, e => e with { Members = [.. enumType.MemberNames] });
+        var visibility = VisibilityName(enumType.Visibility);
+        var summary = $"Enum '{element.Name}' ({visibility}) with {enumType.MemberNames.Count} member(s): {string.Join(", ", enumType.MemberNames)}.";
+        return Ok(element, summary, e => e with { Members = [.. enumType.MemberNames], Visibility = visibility });
     }
 
     private static InspectOutcome DescribeEnumMember(ElementRef element, Domain domain) {
@@ -341,8 +345,9 @@ internal static class InspectService {
 
     private static InspectOutcome DescribeValueType(ElementRef element, ValueType valueType) {
         var names = valueType.Properties.Select(static p => p.Name).ToList();
-        var summary = $"Value type '{element.Name}' with {names.Count} propert{(names.Count == 1 ? "y" : "ies")}: {string.Join(", ", names)}.";
-        return Ok(element, summary, e => e with { Properties = names });
+        var visibility = VisibilityName(valueType.Visibility);
+        var summary = $"Value type '{element.Name}' ({visibility}) with {names.Count} propert{(names.Count == 1 ? "y" : "ies")}: {string.Join(", ", names)}.";
+        return Ok(element, summary, e => e with { Properties = names, Visibility = visibility });
     }
 
     private static InspectOutcome DescribeFunction(ElementRef element, DomainFunction function) {
@@ -350,7 +355,7 @@ internal static class InspectService {
         var signature = string.Join(", ", function.Parameters.Select(static p => $"{p.Name}: {DomainPresentation.TypeReference(p.Type)}"));
         var returnType = DomainPresentation.TypeReference(function.ReturnType);
         var summary = $"Function '{element.Name}({signature})': {returnType}.";
-        return Ok(element, summary, e => e with { Parameters = parameters, ReturnType = returnType });
+        return Ok(element, summary, e => e with { Parameters = parameters, ReturnType = returnType, Visibility = VisibilityName(function.Visibility) });
     }
 
     // ── Kinds whose detail needs the analysis ───────────────────
@@ -409,7 +414,8 @@ internal static class InspectService {
 
         var transitionTargets = analysis.GetMetadata<ActionCapabilityMetadata>(action)?.View.TransitionTargets.Select(static t => t.Name).ToList() ?? [];
         var sb = new StringBuilder();
-        sb.Append($"Action '{element.Name}' on entity '{element.Entity}'");
+        var visibility = VisibilityName(action.Visibility);
+        sb.Append($"Action '{element.Name}' on entity '{element.Entity}' ({visibility})");
         if (element.Stage is not null)
             sb.Append($" in stage '{element.Stage}'");
         if (action.Parameters.Count > 0)
@@ -441,6 +447,7 @@ internal static class InspectService {
                     && string.Equals(w.ConsumerStageName, element.Stage, StringComparison.Ordinal)) ?? false))
             .ToList();
         return Ok(element, sb.ToString(), e => e with {
+            Visibility = visibility,
             ActionWrites = actionWrites.Count > 0 ? actionWrites : null,
             CommitGroups = commitGroups.Count > 0 ? commitGroups : null,
             SqlGuardRefusals = refusals.Count > 0 ? refusals : null,
@@ -485,6 +492,12 @@ internal static class InspectService {
         new(false, $"Session '{workspace}' has no analysis. Apply a domain first (apply_dsl or evolution).", null);
 
     private static string KindName(ElementKind kind) => char.ToLowerInvariant(kind.ToString()[0]) + kind.ToString()[1..];
+
+    internal static string VisibilityName(Visibility visibility) => visibility switch {
+        Visibility.Public => "public",
+        Visibility.Internal => "internal",
+        _ => "private",
+    };
 
     private static InspectOutcome Ok(
         ElementRef element,

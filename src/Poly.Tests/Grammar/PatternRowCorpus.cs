@@ -52,6 +52,21 @@ internal static class PatternRowCorpus {
               IsRecent: policy { DueDate > Today - 3 Months }
             }
             """),
+        ("internal-visibility", """
+            domain VisibilityRows
+
+            Ledger: internal entity {
+              Total: Number
+              Open: internal action { }
+            }
+
+            Secret: internal value {
+              Amount: Number
+            }
+
+            Status: internal enum { On, Off }
+            Code: internal Text length(1, 8)
+            """),
     ];
 
     /// <summary>C# texts the reader reads and the writer prints, for rows the other corpora may not carry.</summary>

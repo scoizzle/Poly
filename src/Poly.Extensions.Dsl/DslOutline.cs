@@ -439,7 +439,7 @@ public sealed class DslOutline {
             // TopLevel starts at IsNameColon, so the name is an identifier; the kind word is unchecked.
             var name = tokens[start].Name();
             var kindIndex = start + 2;
-            if (kindIndex < tokens.Count && tokens[kindIndex].Kind == DslTokenKind.Public)
+            if (kindIndex < tokens.Count && tokens[kindIndex].Kind is DslTokenKind.Public or DslTokenKind.Internal)
                 kindIndex++;
 #pragma warning disable POLYTOK002 // reviewed unchecked-kind read (G-13c)
             var word = kindIndex < tokens.Count ? DslTokenText.Word(tokens[kindIndex]) : "";
@@ -572,7 +572,7 @@ public sealed class DslOutline {
                 name = t.Name();
                 skip = 2;
                 var kindIndex = i + 2;
-                if (kindIndex < tokens.Count && tokens[kindIndex].Kind == DslTokenKind.Public)
+                if (kindIndex < tokens.Count && tokens[kindIndex].Kind is DslTokenKind.Public or DslTokenKind.Internal)
                     kindIndex++;
                 var third = kindIndex < tokens.Count ? tokens[kindIndex] : default;
                 kind = third.Kind switch {

@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace SimulateCreateType;
 
-internal class Patron
+public class Patron
 {
     private readonly List<Fine> _fines = new List<Fine>();
     private IReadOnlyList<Fine>? _finesView;
@@ -24,7 +24,7 @@ internal class Patron
     {
         this._fines.Add(child);
     }
-    internal DomainResult<Fine> AssessByType()
+    public DomainResult<Fine> AssessByType()
     {
         var __create0 = Fine.Create(5L, "TypeCreate");
         if (!__create0.IsSuccess)
@@ -36,7 +36,7 @@ internal class Patron
     public bool HasFines() => this.Fines.Count != 0;
     public bool HasFineCount() => this.Fines.Count > 0;
     public bool NoFines() => this.Fines.Count == 0;
-    internal static DomainResult<Patron> Create(string name)
+    public static DomainResult<Patron> Create(string name)
     {
         if (name == null)
         {

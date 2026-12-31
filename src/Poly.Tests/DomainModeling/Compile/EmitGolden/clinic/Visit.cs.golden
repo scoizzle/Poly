@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace Clinic;
 
-internal enum VisitStage
+public enum VisitStage
 {
     Scheduled = 0,
     CheckedIn = 1,
@@ -16,7 +16,7 @@ internal enum VisitStage
     NoShow = 4
 }
 
-internal class Visit
+public class Visit
 {
     private Visit() { }
     private Visit(string reason, VisitState state, Doctor primaryDoctor)
@@ -54,7 +54,7 @@ internal class Visit
         }
         return null;
     }
-    internal DomainResult AssignDoctor(Doctor doctor)
+    public DomainResult AssignDoctor(Doctor doctor)
     {
         var __validationFailure0 = Visit.__ValidateAssignDoctor(doctor);
         if (__validationFailure0 != null)
@@ -64,7 +64,7 @@ internal class Visit
         this.Reason = "assigned";
         return DomainResult.Success();
     }
-    internal DomainResult CheckIn()
+    public DomainResult CheckIn()
     {
         if (this.CurrentStage != VisitStage.Scheduled)
         {

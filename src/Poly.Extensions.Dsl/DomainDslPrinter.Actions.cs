@@ -12,7 +12,7 @@ public sealed partial class DomainDslPrinter {
         _sb.Append(action.Name);
         // Keep Name: kind consistency with properties/stages/policies.
         // Params decorate the action after the kind: Name: [public] action (p: Type, ...)
-        _sb.Append(action.Visibility == Visibility.Public ? ": public action" : ": action");
+        _sb.Append(VisibilityMark(action.Visibility, "action"));
         if (action.Parameters.Count > 0) {
             _sb.Append(" (");
             var firstParam = true;

@@ -110,6 +110,8 @@ public sealed class HttpFileGenerator {
         sb.AppendLine();
 
         foreach (var entity in _entities) {
+            if (!_routes.Any(route => ReferenceEquals(route.Entity, entity)))
+                continue;
             var isRoot = GetStorageEntity(entity).IsRoot;
             AppendEntitySection(sb, entity, isRoot);
         }
@@ -179,6 +181,8 @@ public sealed class HttpFileGenerator {
         var emittedActions = new HashSet<string>(StringComparer.Ordinal);
         foreach (var ia in GetBehaviorActions(entity)) {
             if (!emittedActions.Add(ia.Name))
+                continue;
+            if (RouteFor(ApiRouteKind.Action, entity, ia.Name) is null)
                 continue;
             AppendActionRequest(sb, entity, ia);
         }

@@ -13,11 +13,11 @@ public class WorkspaceInspectWireTests {
     private const string Authoring = """
         domain Authoring
 
-        Project: entity {
+        Project: public entity {
           Title: Text
         }
 
-        Account: entity {
+        Account: public entity {
           Name: Text
         }
         """;
@@ -25,11 +25,11 @@ public class WorkspaceInspectWireTests {
     private const string Billing = """
         domain Billing
 
-        Invoice: entity {
+        Invoice: public entity {
           Amount: Number range(0, 100)
         }
 
-        Account: entity {
+        Account: public entity {
           Label: Text
         }
         """;

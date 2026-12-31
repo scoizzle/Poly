@@ -14,7 +14,7 @@ namespace Poly.IntegrationTests.Mcp;
 public class OutputSchemaValidationTests {
     private const string Valid = """
         domain SchemaPost
-        Product: entity {
+        Product: public entity {
           Total: Number range(0, 100)
           Note: Text optional
         }

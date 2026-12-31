@@ -15,7 +15,7 @@ public sealed partial class DomainResolver {
         if (Current.Kind == TokenKind.Action)
             Advance(); // consume optional 'action'
 
-        ParseActionBody(name, changes, stageName: null, preParsedParams: null, Visibility.Internal);
+        ParseActionBody(name, changes, stageName: null, preParsedParams: null, Visibility.Private);
     }
 
     /// <summary>
@@ -58,7 +58,7 @@ public sealed partial class DomainResolver {
         List<DomainChange> changes,
         string? stageName,
         List<Property>? preParsedParams,
-        Visibility visibility = Visibility.Internal) {
+        Visibility visibility = Visibility.Private) {
         // Optional 'action' keyword. The marked form already consumed it.
         if (Current.Kind == TokenKind.Action)
             Advance();

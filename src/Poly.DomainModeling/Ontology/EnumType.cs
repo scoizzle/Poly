@@ -22,10 +22,10 @@ public sealed record EnumType(
         new Dictionary<string, IReadOnlyList<Facet>>(StringComparer.Ordinal);
 
     /// <summary>
-    /// Export visibility. <see cref="Visibility.Internal"/> unless marked <c>public</c>; an unmarked
+    /// Export visibility. <see cref="Visibility.Private"/> unless marked <c>public</c>; an unmarked
     /// enum is still exported when a public signature reaches it.
     /// </summary>
-    public Visibility Visibility { get; init; } = Visibility.Internal;
+    public Visibility Visibility { get; init; } = Visibility.Private;
 
     public override IEnumerable<Node> Children =>
         [.. base.Children, .. MemberFacets.Values.SelectMany(facets => facets)];

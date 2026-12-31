@@ -20,6 +20,8 @@ public sealed partial class DomainDslPrinter {
     }
 
     private void PrintFunction(DomainFunction function) {
+        if (function.Visibility != Visibility.Private)
+            throw new FormatException($"Cannot print function '{function.Name}': functions take no visibility mark.");
         _sb.Append(function.Name);
         _sb.Append(": function (");
         var first = true;
@@ -41,7 +43,7 @@ public sealed partial class DomainDslPrinter {
 
     private void PrintView(DomainView view) {
         _sb.Append(view.Name);
-        _sb.Append(view.Visibility == Visibility.Public ? ": public view (" : ": view (");
+        _sb.Append(view.Visibility switch { Visibility.Public => ": public view (", Visibility.Internal => ": internal view (", _ => ": view (" });
         for (var i = 0; i < view.Parameters.Count; i++) {
             if (i > 0) _sb.Append(", ");
             var parameter = view.Parameters[i];
@@ -74,7 +76,7 @@ public sealed partial class DomainDslPrinter {
 
     private void PrintHub(DomainHub hub) {
         _sb.Append(hub.Name);
-        _sb.Append(hub.Visibility == Visibility.Public ? ": public hub \"" : ": hub \"");
+        _sb.Append(hub.Visibility switch { Visibility.Public => ": public hub \"", Visibility.Internal => ": internal hub \"", _ => ": hub \"" });
         _sb.Append(EscapeStringLiteral(hub.Path));
         _sb.AppendLine("\" {");
         foreach (var group in hub.Groups) {
@@ -109,7 +111,9 @@ public sealed partial class DomainDslPrinter {
 
     private void PrintSeed(DomainSeed seed) {
         _sb.Append(seed.Name);
-        _sb.AppendLine(seed.Visibility == Visibility.Public ? ": public seed {" : ": seed {");
+        if (seed.Visibility != Visibility.Private)
+            throw new FormatException($"Cannot print seed '{seed.Name}': seeds take no visibility mark.");
+        _sb.AppendLine(": seed {");
         foreach (var record in seed.Records) {
             _sb.Append("  ");
             _sb.Append(record.Entity);
@@ -166,7 +170,7 @@ public sealed partial class DomainDslPrinter {
 
     private void PrintPort(DomainPort port) {
         _sb.Append(port.Name);
-        _sb.AppendLine(port.Visibility == Visibility.Public ? ": public port {" : ": port {");
+        _sb.AppendLine(port.Visibility switch { Visibility.Public => ": public port {", Visibility.Internal => ": internal port {", _ => ": port {" });
         foreach (var operation in port.Operations) {
             _sb.Append("  ");
             _sb.Append(operation.Name);

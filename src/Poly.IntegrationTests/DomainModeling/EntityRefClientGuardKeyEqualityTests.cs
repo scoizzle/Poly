@@ -16,19 +16,19 @@ public sealed class EntityRefClientGuardKeyEqualityTests {
         domain PairGuard
         uses sqlite
 
-        Entitlement: entity key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text unique prefixed("ent_")
         }
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           note: Text default("")
         }
 
-        Tenant: entity key(Id) {
+        Tenant: public entity key(Id) {
           Id: Text unique prefixed("ten_")
           ledgers: many Ledger
-          Pair: action (first: Entitlement, second: Entitlement, label: Text) -> Ledger
+          Pair: public action (first: Entitlement, second: Entitlement, label: Text) -> Ledger
             require first == second
           {
             create in ledgers { note: label }
@@ -40,19 +40,19 @@ public sealed class EntityRefClientGuardKeyEqualityTests {
         domain PairInequalityGuard
         uses sqlite
 
-        Entitlement: entity key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text unique prefixed("ent_")
         }
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           note: Text default("")
         }
 
-        Tenant: entity key(Id) {
+        Tenant: public entity key(Id) {
           Id: Text unique prefixed("ten_")
           ledgers: many Ledger
-          Pair: action (first: Entitlement, second: Entitlement, label: Text) -> Ledger
+          Pair: public action (first: Entitlement, second: Entitlement, label: Text) -> Ledger
             require first != second
           {
             create in ledgers { note: label }

@@ -2,30 +2,30 @@ domain Hotel
 uses temporal
 uses persistence
 
-RoomType: entity {
+RoomType: public entity {
   Name: Text length(1, 40)
   NightlyRate: Decimal range(0, 10000)
   MaxOccupancy: Number range(1, 8)
 }
 
-Property: entity {
+Property: public entity {
   Name: Text length(1, 80)
   City: Text length(1, 60)
   halls: many Hall
   rooms: many Room
   HasHalls: policy { count halls > 0 }
   Open: stage {
-    AddHall: action (name: Text, seats: Number, rate: Number) -> Hall {
+    AddHall: public action (name: Text, seats: Number, rate: Number) -> Hall {
       create in halls { Name: name Capacity: seats DayRate: rate }
     }
-    Close: action { transition to Closed }
+    Close: public action { transition to Closed }
   }
   Closed: stage {
-    Reopen: action { transition to Open }
+    Reopen: public action { transition to Open }
   }
 }
 
-Room: entity {
+Room: public entity {
   Number: Text unique length(1, 8)
   Floor: Number range(0, 50)
   NightlyRate: Decimal range(0, 10000)
@@ -48,25 +48,25 @@ Room: entity {
     assign Dirty to true
   }
   InService: stage {
-    TakeOutOfService: action
+    TakeOutOfService: public action
       require IsVacant
     {
       assign Offline to true
       transition to OutOfService
     }
-    Inspect: action {
+    Inspect: public action {
       assign Dirty to false
     }
   }
   OutOfService: stage {
-    ReturnToService: action {
+    ReturnToService: public action {
       assign Offline to false
       transition to InService
     }
   }
 }
 
-Hall: entity {
+Hall: public entity {
   Name: Text length(1, 80)
   Capacity: Number range(1, 5000)
   DayRate: Decimal range(0, 100000)
@@ -80,23 +80,23 @@ Hall: entity {
   CanBook: policy { Occupied is false and Offline is false and BusySections is 0 }
   IsOccupied: policy { Occupied is true }
   InService: stage {
-    Occupy: action
+    Occupy: public action
       require CanBook
     {
       assign Occupied to true
     }
-    Vacate: action
+    Vacate: public action
       require IsOccupied
     {
       assign Occupied to false
     }
-    MarkChildBusy: action {
+    MarkChildBusy: public action {
       assign BusySections to BusySections + 1
     }
-    ClearChildBusy: action {
+    ClearChildBusy: public action {
       assign BusySections to BusySections - 1
     }
-    TakeOffline: action
+    TakeOffline: public action
       require IsVacant
       require ChildrenFree
     {
@@ -105,14 +105,14 @@ Hall: entity {
     }
   }
   OutOfService: stage {
-    ReturnToService: action {
+    ReturnToService: public action {
       assign Offline to false
       transition to InService
     }
   }
 }
 
-Section: entity {
+Section: public entity {
   Name: Text length(1, 80)
   Capacity: Number range(1, 2000)
   DayRate: Decimal range(0, 100000)
@@ -123,14 +123,14 @@ Section: entity {
   ParentFree: policy { hall where Occupied is false and Offline is false }
   CanBook: policy { Occupied is false }
   InService: stage {
-    Occupy: action
+    Occupy: public action
       require CanBook
       require ParentFree
     {
       assign Occupied to true
       invoke hall.MarkChildBusy
     }
-    Vacate: action
+    Vacate: public action
       require IsOccupied
     {
       assign Occupied to false
@@ -139,7 +139,7 @@ Section: entity {
   }
 }
 
-Guest: entity {
+Guest: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   Phone: Text length(7, 20)
@@ -158,7 +158,7 @@ Guest: entity {
     assign EventCount to EventCount + 1
   }
   Active: stage {
-    BookStay: action (room: Room, party: Number, nights: Number, arrive: Date, depart: Date) -> Reservation {
+    BookStay: public action (room: Room, party: Number, nights: Number, arrive: Date, depart: Date) -> Reservation {
       create in reservations {
         room: room
         PartySize: party
@@ -169,7 +169,7 @@ Guest: entity {
         CheckOutDate: depart
       }
     }
-    BookHall: action (hall: Hall, party: Number, arrive: Date, depart: Date) -> EventHold {
+    BookHall: public action (hall: Hall, party: Number, arrive: Date, depart: Date) -> EventHold {
       create in events {
         hall: hall
         Headcount: party
@@ -179,7 +179,7 @@ Guest: entity {
         EndDate: depart
       }
     }
-    BookSection: action (section: Section, hall: Hall, party: Number, arrive: Date, depart: Date) -> EventHold {
+    BookSection: public action (section: Section, hall: Hall, party: Number, arrive: Date, depart: Date) -> EventHold {
       create in events {
         section: section
         hall: hall
@@ -190,14 +190,14 @@ Guest: entity {
         EndDate: depart
       }
     }
-    Block: action { transition to Blocked }
+    Block: public action { transition to Blocked }
   }
   Blocked: stage {
-    Reinstate: action { transition to Active }
+    Reinstate: public action { transition to Active }
   }
 }
 
-Reservation: entity {
+Reservation: public entity {
   PartySize: Number range(1, 8)
   Nights: Number range(1, 60)
   NightlyRate: Decimal range(0, 10000)
@@ -213,31 +213,31 @@ Reservation: entity {
   BillSettled: policy { folio Balance is 0 }
   HasFolio: policy { folio exists }
   Requested: stage {
-    Confirm: action
+    Confirm: public action
       require DatesValid
       require PartyFits
     {
       transition to Confirmed
     }
-    Cancel: action { transition to Cancelled }
+    Cancel: public action { transition to Cancelled }
   }
   Confirmed: stage {
-    CheckIn: action
+    CheckIn: public action
       require RoomReady
     {
       create in folio { Balance: 0 }
       transition to InHouse
     }
-    Cancel: action { transition to Cancelled }
-    MarkNoShow: action { transition to NoShow }
+    Cancel: public action { transition to Cancelled }
+    MarkNoShow: public action { transition to NoShow }
   }
   InHouse: stage {
-    PostStayCharge: action
+    PostStayCharge: public action
       require HasFolio
     {
       invoke folio.PostRoomNight(amount: NightlyRate)
     }
-    CheckOut: action
+    CheckOut: public action
       require HasFolio
       require BillSettled
     {
@@ -249,25 +249,25 @@ Reservation: entity {
   NoShow: stage { }
 }
 
-Folio: entity {
+Folio: public entity {
   Balance: Decimal range(0, 1000000) default(0)
   reservation: Reservation
   HasBalance: policy { Balance > 0 }
   IsSettled: policy { Balance is 0 }
   Open: stage {
-    PostRoomNight: action (amount: Decimal) {
+    PostRoomNight: public action (amount: Decimal) {
       assign Balance to Balance + amount
     }
-    PostCharge: action (amount: Number) {
+    PostCharge: public action (amount: Number) {
       assign Balance to Balance + amount
     }
-    Settle: action
+    Settle: public action
       require HasBalance
     {
       assign Balance to 0
       transition to Settled
     }
-    CloseEmpty: action
+    CloseEmpty: public action
       require IsSettled
     {
       transition to Settled
@@ -276,7 +276,7 @@ Folio: entity {
   Settled: stage { }
 }
 
-EventHold: entity {
+EventHold: public entity {
   Headcount: Number range(1, 5000)
   Capacity: Number range(1, 5000)
   DayRate: Decimal range(0, 100000)
@@ -289,37 +289,37 @@ EventHold: entity {
   PartyFits: policy { Headcount <= Capacity }
   HasSection: policy { section exists }
   Requested: stage {
-    Confirm: action
+    Confirm: public action
       require DatesValid
       require PartyFits
     {
       transition to Confirmed
     }
-    Cancel: action { transition to Cancelled }
+    Cancel: public action { transition to Cancelled }
   }
   Confirmed: stage {
-    StartHall: action
+    StartHall: public action
       require not HasSection
     {
       invoke hall.Occupy
       transition to InUse
     }
-    StartSection: action
+    StartSection: public action
       require HasSection
     {
       invoke section.Occupy
       transition to InUse
     }
-    Cancel: action { transition to Cancelled }
+    Cancel: public action { transition to Cancelled }
   }
   InUse: stage {
-    ReleaseHall: action
+    ReleaseHall: public action
       require not HasSection
     {
       invoke hall.Vacate
       transition to Released
     }
-    ReleaseSection: action
+    ReleaseSection: public action
       require HasSection
     {
       invoke section.Vacate

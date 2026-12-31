@@ -38,4 +38,4 @@ public sealed record DomainHub(
     IReadOnlyList<HubSubscription> Subscriptions,
     IReadOnlyList<HubNotice> Notices,
     HubPresence? Presence = null,
-    Visibility Visibility = Visibility.Internal);
+    Visibility Visibility = Visibility.Private);

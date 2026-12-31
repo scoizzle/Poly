@@ -16,10 +16,10 @@ public sealed class CompositionActionGenerationTests {
         domain Authoring
         uses sqlite
 
-        Document: public entity key(Id) {
+        Document: internal entity key(Id) {
           Id: Text
           Title: Text length(1, 80)
-          Rename: public action (title: Text) { assign Title to title }
+          Rename: internal action (title: Text) { assign Title to title }
         }
         """;
 
@@ -27,10 +27,10 @@ public sealed class CompositionActionGenerationTests {
         domain Zeta
         uses sqlite
 
-        Counter: public entity key(Id) {
+        Counter: internal entity key(Id) {
           Id: Text
           Total: Number default(0)
-          Bump: public action { assign Total to Total + 1 }
+          Bump: internal action { assign Total to Total + 1 }
         }
         """;
 
@@ -52,10 +52,10 @@ public sealed class CompositionActionGenerationTests {
           text: Document.Title
         }
 
-        Ops: entity {
+        Ops: public entity {
           doc: Document
           counter: Counter
-          Save: action (request: SaveRequest) -> DraftView {
+          Save: public action (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{docId}/counters/{counterId}/save"
             invoke doc.Rename(title: request.text)
             invoke counter.Bump
@@ -180,9 +180,9 @@ public sealed class CompositionActionGenerationTests {
             domain Authoring
             uses sqlite
 
-            Mode: public enum { Fast, Safe }
+            Mode: internal enum { Fast, Safe }
 
-            Document: public entity key(Id) {
+            Document: internal entity key(Id) {
               Id: Text length(1, 8)
               Title: Text
             }
@@ -192,9 +192,9 @@ public sealed class CompositionActionGenerationTests {
             uses authoring
             uses http
 
-            Ops: entity {
+            Ops: public entity {
               doc: Document
-              Touch: action (mode: Mode, title: Document.Title) {
+              Touch: public action (mode: Mode, title: Document.Title) {
                 route POST "/api/documents/{docId}/{mode}"
               }
             }
@@ -239,10 +239,10 @@ public sealed class CompositionActionGenerationTests {
               text: Document.Title
             }
 
-            Ops: entity {
+            Ops: public entity {
               doc: Document
               counter: Counter
-              Save: action (request: SaveRequest) -> DraftView {
+              Save: public action (request: SaveRequest) -> DraftView {
                 route PUT "/api/documents/{docId}/counters/{counterId}/save"
                 failure Zeta.Counter.Id.Required status 422 alias "bff.missing_id"
                 failure MissingTarget status 404 alias "bff.not_found"

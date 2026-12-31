@@ -21,17 +21,17 @@ public sealed class Wave11EntityReferenceHandlerIntegrationTests {
         domain EntityRef
         uses sqlite
 
-        Entitlement: entity key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           tenant: Tenant
           active: Boolean default(true)
         }
 
-        Tenant: entity key(Id) {
+        Tenant: public entity key(Id) {
           Id: Text unique prefixed("ten_")
           active: Boolean default(true)
           ledgers: many Ledger
-          Open: action (entitlementRef: Entitlement) -> Ledger
+          Open: public action (entitlementRef: Entitlement) -> Ledger
             require entitlementRef tenant Id == Id
             require entitlementRef tenant active
             require entitlementRef active
@@ -40,7 +40,7 @@ public sealed class Wave11EntityReferenceHandlerIntegrationTests {
           }
         }
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           entitlement: Entitlement
           tenant: Tenant
@@ -51,19 +51,19 @@ public sealed class Wave11EntityReferenceHandlerIntegrationTests {
         domain SplitGuard
         uses sqlite
 
-        Entitlement: entity key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text unique prefixed("ent_")
         }
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           note: Text default("")
         }
 
-        Tenant: entity key(Id) {
+        Tenant: public entity key(Id) {
           Id: Text unique prefixed("ten_")
           ledgers: many Ledger
-          Open: action (entitlementRef: Entitlement, label: Text) -> Ledger
+          Open: public action (entitlementRef: Entitlement, label: Text) -> Ledger
             require Length(label) > 0
           {
             create in ledgers { note: label }
@@ -246,21 +246,21 @@ public sealed class Wave11EntityReferenceHandlerIntegrationTests {
         uses sqlite
         uses http
 
-        Plan: entity key(Id) {
+        Plan: public entity key(Id) {
           Id: Text unique length(1, 64)
           name: Text length(1, 64)
         }
 
-        PlanChange: entity key(Id) {
+        PlanChange: public entity key(Id) {
           Id: Text unique prefixed("pchg_")
           plan: Plan
           tenant: Tenant
         }
 
-        Tenant: entity key(Id) {
+        Tenant: public entity key(Id) {
           Id: Text unique length(1, 64)
           planChanges: many PlanChange
-          ChangePlan: action (nextPlan: Plan) -> PlanChange
+          ChangePlan: public action (nextPlan: Plan) -> PlanChange
             require nextPlan name == "paid"
           {
             create in planChanges { plan: nextPlan }

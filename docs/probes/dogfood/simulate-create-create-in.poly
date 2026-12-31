@@ -7,7 +7,7 @@ uses storage
 // Type Fine unlinked, Rel Fine linked both ways; list=2, fines links=1.
 // Compare list / policy / returnInstanceId after each action.
 
-Patron: entity {
+Patron: public entity {
   Name: Text
   fines: many Fine
   HasFines: policy { fines exists }
@@ -15,16 +15,16 @@ Patron: entity {
   NoFines: policy { count fines == 0 }
 
   Active: stage {
-    AssessByType: action -> Fine {
+    AssessByType: public action -> Fine {
       create Fine { Amount: 5 Reason: "TypeCreate" }
     }
-    AssessByRel: action -> Fine {
+    AssessByRel: public action -> Fine {
       create in fines { Amount: 7 Reason: "CreateIn" }
     }
   }
 }
 
-Fine: entity {
+Fine: public entity {
   Amount: Number range(0, 500)
   Reason: Text
   patron: Patron optional

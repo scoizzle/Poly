@@ -2,7 +2,7 @@ namespace Poly.Extensions.CSharp;
 
 /// <summary>Identifier lexer backed by Poly's own C# tokenizer.</summary>
 public sealed class PolyCSharpIdentifierLexer : ICSharpIdentifierLexer {
-    private const int MaxNestingDepth = 2048;
+    private const int MaxNestingDepth = 1000;
 
     public IReadOnlySet<string> LexIdentifiers(string text, out bool complete, CancellationToken cancellationToken = default) {
         ArgumentNullException.ThrowIfNull(text);
@@ -82,7 +82,7 @@ public sealed class PolyCSharpIdentifierLexer : ICSharpIdentifierLexer {
     private static bool IsIdentifierPart(char value) => char.IsLetterOrDigit(value) || value == '_';
 
     private static void AddIdentifiers(string text, HashSet<string> names, CancellationToken cancellationToken) {
-        var tokenizer = new CSharpTokenizer(text);
+        var tokenizer = new CSharpTokenizer(text, tolerant: true);
         while (true) {
             cancellationToken.ThrowIfCancellationRequested();
             var token = tokenizer.Peek(0);
@@ -99,6 +99,10 @@ public sealed class PolyCSharpIdentifierLexer : ICSharpIdentifierLexer {
             }
             tokenizer.Consume(1);
         }
+        foreach (var (start, end) in tokenizer.DisabledTextRanges) {
+            if (end > start)
+                AddIdentifiers(text[start..end], names, cancellationToken);
+        }
     }
 
     /// <summary>
@@ -109,7 +113,7 @@ public sealed class PolyCSharpIdentifierLexer : ICSharpIdentifierLexer {
     /// </summary>
     private static void AddExpressionIdentifiers(string text, HashSet<string> names, CancellationToken cancellationToken) {
         var tokens = new List<CSharpToken>();
-        var tokenizer = new CSharpTokenizer(text);
+        var tokenizer = new CSharpTokenizer(text, tolerant: true);
         while (true) {
             cancellationToken.ThrowIfCancellationRequested();
             var token = tokenizer.Peek(0);
@@ -118,24 +122,34 @@ public sealed class PolyCSharpIdentifierLexer : ICSharpIdentifierLexer {
             tokens.Add(token);
             tokenizer.Consume(1);
         }
+        var depth = 0;
         var queryActive = false;
+        var queryDepth = 0;
         for (var i = 0; i < tokens.Count; i++) {
             cancellationToken.ThrowIfCancellationRequested();
             var token = tokens[i];
+            if (token.Kind is CSharpTokenKind.RParen or CSharpTokenKind.RBracket or CSharpTokenKind.RBrace) {
+                if (depth > 0)
+                    depth--;
+                if (queryActive && depth < queryDepth)
+                    queryActive = false;
+            }
             if (token.Kind is CSharpTokenKind.InterpolatedStringLiteral
                 or CSharpTokenKind.VerbatimInterpolatedStringLiteral
                 or CSharpTokenKind.RawInterpolatedStringLiteral) {
                 foreach (var hole in InterpolationHoles(token, cancellationToken))
                     AddExpressionIdentifiers(hole, names, cancellationToken);
-                continue;
             }
-            if (token.Kind != CSharpTokenKind.Identifier)
-                continue;
-            if (IsQueryStart(tokens, i))
-                queryActive = true;
-            if (IsExpressionKeywordRole(tokens, i, queryActive))
-                continue;
-            names.Add(token.Text);
+            else if (token.Kind == CSharpTokenKind.Identifier) {
+                if (IsQueryStart(tokens, i)) {
+                    queryActive = true;
+                    queryDepth = depth;
+                }
+                if (!IsExpressionKeywordRole(tokens, i, queryActive))
+                    names.Add(token.Text);
+            }
+            if (token.Kind is CSharpTokenKind.LParen or CSharpTokenKind.LBracket or CSharpTokenKind.LBrace)
+                depth++;
         }
     }
 
@@ -150,8 +164,10 @@ public sealed class PolyCSharpIdentifierLexer : ICSharpIdentifierLexer {
         if (queryActive && text is "from" or "where" or "select" or "let" or "join" or "on" or "equals"
             or "into" or "orderby" or "group" or "by" or "ascending" or "descending")
             return true;
-        if (text is "or" or "and" or "not")
+        if (text is "or" or "and" or "not" or "var")
             return InPattern(tokens, index);
+        if (text == "when")
+            return HasPatternArrowAhead(tokens, index);
         if (text == "await")
             return StartsOperand(tokens, index + 1) && !IsBinaryOperatorBefore(tokens, index);
         if (text == "async")
@@ -170,28 +186,47 @@ public sealed class PolyCSharpIdentifierLexer : ICSharpIdentifierLexer {
             if (token.Kind == CSharpTokenKind.KwIs)
                 return true;
             if (token.Kind is CSharpTokenKind.Semicolon or CSharpTokenKind.Assign or CSharpTokenKind.Arrow
-                or CSharpTokenKind.Comma or CSharpTokenKind.LBrace or CSharpTokenKind.RBrace
-                or CSharpTokenKind.Question or CSharpTokenKind.Colon or CSharpTokenKind.KwSwitch
+                or CSharpTokenKind.Comma or CSharpTokenKind.Dot or CSharpTokenKind.QuestionDot
+                or CSharpTokenKind.Question or CSharpTokenKind.KwSwitch
+                or CSharpTokenKind.AmpAmp or CSharpTokenKind.PipePipe or CSharpTokenKind.QuestionQuestion
+                or CSharpTokenKind.EqEq or CSharpTokenKind.NotEq
                 || (token.Kind == CSharpTokenKind.Identifier && token.Text == "when"))
                 break;
         }
-        if (IsPatternCombinator(tokens[index].Text)) {
-            for (var j = index + 1; j < tokens.Count; j++) {
-                var token = tokens[j];
-                if (token.Kind == CSharpTokenKind.Arrow)
-                    return true;
-                if (token.Kind is CSharpTokenKind.Comma or CSharpTokenKind.RBrace or CSharpTokenKind.Semicolon or CSharpTokenKind.RParen)
-                    break;
-            }
+        return IsPatternCombinator(tokens[index].Text) && HasPatternArrowAhead(tokens, index);
+    }
+
+    private static bool HasPatternArrowAhead(List<CSharpToken> tokens, int index) {
+        for (var j = index + 1; j < tokens.Count; j++) {
+            var token = tokens[j];
+            if (token.Kind == CSharpTokenKind.Arrow)
+                return true;
+            if (token.Kind is CSharpTokenKind.Comma or CSharpTokenKind.RBrace or CSharpTokenKind.Semicolon or CSharpTokenKind.RParen)
+                return false;
         }
         return false;
     }
 
     private static bool IsPatternCombinator(string text) => text is "or" or "and" or "not";
 
-    private static bool IsDiscardPattern(List<CSharpToken> tokens, int index) =>
-        index + 1 < tokens.Count && tokens[index + 1].Kind == CSharpTokenKind.Arrow
-        && (index == 0 || tokens[index - 1].Kind is CSharpTokenKind.LBrace or CSharpTokenKind.Comma);
+    private static bool IsDiscardPattern(List<CSharpToken> tokens, int index) {
+        if (index + 1 >= tokens.Count || tokens[index + 1].Kind != CSharpTokenKind.Arrow)
+            return false;
+        var openings = new Stack<int>();
+        for (var i = 0; i < index; i++) {
+            var kind = tokens[i].Kind;
+            if (kind is CSharpTokenKind.LParen or CSharpTokenKind.LBracket or CSharpTokenKind.LBrace) {
+                openings.Push(i);
+            }
+            else if (kind is (CSharpTokenKind.RParen or CSharpTokenKind.RBracket or CSharpTokenKind.RBrace) && openings.Count > 0) {
+                openings.Pop();
+            }
+        }
+        if (openings.Count == 0)
+            return false;
+        var open = openings.Peek();
+        return tokens[open].Kind == CSharpTokenKind.LBrace && open > 0 && tokens[open - 1].Kind == CSharpTokenKind.KwSwitch;
+    }
 
     private static bool IsAsyncLambda(List<CSharpToken> tokens, int index) {
         var next = index + 1;
@@ -220,7 +255,7 @@ public sealed class PolyCSharpIdentifierLexer : ICSharpIdentifierLexer {
         return tokens[index].Kind is CSharpTokenKind.Identifier or CSharpTokenKind.NumberLiteral
             or CSharpTokenKind.StringLiteral or CSharpTokenKind.CharLiteral
             or CSharpTokenKind.InterpolatedStringLiteral or CSharpTokenKind.VerbatimInterpolatedStringLiteral
-            or CSharpTokenKind.RawInterpolatedStringLiteral or CSharpTokenKind.LParen
+            or CSharpTokenKind.RawInterpolatedStringLiteral
             or CSharpTokenKind.KwNew or CSharpTokenKind.KwThis or CSharpTokenKind.KwBase
             or CSharpTokenKind.KwTrue or CSharpTokenKind.KwFalse or CSharpTokenKind.KwNull
             or CSharpTokenKind.KwTypeof or CSharpTokenKind.KwDefault;
@@ -301,7 +336,7 @@ public sealed class PolyCSharpIdentifierLexer : ICSharpIdentifierLexer {
                 var run = 0;
                 while (index + run < spelling.Length && spelling[index + run] == '{') run++;
                 index += run;
-                if (run == dollars && TryReadHole(spelling, ref index, dollars, out var hole, cancellationToken))
+                if (run >= dollars && TryReadHole(spelling, ref index, dollars, out var hole, cancellationToken))
                     yield return hole;
                 continue;
             }
@@ -312,7 +347,6 @@ public sealed class PolyCSharpIdentifierLexer : ICSharpIdentifierLexer {
     private static bool TryReadHole(string text, ref int index, int closingBraces, out string hole, CancellationToken cancellationToken) {
         var start = index;
         var depth = 0;
-        var ternary = 0;
         var expressionEnd = -1;
         while (index < text.Length) {
             cancellationToken.ThrowIfCancellationRequested();
@@ -363,19 +397,9 @@ public sealed class PolyCSharpIdentifierLexer : ICSharpIdentifierLexer {
                 index += run;
                 continue;
             }
-            if (depth == 0 && current == '?' && !(index + 1 < text.Length && text[index + 1] is '?' or '.' or '[')) {
-                ternary++;
-                index++;
-                continue;
-            }
             if (depth == 0 && current == ':') {
                 if (index + 1 < text.Length && text[index + 1] == ':') {
                     index += 2;
-                    continue;
-                }
-                if (ternary > 0) {
-                    ternary--;
-                    index++;
                     continue;
                 }
                 if (expressionEnd < 0)
@@ -447,7 +471,7 @@ public sealed class PolyCSharpIdentifierLexer : ICSharpIdentifierLexer {
                     var run = 0;
                     while (index + run < text.Length && text[index + run] == '{') run++;
                     index += run;
-                    if (run == dollars) {
+                    if (run >= dollars) {
                         if (TryReadHole(text, ref index, dollars, out _, CancellationToken.None)) continue;
                     }
                     continue;

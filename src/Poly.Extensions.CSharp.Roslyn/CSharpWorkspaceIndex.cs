@@ -1130,7 +1130,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             try {
                 names = IdentifierLexer.LexIdentifiers(document.Text, out complete, cancellationToken);
             }
-            catch (FormatException) {
+            catch (Exception exception) when (exception is not OperationCanceledException) {
                 names = FallbackIdentifierLexer.LexIdentifiers(document.Text, out complete, cancellationToken);
             }
             var interned = new HashSet<string>(names.Count, StringComparer.Ordinal);

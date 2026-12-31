@@ -616,7 +616,6 @@ public static class CSharpGrammar {
             .Pattern("new-target").Kind(CSharpTokenKind.KwNew).Ref("args").Commit()
             .Pattern("new").Kind(CSharpTokenKind.KwNew).Ref("type").Ref("args").Commit()
             .Pattern("new-array").Kind(CSharpTokenKind.KwNew).Ref("type").Value(CSharpTokenKind.LBracket, "open").Ref("guard-expr").Value(CSharpTokenKind.RBracket, "close").Commit()
-            .Pattern("checked-invoke").Kind(CSharpTokenKind.KwChecked).Ref("args").Commit()
             .Pattern("unchecked-invoke").Kind(CSharpTokenKind.KwUnchecked).Ref("args").Commit()
             .Pattern("type-keyword").Ref("type-keyword").Commit();
         b.Define("switch-arms")
@@ -708,7 +707,6 @@ public static class CSharpGrammar {
                 .Optional(R("collection-list")).Value(CSharpTokenKind.RBracket, "close").Commit()
             .Pattern("new").Kind(CSharpTokenKind.KwNew).Ref("type").Ref("args").Commit()
             .Pattern("new-array").Kind(CSharpTokenKind.KwNew).Ref("type").Value(CSharpTokenKind.LBracket, "open").Ref("expr").Value(CSharpTokenKind.RBracket, "close").Commit()
-            .Pattern("checked-invoke").Kind(CSharpTokenKind.KwChecked).Ref("args").Commit()
             .Pattern("unchecked-invoke").Kind(CSharpTokenKind.KwUnchecked).Ref("args").Commit()
             .Pattern("anonymous-object").Kind(CSharpTokenKind.KwNew).Value(CSharpTokenKind.LBrace, "open")
                 .Ref("anonymous-member-list").Value(CSharpTokenKind.RBrace, "close").Commit()

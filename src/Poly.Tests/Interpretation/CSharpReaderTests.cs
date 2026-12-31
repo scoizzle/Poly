@@ -447,6 +447,30 @@ public class CSharpReaderTests {
     }
 
     [Test]
+    public async Task Read_InterpolatedFormsOutsideSubset_FailClosed() {
+        await Assert.That(() => CSharpLanguage.Read("class C { void M() { @$\"x\"; } }"))
+            .Throws<FormatException>();
+        await Assert.That(() => CSharpLanguage.Read("class C { void M() { $\"\"\"x\"\"\"; } }"))
+            .Throws<FormatException>();
+        await Assert.That(() => CSharpLanguage.Read("class C { void M() { $$\"\"\"{{x}}\"\"\"; } }"))
+            .Throws<FormatException>();
+    }
+
+    [Test]
+    public async Task Read_CheckedExpression_FailsClosed() {
+        await Assert.That(() => CSharpLanguage.Read("class C { int M(int a) => checked(a + 1); }"))
+            .Throws<FormatException>();
+    }
+
+    [Test]
+    public async Task Read_UncheckedExpression_FoldsToOperandNotInvoke() {
+        var text = CSharpLanguage.Write(CSharpLanguage.Read("class C { int M(int a) => unchecked(a + 1); }"));
+
+        await Assert.That(text).Contains("a + 1");
+        await Assert.That(text).DoesNotContain("@unchecked");
+    }
+
+    [Test]
     public async Task Read_StaticOpMethod_IsMarkedAsItsOperator_AnInstanceOneIsNot() {
         var unit = CSharpLanguage.Read(
             "public class Vec { public static Vec op_Addition(Vec a, Vec b) { return a; } public Vec op_Subtraction(Vec a, Vec b) { return a; } public static Vec Add(Vec a, Vec b) { return a; } }");

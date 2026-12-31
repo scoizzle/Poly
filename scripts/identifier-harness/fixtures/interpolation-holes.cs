@@ -16,3 +16,14 @@ class HoleExamples {
         return quoted + call + escaped + format + ternary + pattern + pattern2 + discarded + chars + comments + nested;
     }
 }
+
+class HoleKeywordEdges {
+    void M(object x, object o, object[] xs, object a) {
+        var a1 = $"{(from x in xs select x).Concat(by)}";
+        var a2 = $"{x is null || not}";
+        var a3 = $"{(o is A) && and}";
+        var a4 = $"{F(a, _ => 1)}";
+        var a5 = $"{x is { A: 1 } or null}";
+        var a6 = $"{o switch { A when Guard => 1 }}";
+    }
+}

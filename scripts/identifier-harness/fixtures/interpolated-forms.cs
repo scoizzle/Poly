@@ -15,3 +15,11 @@ class InterpolatedForms {
         return verbatimDollar + dollarVerbatim + rawSingle + rawDouble + rawQuotedHole + verbatimQuoteHole;
     }
 }
+
+class RawExtraBraces {
+    string Extra(int value) {
+        var literalBrace = $$"""{{{Inner}}}""";
+        var json = $$"""{"a": {{{Val}}}}""";
+        return literalBrace + json + value;
+    }
+}

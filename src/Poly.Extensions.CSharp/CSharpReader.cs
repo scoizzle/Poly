@@ -87,7 +87,8 @@ public static class CSharpReader {
             or CSharpTokenKind.KwEnum or CSharpTokenKind.KwPublic or CSharpTokenKind.KwPrivate
             or CSharpTokenKind.KwInternal or CSharpTokenKind.KwProtected or CSharpTokenKind.KwSealed
             or CSharpTokenKind.KwReadonly or CSharpTokenKind.LBracket
-            || (Current.Kind == CSharpTokenKind.Identifier && string.Equals(Current.Text, "record", StringComparison.Ordinal));
+            || (Current.Kind == CSharpTokenKind.Identifier && string.Equals(Current.Text, "record", StringComparison.Ordinal)
+                && _reader.Peek(1).Kind is CSharpTokenKind.Identifier or CSharpTokenKind.KwStruct);
 
         // ── match plumbing ───────────────────────────────────────────────────
 
@@ -1837,10 +1838,16 @@ public static class CSharpReader {
                     return new New(FoldType(match.Children[0]), [.. FoldArgList(match.Children[1])]);
                 case "new-array":
                     return new NewArray(FoldType(match.Children[0]), FoldExpr(match.Children[1]));
-                case "checked-invoke":
-                    return new Invoke(new Variable("checked"), [.. FoldArgList(match.Children[0])]);
-                case "unchecked-invoke":
-                    return new Invoke(new Variable("unchecked"), [.. FoldArgList(match.Children[0])]);
+                case "unchecked-invoke": {
+                        var arguments = FoldArgList(match.Children[0]);
+                        if (arguments.Count != 1) {
+                            var token = match.Tokens.Count > 0 ? match.Tokens[0] : Current;
+                            throw GrammarError.Error(
+                                "An unchecked expression takes exactly one argument.",
+                                token.Line, token.Col);
+                        }
+                        return arguments[0];
+                    }
                 case "anonymous-object":
                     return new AnonymousObjectCreation(FoldAnonymousMembers(match.Children[0]));
                 case "lambda-ident": {

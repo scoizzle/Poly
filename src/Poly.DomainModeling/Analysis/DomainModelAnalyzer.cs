@@ -30,6 +30,7 @@ public static class DomainModelAnalyzer {
         new PolicyConstraintAnalyzer(),
         new ConstraintQualityAnalyzer(),
         new ContractIntegrationAnalyzer(),
+        new ViewAnalyzer(),
         new RequiredPropertiesPass(),
         new ConstraintPropagationAnalyzer(),
         new EffectFactsPass(),

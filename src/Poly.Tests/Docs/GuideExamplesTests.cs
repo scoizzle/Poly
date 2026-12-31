@@ -30,13 +30,13 @@ public class GuideExamplesTests {
 
     /// <summary>Counts per info string. Pinned by count, not by first line, so a reflow does not red.</summary>
     private static readonly (string Info, int Count)[] FenceCounts = [
-        ("poly", 48),
+        ("poly", 49),
         ("", 5),
         ("json", 2),
     ];
 
     /// <summary>Skip counts per reason. Pinned exactly: skips cannot grow silently (F2).</summary>
-    private const int IllustrationSkips = 9;
+    private const int IllustrationSkips = 10;
 
     private const int DriftSkips = 4;
 

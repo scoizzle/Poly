@@ -122,6 +122,11 @@ public sealed partial class DomainDslPrinter {
             _sb.AppendLine();
         }
 
+        foreach (var view in domain.Views) {
+            PrintView(view);
+            _sb.AppendLine();
+        }
+
         foreach (var function in domain.Functions) {
             PrintFunction(function);
             _sb.AppendLine();

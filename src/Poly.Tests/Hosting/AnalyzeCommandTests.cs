@@ -457,4 +457,69 @@ public class AnalyzeCommandTests {
         await Assert.That(LinesOf(Run(Fake(), directory, "--signal", "test", "--json").Out)).IsEqualTo("5");
         await Assert.That(LinesOf(Run(Fake(), directory, "--signal", "all", "--json").Out)).IsEqualTo("1 5 6");
     }
+
+    [Test]
+    public async Task AllowProjectEval_IsAcceptedForParityAndDocumented() {
+        var directory = Package(("a.cs", "class C { }"));
+        var run = Run(new FakeFrontEnd([], []), directory, "--allow-project-eval", "--json");
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        await Assert.That(run.Err).IsEmpty();
+
+        var help = new StringWriter();
+        AnalyzeCommand.Create(new FakeFrontEnd([], [])).Parse(["--help"]).Invoke(new InvocationConfiguration {
+            Output = help, Error = TextWriter.Null, EnableDefaultExceptionHandler = false,
+        });
+        await Assert.That(help.ToString()).Contains("--allow-project-eval");
+        await Assert.That(help.ToString()).Contains("always evaluates a .csproj with MSBuild");
+    }
+
+    [Test]
+    public async Task ProjectWarningOptions_ReachTheCompiler() {
+        var directory = Package(("a.cs", "class C { void M() { int x; } }"));
+        var corelib = typeof(object).Assembly.Location;
+        string Project(string name, string warningOptions) =>
+            $$"""
+            <Project>
+              <PropertyGroup>
+                <OutputType>Library</OutputType>
+                <LangVersion>preview</LangVersion>
+                <Nullable>enable</Nullable>
+                {{warningOptions}}
+              </PropertyGroup>
+              <ItemGroup>
+                <Compile Include="a.cs" />
+                <ReferencePathWithRefAssemblies Include="{{corelib}}" />
+              </ItemGroup>
+              <Target Name="ResolveReferences" />
+              <Target Name="FindReferenceAssembliesForReferences" />
+            </Project>
+            """;
+        var suppressedPath = Path.Combine(directory, "Suppressed.csproj");
+        await File.WriteAllTextAsync(suppressedPath, Project("Suppressed",
+            "<TreatWarningsAsErrors>true</TreatWarningsAsErrors><NoWarn>0168</NoWarn>"));
+        var evaluated = await ProjectEvaluation.RunAsync(suppressedPath, null, null, default);
+        await Assert.That(evaluated.Options[RoslynCSharpFrontEnd.NoWarnOption]).IsEqualTo("0168");
+        await Assert.That(evaluated.Options[RoslynCSharpFrontEnd.TreatWarningsAsErrorsOption]).IsEqualTo("true");
+
+        var suppressed = RunAnalyze(suppressedPath);
+        await Assert.That(suppressed.Exit).IsEqualTo(0).Because(suppressed.Err);
+        await Assert.That(suppressed.Out).DoesNotContain("CS0168");
+
+        var promotedPath = Path.Combine(directory, "Promoted.csproj");
+        await File.WriteAllTextAsync(promotedPath, Project("Promoted",
+            "<TreatWarningsAsErrors>true</TreatWarningsAsErrors>"));
+        var promoted = RunAnalyze(promotedPath);
+        await Assert.That(promoted.Exit).IsEqualTo(3).Because(promoted.Err);
+        var json = JsonNode.Parse(promoted.Out)!;
+        await Assert.That(json["coverage"]!["entries"]!.AsArray().Any(static entry =>
+            (string?)entry!["kind"] == "DocumentHasErrors" && (string?)entry["code"] == "CS0168")).IsTrue()
+            .Because(promoted.Out);
+    }
+
+    private static (int Exit, string Out, string Err) RunAnalyze(string path) {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var exit = PolyApp.Run(["analyze", path, "--json"], TextReader.Null, false, stdout, stderr);
+        return (exit, stdout.ToString(), stderr.ToString());
+    }
 }

@@ -1261,7 +1261,7 @@ public class FailurePathAnalyzerTests {
             """;
         var (result, analysis, _) = Analyze(source);
         var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
-        await Assert.That(failures.Length).IsEqualTo(3);
+        await Assert.That(failures.Length).IsEqualTo(2);
         await Assert.That(failures.All(static fact => fact is {
             Site: "csharp.catch.returns-normally",
             Severity: FailurePathSeverity.Warning,
@@ -1269,13 +1269,94 @@ public class FailurePathAnalyzerTests {
             Propagation: FailurePropagation.Swallowed,
         })).IsTrue();
         await Assert.That(failures.All(static fact => fact.Member is not null)).IsTrue();
-        await Assert.That(failures.Any(static fact => fact.Member!.Contains("ContinueInLoop", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(failures.Any(static fact => fact.Member!.Contains("ContinueInLoop", StringComparison.Ordinal))).IsFalse();
         await Assert.That(failures.Any(static fact => fact.Member!.Contains("BreakInLoop", StringComparison.Ordinal))).IsTrue();
         var resolved = failures.Single(static fact => fact.Member!.Contains("ClearBreak", StringComparison.Ordinal));
         await Assert.That(resolved.Traits.HasFlag(FailurePathTraits.Interprocedural)).IsTrue();
         await Assert.That(resolved.Crossing is { CrossesCall: true, Callee: not null }).IsTrue();
         var candidates = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates;
-        await Assert.That(candidates.Count).IsEqualTo(3);
+        await Assert.That(candidates.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task ContinueHandlerInLoop_IsNotSwallowedFailure() {
+        const string source = """
+            class C {
+                void M() {
+                    while (true) {
+                        try { } catch { continue; }
+                    }
+                }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(analysis.GetFailurePaths()).IsEmpty();
+        await Assert.That(analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates).IsEmpty();
+    }
+
+    [Test]
+    public async Task SharedSwitchSectionBody_ReportsOneDeterministicFinding() {
+        const string source = """
+            class C {
+                void M(int x) {
+                    switch (x) {
+                        case 1:
+                        case 2:
+                            try { } catch { }
+                            break;
+                    }
+                }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Kind).IsEqualTo(FailurePathKind.SwallowedFailure);
+        await Assert.That(failure.Site).IsEqualTo("csharp.catch.empty");
+        await Assert.That(result.Findings.Count(static finding => finding.Code == "FLP0001")).IsEqualTo(1);
+        await Assert.That(result.Findings.Select(static finding => finding.Id).Distinct().Count()).IsEqualTo(result.Findings.Count);
+        await Assert.That(analysis.GetFailurePaths().Count).IsEqualTo(1);
+        await Assert.That(analysis.Diagnostics.Count(static diagnostic => diagnostic.Code == "FLP0001")).IsEqualTo(1);
+        var again = Analyze(source);
+        await Assert.That(again.Result.Failures.Select(static fact => fact.Id).SequenceEqual(result.Failures.Select(static fact => fact.Id))).IsTrue();
+        await Assert.That(again.Result.Findings.Select(static finding => finding.Id).SequenceEqual(result.Findings.Select(static finding => finding.Id))).IsTrue();
+    }
+
+    [Test]
+    public async Task TryCatchFollowedByUnconditionalThrow_DoesNotReportSwallowedFailure() {
+        const string source = """
+            using System;
+            class C {
+                void AlwaysThrows() {
+                    try { } catch { }
+                    throw new InvalidOperationException();
+                }
+                void NestedAlwaysThrows(bool condition) {
+                    if (condition) {
+                        try { } catch { }
+                        throw new InvalidOperationException();
+                    }
+                }
+                void BranchesThrow(bool condition) {
+                    try { } catch { }
+                    if (condition) throw new InvalidOperationException();
+                    else throw new ArgumentException();
+                }
+                void ConditionalThrow(bool condition) {
+                    try { } catch { }
+                    if (condition) throw new InvalidOperationException();
+                }
+                void ContinuesNormally() {
+                    try { } catch { }
+                    Console.WriteLine("after");
+                }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
+        await Assert.That(failures.Length).IsEqualTo(2);
+        await Assert.That(failures.Select(static fact => fact.Member ?? string.Empty).Order(StringComparer.Ordinal).ToArray())
+            .IsEquivalentTo(["C.ConditionalThrow(bool)", "C.ContinuesNormally()"]);
     }
 
     [Test]

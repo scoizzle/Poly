@@ -161,7 +161,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                         walk.PopEnclosingCatch();
                     foreach (var (clause, exceptionType, hasFilter, analyzable, handler, flow) in clauseInfo) {
                         if (rules is not null && analyzable && rules.Supports(FailurePathKind.SwallowedFailure))
-                            AnalyzeCatchClause(context, clause, rules, handler!, flow, candidates, walk);
+                            AnalyzeCatchClause(context, clause, rules, handler!, flow, walk, tryCatch);
                         if (clause.ExceptionType is { } typeNode)
                             VisitChild(context, node, typeNode, walk, rules, candidates, FailurePathExpressionPosition.None);
                         if (clause.Filter is { } filter)
@@ -423,12 +423,14 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
 
     private static void AnalyzeCatchClause(
         AnalysisContext context, CatchClause clause, IFailurePathRules rules, FailureHandler handler,
-        FailurePathFlow flow, List<FailurePathMetadata> candidates, FailurePathWalk walk) {
-        var canCompleteNormally = flow.Fallthrough || flow.ReturnVoid || flow.ReturnValue
-            || flow.Break || flow.Continue;
+        FailurePathFlow flow, FailurePathWalk walk, TryCatchFinally tryCatch) {
+        // A handler that only continues transfers control back to the loop rather than returning to the caller.
+        var canCompleteNormally = flow.Fallthrough || flow.ReturnVoid || flow.ReturnValue || flow.Break;
         if (!canCompleteNormally)
             return;
         if (rules.Language == "csharp" && HandlesCSharpFailure(context, clause))
+            return;
+        if (flow.Fallthrough && ContinuationAlwaysThrows(context, tryCatch, flow, rules, walk))
             return;
         var observation = NormalObservation(flow);
         var site = rules.HandlerSite(handler.BodyEmpty, handler.CatchesAll, handler.HasFilter);
@@ -451,7 +453,8 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             Caller = walk.CurrentCallableId,
             ClearingPaths = cleared ? observation.Paths : null,
         };
-        candidates.Add(metadata);
+        if (!walk.TryAddCandidate(metadata))
+            return;
         // A clause body belongs to one handler; keep the first clause's metadata when two clauses share a node.
         if (context.GetMetadata<FailurePathMetadata>(clause.Body) is null)
             context.SetMetadata(clause.Body, metadata);
@@ -461,8 +464,62 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             FailurePathSeverity.Warning => DiagnosticSeverity.Warning,
             FailurePathSeverity.Hint => DiagnosticSeverity.Hint,
         };
-        walk.ReportedDiagnostics.Add((clause.Body.Id, metadata.Code));
-        context.ReportDiagnostic(clause.Body, diagnosticSeverity, metadata.Message, metadata.Code);
+        if (walk.ReportedDiagnostics.Add((clause.Body.Id, metadata.Code)))
+            context.ReportDiagnostic(clause.Body, diagnosticSeverity, metadata.Message, metadata.Code);
+    }
+
+    private static bool ContinuationAlwaysThrows(
+        AnalysisContext context, TryCatchFinally tryCatch, FailurePathFlow handlerFlow,
+        IFailurePathRules rules, FailurePathWalk walk) {
+        var continuation = ContinuationAfter(context, tryCatch, rules, walk);
+        if (continuation.Fallthrough || continuation.ReturnVoid || continuation.ReturnValue
+            || continuation.Break || continuation.Continue
+            || !(continuation.ThrowRethrow || continuation.ThrowReplacement))
+            return false;
+        var joined = FailurePathFlow.Then(handlerFlow, continuation);
+        return !joined.Fallthrough && !joined.ReturnVoid && !joined.ReturnValue
+            && !joined.Break && !joined.Continue
+            && (joined.ThrowRethrow || joined.ThrowReplacement);
+    }
+
+    private static FailurePathFlow ContinuationAfter(
+        AnalysisContext context, TryCatchFinally tryCatch, IFailurePathRules rules, FailurePathWalk walk) {
+        var chain = walk.Ancestors.Reverse().ToArray();
+        if (chain.Length == 0 || !ReferenceEquals(chain[^1], tryCatch))
+            return FailurePathFlow.Normal;
+        var after = FailurePathFlow.Normal;
+        for (var i = 0; i + 1 < chain.Length; i++)
+            after = FailurePathFlow.Then(
+                TailWithinParent(context, chain[i], chain[i + 1], rules), after);
+        return after;
+    }
+
+    private static FailurePathFlow TailWithinParent(
+        AnalysisContext context, Node parent, Node child, IFailurePathRules rules) {
+        switch (parent) {
+            case Block block: {
+                    for (var i = 0; i < block.Nodes.Count; i++) {
+                        if (!ReferenceEquals(block.Nodes[i], child))
+                            continue;
+                        return i + 1 < block.Nodes.Count
+                            ? EvaluateSequence(context, block.Nodes.Skip(i + 1), rules)
+                            : FailurePathFlow.Normal;
+                    }
+                    return block.Variables.Any(variable => ReferenceEquals(variable, child))
+                        ? EvaluateSequence(context, block.Nodes, rules)
+                        : FailurePathFlow.Normal;
+                }
+            case UsingStatement usingStatement:
+                return ReferenceEquals(usingStatement.Resource, child)
+                    ? Evaluate(context, usingStatement.Body, rules)
+                    : FailurePathFlow.Normal;
+            case TryCatchFinally tryCatch:
+                return ReferenceEquals(tryCatch.FinallyBlock, child) || tryCatch.FinallyBlock is not { } finallyBlock
+                    ? FailurePathFlow.Normal
+                    : Evaluate(context, finallyBlock, rules);
+            default:
+                return FailurePathFlow.Normal;
+        }
     }
 
     /// <summary>
@@ -625,15 +682,16 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             FailurePathTraits.None, FailurePathClearance.None, transaction) {
             Caller = walk.CurrentCallableId,
         };
-        walk.Candidates.Add(metadata);
+        if (!walk.TryAddCandidate(metadata))
+            return;
         if (context.GetMetadata<FailurePathMetadata>(invoke) is null)
             context.SetMetadata(invoke, metadata);
         var diagnosticSeverity = severity switch {
             FailurePathSeverity.Warning => DiagnosticSeverity.Warning,
             FailurePathSeverity.Hint => DiagnosticSeverity.Hint,
         };
-        walk.ReportedDiagnostics.Add((invoke.Id, metadata.Code));
-        context.ReportDiagnostic(invoke, diagnosticSeverity, metadata.Message, metadata.Code);
+        if (walk.ReportedDiagnostics.Add((invoke.Id, metadata.Code)))
+            context.ReportDiagnostic(invoke, diagnosticSeverity, metadata.Message, metadata.Code);
     }
 
     private static void AddExceptionName(
@@ -1081,6 +1139,7 @@ internal sealed class FailurePathWalk {
     public List<FailurePathMetadata> Candidates { get; init; } = [];
     public List<BoundaryCandidateMetadata> BoundaryCandidates { get; init; } = [];
     public HashSet<NodeId> VisitedCalls { get; } = [];
+    private readonly HashSet<FailurePathCandidateKey> _candidateKeys = [];
 
     public IEnumerable<FailurePathCatchFrame> EnclosingCatchFrames => _enclosingCatches;
 
@@ -1131,9 +1190,22 @@ internal sealed class FailurePathWalk {
         return null;
     }
 
-    public void AddCandidate(FailurePathMetadata metadata) =>
+    public void AddCandidate(FailurePathMetadata metadata) => _ = TryAddCandidate(metadata);
+
+    public bool TryAddCandidate(FailurePathMetadata metadata) {
+        var key = new FailurePathCandidateKey(
+            metadata.Node.Id, metadata.Kind, metadata.Site, metadata.Handler, metadata.Propagation,
+            metadata.Crossing, metadata.Transaction, metadata.Caller?.Id);
+        if (!_candidateKeys.Add(key))
+            return false;
         (Candidates ?? throw new InvalidOperationException("The failure-path walk has no candidate list.")).Add(metadata);
+        return true;
+    }
 }
+
+internal readonly record struct FailurePathCandidateKey(
+    NodeId Node, FailurePathKind Kind, string Site, FailureHandler? Handler, FailurePropagation Propagation,
+    FailureCrossing? Crossing, FailureTransaction? Transaction, string? CallerId);
 
 internal sealed record FailurePathCatchScope(
     CatchClause Clause, ITypeDefinition? ExceptionType, FailureHandler? Handler, FailurePathFlow? Flow);

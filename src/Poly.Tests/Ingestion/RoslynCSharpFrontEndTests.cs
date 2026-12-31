@@ -126,9 +126,9 @@ public class RoslynCSharpFrontEndTests {
         "byte? -> int?: NullableLifted/Numeric csharp.nullable.lifted operand implicit", "int -> int?: NullableLift csharp.nullable.lift operand implicit",
         "int? -> byte?: NullableLifted/Numeric csharp.nullable.lifted [Lossy] assignment implicit")]
     [Arguments("void M(byte b) { b &= 1; }",
-        "byte -> int: Numeric csharp.numeric.widening operand implicit", "int -> byte: Numeric csharp.numeric.explicit [Lossy] assignment implicit")]
+        "byte -> int: Numeric csharp.numeric.widening operand implicit", "int -> byte: Numeric csharp.numeric.explicit assignment implicit")]
     [Arguments("void M(byte b) { b |= 1; }",
-        "byte -> int: Numeric csharp.numeric.widening operand implicit", "int -> byte: Numeric csharp.numeric.explicit [Lossy] assignment implicit")]
+        "byte -> int: Numeric csharp.numeric.widening operand implicit", "int -> byte: Numeric csharp.numeric.explicit assignment implicit")]
     [Arguments("void M(short s, byte b) { s += b; }",
         "short -> int: Numeric csharp.numeric.widening operand implicit", "byte -> int: Numeric csharp.numeric.widening operand implicit",
         "int -> short: Numeric csharp.numeric.explicit [Lossy] assignment implicit")]
@@ -195,6 +195,33 @@ public class RoslynCSharpFrontEndTests {
     [Arguments("(long a, object b) M() => (1, 2);", "(int, int) -> (long a, object b): BuiltIn csharp.tuple return implicit",
         "int -> long: Numeric csharp.numeric.widening return implicit", "int -> object: ReferenceOrBoxing csharp.boxing return implicit")]
     public async Task HiddenOrNestedConversion_IsEachCountedOnce(string member, params string[] expected) =>
+        await AssertFacts($"class C {{ {member} }}", expected);
+
+    [Test]
+    public async Task SwitchExpression_ConstantArms_TargetTypedToShort_AreNotLossy() =>
+        await AssertFacts("class C { static short M(bool b) => b switch { true => 0, false => 1 }; }",
+            "int -> short: Numeric csharp.numeric.constant return implicit",
+            "int -> short: Numeric csharp.numeric.constant return implicit");
+
+    [Test]
+    public async Task CompoundAssignment_SmallIntegralBitwise_ResultConversion_IsNotLossy() =>
+        await AssertFacts("class C { static byte N(byte a, byte b) { a ^= b; return a; } }",
+            "byte -> int: Numeric csharp.numeric.widening operand implicit",
+            "byte -> int: Numeric csharp.numeric.widening operand implicit",
+            "int -> byte: Numeric csharp.numeric.explicit assignment implicit");
+
+    [Test]
+    [Arguments("void M(byte b) { b += 1; }",
+        "byte -> int: Numeric csharp.numeric.widening operand implicit", "int -> byte: Numeric csharp.numeric.explicit [Lossy] assignment implicit")]
+    [Arguments("void M(short s, byte b) { s += b; }",
+        "short -> int: Numeric csharp.numeric.widening operand implicit", "byte -> int: Numeric csharp.numeric.widening operand implicit",
+        "int -> short: Numeric csharp.numeric.explicit [Lossy] assignment implicit")]
+    [Arguments("void M(sbyte a, sbyte b) { a += b; }",
+        "sbyte -> int: Numeric csharp.numeric.widening operand implicit", "sbyte -> int: Numeric csharp.numeric.widening operand implicit",
+        "int -> sbyte: Numeric csharp.numeric.explicit [Lossy] assignment implicit")]
+    [Arguments("void M(byte b) { b <<= 1; }",
+        "byte -> int: Numeric csharp.numeric.widening operand implicit", "int -> byte: Numeric csharp.numeric.explicit [Lossy] assignment implicit")]
+    public async Task CompoundAssignment_OutOfRangeOrOverflowing_StaysLossy(string member, params string[] expected) =>
         await AssertFacts($"class C {{ {member} }}", expected);
 
     [Test]
@@ -873,5 +900,36 @@ public class RoslynCSharpFrontEndTests {
             options: ("SourceGenerators", typeof(RoslynCSharpFrontEndTests).Assembly.Location));
         await Assert.That(with.Coverage.Entries.Any(static entry => entry.Kind == CoverageEntryKind.DocumentHasErrors)).IsFalse();
         await Assert.That(with.Conversions.Any(static fact => fact.SourceType == "int" && fact.TargetType == "object")).IsFalse();
+    }
+
+    [Test]
+    public async Task WarningOptions_SuppressAndPromoteLikeTheCompiler() {
+        const string source = "class C { void M() { int x; } }";
+        using var package = new RoslynPackage(("A.cs", source));
+
+        var plain = package.Ingest();
+        await Assert.That(plain.Coverage.Entries.Any(static entry => entry.Kind == CoverageEntryKind.DocumentHasErrors)).IsFalse();
+
+        var promoted = package.Ingest(options: (RoslynCSharpFrontEnd.TreatWarningsAsErrorsOption, "true"));
+        await Assert.That(promoted.Coverage.Entries.Any(static entry => entry is {
+            Kind: CoverageEntryKind.DocumentHasErrors, Code: "CS0168",
+        })).IsTrue();
+
+        var warningsAsErrors = package.Ingest(options: (RoslynCSharpFrontEnd.WarningsAsErrorsOption, "0168"));
+        await Assert.That(warningsAsErrors.Coverage.Entries.Any(static entry => entry is {
+            Kind: CoverageEntryKind.DocumentHasErrors, Code: "CS0168",
+        })).IsTrue();
+
+        var suppressed = package.Ingest(options: [
+            (RoslynCSharpFrontEnd.TreatWarningsAsErrorsOption, "true"),
+            (RoslynCSharpFrontEnd.NoWarnOption, "X1;0168;"),
+        ]);
+        await Assert.That(suppressed.Coverage.Entries.Any(static entry => entry.Kind == CoverageEntryKind.DocumentHasErrors)).IsFalse();
+
+        var excepted = package.Ingest(options: [
+            (RoslynCSharpFrontEnd.TreatWarningsAsErrorsOption, "true"),
+            (RoslynCSharpFrontEnd.WarningsNotAsErrorsOption, "CS0168"),
+        ]);
+        await Assert.That(excepted.Coverage.Entries.Any(static entry => entry.Kind == CoverageEntryKind.DocumentHasErrors)).IsFalse();
     }
 }

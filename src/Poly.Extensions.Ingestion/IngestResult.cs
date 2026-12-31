@@ -267,12 +267,27 @@ public sealed class IngestResult {
         if (findings is null)
             return [];
         var documents = package.Documents.Select(static document => document.Path).ToHashSet(StringComparer.Ordinal);
-        var factIds = conversions.Select(static fact => fact.Id)
-            .Concat(failures.Select(static fact => fact.Id))
-            .Concat(contractFields.Select(static fact => fact.Id))
-            .Concat(dataContracts.Select(static fact => fact.Id))
-            .ToHashSet(StringComparer.Ordinal);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var baseIdById = new Dictionary<string, string>(StringComparer.Ordinal);
+        var occurrencesById = new Dictionary<string, int>(StringComparer.Ordinal);
+        var numberedIdsByBase = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        void IndexFact(string id, string baseId, int occurrence) {
+            baseIdById[id] = baseId;
+            occurrencesById[id] = occurrence;
+            if (!numberedIdsByBase.TryGetValue(baseId, out var ids))
+                numberedIdsByBase[baseId] = ids = [];
+            ids.Add(id);
+        }
+        foreach (var fact in conversions)
+            IndexFact(fact.Id, fact.WithOccurrence(0).Id, fact.Occurrence);
+        foreach (var fact in failures)
+            IndexFact(fact.Id, fact.WithOccurrence(0).Id, fact.Occurrence);
+        foreach (var fact in contractFields)
+            IndexFact(fact.Id, fact.WithOccurrence(0).Id, fact.Occurrence);
+        foreach (var fact in dataContracts)
+            IndexFact(fact.Id, fact.WithOccurrence(0).Id, fact.Occurrence);
+        foreach (var ids in numberedIdsByBase.Values)
+            ids.Sort((left, right) => occurrencesById[left].CompareTo(occurrencesById[right]));
+        var used = new HashSet<string>(StringComparer.Ordinal);
         var ordered = new List<AnalysisFinding>();
         foreach (var finding in findings.Order(FindingOrder)) {
             var providerAnchored = finding.FactKind == AnalysisFactKinds.DataContract
@@ -282,14 +297,29 @@ public sealed class IngestResult {
                 throw new ArgumentException($"A '{finding.Language}' finding is not from a '{package.Language}' package.", nameof(findings));
             if (!documents.Contains(finding.Span.Document) && !providerAnchored)
                 throw new ArgumentException($"The package does not list '{finding.Span.Document}'.", nameof(findings));
-            if (!factIds.Contains(finding.Id))
+            if (!baseIdById.TryGetValue(finding.Id, out var baseId))
                 throw new ArgumentException($"Finding '{finding.Id}' names no fact of the package.", nameof(findings));
-            if (!seen.Add(finding.Id))
+            var assignedId = used.Add(finding.Id)
+                ? finding.Id
+                : numberedIdsByBase[baseId].FirstOrDefault(used.Add);
+            if (assignedId is null)
                 throw new ArgumentException($"The package has two findings with id '{finding.Id}'.", nameof(findings));
-            ordered.Add(finding);
+            ordered.Add(Rekey(finding, assignedId, occurrencesById[assignedId]));
         }
         return ordered;
     }
+
+    private static AnalysisFinding Rekey(AnalysisFinding finding, string id, int occurrence) =>
+        finding.Id == id && finding.Occurrence == occurrence ? finding : new AnalysisFinding(
+            id, finding.Language, finding.Span, finding.Member, finding.FactKind, finding.Kind, finding.Site,
+            finding.Category, finding.Traits, finding.Severity, finding.Code, finding.Message, occurrence,
+            SourceType: finding.SourceType, TargetType: finding.TargetType, InnerKind: finding.InnerKind,
+            IsImplicit: finding.IsImplicit, Method: finding.Method, Constant: finding.Constant,
+            Handler: finding.Handler, Propagation: finding.Propagation, Crossing: finding.Crossing,
+            Transaction: finding.Transaction, Evidence: finding.Evidence, Provider: finding.Provider,
+            ContractDimension: finding.ContractDimension, ContractLocal: finding.ContractLocal,
+            ContractRemote: finding.ContractRemote, ContractCounterpart: finding.ContractCounterpart,
+            ContractProvider: finding.ContractProvider);
 
 
     private static IReadOnlyList<CallableFact> NumberCallables(
@@ -359,7 +389,9 @@ public sealed class IngestResult {
             return order;
         order = CompareText(
             (left.FactKind, right.FactKind), (left.Kind, right.Kind), (left.Site, right.Site),
-            (left.Member, right.Member), (left.Id, right.Id));
+            (left.Member, right.Member), (left.Id, right.Id), (left.Category, right.Category),
+            (string.Join("\u001f", left.Traits), string.Join("\u001f", right.Traits)),
+            (left.Code, right.Code), (left.Severity, right.Severity), (left.Message, right.Message));
         return order;
     });
 

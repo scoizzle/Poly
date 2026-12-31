@@ -13,7 +13,9 @@ internal sealed record CompilationSettings(
     IReadOnlyList<string> SourceGeneratorAssemblies, IReadOnlyList<string> AdditionalFiles,
     IReadOnlyList<string> ExcludedInputs,
     IReadOnlyList<string> UnsupportedDocuments, string RootNamespace, string AssemblyName,
-    IReadOnlyDictionary<string, string> BuildProperties) {
+    IReadOnlyDictionary<string, string> BuildProperties,
+    IReadOnlyDictionary<string, ReportDiagnostic> SpecificDiagnosticOptions,
+    ReportDiagnostic GeneralDiagnosticOption) {
     internal const string SourceGeneratorsOption = "SourceGenerators";
     internal const string AdditionalFilesOption = "AdditionalFiles";
     internal const string ExcludedInputsOption = "ExcludedInputs";
@@ -35,6 +37,10 @@ internal sealed record CompilationSettings(
         var rootNamespace = "";
         var assemblyName = "";
         IReadOnlyDictionary<string, string> buildProperties = new Dictionary<string, string>(StringComparer.Ordinal);
+        var noWarn = "";
+        var warningsAsErrors = "";
+        var warningsNotAsErrors = "";
+        var treatWarningsAsErrors = false;
         foreach (var (name, value) in options) {
             switch (name) {
                 case RoslynCSharpFrontEnd.LangVersionOption:
@@ -94,14 +100,58 @@ internal sealed record CompilationSettings(
                         throw Invalid();
                     }
                     break;
+                case RoslynCSharpFrontEnd.NoWarnOption:
+                    noWarn = value;
+                    break;
+                case RoslynCSharpFrontEnd.WarningsAsErrorsOption:
+                    warningsAsErrors = value;
+                    break;
+                case RoslynCSharpFrontEnd.WarningsNotAsErrorsOption:
+                    warningsNotAsErrors = value;
+                    break;
+                case RoslynCSharpFrontEnd.TreatWarningsAsErrorsOption:
+                case RoslynCSharpFrontEnd.WarnAsErrorOption:
+                    if (!bool.TryParse(value.Trim(), out var warnAsError))
+                        throw Invalid();
+                    treatWarningsAsErrors |= warnAsError;
+                    break;
                 default:
                     throw new ArgumentException($"C# has no option '{name}'.", "request");
             }
 
             ArgumentException Invalid() => new($"'{value}' is not a value of the option '{name}'.", "request");
         }
+        var specificDiagnostics = new Dictionary<string, ReportDiagnostic>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in DiagnosticIds(warningsAsErrors))
+            specificDiagnostics[id] = ReportDiagnostic.Error;
+        foreach (var id in DiagnosticIds(warningsNotAsErrors))
+            specificDiagnostics[id] = ReportDiagnostic.Warn;
+        // Suppression wins over promotion, as it does in csc.
+        foreach (var id in DiagnosticIds(noWarn))
+            specificDiagnostics[id] = ReportDiagnostic.Suppress;
+        var generalDiagnostic = treatWarningsAsErrors ? ReportDiagnostic.Error : ReportDiagnostic.Default;
         return new(new CSharpParseOptions(language, preprocessorSymbols: symbols), nullable, usings, includeExplicit, output,
-            generators, additionalFiles, excludedInputs, unsupported, rootNamespace, assemblyName, buildProperties);
+            generators, additionalFiles, excludedInputs, unsupported, rootNamespace, assemblyName, buildProperties,
+            specificDiagnostics, generalDiagnostic);
+    }
+
+    internal CSharpCompilationOptions CompilationOptions(OutputKind outputKind) =>
+        new CSharpCompilationOptions(outputKind, allowUnsafe: true, nullableContextOptions: Nullable)
+            .WithSpecificDiagnosticOptions(SpecificDiagnosticOptions)
+            .WithGeneralDiagnosticOption(GeneralDiagnosticOption);
+
+    private static IEnumerable<string> DiagnosticIds(string value) =>
+        Split(value, ';', ',').Select(NormalizeDiagnosticId).OfType<string>();
+
+    private static string? NormalizeDiagnosticId(string value) {
+        var token = value.Trim();
+        if (token.Length == 0)
+            return null;
+        if (token.All(char.IsAsciiDigit))
+            return "CS" + token;
+        if (token.Length > 2 && token.StartsWith("CS", StringComparison.OrdinalIgnoreCase) && token[2..].All(char.IsAsciiDigit))
+            return "CS" + token[2..];
+        return token;
     }
 
     private static string[] Split(string value, params char[] separators) =>

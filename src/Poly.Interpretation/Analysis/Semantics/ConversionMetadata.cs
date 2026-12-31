@@ -41,7 +41,9 @@ public enum ConversionTraits {
 /// the one rule table's classification, whether the site was implicit or explicit, and the
 /// node/span that states it. <paramref name="Category"/> and <paramref name="Traits"/> are the answer of the
 /// type system's <see cref="IConversionCategoryRule"/>; a system without that rule leaves no category, which means
-/// uncategorized, not safe.</summary>
+/// uncategorized, not safe. <paramref name="RangePreserving"/> is true when the language guarantees this site's
+/// converted values cannot lose information even though the type pair can (a compound assignment's result conversion
+/// whose operator result range fits the target).</summary>
 public sealed record ConversionMetadata(
     Node Node,
     ITypeDefinition SourceType,
@@ -53,7 +55,8 @@ public sealed record ConversionMetadata(
     ConversionKind InnerKind = ConversionKind.None,
     object? Constant = null,
     string? Category = null,
-    ConversionTraits Traits = ConversionTraits.None) : IAnalysisMetadata {
+    ConversionTraits Traits = ConversionTraits.None,
+    bool RangePreserving = false) : IAnalysisMetadata {
     /// <summary>True for an explicit cast site, false for an implicit conversion site.</summary>
     public bool IsExplicit => !IsImplicit;
 }
@@ -119,7 +122,8 @@ internal static class ConversionRecorder {
         Node? constantSource = null,
         SourceLocation? span = null,
         bool allowExplicitPair = false,
-        Node? preOperandNode = null) {
+        Node? preOperandNode = null,
+        bool rangePreserving = false) {
         if (targetType is null)
             return;
         // A platform may already state its own null form (e.g. the Roslyn lowerer's null form); keep it.
@@ -139,7 +143,8 @@ internal static class ConversionRecorder {
             return;
         if (DecomposeConstantNullableCast(context, node, sourceType, targetType, isImplicit, constant, span))
             return;
-        RecordCore(context, node, sourceType, targetType, isImplicit, constant, span, allowExplicitPair);
+        RecordCore(context, node, sourceType, targetType, isImplicit, constant, span, allowExplicitPair,
+            rangePreserving: rangePreserving);
     }
 
     /// <summary>A written cast of a constant to a nullable type can be two conversions: the constant converts to the
@@ -252,7 +257,8 @@ internal static class ConversionRecorder {
         bool isImplicit,
         object? constant,
         SourceLocation? span,
-        bool allowExplicitPair) {
+        bool allowExplicitPair,
+        bool rangePreserving = false) {
         var classification = ConversionRules.Classify(
             context.TypeSystem, sourceType, targetType, explicitAllowed: !isImplicit || allowExplicitPair, constant);
         if (!classification.Exists
@@ -264,7 +270,8 @@ internal static class ConversionRecorder {
             return;
         var metadata = new ConversionMetadata(
             node, sourceType, targetType, classification.Kind, isImplicit,
-            span ?? node.Location, classification.Method, classification.Inner, constant);
+            span ?? node.Location, classification.Method, classification.Inner, constant,
+            RangePreserving: rangePreserving);
         var categories = context.TypeSystem.Rule<IConversionCategoryRule>();
         if (categories is not null) {
             var (category, traits) = categories.Categorize(metadata, context.TypeSystem);

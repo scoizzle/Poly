@@ -613,6 +613,12 @@ internal sealed partial class RoslynTypeSystem(CSharpCompilation compilation) : 
     public (string Category, ConversionTraits Traits) Categorize(ConversionMetadata conversion, ITypeSystem system) {
         ArgumentNullException.ThrowIfNull(conversion);
         ArgumentNullException.ThrowIfNull(system);
+        var (category, traits) = CategorizeCore(conversion, system);
+        return conversion.RangePreserving ? (category, traits & ~ConversionTraits.Lossy) : (category, traits);
+    }
+
+    private (string Category, ConversionTraits Traits) CategorizeCore(
+        ConversionMetadata conversion, ITypeSystem system) {
         var (source, target) = (conversion.SourceType, conversion.TargetType);
         if (source is RoslynFormType form)
             return (form.Category, ConversionTraits.None);

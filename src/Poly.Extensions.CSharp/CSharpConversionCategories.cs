@@ -16,6 +16,12 @@ internal sealed class CSharpConversionCategories : IConversionCategoryRule {
     public (string Category, ConversionTraits Traits) Categorize(ConversionMetadata conversion, ITypeSystem system) {
         ArgumentNullException.ThrowIfNull(conversion);
         ArgumentNullException.ThrowIfNull(system);
+        var (category, traits) = CategorizeCore(conversion, system);
+        return conversion.RangePreserving ? (category, traits & ~ConversionTraits.Lossy) : (category, traits);
+    }
+
+    private static (string Category, ConversionTraits Traits) CategorizeCore(
+        ConversionMetadata conversion, ITypeSystem system) {
         var (source, target) = (conversion.SourceType, conversion.TargetType);
         if (system.Rule<INullLiteralConversionRules>()?.IsNullLiteral(source) == true)
             return (CSharpConversionNames.Null, ConversionTraits.None);

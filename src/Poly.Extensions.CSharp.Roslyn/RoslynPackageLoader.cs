@@ -93,7 +93,7 @@ internal static class RoslynPackageLoader {
         return CSharpCompilation.Create(
             settings.AssemblyName is { Length: > 0 } assemblyName ? assemblyName : request.Id.Replace('/', '_').Replace('\\', '_').Replace(':', '_').Trim(),
             sources, references.Select(static metadata => metadata.GetReference()),
-            new CSharpCompilationOptions(output, allowUnsafe: true, nullableContextOptions: settings.Nullable));
+            settings.CompilationOptions(output));
     }
 
     internal static AssemblyMetadata? LoadReference(string path, out string code) {

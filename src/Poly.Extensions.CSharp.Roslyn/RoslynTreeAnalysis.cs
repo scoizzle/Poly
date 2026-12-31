@@ -16,7 +16,9 @@ namespace Poly.Extensions.CSharp.Roslyn;
 internal sealed class RoslynBinder(
     IReadOnlyList<(Node Node, ITypeDefinition Type)> types,
     IReadOnlyList<(Node Node, ITypeMember Member)> members,
-    IReadOnlyList<(Node Node, object? Value)> constants) : INodeAnalyzer {
+    IReadOnlyList<(Node Node, object? Value)> constants,
+    IReadOnlyList<Node>? checkedArithmetic = null,
+    IReadOnlyList<Node>? writtenVariables = null) : INodeAnalyzer {
     public const string Id = "RoslynBinder";
     public string PassName => Id;
 
@@ -27,6 +29,14 @@ internal sealed class RoslynBinder(
             context.SetResolvedType(typed, type);
         foreach (var (constantNode, constant) in constants)
             context.SetMetadata(constantNode, new ConstantValueMetadata(constant));
+        if (checkedArithmetic is not null) {
+            foreach (var checkedNode in checkedArithmetic)
+                context.SetMetadata(checkedNode, CheckedArithmeticMetadata.Instance);
+        }
+        if (writtenVariables is not null) {
+            foreach (var writtenNode in writtenVariables)
+                context.SetMetadata(writtenNode, WrittenVariableMetadata.Instance);
+        }
     }
 }
 

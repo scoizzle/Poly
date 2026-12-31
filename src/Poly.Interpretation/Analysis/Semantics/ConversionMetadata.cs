@@ -59,6 +59,10 @@ public sealed record ConversionMetadata(
     bool RangePreserving = false) : IAnalysisMetadata {
     /// <summary>True for an explicit cast site, false for an implicit conversion site.</summary>
     public bool IsExplicit => !IsImplicit;
+
+    /// <summary>True when an explicit numeric cast was proven value-preserving at this site, so no lossy
+    /// finding is reported for it even though the type pair is classified lossy.</summary>
+    public bool ExplicitCastSuppressed { get; init; }
 }
 
 /// <summary>The conversion catalog for one analyzed tree, in traversal order.</summary>
@@ -70,9 +74,24 @@ internal sealed record InsertedImplicitCastMetadata : IAnalysisMetadata {
     public static readonly InsertedImplicitCastMetadata Instance = new();
 }
 
+/// <summary>Marks an integral arithmetic node the source checks for overflow (inside a checked expression or
+/// statement, or a project compiled with overflow checks). The arithmetic is a guarded failure, not silent loss.</summary>
+public sealed class CheckedArithmeticMetadata : IAnalysisMetadata {
+    private CheckedArithmeticMetadata() { }
+    public static readonly CheckedArithmeticMetadata Instance = new();
+}
+
+/// <summary>Marks a lowered node whose evaluation writes a local or parameter (an increment/decrement,
+/// a ref/out argument or a deconstruction target), so range facts about that variable are forgotten.</summary>
+public sealed class WrittenVariableMetadata : IAnalysisMetadata {
+    private WrittenVariableMetadata() { }
+    public static readonly WrittenVariableMetadata Instance = new();
+}
+
 internal sealed class ConversionCatalogState {
     public List<ConversionMetadata> Conversions { get; } = [];
     public HashSet<(NodeId Node, bool Implicit, ConversionKind Kind, string Source, string Target)> Seen { get; } = [];
+    public HashSet<NodeId> ReportedExplicitCasts { get; } = [];
 }
 
 /// <summary>Public queries over recorded conversion metadata.</summary>
@@ -112,6 +131,7 @@ public static class ConversionMetadataExtensions {
 
 internal static class ConversionRecorder {
     public const string ConversionDiagnosticCode = "CNV0001";
+    public const string ExplicitCastDiagnosticCode = "CNV0002";
 
     public static void Record(
         AnalysisContext context,
@@ -123,6 +143,7 @@ internal static class ConversionRecorder {
         SourceLocation? span = null,
         bool allowExplicitPair = false,
         Node? preOperandNode = null,
+        ExplicitCastDecision explicitDecision = default,
         bool rangePreserving = false) {
         if (targetType is null)
             return;
@@ -144,7 +165,7 @@ internal static class ConversionRecorder {
         if (DecomposeConstantNullableCast(context, node, sourceType, targetType, isImplicit, constant, span))
             return;
         RecordCore(context, node, sourceType, targetType, isImplicit, constant, span, allowExplicitPair,
-            rangePreserving: rangePreserving);
+            explicitDecision: explicitDecision, rangePreserving: rangePreserving);
     }
 
     /// <summary>A written cast of a constant to a nullable type can be two conversions: the constant converts to the
@@ -258,6 +279,7 @@ internal static class ConversionRecorder {
         object? constant,
         SourceLocation? span,
         bool allowExplicitPair,
+        ExplicitCastDecision explicitDecision = default,
         bool rangePreserving = false) {
         var classification = ConversionRules.Classify(
             context.TypeSystem, sourceType, targetType, explicitAllowed: !isImplicit || allowExplicitPair, constant);
@@ -271,7 +293,9 @@ internal static class ConversionRecorder {
         var metadata = new ConversionMetadata(
             node, sourceType, targetType, classification.Kind, isImplicit,
             span ?? node.Location, classification.Method, classification.Inner, constant,
-            RangePreserving: rangePreserving);
+            RangePreserving: rangePreserving) {
+            ExplicitCastSuppressed = explicitDecision.SuppressedByRange,
+        };
         var categories = context.TypeSystem.Rule<IConversionCategoryRule>();
         if (categories is not null) {
             var (category, traits) = categories.Categorize(metadata, context.TypeSystem);
@@ -288,6 +312,22 @@ internal static class ConversionRecorder {
                 $"implicit conversion from '{sourceType.FullName}' to '{targetType.FullName}' is {string.Join(" and ", reasons)}"
                 + (metadata.Category is null ? "" : $" ({metadata.Category})"),
                 ConversionDiagnosticCode);
+        }
+        else if (!metadata.IsImplicit && explicitDecision.Issues is not ExplicitCastIssues.None
+            && node is TypeCast && state.ReportedExplicitCasts.Add(node.Id)) {
+            var reasons = new List<string>();
+            if (explicitDecision.Issues.HasFlag(ExplicitCastIssues.Truncation))
+                reasons.Add("truncates toward zero");
+            if (explicitDecision.Issues.HasFlag(ExplicitCastIssues.OutOfRange))
+                reasons.Add("can be out of range");
+            if (explicitDecision.Issues.HasFlag(ExplicitCastIssues.Overflow))
+                reasons.Add("may overflow");
+            if (explicitDecision.Issues.HasFlag(ExplicitCastIssues.Precision))
+                reasons.Add("can lose precision");
+            context.ReportDiagnostic(node, DiagnosticSeverity.Hint,
+                $"explicit cast from '{sourceType.FullName}' to '{targetType.FullName}' is lossy: {string.Join(", ", reasons)}"
+                + (metadata.Category is null ? "" : $" ({metadata.Category})"),
+                ExplicitCastDiagnosticCode);
         }
         state.Conversions.Add(metadata);
         if (context.GetMetadata<ConversionMetadata>(node) is null)

@@ -62,7 +62,7 @@ public sealed record FailurePathFact(
     }
 
     private static FailurePathSeverity ValidSeverity(FailurePathSeverity severity) =>
-        severity is FailurePathSeverity.Warning or FailurePathSeverity.Hint
+        severity is FailurePathSeverity.Information or FailurePathSeverity.Warning or FailurePathSeverity.Hint
             ? severity : throw new ArgumentException($"'{severity}' is not a failure-path severity.", nameof(severity));
 
     private static string[] IdentityParts(

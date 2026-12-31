@@ -159,6 +159,11 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules, IFailurePat
         FailurePathKind.AsyncVoid => false,
         FailurePathKind.TransactionInHandler => true,
         FailurePathKind.BoundaryReachability => false,
+        FailurePathKind.NullNotInSubquery => true,
+        FailurePathKind.NullNotInList => true,
+        FailurePathKind.NullableColumnComparison => true,
+        FailurePathKind.NullLiteralComparison => true,
+        FailurePathKind.NullableVariableComparison => true,
     };
 
     public bool IsCatchAll(ITypeDefinition? exceptionType, bool hasFilter) =>

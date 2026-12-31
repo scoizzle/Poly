@@ -19,7 +19,10 @@ internal sealed partial class PlSqlLowering {
     private ITypeDefinition TypeOf(PlSqlVariableSymbol variable) => variable.LazyType.Resolve(() => {
         var type = Resolve(variable.TypeReference ?? throw new InvalidOperationException($"'{variable.Name}' has neither a type nor a reference to one."), variable.Scope);
         type = variable.IsFormal ? Unsized(type) : type;
-        return variable.IsNotNull ? NotNull(type) : type;
+        type = variable.IsNotNull ? NotNull(type) : type;
+        if (variable.TypeReference is PlSqlAnchoredType { IsRowType: false } anchored)
+            NoteVariableAnchorNullability(variable, anchored);
+        return type;
     }) ?? Refuse(variable.Scope, variable.TypeReference!.Range, "type that depends on itself");
 
     private ITypeDefinition TypeOf(PlSqlTypeSymbol symbol) => symbol.LazyType.Resolve(() => symbol.Declaration switch {

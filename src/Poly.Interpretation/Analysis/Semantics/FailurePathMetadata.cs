@@ -13,6 +13,11 @@ public enum FailurePathKind {
     AsyncVoid,
     TransactionInHandler,
     BoundaryReachability,
+    NullNotInSubquery,
+    NullNotInList,
+    NullableColumnComparison,
+    NullLiteralComparison,
+    NullableVariableComparison,
 }
 
 /// <summary>How a failure handler completes.</summary>
@@ -35,6 +40,7 @@ public enum FailurePropagation {
 
 /// <summary>The severity a failure-path finding is reported at.</summary>
 public enum FailurePathSeverity {
+    Information,
     Warning,
     Hint,
 }
@@ -232,8 +238,16 @@ public sealed record FailurePathCatalogMetadata : IAnalysisMetadata {
             ? [.. resolvedFindings]
             : [.. Candidates.Where(static candidate =>
                 candidate.Clearance is FailurePathClearance.None
-                && candidate.Propagation is not FailurePropagation.Unknown)];
+                && (candidate.Propagation is not FailurePropagation.Unknown
+                    || IsNullTrapKind(candidate.Kind)))];
     }
+
+    internal static bool IsNullTrapKind(FailurePathKind kind) => kind is
+        FailurePathKind.NullNotInSubquery
+        or FailurePathKind.NullNotInList
+        or FailurePathKind.NullableColumnComparison
+        or FailurePathKind.NullLiteralComparison
+        or FailurePathKind.NullableVariableComparison;
 
     public IReadOnlyList<FailurePathMetadata> Candidates { get; }
     public IReadOnlyList<FailureCallableEffect> Callables { get; }

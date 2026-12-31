@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql.Schema;
@@ -18,6 +19,7 @@ internal sealed record PlSqlLowered(
     IReadOnlyList<(Node Node, ITypeMember Member)> Members,
     IReadOnlyDictionary<(NodeId Node, bool IsImplicit), ConversionSite> Sites,
     IReadOnlyDictionary<NodeId, ConversionSite> FailureSites,
+    IReadOnlyList<(Node Node, IAnalysisMetadata Metadata)> Facts,
     IReadOnlySet<(SourceSpan Span, string Code)> Reported,
     IReadOnlyList<CoverageLedgerEntry> Entries,
     IReadOnlyList<PlSqlDeferredReport> Deferred);
@@ -112,12 +114,13 @@ internal sealed partial class PlSqlLowering {
             if (operand.Type is { } type and not PlSqlUnresolved)
                 _types.Add((operand.Node, type));
         }
+        PublishNullabilityFacts();
         var root = new CompilationUnitNode([], null, types, statements);
         _entries.AddRange(PlSqlSafetyNet.Check(root, _operands, [.. _set.Coverage.Entries, .. _entries]));
         _entries.AddRange(PlSqlSafetyNet.CheckVisited(_set.Documents, _visited, [.. _set.Coverage.Entries, .. _entries]));
         var reported = _reported.Select(static reported => (reported.Document.SpanOf(reported.Range), reported.Code))
             .ToHashSet();
-        return new(root, _types, _members, _sites, _failureSites, reported, _entries, _deferred);
+        return new(root, _types, _members, _sites, _failureSites, _facts, reported, _entries, _deferred);
     }
 
     /// <summary>A unit outside any package.</summary>

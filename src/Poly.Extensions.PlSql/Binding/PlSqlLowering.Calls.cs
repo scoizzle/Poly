@@ -131,8 +131,11 @@ internal sealed partial class PlSqlLowering {
         switch (symbols) {
             case [PlSqlVariableSymbol variable]:
                 var type = TypeOf(variable);
+                var nullability = variable.Nullability ?? (type is OracleType { NotNull: true } ? ValueNullability.NotNull : ValueNullability.Unknown);
                 return Add(new(new Variable(variable.Name), type, scope, range) {
                     IsTarget = !variable.IsConstant, IsNeverNull = variable.IsNeverNull, IsExplainedElsewhere = type is PlSqlUnresolved,
+                    Nullability = nullability, NullabilityOrigin = variable.Nullability is null ? ValueNullabilityOrigin.Value : variable.NullabilityOrigin,
+                    Symbol = variable,
                 });
             case [PlSqlRoutineSymbol, ..] when symbols.All(static symbol => symbol is PlSqlRoutineSymbol):
                 var actuals = TakeActuals(suffixes, scope, ref full);

@@ -46,14 +46,24 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             else if (existing.Clearance != FailurePathClearance.None && finding.Clearance == FailurePathClearance.None)
                 context.SetMetadata(finding.Node, finding);
             if (walk.ReportedDiagnostics.Add((finding.Node.Id, finding.Code))) {
-                var severity = finding.Severity == FailurePathSeverity.Warning
-                    ? DiagnosticSeverity.Warning : DiagnosticSeverity.Hint;
+                var severity = finding.Severity switch {
+                    FailurePathSeverity.Information => DiagnosticSeverity.Information,
+                    FailurePathSeverity.Warning => DiagnosticSeverity.Warning,
+                    FailurePathSeverity.Hint => DiagnosticSeverity.Hint,
+                    _ => throw new InvalidOperationException("A failure-path severity is not mapped."),
+                };
                 context.ReportDiagnostic(finding.Node, severity, finding.Message, finding.Code);
             }
         }
         context.SetModuleMetadata(new FailurePathCatalogMetadata(
             candidates, effects, walk.HelperCalls, resolution.Findings));
         context.SetModuleMetadata(new BoundaryCandidateCatalogMetadata(boundaryCandidates));
+        var unknownSites = walk.NullabilityCoverage
+            .GroupBy(static site => (site.Node.Id, site.Construct, site.Code))
+            .Select(static group => group.First())
+            .ToList();
+        if (unknownSites.Count > 0)
+            context.SetModuleMetadata(new NullabilityCoverageMetadata(unknownSites));
     }
 
     partial void OnThrowStatement(AnalysisContext context, ThrowStatement node, FailurePathWalk walk);
@@ -128,6 +138,8 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         walk.Ancestors.Push(node);
         OnBoundaryNode(context, node, walk);
         OnAsyncNode(context, node, walk);
+        if (rules is not null)
+            AnalyzeNullTrapNode(context, node, walk, rules);
         switch (node) {
             case Invoke or New or TargetTypedNew:
                 walk.VisitedCalls.Add(node.Id);
@@ -463,8 +475,10 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         if (cleared)
             return;
         var diagnosticSeverity = severity switch {
+            FailurePathSeverity.Information => DiagnosticSeverity.Information,
             FailurePathSeverity.Warning => DiagnosticSeverity.Warning,
             FailurePathSeverity.Hint => DiagnosticSeverity.Hint,
+            _ => throw new InvalidOperationException("A failure-path severity is not mapped."),
         };
         if (walk.ReportedDiagnostics.Add((clause.Body.Id, metadata.Code)))
             context.ReportDiagnostic(clause.Body, diagnosticSeverity, metadata.Message, metadata.Code);
@@ -711,8 +725,10 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         if (context.GetMetadata<FailurePathMetadata>(invoke) is null)
             context.SetMetadata(invoke, metadata);
         var diagnosticSeverity = severity switch {
+            FailurePathSeverity.Information => DiagnosticSeverity.Information,
             FailurePathSeverity.Warning => DiagnosticSeverity.Warning,
             FailurePathSeverity.Hint => DiagnosticSeverity.Hint,
+            _ => throw new InvalidOperationException("A failure-path severity is not mapped."),
         };
         if (walk.ReportedDiagnostics.Add((invoke.Id, metadata.Code)))
             context.ReportDiagnostic(invoke, diagnosticSeverity, metadata.Message, metadata.Code);
@@ -1162,6 +1178,7 @@ internal sealed class FailurePathWalk {
     public IFailurePathRules? Rules { get; init; }
     public List<FailurePathMetadata> Candidates { get; init; } = [];
     public List<BoundaryCandidateMetadata> BoundaryCandidates { get; init; } = [];
+    public List<NullabilityCoverageSite> NullabilityCoverage { get; } = [];
     public HashSet<NodeId> VisitedCalls { get; } = [];
     private readonly HashSet<FailurePathCandidateKey> _candidateKeys = [];
 

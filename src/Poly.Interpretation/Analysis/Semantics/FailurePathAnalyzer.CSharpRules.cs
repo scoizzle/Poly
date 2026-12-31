@@ -142,8 +142,12 @@ internal sealed partial class FailurePathAnalyzer {
             return;
         if (context.GetMetadata<FailurePathMetadata>(node) is null)
             context.SetMetadata(node, metadata);
-        var severity = metadata.Severity == FailurePathSeverity.Warning
-            ? DiagnosticSeverity.Warning : DiagnosticSeverity.Hint;
+        var severity = metadata.Severity switch {
+            FailurePathSeverity.Information => DiagnosticSeverity.Information,
+            FailurePathSeverity.Warning => DiagnosticSeverity.Warning,
+            FailurePathSeverity.Hint => DiagnosticSeverity.Hint,
+            _ => throw new InvalidOperationException("A failure-path severity is not mapped."),
+        };
         if (walk.ReportedDiagnostics.Add((node.Id, metadata.Code)))
             context.ReportDiagnostic(node, severity, metadata.Message, metadata.Code);
     }

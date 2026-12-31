@@ -4,6 +4,7 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql.Syntax;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql.Binding;
@@ -84,7 +85,9 @@ internal sealed partial class PlSqlLowering {
         var operand = Lower(unary.Operand, scope);
         if (unary.Operator is PlSqlUnaryOperator.Not) {
             CheckCondition(operand);
-            return Add(new(new Not(operand.Node), Boolean, scope, unary.Range) { IsNeverNull = operand.IsNeverNull, Depth = DepthOver(operand) });
+            var negated = Add(new(new Not(operand.Node), Boolean, scope, unary.Range) { IsNeverNull = operand.IsNeverNull, Depth = DepthOver(operand) });
+            MarkFailureSite(negated.Node, unary.Range, scope, "not");
+            return negated;
         }
         var isMinus = unary.Operator is PlSqlUnaryOperator.Minus;
         if (operand.IsNull)
@@ -150,10 +153,15 @@ internal sealed partial class PlSqlLowering {
         return Add(new(node, Boolean, scope, range) { IsNeverNull = left.IsNeverNull && right.IsNeverNull, Depth = DepthOver(left, right) });
     }
 
-    private PlSqlOperand Negated(PlSqlOperand operand, bool isNegated) => isNegated
-        ? Add(new(new Not(operand.Node), operand.Type, operand.Scope, operand.Range) {
+    private PlSqlOperand Negated(PlSqlOperand operand, bool isNegated) {
+        if (!isNegated)
+            return operand;
+        var negated = Add(new(new Not(operand.Node), operand.Type, operand.Scope, operand.Range) {
             IsNeverNull = operand.IsNeverNull, IsExplainedElsewhere = operand.IsExplainedElsewhere, Depth = DepthOver(operand),
-        }) : operand;
+        });
+        MarkFailureSite(negated.Node, operand.Range, operand.Scope, "not");
+        return negated;
+    }
 
     private PlSqlOperand Compare(OperatorKind kind, PlSqlOperand left, PlSqlOperand right, PlSqlScope scope, TokenRange range) {
         Node node = kind switch {
@@ -167,6 +175,7 @@ internal sealed partial class PlSqlLowering {
         };
         // Whatever its operands are, a comparison is a condition.
         var result = Add(new(node, Boolean, scope, range) { IsNeverNull = left.IsNeverNull && right.IsNeverNull, Depth = DepthOver(left, right) });
+        MarkFailureSite(result.Node, range, scope, "comparison");
         if (left.Type is PlSqlCollection first && ReferenceEquals(first, right.Type) && kind is OperatorKind.Equal or OperatorKind.NotEqual)
             return result;
         ConvertOperands(kind, left, right, scope, range);
@@ -267,7 +276,14 @@ internal sealed partial class PlSqlLowering {
         // Pairs of pairs, so that a list of thousands is a dozen levels deep.
         while (level.Length > 1)
             level = [.. level.Chunk(2).Select(pair => pair is [var left, var right] ? Junction(new Or(left.Node, right.Node), left, right, scope, list.Range) : pair[0])];
-        return Negated(Add(new(level[0].Node, Boolean, scope, list.Range) { IsNeverNull = level[0].IsNeverNull, Depth = level[0].Depth }), list.IsNegated);
+        var membershipNode = new MembershipTestNode(
+            [operand.Node], [.. items.Select(static item => item.Node)], level[0].Node, isSubquery: false) {
+            Location = LocationOf(scope.Document, list.Range),
+        };
+        MarkFailureSite(membershipNode, list.Range, scope, "membership");
+        return Negated(Add(new(membershipNode, Boolean, scope, list.Range) {
+            IsNeverNull = level[0].IsNeverNull, Depth = level[0].Depth,
+        }), list.IsNegated);
     }
 
     /// <summary>One node that several values are compared with. Its type is decided here, not by each of them.</summary>

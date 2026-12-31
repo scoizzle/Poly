@@ -1,5 +1,6 @@
 using Poly.AbstractSyntax;
 using Poly.Extensions.PlSql.Syntax;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql.Binding;
@@ -46,6 +47,9 @@ internal sealed class PlSqlVariableSymbol(string name, PlSqlScope scope, int vis
     public bool IsFormal { get; init; }
     /// <summary>It never holds NULL although its type does not say so: a loop's index.</summary>
     public bool IsNeverNull { get; init; }
+    /// <summary>Nullability learned from a schema column anchor or a fetch, when known.</summary>
+    public ValueNullability? Nullability { get; set; }
+    public ValueNullabilityOrigin NullabilityOrigin { get; set; } = ValueNullabilityOrigin.Value;
     public PlSqlExpression? Initializer { get; init; }
 }
 
@@ -82,7 +86,12 @@ internal sealed class PlSqlCursorSymbol(string name, PlSqlScope scope, PlSqlCurs
 }
 
 /// <summary>A cursor's query: its nodes, the row it selects, and which columns of it are never NULL.</summary>
-internal sealed record PlSqlLoweredQuery(IReadOnlyList<Node> Nodes, ITypeDefinition Row, IReadOnlyList<bool> NeverNull);
+internal sealed record PlSqlLoweredQuery(
+    IReadOnlyList<Node> Nodes,
+    ITypeDefinition Row,
+    IReadOnlyList<bool> NeverNull,
+    IReadOnlyList<ValueNullability> Nullabilities,
+    IReadOnlyList<ValueNullabilityOrigin> Origins);
 
 internal sealed class PlSqlExceptionSymbol(string name, PlSqlScope scope, int visibleFrom) : PlSqlSymbol(name, scope, visibleFrom);
 

@@ -5,6 +5,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql.Schema;
 using Poly.Extensions.PlSql.Syntax;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql.Binding;
@@ -127,7 +128,8 @@ internal sealed partial class PlSqlLowering {
 
     private Node LowerRows(PlSqlTable table, PlSqlStatementScope sql, PlSqlExpression? where, List<Node> nodes, PlSqlScope scope) {
         MarkVisited(table);
-        return LoopOver(sql, where is null ? [] : [InPredicate(sql, () => LowerCondition(where, scope))], nodes);
+        Node? whereCondition = where is null ? null : MarkPredicate(InPredicate(sql, () => LowerCondition(where, scope)), PredicateContextKind.SqlFilter);
+        return LoopOver(sql, whereCondition is null ? [] : [whereCondition], nodes);
     }
 
     /// <summary>A record's fields to the columns of a table, in order.</summary>
@@ -154,7 +156,7 @@ internal sealed partial class PlSqlLowering {
     /// <param name="Known">The values.</param>
     /// <param name="IsAll">Whether there are no others.</param>
     /// <param name="Names">What a cursor's row calls each of a query's values, or null for one it gives no name.</param>
-    private readonly record struct SelectedValues(IReadOnlyList<PlSqlOperand> Known, bool IsAll, IReadOnlyList<string?>? Names = null);
+    private readonly record struct SelectedValues(IReadOnlyList<PlSqlOperand> Known, bool IsAll, IReadOnlyList<string?>? Names = null, Node? WhereCondition = null);
 
     /// <summary>An item's alias, or the name of the column that it is. In parentheses a column is an expression.</summary>
     private static string? NameOf(PlSqlSelectItem item, PlSqlOperand value) => item.Alias is { } alias ? alias.Folded
@@ -180,8 +182,14 @@ internal sealed partial class PlSqlLowering {
         foreach (var tree in query.From)
             LowerJoins(tree, tables, sql, conditions, scope);
         sql.Visible = sql.Tables;
-        if (query.Where is { } where)
-            conditions.Add(InPredicate(sql, () => LowerCondition(where, scope)));
+        Node? whereCondition = null;
+        if (query.Where is { } where) {
+            whereCondition = InPredicate(sql, () => LowerCondition(where, scope));
+            // A NOT EXISTS / EXISTS search is the NULL-safe alternative; its inner predicates are not data-shaping filters.
+            if (!isExistence)
+                MarkPredicate(whereCondition, PredicateContextKind.SqlFilter);
+            conditions.Add(whereCondition);
+        }
 
         var values = new List<PlSqlOperand>();
         var aliases = new List<(string, PlSqlOperand)>();
@@ -210,7 +218,7 @@ internal sealed partial class PlSqlLowering {
         var nodes = new List<Node>(query.GroupBy.Select(group => In(sql, () => Lower(group, scope)).Node));
         if (query.Having is { } having)
             nodes.Add(new IfStatement(InPredicate(sql, () => LowerCondition(having, scope)), new Block()));
-        nodes.AddRange(use(new(values, isAll, names)));
+        nodes.AddRange(use(new(values, isAll, names, whereCondition)));
         nodes.AddRange(NodesOf(unplaced));
         sql.Aliases = aliases;
         foreach (var order in query.OrderBy) {
@@ -349,7 +357,7 @@ internal sealed partial class PlSqlLowering {
             joined = [.. joined, added];
             sql.Visible = joined;
             if (join.On is { } on)
-                conditions.Add(InPredicate(sql, () => LowerCondition(on, scope)));
+                conditions.Add(MarkPredicate(InPredicate(sql, () => LowerCondition(on, scope)), PredicateContextKind.SqlFilter));
         }
     }
 
@@ -385,8 +393,16 @@ internal sealed partial class PlSqlLowering {
     private PlSqlOperand ColumnOf(SchemaColumn column, PlSqlStatementTable table, PlSqlScope scope, TokenRange range, TokenRange reported) {
         if (column.Type is null)
             Report(scope, reported, PlSqlReason.Unresolved("column type"));
+        var nullability = table.IsOuter
+            ? ValueNullability.Nullable
+            : column.Nullable switch {
+                true => ValueNullability.Nullable,
+                false => ValueNullability.NotNull,
+                null => ValueNullability.Unknown,
+            };
         return Add(new(MemberOf(table, column.Name), (ITypeDefinition?)column.Type ?? PlSqlUnresolved.Type, scope, range) {
-            IsColumn = true, ColumnName = column.Name, IsNeverNull = column.Nullable is false && !table.IsOuter,
+            IsColumn = true, ColumnName = column.Name, IsNeverNull = nullability == ValueNullability.NotNull,
+            Nullability = nullability, NullabilityOrigin = ValueNullabilityOrigin.Column,
         });
     }
 
@@ -397,7 +413,14 @@ internal sealed partial class PlSqlLowering {
     private PlSqlOperand ColumnTarget(SchemaColumn column, PlSqlStatementTable table, PlSqlScope scope, TokenRange range) {
         if (column.Type is null)
             Report(scope, range, PlSqlReason.Unresolved("column type"));
-        return Add(new(MemberOf(table, column.Name), (ITypeDefinition?)column.Type ?? PlSqlUnresolved.Type, scope, range) { IsTarget = true });
+        var nullability = column.Nullable switch {
+            true => ValueNullability.Nullable,
+            false => ValueNullability.NotNull,
+            null => ValueNullability.Unknown,
+        };
+        return Add(new(MemberOf(table, column.Name), (ITypeDefinition?)column.Type ?? PlSqlUnresolved.Type, scope, range) {
+            IsTarget = true, Nullability = nullability, NullabilityOrigin = ValueNullabilityOrigin.Column,
+        });
     }
 
     /// <summary>A column named in SET or a column list. Only the target table can have it.</summary>
@@ -492,7 +515,11 @@ internal sealed partial class PlSqlLowering {
             var isKnown = merged.Type is not PlSqlUnresolved || (!merged.IsReported && merged.Tables.All(static table => table.Definition is not null));
             if (merged.Type is PlSqlUnresolved && isKnown)
                 Report(scope, name.Range, PlSqlReason.Unresolved("column of two types"));
-            return Add(new(MemberOf(merged.Tables[0], name.Folded), merged.Type, scope, name.Range) { IsColumn = true, ColumnName = name.Folded, IsNeverNull = merged.IsNeverNull, IsExplainedElsewhere = !isKnown });
+            return Add(new(MemberOf(merged.Tables[0], name.Folded), merged.Type, scope, name.Range) {
+                IsColumn = true, ColumnName = name.Folded, IsNeverNull = merged.IsNeverNull, IsExplainedElsewhere = !isKnown,
+                Nullability = merged.IsNeverNull ? ValueNullability.NotNull : ValueNullability.Unknown,
+                NullabilityOrigin = ValueNullabilityOrigin.Column,
+            });
         }
         if (named.Count > 1) {
             Report(scope, name.Range, PlSqlReason.Unresolved("column of several tables"));
@@ -527,7 +554,11 @@ internal sealed partial class PlSqlLowering {
         }
         var name = parts[used];
         if (IsUnquoted(name, "ROWID"))
-            return Add(new(MemberOf(table, name.Folded), RowId, scope, range) { ColumnName = name.Folded, IsNeverNull = !table.IsOuter });
+            return Add(new(MemberOf(table, name.Folded), RowId, scope, range) {
+                ColumnName = name.Folded, IsNeverNull = !table.IsOuter,
+                Nullability = table.IsOuter ? ValueNullability.Nullable : ValueNullability.NotNull,
+                NullabilityOrigin = ValueNullabilityOrigin.Column,
+            });
         if (table.Definition is null)
             return LowerUnknown(suffixes, scope, range, isExplainedElsewhere: true);
         if (table.Definition.Find(name.Folded) is { } column)
@@ -550,8 +581,15 @@ internal sealed partial class PlSqlLowering {
             return LowerUnknown(new(), scope, name.Range);
         }
         return name.Folded == "ROWID"
-            ? Add(new(MemberOf(sql.Visible[0], name.Folded), RowId, scope, name.Range) { ColumnName = name.Folded, IsNeverNull = !sql.Visible[0].IsOuter })
-            : Add(new(new Variable(name.Folded), Number, scope, name.Range) { ColumnName = name.Folded, IsNeverNull = true });
+            ? Add(new(MemberOf(sql.Visible[0], name.Folded), RowId, scope, name.Range) {
+                ColumnName = name.Folded, IsNeverNull = !sql.Visible[0].IsOuter,
+                Nullability = sql.Visible[0].IsOuter ? ValueNullability.Nullable : ValueNullability.NotNull,
+                NullabilityOrigin = ValueNullabilityOrigin.Column,
+            })
+            : Add(new(new Variable(name.Folded), Number, scope, name.Range) {
+                ColumnName = name.Folded, IsNeverNull = true,
+                Nullability = ValueNullability.NotNull, NullabilityOrigin = ValueNullabilityOrigin.Value,
+            });
     }
 
     /// <summary><c>sequence.NEXTVAL</c>, where nothing PL/SQL declares has the sequence's name.</summary>
@@ -564,7 +602,10 @@ internal sealed partial class PlSqlLowering {
                 return null;
         }
         Take(suffixes, parts.Count - 1);
-        return Add(new(new Member(new Variable(parts[^2].Folded), parts[^1].Folded), Number, scope, RangeOf(parts, parts.Count)) { ColumnName = parts[^1].Folded, IsNeverNull = true });
+        return Add(new(new Member(new Variable(parts[^2].Folded), parts[^1].Folded), Number, scope, RangeOf(parts, parts.Count)) {
+            ColumnName = parts[^1].Folded, IsNeverNull = true,
+            Nullability = ValueNullability.NotNull, NullabilityOrigin = ValueNullabilityOrigin.Value,
+        });
     }
 
     /// <summary>What a converted operand of a comparison or an operator is called.</summary>
@@ -591,6 +632,7 @@ internal sealed partial class PlSqlLowering {
         if (values is { IsAll: true, Known: [var item] }) {
             return Add(new(value, item.Type is OracleType type ? type.OrNull : item.Type, scope, subquery.Range) {
                 IsNull = item.IsNull, Literal = item.Literal, Results = item.Results, Joins = [item, .. item.Joins], IsExplainedElsewhere = item.IsUnresolved,
+                Nullability = ValueNullability.Nullable, NullabilityOrigin = ValueNullabilityOrigin.Value,
             });
         }
         // How many columns a table has that was not found is in its entry.
@@ -612,19 +654,35 @@ internal sealed partial class PlSqlLowering {
     private PlSqlOperand LowerQueryComparison(PlSqlQueryComparison comparison, PlSqlScope scope) {
         PlSqlOperand[] operands = [.. comparison.Operands.Select(operand => Lower(operand, scope))];
         PlSqlOperand[] parts;
+        var hasSelected = false;
+        SelectedValues selected = default;
         if (comparison.Query is not PlSqlSubquery subquery)
             parts = [.. operands, Lower(comparison.Query, scope)];
         else if (LowerValues(subquery, scope) is var values && (values.IsAll ? values.Known.Count != operands.Length : values.Known.Count > operands.Length)) {
+            selected = values;
+            hasSelected = true;
             Report(scope, subquery.Range, PlSqlReason.ValueCount);
             parts = operands;
         }
         else {
+            selected = values;
+            hasSelected = true;
             parts = [
                 .. values.Known.Select((item, i) =>
                     Combine(comparison.Operator, operands[i], item, scope, operands.Length == 1 ? comparison.Range : item.Range)),
                 .. operands.Skip(values.Known.Count),
             ];
         }
-        return Negated(Add(new(Predefined("ANY", [.. NodesOf(parts)]), Boolean, scope, comparison.Range) { Depth = DepthOver(parts) }), comparison.IsNegated);
+        var items = hasSelected && selected.Known.Count > 0 ? selected.Known : [];
+        var membershipNode = new MembershipTestNode(
+            [.. operands.Select(static operand => operand.Node)],
+            items.Count > 0 ? [.. items.Select(static item => item.Node)] : [.. operands.Select(static operand => operand.Node)],
+            Predefined("ANY", [.. NodesOf(parts)]),
+            isSubquery: true,
+            hasSelected ? selected.WhereCondition : null) {
+            Location = LocationOf(scope.Document, comparison.Range),
+        };
+        MarkFailureSite(membershipNode, comparison.Range, scope, "membership");
+        return Negated(Add(new(membershipNode, Boolean, scope, comparison.Range) { Depth = DepthOver(parts) }), comparison.IsNegated);
     }
 }

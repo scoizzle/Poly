@@ -1132,8 +1132,8 @@ Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.extension(P
 Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetFailurePathMetadata(Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Analysis.Semantics.FailurePathMetadata?
 Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetFailurePaths() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.FailurePathMetadata!>!
 Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
-Poly.Interpretation.Analysis.Semantics.FailurePathSeverity.Hint = 1 -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
-Poly.Interpretation.Analysis.Semantics.FailurePathSeverity.Warning = 0 -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
+Poly.Interpretation.Analysis.Semantics.FailurePathSeverity.Hint = 2 -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
+Poly.Interpretation.Analysis.Semantics.FailurePathSeverity.Warning = 1 -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
 Poly.Interpretation.Analysis.Semantics.FailurePathTraits
 Poly.Interpretation.Analysis.Semantics.FailurePathTraits.Boundary = 4 -> Poly.Interpretation.Analysis.Semantics.FailurePathTraits
 Poly.Interpretation.Analysis.Semantics.FailurePathTraits.Conditional = 8 -> Poly.Interpretation.Analysis.Semantics.FailurePathTraits
@@ -1629,3 +1629,87 @@ Poly.Interpretation.Contracts.ContractField.Patterns.get -> System.Collections.G
 Poly.Interpretation.Contracts.ContractField.Patterns.init -> void
 Poly.Interpretation.Contracts.ContractField.EqualsValues.get -> System.Collections.Generic.IReadOnlyList<object!>!
 Poly.Interpretation.Contracts.ContractField.EqualsValues.init -> void
+Poly.Interpretation.Analysis.Semantics.FailurePathKind.NullLiteralComparison = 9 -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
+Poly.Interpretation.Analysis.Semantics.FailurePathKind.NullNotInList = 7 -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
+Poly.Interpretation.Analysis.Semantics.FailurePathKind.NullNotInSubquery = 6 -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
+Poly.Interpretation.Analysis.Semantics.FailurePathKind.NullableColumnComparison = 8 -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
+Poly.Interpretation.Analysis.Semantics.FailurePathKind.NullableVariableComparison = 10 -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
+Poly.Interpretation.Analysis.Semantics.FailurePathSeverity.Information = 0 -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
+Poly.Interpretation.Analysis.Semantics.MembershipTestNode
+Poly.Interpretation.Analysis.Semantics.MembershipTestNode.Body.get -> Poly.AbstractSyntax.Node!
+Poly.Interpretation.Analysis.Semantics.MembershipTestNode.Equals(Poly.Interpretation.Analysis.Semantics.MembershipTestNode? other) -> bool
+Poly.Interpretation.Analysis.Semantics.MembershipTestNode.Filter.get -> Poly.AbstractSyntax.Node?
+Poly.Interpretation.Analysis.Semantics.MembershipTestNode.IsSubquery.get -> bool
+Poly.Interpretation.Analysis.Semantics.MembershipTestNode.Items.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>!
+Poly.Interpretation.Analysis.Semantics.MembershipTestNode.MembershipTestNode(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>! operands, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>! items, Poly.AbstractSyntax.Node! body, bool isSubquery, Poly.AbstractSyntax.Node? filter = null) -> void
+Poly.Interpretation.Analysis.Semantics.MembershipTestNode.Operands.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>!
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata!
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite!>! Sites) -> void
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata.Equals(Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata.NullabilityCoverageMetadata(System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite!>! Sites) -> void
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata.Sites.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite!>!
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite!
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.Code.get -> string!
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.Code.init -> void
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.Construct.get -> string!
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.Construct.init -> void
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.Deconstruct(out Poly.AbstractSyntax.Node! Node, out string! Construct, out string! Code) -> void
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.Equals(Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite? other) -> bool
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.Node.get -> Poly.AbstractSyntax.Node!
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.Node.init -> void
+Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.NullabilityCoverageSite(Poly.AbstractSyntax.Node! Node, string! Construct, string! Code) -> void
+Poly.Interpretation.Analysis.Semantics.PredicateContextKind
+Poly.Interpretation.Analysis.Semantics.PredicateContextKind.Branch = 0 -> Poly.Interpretation.Analysis.Semantics.PredicateContextKind
+Poly.Interpretation.Analysis.Semantics.PredicateContextKind.SqlFilter = 1 -> Poly.Interpretation.Analysis.Semantics.PredicateContextKind
+Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata
+Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata!
+Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata.Deconstruct(out Poly.Interpretation.Analysis.Semantics.PredicateContextKind Kind) -> void
+Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata.Equals(Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata.Kind.get -> Poly.Interpretation.Analysis.Semantics.PredicateContextKind
+Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata.PredicateContextMetadata(Poly.Interpretation.Analysis.Semantics.PredicateContextKind Kind) -> void
+Poly.Interpretation.Analysis.Semantics.ValueNullability
+Poly.Interpretation.Analysis.Semantics.ValueNullability.NotNull = 2 -> Poly.Interpretation.Analysis.Semantics.ValueNullability
+Poly.Interpretation.Analysis.Semantics.ValueNullability.Nullable = 1 -> Poly.Interpretation.Analysis.Semantics.ValueNullability
+Poly.Interpretation.Analysis.Semantics.ValueNullability.Unknown = 0 -> Poly.Interpretation.Analysis.Semantics.ValueNullability
+Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata
+Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata!
+Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.Deconstruct(out Poly.Interpretation.Analysis.Semantics.ValueNullability Nullability, out Poly.Interpretation.Analysis.Semantics.ValueNullabilityOrigin Origin) -> void
+Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.Equals(Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.Nullability.get -> Poly.Interpretation.Analysis.Semantics.ValueNullability
+Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.Origin.get -> Poly.Interpretation.Analysis.Semantics.ValueNullabilityOrigin
+Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.ValueNullabilityMetadata(Poly.Interpretation.Analysis.Semantics.ValueNullability Nullability, Poly.Interpretation.Analysis.Semantics.ValueNullabilityOrigin Origin) -> void
+Poly.Interpretation.Analysis.Semantics.ValueNullabilityOrigin
+Poly.Interpretation.Analysis.Semantics.ValueNullabilityOrigin.Column = 1 -> Poly.Interpretation.Analysis.Semantics.ValueNullabilityOrigin
+Poly.Interpretation.Analysis.Semantics.ValueNullabilityOrigin.ColumnVariable = 2 -> Poly.Interpretation.Analysis.Semantics.ValueNullabilityOrigin
+Poly.Interpretation.Analysis.Semantics.ValueNullabilityOrigin.NullHandled = 3 -> Poly.Interpretation.Analysis.Semantics.ValueNullabilityOrigin
+Poly.Interpretation.Analysis.Semantics.ValueNullabilityOrigin.Value = 0 -> Poly.Interpretation.Analysis.Semantics.ValueNullabilityOrigin
+override Poly.Interpretation.Analysis.Semantics.MembershipTestNode.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.MembershipTestNode!
+override Poly.Interpretation.Analysis.Semantics.MembershipTestNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+override Poly.Interpretation.Analysis.Semantics.MembershipTestNode.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.MembershipTestNode.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.MembershipTestNode.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.ToString() -> string!
+override sealed Poly.Interpretation.Analysis.Semantics.MembershipTestNode.Equals(Poly.AbstractSyntax.ExtensionNode? other) -> bool
+static Poly.Interpretation.Analysis.Semantics.MembershipTestNode.operator !=(Poly.Interpretation.Analysis.Semantics.MembershipTestNode? left, Poly.Interpretation.Analysis.Semantics.MembershipTestNode? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.MembershipTestNode.operator ==(Poly.Interpretation.Analysis.Semantics.MembershipTestNode? left, Poly.Interpretation.Analysis.Semantics.MembershipTestNode? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata? left, Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata? left, Poly.Interpretation.Analysis.Semantics.NullabilityCoverageMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.operator !=(Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite? left, Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite.operator ==(Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite? left, Poly.Interpretation.Analysis.Semantics.NullabilityCoverageSite? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata? left, Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata? left, Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata? left, Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata? left, Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata? right) -> bool

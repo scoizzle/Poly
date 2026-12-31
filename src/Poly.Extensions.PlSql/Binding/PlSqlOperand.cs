@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 
 using Poly.AbstractSyntax;
 using Poly.Extensions.PlSql.Syntax;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql.Binding;
@@ -23,6 +24,12 @@ internal sealed class PlSqlOperand(Node node, ITypeDefinition? type, PlSqlScope 
     public object? Literal { get; init; }
     /// <summary>Its value or its type says that it is never NULL.</summary>
     public bool IsNeverNull { get => field || Type is OracleType { NotNull: true }; init; }
+    /// <summary>What the front end knows of its nullability, when that is more than its type says.</summary>
+    public ValueNullability? Nullability { get; init; }
+    /// <summary>Where the nullability fact comes from.</summary>
+    public ValueNullabilityOrigin NullabilityOrigin { get; init; } = ValueNullabilityOrigin.Value;
+    /// <summary>The variable this operand names, when it is one.</summary>
+    public PlSqlVariableSymbol? Symbol { get; init; }
     /// <summary>The entry that explains an unresolved type is at a declaration, not at or inside this expression.</summary>
     public bool IsExplainedElsewhere { get; init; }
     /// <summary>Something an OUT argument can be copied to.</summary>

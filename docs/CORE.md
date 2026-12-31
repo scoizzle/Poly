@@ -354,3 +354,6 @@ Tool arguments are validated before the SDK binder from each tool's published `i
 7. Updated this file if a listed mechanism changed?  
 8. Respected frozen core / no new consumer-specific lowering flag?  
 9. Build + tests green (`AGENTS.md` Ops)?
+
+
+**NULL-trap analysis on the shared seam.** `FailurePathAnalyzer` evaluates declarative `AstPattern` rules (`Poly.Interpretation/Analysis/Semantics/NullTrapRules.cs`) over the shared lowered AST: wildcard binders plus fact constraints on `ValueNullabilityMetadata`, `PredicateContextMetadata` and `MembershipTestNode`. PL/SQL lowers `IN`/`NOT IN` to the neutral `MembershipTestNode` plus shared negation and publishes column/`%TYPE`/fetch nullability and predicate context from schema facts; unknown nullability reports no finding and a `nullability-unknown` ledger entry. The five rules are `FLP0006`-`FLP0010` (`NullNotInSubquery`, `NullNotInList`, `NullableColumnComparison`, `NullLiteralComparison`, `NullableVariableComparison`), reported as Information or Hint through the existing failure-path diagnostics, `poly analyze` and `poly_analyze`.

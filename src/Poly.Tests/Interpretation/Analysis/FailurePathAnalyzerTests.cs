@@ -655,6 +655,11 @@ public class FailurePathAnalyzerTests {
         await Assert.That(csharp.Supports(FailurePathKind.AsyncVoid)).IsTrue();
         await Assert.That(csharp.Supports(FailurePathKind.TransactionInHandler)).IsFalse();
         await Assert.That(csharp.Supports(FailurePathKind.BoundaryReachability)).IsFalse();
+        await Assert.That(csharp.Supports(FailurePathKind.NullNotInSubquery)).IsFalse();
+        await Assert.That(csharp.Supports(FailurePathKind.NullNotInList)).IsFalse();
+        await Assert.That(csharp.Supports(FailurePathKind.NullableColumnComparison)).IsFalse();
+        await Assert.That(csharp.Supports(FailurePathKind.NullLiteralComparison)).IsFalse();
+        await Assert.That(csharp.Supports(FailurePathKind.NullableVariableComparison)).IsFalse();
         await Assert.That(csharp.IsCatchAll(null, false)).IsTrue();
         await Assert.That(csharp.IsCatchAll(null, true)).IsFalse();
         await Assert.That(csharp.HandlerSite(true, false, false)).IsEqualTo("csharp.catch.empty");
@@ -676,6 +681,11 @@ public class FailurePathAnalyzerTests {
         await Assert.That(oracle.Supports(FailurePathKind.AsyncVoid)).IsFalse();
         await Assert.That(oracle.Supports(FailurePathKind.TransactionInHandler)).IsTrue();
         await Assert.That(oracle.Supports(FailurePathKind.BoundaryReachability)).IsFalse();
+        await Assert.That(oracle.Supports(FailurePathKind.NullNotInSubquery)).IsTrue();
+        await Assert.That(oracle.Supports(FailurePathKind.NullNotInList)).IsTrue();
+        await Assert.That(oracle.Supports(FailurePathKind.NullableColumnComparison)).IsTrue();
+        await Assert.That(oracle.Supports(FailurePathKind.NullLiteralComparison)).IsTrue();
+        await Assert.That(oracle.Supports(FailurePathKind.NullableVariableComparison)).IsTrue();
         await Assert.That(oracle.IsCatchAll(null, false)).IsTrue();
         await Assert.That(oracle.IsCatchAll(null, true)).IsFalse();
         await Assert.That(oracle.HandlerSite(true, true, false)).IsEqualTo("plsql.handler.others-null");

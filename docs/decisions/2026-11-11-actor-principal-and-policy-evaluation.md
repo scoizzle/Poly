@@ -246,11 +246,14 @@ the #1504 body implement it in order, starting with the DSL declaration in Slice
   typed comparison or navigation assignment, or the unique actor declaring a referenced member);
   ambiguous context is a positioned analysis error. Principal-only actors take identity from
   `ClaimsPrincipal` with no row lookup. Stored/profile and entity-referenced actors resolve through
-  generated Identity-linked storage: the default lookup compares the actor's `PrincipalKeyProperty`
-  to `Principal.Id` ordinally, zero or more than one match fails closed (never first-match), and a
-  host-overridable resolver replaces the default. Claim reads fall back to `Principal.Claims`;
-  cross-domain calls and hubs use the same resolver. Missing principal or unresolved actor fails
-  closed before any effect mutates.
+  generated shared-key `ApplicationUser` storage: each stored actor type is its own entity/table
+  whose primary key is a one-to-one foreign key to the generated `ApplicationUser` row (actor
+  resolution is a primary-key join with no extra round trip, and one user can be several actor
+  types). The default lookup compares the actor's `PrincipalKeyProperty` to `Principal.Id`
+  ordinally, zero or more than one match fails closed (never first-match), and a host-overridable
+  resolver replaces the default. Claim reads fall back to `Principal.Claims`; cross-domain calls
+  and hubs use the same resolver. Missing principal or unresolved actor fails closed before any
+  effect mutates.
 - **D4 = A — `actor` expression semantics (final).** `actor` is always the resolved actor entity
   reference, with identity compared by actor key (never object reference); ordering on actor
   references is an analysis error. `actor.Id` is `Principal.Id` (`Text`, independent of any entity
@@ -281,8 +284,9 @@ the #1504 body implement it in order, starting with the DSL declaration in Slice
 
   Token acquisition for principal-only services is generated JwtBearer driven by deploy config
   (`authority`, `audience`, `issuer`) with an overridable `ClaimsPrincipal` → `Principal` mapper; OIDC
-  is also approved. No secrets or IdP configuration are stored in the model. Stored actors derive from
-  `IdentityUser<TKey>`; sign-in is always external (see Identity decisions below).
+  is also approved. No secrets or IdP configuration are stored in the model. Stored actor rows link
+  by shared primary key to the generated `ApplicationUser : IdentityUser<TKey>` row; domain entities
+  carry no Identity columns, and sign-in is always external (see Identity decisions below).
 - **D7 = A — 401 `Unauthenticated` and 403 `Forbidden`, deny when actor is used.** Add distinct auth
   failure kinds/rows with model-derived codes: no principal where an actor policy is required → 401
   `Unauthenticated` with the guard/policy-derived code; an authenticated principal denied by an actor
@@ -301,8 +305,16 @@ the #1504 body implement it in order, starting with the DSL declaration in Slice
 
 ### Identity decisions (a)–(d) (final)
 
-- **(a) Stored actor identity.** A stored actor entity **derives from `IdentityUser<TKey>`**, not from
-  a linked `ApplicationUser` plus actor row.
+- **(a) Stored actor identity — shared-key link (revised 2026-12-31 1:21 PM CT).** Poly generates
+  one `ApplicationUser : IdentityUser<TKey>` that owns identity concerns only: the user row,
+  external logins and claims. Each stored actor type is its own entity whose primary key is also a
+  one-to-one foreign key to `ApplicationUser` (`Employee.Id == ApplicationUser.Id`). One user can
+  be several actor types (such as Employee and Customer) with one login. Domain entities carry no
+  Identity columns. Each actor type gets its own table, so the multi-stored-actor TPH question is
+  resolved and removed. Actor resolution is a primary-key join with no extra round trip.
+  Navigation stamping (`assign Reviewer to actor`) is still a real foreign key to the actor entity.
+  Principal-snapshot rows for reference-only actors are keyed the same way (shared primary key and
+  foreign key to `ApplicationUser`).
 - **(b) Services that own users.** Generate actor profiles only. Sign-in is always external: **no
   `MapIdentityApi` and no password sign-in**. Users are created or linked from external logins
   (`AspNetUserLogins`); profile rows and principal-snapshot rows are upserted from the external
@@ -325,14 +337,10 @@ An actor gets a generated stored row when the model declares **profile fields** 
 actor as an entity** (navigation stamp, entity comparison, or relationship property). A reference-only
 actor with no profile gets an auto-generated minimal principal row (user id plus key and claim
 snapshot), upserted inside the action transaction the first time that principal acts, so audit
-navigations are real foreign keys. Principal-only actors never referenced as entities store nothing.
-
-### Open question
-
-- **Multiple stored actor types in one model (TPH vs error) — OPEN.** For more than one stored actor
-  type, the proposed default is one Identity user table with TPH discriminators per actor type. Scot
-  may prefer a positioned analysis error instead. This choice is **not decided** and must be settled
-  before the stored-actor host slice; it does not block the docs (Slice 0) or DSL/ontology slices.
+navigations are real foreign keys. Principal-snapshot rows use the same shared-key link to
+`ApplicationUser`; each stored actor type has its own table, so multiple stored actor types have no
+TPH discriminator and are not an error. Principal-only actors never referenced as entities store
+nothing.
 
 ## Related links
 

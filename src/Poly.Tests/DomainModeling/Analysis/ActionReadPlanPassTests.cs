@@ -108,6 +108,60 @@ public sealed class ActionReadPlanPassTests {
     }
 
     [Test]
+    public async Task CreatePlan_LinkBinder_DoesNotCaptureSameNamedNavigationOnAnotherEntity() {
+        var (domain, analysis) = Analyze("""
+            domain CreateLinkBinder
+            uses persistence
+            Region: entity { Code: Text unique Name: Text }
+            Course: entity {
+              Code: Text unique
+              label: Text default("")
+              region: Region
+              Bump: action { assign label to region Name }
+            }
+            Section: entity {
+              Code: Text unique
+              course: Course
+              region: Region
+              Open: stage { entry { invoke course.Bump } }
+            }
+            """);
+        var section = domain.Types.OfType<Entity>().Single(e => e.Name == "Section");
+        var create = analysis.RequireActionReadPlan(domain).FindCreatePlan(section);
+        await Assert.That(create).IsNotNull();
+        await Assert.That(create!.Render()).IsEqualTo("this{}; course{Region}; region{}");
+    }
+
+    [Test]
+    public async Task CreatePlan_WorkspaceConstructionInvariant_LoadsNavigationReadByLinkedPolicy() {
+        const string dsl = """
+            domain WorkspaceCreateRead
+            Region: entity key(Id) { Id: Text unique Name: Text }
+            Course: entity key(Id) {
+              Id: Text unique
+              region: Region
+              Approved: policy { region Name is "North" }
+            }
+            Section: entity key(Id) {
+              Id: Text unique
+              flag: Boolean default(false)
+              course: Course
+              Guarded: policy { not flag or course Approved }
+            }
+            """;
+        var compiler = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds);
+        var result = compiler.Analyze([new WorkspaceDocument("workspace.poly", dsl)]);
+        await Assert.That(result.Succeeded).IsTrue().Because(
+            string.Join("; ", result.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var document = result.Documents.Single(d => Path.GetFileName(d.File) == "workspace.poly");
+        var domain = document.Domain!;
+        var section = domain.Types.OfType<Entity>().Single(e => e.Name == "Section");
+        var create = document.Analysis!.RequireActionReadPlan(domain).FindCreatePlan(section);
+        await Assert.That(create).IsNotNull();
+        await Assert.That(create!.Render()).IsEqualTo("this{}; course{Region}");
+    }
+
+    [Test]
     public async Task SubscriptionPlans_PublishWatcherAndEntryReadTrees() {
         var (domain, analysis) = Analyze("""
             domain SubReads

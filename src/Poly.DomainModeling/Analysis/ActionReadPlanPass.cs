@@ -229,6 +229,7 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
             private readonly Dictionary<string, Entity> _entities;
             private readonly Dictionary<string, MutableRoot> _roots = new(StringComparer.Ordinal);
             private readonly Dictionary<string, ScanContext> _binders = new(StringComparer.Ordinal);
+            private readonly Dictionary<string, ScanContext> _linkBinders = new(StringComparer.OrdinalIgnoreCase);
             private readonly HashSet<(string Entity, string Action, string Path, bool Guard, bool Effect)> _actions = [];
             private readonly HashSet<(string Entity, string Policy, string Path, bool Guard, bool Effect)> _policies = [];
             private readonly HashSet<(string Target, string Stage, string Subscriber, string Relationship)> _subscriptions = [];
@@ -310,20 +311,16 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                 var slots = metadata.CreateSlots.Where(IsRequiredLink).ToList();
                 var root = Root("this", _entity.Name);
                 var ctx = new ScanContext(root, null, _entity.Name, "this");
-                var linkBinders = new Dictionary<string, ScanContext>(StringComparer.Ordinal);
                 foreach (var slot in slots) {
                     if (!_entities.TryGetValue(slot.Type.TypeName, out var targetEntity))
                         continue;
                     var parameter = DomainTypeMapping.ToCamelCase(slot.Name);
                     var linkRoot = Root(parameter, targetEntity.Name);
                     var linkCtx = new ScanContext(linkRoot, null, targetEntity.Name, parameter);
-                    foreach (var key in new[] { parameter, slot.Name, DomainTypeMapping.ToPascalCase(slot.Name) }
-                                 .Distinct(StringComparer.Ordinal))
-                        linkBinders[key] = linkCtx;
+                    _linkBinders[parameter] = linkCtx;
+                    _linkBinders[slot.Name] = linkCtx;
                     AddBinding(parameter, linkCtx.Entity, linkCtx.Path, linkCtx);
                 }
-                foreach (var (name, linkCtx) in linkBinders)
-                    _binders[name] = linkCtx;
                 try {
                     // Create runs the initial stage's entry effects, then checks every stage policy
                     // (selected by CurrentStage after entry) and each construction-invariant entity
@@ -350,11 +347,11 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                     }
                 }
                 finally {
-                    foreach (var name in linkBinders.Keys)
-                        _binders.Remove(name);
+                    _linkBinders.Clear();
                 }
-                // `this` is the row being constructed: its own stored navigations have no row to load.
-                // Reads through a required link were scanned onto that link's root above.
+                // `this` is the row being constructed: its own stored navigations (including optional
+                // links, which a create route does not supply) have no row to load. Reads through a
+                // required link were scanned onto that link's root above.
                 root.Children.Clear();
                 return Build(ActionReadPlanKind.Create, "Create", includeRelationship: true);
             }
@@ -519,6 +516,8 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                 try {
                     switch (expression) {
                         case PropertyAccess property: {
+                                if (TryGetBinder(ctx, property.Name, out _))
+                                    return;
                                 if (scope.Navigations.Any(n => string.Equals(n.Name, property.Name, StringComparison.Ordinal))) {
                                     TryAddNavigation(ctx, property.Name, out _);
                                     return;
@@ -531,8 +530,8 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                                 return;
                             }
                         case RelationshipNavigation navigation: {
-                                if (_binders.TryGetValue(navigation.RelationshipName, out var bound)) {
-                                    ScanExpression(scope, navigation.TargetProperty, bound);
+                                if (TryGetBinder(ctx, navigation.RelationshipName, out var bound)) {
+                                    ScanExpression(EntityOf(bound.Entity), navigation.TargetProperty, bound);
                                     return;
                                 }
                                 if (TryAddNavigation(ctx, navigation.RelationshipName, out var child))
@@ -549,27 +548,27 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                                 return;
                             }
                         case AnyExpr any: {
-                                if (TryAddNavigation(ctx, any.RelationshipName, out var child))
-                                    ScanExpression(EntityOf(ChildEntity(ctx, any.RelationshipName)), any.Body, child);
+                                if (TryResolveNavigation(ctx, any.RelationshipName, out var child))
+                                    ScanExpression(EntityOf(child.Entity), any.Body, child);
                                 return;
                             }
                         case AllExpr all: {
-                                if (TryAddNavigation(ctx, all.RelationshipName, out var child))
-                                    ScanExpression(EntityOf(ChildEntity(ctx, all.RelationshipName)), all.Body, child);
+                                if (TryResolveNavigation(ctx, all.RelationshipName, out var child))
+                                    ScanExpression(EntityOf(child.Entity), all.Body, child);
                                 return;
                             }
                         case NoneExpr none: {
-                                if (TryAddNavigation(ctx, none.RelationshipName, out var child))
-                                    ScanExpression(EntityOf(ChildEntity(ctx, none.RelationshipName)), none.Body, child);
+                                if (TryResolveNavigation(ctx, none.RelationshipName, out var child))
+                                    ScanExpression(EntityOf(child.Entity), none.Body, child);
                                 return;
                             }
                         case CountExpr count: {
-                                if (TryAddNavigation(ctx, count.RelationshipName, out var child) && count.Body is not null)
-                                    ScanExpression(EntityOf(ChildEntity(ctx, count.RelationshipName)), count.Body, child);
+                                if (TryResolveNavigation(ctx, count.RelationshipName, out var child) && count.Body is not null)
+                                    ScanExpression(EntityOf(child.Entity), count.Body, child);
                                 return;
                             }
                         case SumExpr sum: {
-                                TryAddNavigation(ctx, sum.RelationshipName, out _);
+                                TryResolveNavigation(ctx, sum.RelationshipName, out _);
                                 return;
                             }
                         case Exists exists:
@@ -729,7 +728,7 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                         if (invoke.TargetRelationship is null) {
                             PushInvokedAction(ctx.Entity, invoke.ActionName, ctx);
                         }
-                        else if (_binders.TryGetValue(invoke.TargetRelationship, out var bound)) {
+                        else if (TryGetBinder(ctx, invoke.TargetRelationship, out var bound)) {
                             PushInvokedAction(bound.Entity, invoke.ActionName, bound);
                         }
                         else if (TryAddNavigation(ctx, invoke.TargetRelationship, out var invokeTarget)) {
@@ -1031,6 +1030,21 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                 var nav = _planner.FindNavigation(entity, relationshipName);
                 return nav is not null && Planner.IsCollection(nav);
             }
+
+            private bool TryGetBinder(ScanContext ctx, string name, out ScanContext bound) {
+                if (_binders.TryGetValue(name, out bound!))
+                    return true;
+                if (_linkBinders.TryGetValue(name, out bound!)
+                    && string.Equals(ctx.Root.Name, "this", StringComparison.Ordinal)
+                    && string.Equals(ctx.Entity, _entity.Name, StringComparison.Ordinal))
+                    return true;
+                bound = null!;
+                return false;
+            }
+
+            private bool TryResolveNavigation(ScanContext ctx, string relationshipName, out ScanContext child) =>
+                TryGetBinder(ctx, relationshipName, out child)
+                || TryAddNavigation(ctx, relationshipName, out child);
 
             private bool TryAddNavigation(ScanContext ctx, string relationshipName, out ScanContext child) {
                 var pascal = DomainTypeMapping.ToPascalCase(relationshipName);

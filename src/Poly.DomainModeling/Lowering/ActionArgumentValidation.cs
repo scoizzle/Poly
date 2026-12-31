@@ -99,8 +99,8 @@ public sealed partial class DomainModuleLowering {
                 new Block(entryGuards)));
             var clientLocals = new List<Node>();
             var clientGuards = BuildLeadingClientArgumentGuards(
-                entity, action, plan.LeadingClientPolicyCount, domain, analysis, actionResultType,
-                new LocalNames(), clientLocals);
+                entity, action, plan.LeadingClientPolicyCount, domain, analysis,
+                new NamedTypeReference("DomainFailure"), new LocalNames(), clientLocals);
             nodes.Add(new IfStatement(
                 new Variable("__validateClient"),
                 new Block(clientGuards, clientLocals)));
@@ -109,8 +109,8 @@ public sealed partial class DomainModuleLowering {
             nodes.AddRange(entryGuards);
             if (plan.HasLeadingClientGuards) {
                 nodes.AddRange(BuildLeadingClientArgumentGuards(
-                    entity, action, plan.LeadingClientPolicyCount, domain, analysis, actionResultType,
-                    new LocalNames(), locals));
+                    entity, action, plan.LeadingClientPolicyCount, domain, analysis,
+                    new NamedTypeReference("DomainFailure"), new LocalNames(), locals));
             }
         }
         nodes.Add(new Return(new Constant(null)));

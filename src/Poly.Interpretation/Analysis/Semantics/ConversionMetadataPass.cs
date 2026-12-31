@@ -74,8 +74,11 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                         if (kind is CompoundConversionKind.Implicit or CompoundConversionKind.Explicit) {
                             // A compound assignment's result conversion is applied by the language, never written,
                             // even when §12.21.4 applies the explicit-result rule.
+                            var rangePreserving = kind is CompoundConversionKind.Explicit
+                                && CompoundAssignmentConversion.PreservesResultRange(assignment, context, context.TypeSystem);
                             Record(context, assignment, source, target, isImplicit: true,
-                                assignment.Value, span, allowExplicitPair: kind is CompoundConversionKind.Explicit);
+                                assignment.Value, span, allowExplicitPair: kind is CompoundConversionKind.Explicit,
+                                rangePreserving: rangePreserving);
                         }
                         else if (assignment.Destination is not Member && source is not null && target is not null) {
                             var implicitPair = ConversionRules.Classify(context.TypeSystem, source, target, explicitAllowed: false).Exists;
@@ -729,13 +732,14 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         SourceLocation? span,
         bool allowExplicitPair = false,
         Node? preOperandNode = null,
-        ExplicitCastDecision explicitDecision = default) {
+        ExplicitCastDecision explicitDecision = default,
+        bool rangePreserving = false) {
         if (isImplicit && source is not null && target is not null && !allowExplicitPair
             && !ConversionRules.Classify(context.TypeSystem, source, target, explicitAllowed: false).Exists
             && ConversionRules.Classify(context.TypeSystem, source, target, explicitAllowed: true).Exists)
             allowExplicitPair = true;
         ConversionRecorder.Record(context, site, source, target, isImplicit, constantSource, span,
-            allowExplicitPair, preOperandNode, explicitDecision);
+            allowExplicitPair, preOperandNode, explicitDecision, rangePreserving);
     }
 
     private static bool Terminates(Node node) => node switch {

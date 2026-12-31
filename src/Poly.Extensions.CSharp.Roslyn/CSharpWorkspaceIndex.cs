@@ -912,7 +912,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             // A project-reference cycle is not a build order; compile without the back edge.
             var state = _states[projectName];
             return CSharpCompilation.Create(AssemblyName(state.Project), [.. state.ParsedTrees, .. state.GlobalTrees], state.ExternalReferences,
-                new CSharpCompilationOptions(OutputKindFor(state), allowUnsafe: true, nullableContextOptions: state.Settings.Nullable));
+                state.Settings.CompilationOptions(OutputKindFor(state)));
         }
         try {
             var state = _states[projectName];
@@ -929,7 +929,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             span?.SetTag("references", references.Count);
             var compilation = CSharpCompilation.Create(
                 AssemblyName(state.Project), [.. state.ParsedTrees, .. state.GlobalTrees], references,
-                new CSharpCompilationOptions(outputKind, allowUnsafe: true, nullableContextOptions: state.Settings.Nullable));
+                state.Settings.CompilationOptions(outputKind));
             _compilations[projectName] = compilation;
             return compilation;
         }

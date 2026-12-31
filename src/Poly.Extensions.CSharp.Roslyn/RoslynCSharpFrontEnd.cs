@@ -37,6 +37,16 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
     public const string IncludeExplicitOption = "IncludeExplicit";
     /// <summary><c>exe</c> or <c>library</c>. Default: <c>exe</c> when a document has top-level statements.</summary>
     public const string OutputKindOption = "OutputKind";
+    /// <summary>Diagnostic IDs the compiler does not report, separated by <c>;</c>: numeric codes may omit <c>CS</c>.</summary>
+    public const string NoWarnOption = "NoWarn";
+    /// <summary><c>true</c> to treat every warning as an error. Default: <c>false</c>.</summary>
+    public const string TreatWarningsAsErrorsOption = "TreatWarningsAsErrors";
+    /// <summary>Diagnostic IDs reported as errors, separated by <c>;</c>.</summary>
+    public const string WarningsAsErrorsOption = "WarningsAsErrors";
+    /// <summary>Diagnostic IDs not reported as errors even when warnings are errors, separated by <c>;</c>.</summary>
+    public const string WarningsNotAsErrorsOption = "WarningsNotAsErrors";
+    /// <summary>Legacy MSBuild spelling of <see cref="TreatWarningsAsErrorsOption"/>.</summary>
+    public const string WarnAsErrorOption = "WarnAsError";
 
     internal const string LanguageName = "csharp";
 
@@ -233,7 +243,8 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
         }
         var hasRazor = razorStems.Count > 0 || razorDirectories.Count > 0;
         foreach (var error in compilation.GetDiagnostics(cancellationToken)
-            .Where(static diagnostic => diagnostic is { Severity: DiagnosticSeverity.Error, IsSuppressed: false })
+            .Where(static diagnostic => !diagnostic.IsSuppressed
+                && (diagnostic.Severity == DiagnosticSeverity.Error || diagnostic.IsWarningAsError))
             .OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start).ThenBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal)) {
             // An error in the synthetic global usings belongs to no document either.
             var tree = error.Location.SourceTree is { } located && members.ContainsKey(located) ? located : null;

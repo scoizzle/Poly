@@ -879,6 +879,14 @@ public sealed partial class DomainModuleLowering {
     private sealed record RollbackArgumentBinding(
         string ParameterName, DomainExpression Expression, string? BinderName);
 
+    /// <summary>A loop binder's target entity and, when the loop walks an owner navigation, the collection
+    /// expression a loop-dependent entity argument can be captured across.</summary>
+    private sealed record RollbackLoopBinder(
+        Entity Entity, Relationship? Navigation, Node? CollectionExpression);
+
+    /// <summary>The collection a loop iterates, used to widen a loop-dependent entity argument target.</summary>
+    private sealed record LoopCollectionTarget(string Key, Node Expression, string EntityName);
+
     /// <summary>One invoke edge in an action's body that supplies arguments to an invoked action.</summary>
     private sealed record NestedInvocationEdge(
         string ActionName, Action? Action, string? BinderName, IReadOnlyList<PropertyBinding> Bindings);
@@ -1435,7 +1443,7 @@ public sealed partial class DomainModuleLowering {
         private sealed record ActionWork(string ActionName) : CollectWork;
         private sealed record EffectWork(
             Poly.DomainModeling.Ontology.Effect Effect, Action? Action,
-            IReadOnlyDictionary<string, Entity>? Binders) : CollectWork;
+            IReadOnlyDictionary<string, RollbackLoopBinder>? Binders) : CollectWork;
         private sealed record StageEffectsWork(
             string Kind, Stage Stage, IReadOnlyList<Poly.DomainModeling.Ontology.Effect> Effects,
             Action? Action) : CollectWork;
@@ -1603,6 +1611,231 @@ public sealed partial class DomainModuleLowering {
             return Visit(expression);
         }
 
+        private static HashSet<string> LoopDependentParameterNames(
+            IReadOnlyList<PropertyBinding> bindings,
+            IReadOnlyDictionary<string, RollbackLoopBinder>? binders) {
+            var result = new HashSet<string>(StringComparer.Ordinal);
+            if (binders is not { Count: > 0 })
+                return result;
+            foreach (var binding in bindings) {
+                if (ReferencesAnyBinder(binding.Expression, binders.Keys))
+                    result.Add(binding.PropertyName);
+            }
+            return result;
+        }
+
+        private static Dictionary<string, LoopCollectionTarget> LoopDependentCollectionTargets(
+            IReadOnlyList<PropertyBinding> bindings,
+            IReadOnlyDictionary<string, RollbackLoopBinder>? binders) {
+            var result = new Dictionary<string, LoopCollectionTarget>(StringComparer.Ordinal);
+            if (binders is not { Count: > 0 })
+                return result;
+            foreach (var binding in bindings) {
+                var binderName = DirectBinderReference(binding.Expression, binders.Keys);
+                if (binderName is null)
+                    continue;
+                var binder = binders[binderName];
+                if (binder.Navigation is null || binder.CollectionExpression is null)
+                    continue;
+                result[binding.PropertyName] = new LoopCollectionTarget(
+                    "coll:" + binder.Navigation.Name,
+                    binder.CollectionExpression,
+                    binder.Entity.Name);
+            }
+            return result;
+        }
+
+        private static string? DirectBinderReference(
+            DomainExpression expression, IEnumerable<string> binderNames) {
+            var name = expression switch {
+                PropertyAccess access => access.Name,
+                ParameterAccess access => access.Name,
+                RelationshipNavigation { TargetProperty: null } navigation => navigation.RelationshipName,
+                _ => null,
+            };
+            if (name is null)
+                return null;
+            return binderNames.Contains(name, StringComparer.Ordinal) ? name : null;
+        }
+
+        private static bool ExpressionReferencesAnyParameter(
+            DomainExpression expression, IReadOnlySet<string> parameterNames) {
+            bool Visit(DomainExpression current) {
+                var named = current switch {
+                    PropertyAccess access => access.Name,
+                    ParameterAccess access => access.Name,
+                    RelationshipNavigation navigation => navigation.RelationshipName,
+                    _ => null,
+                };
+                if (named is not null && parameterNames.Contains(named))
+                    return true;
+                return current.Children.OfType<DomainExpression>().Any(Visit);
+            }
+            return Visit(expression);
+        }
+
+        private static void CollectExpressionParameterNames(
+            DomainExpression expression, ISet<string> into) {
+            void Visit(DomainExpression current) {
+                var named = current switch {
+                    PropertyAccess access => access.Name,
+                    ParameterAccess access => access.Name,
+                    RelationshipNavigation navigation => navigation.RelationshipName,
+                    _ => null,
+                };
+                if (named is not null)
+                    into.Add(named);
+                foreach (var child in current.Children.OfType<DomainExpression>())
+                    Visit(child);
+            }
+            Visit(expression);
+        }
+
+        private static bool NodeReferencesParameter(Node node, IReadOnlySet<string> parameterNames) {
+            if (node is Parameter parameter && parameterNames.Contains(parameter.Name))
+                return true;
+            return node.Children.Any(child => NodeReferencesParameter(child, parameterNames));
+        }
+
+        private static void CollectNodeParameterNames(Node node, ISet<string> into) {
+            if (node is Parameter parameter) {
+                into.Add(parameter.Name);
+                return;
+            }
+            foreach (var child in node.Children)
+                CollectNodeParameterNames(child, into);
+        }
+
+        private static void CollectFilterParameterNames(RollbackCaptureFilter filter, ISet<string> into) {
+            switch (filter) {
+                case WhereCaptureFilter where:
+                    CollectExpressionParameterNames(where.Expression, into);
+                    break;
+                case OrCaptureFilter or:
+                    foreach (var part in or.Filters)
+                        CollectFilterParameterNames(part, into);
+                    break;
+            }
+        }
+
+        private static RollbackCaptureFilter WidenFilterForParameters(
+            RollbackCaptureFilter filter, IReadOnlySet<string> parameterNames) {
+            switch (filter) {
+                case WhereCaptureFilter where
+                    when ExpressionReferencesAnyParameter(where.Expression, parameterNames):
+                    return AlwaysCaptureFilter.Instance;
+                case OrCaptureFilter or: {
+                        var parts = new List<RollbackCaptureFilter>();
+                        foreach (var part in or.Filters) {
+                            var widened = WidenFilterForParameters(part, parameterNames);
+                            if (widened is AlwaysCaptureFilter)
+                                return AlwaysCaptureFilter.Instance;
+                            if (widened is OrCaptureFilter nested)
+                                parts.AddRange(nested.Filters);
+                            else
+                                parts.Add(widened);
+                        }
+                        return parts.Count == 1 ? parts[0] : new OrCaptureFilter(parts);
+                    }
+                default:
+                    return filter;
+            }
+        }
+
+        /// <summary>
+        /// Removes capture-filter dependencies on parameters whose value varies per loop iteration. A capture
+        /// snapshot is taken once before the action body, so every such filter is widened to capture the whole
+        /// collection; a loop-dependent target expression cannot be resolved to one target and fails closed.
+        /// </summary>
+        private static ActionWritePlan WidenLoopDependentPlan(
+            ActionWritePlan plan,
+            IReadOnlySet<string> loopDependentParameters,
+            IReadOnlyDictionary<string, LoopCollectionTarget>? collectionTargets = null) {
+            if (loopDependentParameters.Count == 0)
+                return plan;
+            var targets = new List<ActionWriteTarget>();
+            foreach (var target in plan.Targets) {
+                var filter = WidenFilterForParameters(target.Filter, loopDependentParameters);
+                var nested = target.NestedPlan;
+                var nestedArguments = target.NestedArguments;
+                if (nested is not null) {
+                    var nestedLoopDependent = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var parameter in nested.FreeParameters) {
+                        var binding = nestedArguments?.FirstOrDefault(candidate =>
+                            string.Equals(candidate.ParameterName, parameter.Name, StringComparison.Ordinal));
+                        if (binding is null
+                            || ExpressionReferencesAnyParameter(binding.Expression, loopDependentParameters)) {
+                            nestedLoopDependent.Add(parameter.Name);
+                        }
+                    }
+                    if (nestedLoopDependent.Count > 0) {
+                        nested = WidenLoopDependentPlan(nested, nestedLoopDependent);
+                        if (nestedArguments is not null) {
+                            var remaining = nested.FreeParameters
+                                .Select(parameter => parameter.Name)
+                                .ToHashSet(StringComparer.Ordinal);
+                            nestedArguments = nestedArguments
+                                .Where(binding => remaining.Contains(binding.ParameterName))
+                                .ToList();
+                            if (nestedArguments.Count == 0)
+                                nestedArguments = null;
+                        }
+                    }
+                }
+                if (NodeReferencesParameter(target.Expression, loopDependentParameters)) {
+                    var parameterName = target.Expression is Parameter parameter
+                        ? parameter.Name
+                        : null;
+                    if (parameterName is not null
+                        && collectionTargets is not null
+                        && collectionTargets.TryGetValue(parameterName, out var collection)
+                        && string.Equals(collection.EntityName, target.EntityName, StringComparison.Ordinal)
+                        && loopDependentParameters.Contains(parameterName)) {
+                        targets.Add(target with {
+                            Key = collection.Key,
+                            Expression = collection.Expression,
+                            IsCollection = true,
+                            Nullable = false,
+                            Filter = AlwaysCaptureFilter.Instance,
+                            NestedPlan = nested,
+                            NestedArguments = nestedArguments,
+                        });
+                        continue;
+                    }
+                    throw new InvalidOperationException(
+                        $"Cannot emit action-state rollback: a rollback target expression depends on "
+                        + "loop-dependent parameter state and cannot be captured soundly.");
+                }
+                targets.Add(target with {
+                    Filter = filter,
+                    NestedPlan = nested,
+                    NestedArguments = nestedArguments,
+                });
+            }
+            var referenced = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var target in targets) {
+                CollectNodeParameterNames(target.Expression, referenced);
+                CollectFilterParameterNames(target.Filter, referenced);
+                if (target.NestedArguments is not { Count: > 0 } arguments)
+                    continue;
+                foreach (var argument in arguments)
+                    CollectExpressionParameterNames(argument.Expression, referenced);
+            }
+            foreach (var parameter in loopDependentParameters) {
+                if (referenced.Contains(parameter)) {
+                    throw new InvalidOperationException(
+                        $"Cannot emit action-state rollback: parameter '{parameter}' is bound to loop-dependent "
+                        + "state and is still read by the rollback target plan.");
+                }
+            }
+            return plan with {
+                Targets = targets,
+                FreeParameters = plan.FreeParameters
+                    .Where(parameter => !loopDependentParameters.Contains(parameter.Name))
+                    .ToList(),
+            };
+        }
+
         private List<RollbackArgumentBinding> BindNestedArguments(
             ActionWritePlan nestedPlan,
             IReadOnlyList<NestedInvocationEdge> edges) {
@@ -1674,7 +1907,7 @@ public sealed partial class DomainModuleLowering {
         public void CollectEffectList(
             IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects,
             Action? action,
-            IReadOnlyDictionary<string, Entity>? binders) {
+            IReadOnlyDictionary<string, RollbackLoopBinder>? binders) {
             PushEffects(effects, action, binders);
             DrainWork();
         }
@@ -1682,7 +1915,7 @@ public sealed partial class DomainModuleLowering {
         private void PushEffects(
             IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects,
             Action? action,
-            IReadOnlyDictionary<string, Entity>? binders) {
+            IReadOnlyDictionary<string, RollbackLoopBinder>? binders) {
             for (var i = effects.Count - 1; i >= 0; i--)
                 _work.Push(new EffectWork(effects[i], action, binders));
         }
@@ -1730,7 +1963,7 @@ public sealed partial class DomainModuleLowering {
         private void CollectEffect(
             Poly.DomainModeling.Ontology.Effect effect,
             Action? action,
-            IReadOnlyDictionary<string, Entity>? binders) {
+            IReadOnlyDictionary<string, RollbackLoopBinder>? binders) {
             switch (effect) {
                 case CompositeEffect composite:
                     PushEffects(composite.Effects, action, binders);
@@ -1798,17 +2031,12 @@ public sealed partial class DomainModuleLowering {
                                 _work.Push(new ActionWork(invoke.ActionName));
                                 break;
                             }
-                            if (binders is { Count: > 0 }) {
-                                foreach (var binding in invoke.ParameterBindings) {
-                                    if (ReferencesAnyBinder(binding.Expression, binders.Keys)) {
-                                        throw new InvalidOperationException(
-                                            $"Cannot emit action-state rollback for entity '{_owner.Name}': self-invoke "
-                                            + $"'{invoke.ActionName}' inside a loop binds parameter "
-                                            + $"'{binding.PropertyName}' to loop-dependent state.");
-                                    }
-                                }
-                            }
-                            var selfArgs = BindNestedArguments(selfPlan,
+                            var selfLoopDependent = LoopDependentParameterNames(invoke.ParameterBindings, binders);
+                            var effectiveSelfPlan = WidenLoopDependentPlan(
+                                selfPlan,
+                                selfLoopDependent,
+                                LoopDependentCollectionTargets(invoke.ParameterBindings, binders));
+                            var selfArgs = BindNestedArguments(effectiveSelfPlan,
                                 [new NestedInvocationEdge(invoke.ActionName, action, null, invoke.ParameterBindings)]);
                             AddTarget(
                                 "self:" + invoke.ActionName,
@@ -1816,9 +2044,9 @@ public sealed partial class DomainModuleLowering {
                                 _owner.Name,
                                 isCollection: false,
                                 nullable: false,
-                                selfPlan.SelfSlots,
+                                effectiveSelfPlan.SelfSlots,
                                 AlwaysCaptureFilter.Instance,
-                                selfPlan,
+                                effectiveSelfPlan,
                                 selfArgs,
                                 action);
                             _reachedStages.UnionWith(selfPlanResult.Stages);
@@ -1834,22 +2062,17 @@ public sealed partial class DomainModuleLowering {
                             throw new InvalidOperationException(
                                 $"Invoke on '{_owner.Name}' names unknown relationship '{invoke.TargetRelationship}'.");
                         }
-                        if (binders is { Count: > 0 }) {
-                            foreach (var binding in invoke.ParameterBindings) {
-                                if (ReferencesAnyBinder(binding.Expression, binders.Keys)) {
-                                    throw new InvalidOperationException(
-                                        $"Cannot emit action-state rollback for entity '{_owner.Name}': invoke "
-                                        + $"'{invoke.ActionName}' inside a loop binds parameter "
-                                        + $"'{binding.PropertyName}' to loop-dependent state.");
-                                }
-                            }
-                        }
                         var targetEntity = _env.FindEntity(navigation.Target.TypeName);
                         var targetPlan = _env.RequireActionPlan(targetEntity.Name, invoke.ActionName);
                         var target = targetPlan.Plan;
-                        var targetArgs = BindNestedArguments(target,
+                        var targetLoopDependent = LoopDependentParameterNames(invoke.ParameterBindings, binders);
+                        var effectiveTarget = WidenLoopDependentPlan(
+                            target,
+                            targetLoopDependent,
+                            LoopDependentCollectionTargets(invoke.ParameterBindings, binders));
+                        var targetArgs = BindNestedArguments(effectiveTarget,
                             [new NestedInvocationEdge(invoke.ActionName, action, null, invoke.ParameterBindings)]);
-                        if (_captureRelatedTargets && (target.SelfSlots.Count > 0 || target.Targets.Count > 0)) {
+                        if (_captureRelatedTargets && (effectiveTarget.SelfSlots.Count > 0 || effectiveTarget.Targets.Count > 0)) {
                             var invocationTarget = TargetExpression(navigation);
                             if (invocationTarget is not null)
                                 AddTarget(
@@ -1858,9 +2081,9 @@ public sealed partial class DomainModuleLowering {
                                     targetEntity.Name,
                                     isCollection: false,
                                     nullable: !navigation.IsRequiredToOne(),
-                                    target.SelfSlots,
+                                    effectiveTarget.SelfSlots,
                                     AlwaysCaptureFilter.Instance,
-                                    target,
+                                    effectiveTarget,
                                     targetArgs,
                                     action);
                         }
@@ -1913,19 +2136,33 @@ public sealed partial class DomainModuleLowering {
                                 $"For-each on '{_owner.Name}' names unknown relationship '{loop.RelationshipName}'.");
                         var targetEntity = _env.FindEntity(navigation.Target.TypeName);
                         var invocations = new List<NestedInvocationEdge>();
-                        CollectBinderInvocations(loop.Body, loop.BinderName, invocations, action, binders);
+                        CollectBinderInvocations(loop.Body, loop.BinderName, invocations, action);
                         if (invocations.Count > 0) {
                             var invokedActions = invocations.Select(edge => edge.ActionName)
                                 .Distinct(StringComparer.Ordinal).ToList();
                             var targetPlanResult = _env.RequireActionPlans(targetEntity.Name, invokedActions);
                             var targetPlan = targetPlanResult.Plan;
-                            var targetArgs = BindNestedArguments(targetPlan, invocations);
+                            var loopDependent = new HashSet<string>(StringComparer.Ordinal);
+                            var collectionTargets = new Dictionary<string, LoopCollectionTarget>(StringComparer.Ordinal);
+                            if (binders is { Count: > 0 }) {
+                                foreach (var edge in invocations) {
+                                    foreach (var binding in edge.Bindings) {
+                                        if (ReferencesAnyBinder(binding.Expression, binders.Keys))
+                                            loopDependent.Add(binding.PropertyName);
+                                    }
+                                    foreach (var pair in LoopDependentCollectionTargets(edge.Bindings, binders))
+                                        collectionTargets[pair.Key] = pair.Value;
+                                }
+                            }
+                            var effectiveTargetPlan = WidenLoopDependentPlan(
+                                targetPlan, loopDependent, collectionTargets);
+                            var targetArgs = BindNestedArguments(effectiveTargetPlan, invocations);
                             if (loop.Where is not null)
                                 RecordExpressionParameters(loop.Where, action, loop.BinderName);
                             var filter = loop.Where is null
                                 ? (RollbackCaptureFilter)AlwaysCaptureFilter.Instance
                                 : new WhereCaptureFilter(loop.Where, loop.BinderName, targetEntity.Name);
-                            if (_captureRelatedTargets && (targetPlan.SelfSlots.Count > 0 || targetPlan.Targets.Count > 0)) {
+                            if (_captureRelatedTargets && (effectiveTargetPlan.SelfSlots.Count > 0 || effectiveTargetPlan.Targets.Count > 0)) {
                                 var loopTarget = TargetExpression(navigation);
                                 if (loopTarget is not null)
                                     AddTarget(
@@ -1934,18 +2171,21 @@ public sealed partial class DomainModuleLowering {
                                         targetEntity.Name,
                                         isCollection: true,
                                         nullable: false,
-                                        targetPlan.SelfSlots,
+                                        effectiveTargetPlan.SelfSlots,
                                         filter,
-                                        targetPlan,
+                                        effectiveTargetPlan,
                                         targetArgs,
                                         action);
                             }
                             AddOwnerSubscriptionsTriggeredBy(targetEntity, targetPlanResult.Stages);
                         }
                         var innerBinders = binders is null
-                            ? new Dictionary<string, Entity>(StringComparer.Ordinal)
-                            : new Dictionary<string, Entity>(binders, StringComparer.Ordinal);
-                        innerBinders[loop.BinderName] = targetEntity;
+                            ? new Dictionary<string, RollbackLoopBinder>(StringComparer.Ordinal)
+                            : new Dictionary<string, RollbackLoopBinder>(binders, StringComparer.Ordinal);
+                        innerBinders[loop.BinderName] = new RollbackLoopBinder(
+                            targetEntity,
+                            navigation,
+                            TargetExpression(navigation));
                         PushEffects(loop.Body, action, innerBinders);
                         break;
                     }
@@ -2275,34 +2515,24 @@ public sealed partial class DomainModuleLowering {
             IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects,
             string binderName,
             List<NestedInvocationEdge> into,
-            Action? action,
-            IReadOnlyDictionary<string, Entity>? outerBinders) {
+            Action? action) {
             foreach (var effect in effects) {
                 switch (effect) {
                     case InvokeActionEffect invoke
                         when string.Equals(invoke.TargetRelationship, binderName, StringComparison.Ordinal):
-                        if (outerBinders is { Count: > 0 }) {
-                            foreach (var binding in invoke.ParameterBindings) {
-                                if (ReferencesAnyBinder(binding.Expression, outerBinders.Keys)) {
-                                    throw new InvalidOperationException(
-                                        $"Cannot emit action-state rollback: invoke '{invoke.ActionName}' inside a "
-                                        + $"loop binds parameter '{binding.PropertyName}' to an outer loop binder.");
-                                }
-                            }
-                        }
                         into.Add(new NestedInvocationEdge(
                             invoke.ActionName, action, binderName, invoke.ParameterBindings));
                         break;
                     case CompositeEffect composite:
-                        CollectBinderInvocations(composite.Effects, binderName, into, action, outerBinders);
+                        CollectBinderInvocations(composite.Effects, binderName, into, action);
                         break;
                     case ConditionalEffect conditional:
-                        CollectBinderInvocations(conditional.ThenEffects, binderName, into, action, outerBinders);
+                        CollectBinderInvocations(conditional.ThenEffects, binderName, into, action);
                         if (conditional.ElseEffects is { Count: > 0 } otherwise)
-                            CollectBinderInvocations(otherwise, binderName, into, action, outerBinders);
+                            CollectBinderInvocations(otherwise, binderName, into, action);
                         break;
                     case ForEachEffect loop:
-                        CollectBinderInvocations(loop.Body, binderName, into, action, outerBinders);
+                        CollectBinderInvocations(loop.Body, binderName, into, action);
                         break;
                 }
             }
@@ -2315,12 +2545,136 @@ public sealed partial class DomainModuleLowering {
             var targets = new List<ActionWriteTarget>();
             foreach (var key in _targetOrder)
                 targets.Add(_targets[key].Build());
-            return new ActionWritePlan(self, targets) {
+            var plan = new ActionWritePlan(self, targets) {
                 FreeParameters = _freeParameters
                     .OrderBy(pair => pair.Key, StringComparer.Ordinal)
                     .Select(pair => new ActionPlanParameter(pair.Key, pair.Value))
                     .ToList(),
             };
+            return NormalizeRollbackPlan(plan, _owner, _env);
+        }
+
+        private static ActionWritePlan NormalizeRollbackPlan(
+            ActionWritePlan plan, Entity owner, RollbackPlanEnvironment env) {
+            var writtenNames = new HashSet<string>(StringComparer.Ordinal);
+            var stageWrites = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            CollectRollbackWrites(plan, owner, env, "root", writtenNames, stageWrites);
+            return NormalizeRollbackPlan(plan, owner, env, "root", writtenNames, stageWrites);
+        }
+
+        private static void AddWrittenSlot(ISet<string> names, string slot) {
+            names.Add(slot);
+            if (slot.StartsWith("_", StringComparison.Ordinal) && slot.Length > 1)
+                names.Add(slot[1..]);
+        }
+
+        private static void RecordStageWrite(
+            Dictionary<string, HashSet<string>> stageWrites, string entityName, string path) {
+            if (!stageWrites.TryGetValue(entityName, out var paths))
+                stageWrites[entityName] = paths = new HashSet<string>(StringComparer.Ordinal);
+            paths.Add(path);
+        }
+
+        private static void CollectRollbackWrites(
+            ActionWritePlan plan,
+            Entity owner,
+            RollbackPlanEnvironment env,
+            string path,
+            ISet<string> writtenNames,
+            Dictionary<string, HashSet<string>> stageWrites) {
+            foreach (var slot in plan.SelfSlots) {
+                AddWrittenSlot(writtenNames, slot);
+                if (string.Equals(slot, "CurrentStage", StringComparison.Ordinal))
+                    RecordStageWrite(stageWrites, owner.Name, path);
+            }
+            for (var i = 0; i < plan.Targets.Count; i++) {
+                var target = plan.Targets[i];
+                var targetPath = path + "." + i;
+                if (target.NestedPlan is { } nested) {
+                    CollectRollbackWrites(
+                        nested, env.FindEntity(target.EntityName), env, targetPath, writtenNames, stageWrites);
+                    continue;
+                }
+                foreach (var slot in target.Slots) {
+                    AddWrittenSlot(writtenNames, slot);
+                    if (string.Equals(slot, "CurrentStage", StringComparison.Ordinal))
+                        RecordStageWrite(stageWrites, target.EntityName, targetPath);
+                }
+            }
+        }
+
+        private static bool StageFilterIsSafe(
+            string entityName,
+            string allowedPath,
+            IReadOnlyDictionary<string, HashSet<string>> stageWrites) {
+            if (!stageWrites.TryGetValue(entityName, out var paths))
+                return true;
+            return paths.All(path => string.Equals(path, allowedPath, StringComparison.Ordinal));
+        }
+
+        private static RollbackCaptureFilter NormalizeFilter(
+            RollbackCaptureFilter filter,
+            string allowedPath,
+            IReadOnlySet<string> writtenNames,
+            IReadOnlyDictionary<string, HashSet<string>> stageWrites) {
+            switch (filter) {
+                case AlwaysCaptureFilter:
+                    return filter;
+                case PolicyCaptureFilter:
+                    // A policy can read mutable candidate or owner state; snapshot the whole collection.
+                    return AlwaysCaptureFilter.Instance;
+                case StageCaptureFilter stage:
+                    return StageFilterIsSafe(stage.EntityName, allowedPath, stageWrites)
+                        ? filter
+                        : AlwaysCaptureFilter.Instance;
+                case WhereCaptureFilter where: {
+                        var names = new HashSet<string>(StringComparer.Ordinal);
+                        CollectExpressionParameterNames(where.Expression, names);
+                        return names.Any(writtenNames.Contains) ? AlwaysCaptureFilter.Instance : filter;
+                    }
+                case OrCaptureFilter or: {
+                        var parts = new List<RollbackCaptureFilter>();
+                        foreach (var part in or.Filters) {
+                            var normalized = NormalizeFilter(part, allowedPath, writtenNames, stageWrites);
+                            if (normalized is AlwaysCaptureFilter)
+                                return AlwaysCaptureFilter.Instance;
+                            if (normalized is OrCaptureFilter nested)
+                                parts.AddRange(nested.Filters);
+                            else
+                                parts.Add(normalized);
+                        }
+                        return parts.Count == 1 ? parts[0] : new OrCaptureFilter(parts);
+                    }
+                default:
+                    throw new InvalidOperationException(
+                        $"Unsupported rollback capture filter '{filter.GetType().Name}'.");
+            }
+        }
+
+        private static ActionWritePlan NormalizeRollbackPlan(
+            ActionWritePlan plan,
+            Entity owner,
+            RollbackPlanEnvironment env,
+            string path,
+            IReadOnlySet<string> writtenNames,
+            IReadOnlyDictionary<string, HashSet<string>> stageWrites) {
+            var targets = new List<ActionWriteTarget>();
+            for (var i = 0; i < plan.Targets.Count; i++) {
+                var target = plan.Targets[i];
+                var targetPath = path + "." + i;
+                var filter = NormalizeFilter(target.Filter, targetPath, writtenNames, stageWrites);
+                var nested = target.NestedPlan is { } nestedPlan
+                    ? NormalizeRollbackPlan(
+                        nestedPlan,
+                        env.FindEntity(target.EntityName),
+                        env,
+                        targetPath,
+                        writtenNames,
+                        stageWrites)
+                    : null;
+                targets.Add(target with { Filter = filter, NestedPlan = nested });
+            }
+            return plan with { Targets = targets };
         }
     }
 

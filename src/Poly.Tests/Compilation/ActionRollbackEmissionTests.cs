@@ -881,4 +881,272 @@ public sealed class ActionRollbackEmissionTests {
         await Assert.That(types).Contains("ActionState");
         await Assert.That(types).Contains("ThingActionState");
     }
+    private const string FilterReadsChangedState = """
+        domain FilterState
+
+        Line: entity key(Id) {
+          Id: Text unique prefixed("line_")
+          Qty: Number default(0)
+          Marks: Number default(0)
+          invoice: Invoice
+          Mark: action { assign Marks to Marks + 1 }
+        }
+
+        Invoice: entity key(Id) {
+          Id: Text unique prefixed("invoice_")
+          Threshold: Number default(10)
+          Cap: Number range(0, 5) default(0)
+          lines: many Line
+
+          Add: action (qty: Number) -> Line {
+            create in lines { Qty: qty }
+          }
+          Touch: action (cap: Number) {
+            assign Threshold to 0
+            for line in lines where line Qty > Threshold { invoke line.Mark }
+            assign Cap to cap
+          }
+        }
+        """;
+
+    private const string LoopDependentInvoke = """
+        domain LoopArg
+
+        Line: entity key(Id) {
+          Id: Text unique prefixed("line_")
+          Qty: Number default(0)
+          Marks: Number default(0)
+          invoice: Invoice
+          Mark: action { assign Marks to Marks + 1 }
+        }
+
+        Invoice: entity key(Id) {
+          Id: Text unique prefixed("invoice_")
+          Total: Number default(0)
+          Cap: Number range(0, 5) default(0)
+          lines: many Line
+
+          Add: action (qty: Number) -> Line {
+            create in lines { Qty: qty }
+          }
+          Bump: action (min: Number) {
+            for line in lines where line Qty > min { invoke line.Mark }
+            assign Total to Total + 1
+          }
+          Touch: action {
+            for line in lines { invoke Bump(min: line Qty) }
+          }
+          TouchFail: action (cap: Number) {
+            for line in lines { invoke Bump(min: line Qty) }
+            assign Cap to cap
+          }
+        }
+        """;
+
+    private static object? SimulatorProperty(IReadOnlyDictionary<string, object?> properties, string name) =>
+        properties.FirstOrDefault(pair => string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+
+    [Test]
+    public async Task WhereFilterReadingStateChangedEarlier_CapturesEveryMutatedRecord_AndSimulatorAgrees() {
+        var compiled = Compile(("filterstate.poly", FilterReadsChangedState));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using FilterState;
+            using Poly.Runtime;
+
+            namespace RollbackProbe;
+            public static class Probe {
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+                public static string Run() {
+                    var invoice = Must(Invoice.Create());
+                    if (!invoice.Add(5).IsSuccess)
+                        return "add failed";
+                    var failed = invoice.Touch(99);
+                    if (failed.IsSuccess)
+                        return "touch succeeded";
+                    if (invoice.Threshold != 10)
+                        return $"Threshold={invoice.Threshold}";
+                    if (invoice.Cap != 0)
+                        return $"Cap={invoice.Cap}";
+                    var marks = invoice.Lines.Single().Marks;
+                    if (marks != 0)
+                        return $"Marks={marks}";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(files["FilterState/Invoice.cs"]).Contains("CaptureActionState");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var invoiceStep = simulator.Create("filterstate", "Invoice");
+        await Assert.That(invoiceStep.Succeeded).IsTrue().Because(invoiceStep.Message ?? "");
+        var add = simulator.Invoke("filterstate", invoiceStep.InstanceId!, "Add",
+            new Dictionary<string, object?> { ["qty"] = 5L });
+        await Assert.That(add.Succeeded).IsTrue().Because(add.Message ?? "");
+        var touch = simulator.Invoke("filterstate", invoiceStep.InstanceId!, "Touch",
+            new Dictionary<string, object?> { ["cap"] = 99L });
+        await Assert.That(touch.Succeeded).IsFalse();
+        var invoiceAfter = simulator.FindInstance("filterstate", invoiceStep.InstanceId!)!;
+        var lineAfter = simulator.Instances("filterstate").Single(instance => instance.EntityName == "Line");
+        await Assert.That(Convert.ToInt64(SimulatorProperty(invoiceAfter.Properties, "Threshold"))).IsEqualTo(10L);
+        await Assert.That(Convert.ToInt64(SimulatorProperty(invoiceAfter.Properties, "Cap"))).IsEqualTo(0L);
+        await Assert.That(Convert.ToInt64(SimulatorProperty(lineAfter.Properties, "Marks"))).IsEqualTo(0L);
+    }
+
+    [Test]
+    public async Task SelfInvokeInsideLoopWithLoopDependentArgument_RunsAndRollsBack_AndSimulatorAgrees() {
+        var compiled = Compile(("looparg.poly", LoopDependentInvoke));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using LoopArg;
+            using Poly.Runtime;
+
+            namespace RollbackProbe;
+            public static class Probe {
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+                public static string Run() {
+                    var ok = Must(Invoice.Create());
+                    if (!ok.Add(1).IsSuccess || !ok.Add(2).IsSuccess)
+                        return "add failed";
+                    var touch = ok.Touch();
+                    if (!touch.IsSuccess)
+                        return "touch failed: " + touch.ErrorMessage;
+                    if (ok.Total != 2)
+                        return $"Total={ok.Total}";
+                    var marks = ok.Lines.Single(line => line.Qty == 2).Marks;
+                    if (marks != 1)
+                        return $"Marks={marks}";
+                    if (ok.Lines.Single(line => line.Qty == 1).Marks != 0)
+                        return "unexpected mark on line 1";
+
+                    var failedInvoice = Must(Invoice.Create());
+                    if (!failedInvoice.Add(1).IsSuccess || !failedInvoice.Add(2).IsSuccess)
+                        return "add failed (rollback)";
+                    var failed = failedInvoice.TouchFail(99);
+                    if (failed.IsSuccess)
+                        return "touchfail succeeded";
+                    if (failedInvoice.Total != 0)
+                        return $"failed Total={failedInvoice.Total}";
+                    if (failedInvoice.Cap != 0)
+                        return $"failed Cap={failedInvoice.Cap}";
+                    if (failedInvoice.Lines.Any(line => line.Marks != 0))
+                        return "failed TouchFail left marks";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(files["LoopArg/Invoice.cs"]).Contains("CaptureActionState");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var okStep = simulator.Create("looparg", "Invoice");
+        await Assert.That(okStep.Succeeded).IsTrue().Because(okStep.Message ?? "");
+        var add1 = simulator.Invoke("looparg", okStep.InstanceId!, "Add",
+            new Dictionary<string, object?> { ["qty"] = 1L });
+        var add2 = simulator.Invoke("looparg", okStep.InstanceId!, "Add",
+            new Dictionary<string, object?> { ["qty"] = 2L });
+        await Assert.That(add1.Succeeded && add2.Succeeded).IsTrue().Because($"{add1.Message} {add2.Message}");
+        var touch = simulator.Invoke("looparg", okStep.InstanceId!, "Touch", new Dictionary<string, object?>());
+        await Assert.That(touch.Succeeded).IsTrue().Because(touch.Message ?? "");
+        var okAfter = simulator.FindInstance("looparg", okStep.InstanceId!)!;
+        await Assert.That(Convert.ToInt64(SimulatorProperty(okAfter.Properties, "Total"))).IsEqualTo(2L);
+        var lines = simulator.Instances("looparg").Where(instance => instance.EntityName == "Line").ToList();
+        await Assert.That(lines.Count).IsEqualTo(2);
+        await Assert.That(lines.Count(line => Convert.ToInt64(SimulatorProperty(line.Properties, "Marks")) == 1L)).IsEqualTo(1);
+
+        var okLineIds = simulator.Instances("looparg")
+            .Where(instance => instance.EntityName == "Line")
+            .Select(instance => instance.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var failStep = simulator.Create("looparg", "Invoice");
+        await Assert.That(failStep.Succeeded).IsTrue().Because(failStep.Message ?? "");
+        await Assert.That(simulator.Invoke("looparg", failStep.InstanceId!, "Add",
+            new Dictionary<string, object?> { ["qty"] = 1L }).Succeeded).IsTrue();
+        await Assert.That(simulator.Invoke("looparg", failStep.InstanceId!, "Add",
+            new Dictionary<string, object?> { ["qty"] = 2L }).Succeeded).IsTrue();
+        var failedTouch = simulator.Invoke("looparg", failStep.InstanceId!, "TouchFail",
+            new Dictionary<string, object?> { ["cap"] = 99L });
+        await Assert.That(failedTouch.Succeeded).IsFalse();
+        var failAfter = simulator.FindInstance("looparg", failStep.InstanceId!)!;
+        await Assert.That(Convert.ToInt64(SimulatorProperty(failAfter.Properties, "Total"))).IsEqualTo(0L);
+        await Assert.That(Convert.ToInt64(SimulatorProperty(failAfter.Properties, "Cap"))).IsEqualTo(0L);
+        var failLines = simulator.Instances("looparg")
+            .Where(instance => instance.EntityName == "Line" && !okLineIds.Contains(instance.Id))
+            .ToList();
+        await Assert.That(failLines.Count).IsEqualTo(2);
+        await Assert.That(failLines.All(line => Convert.ToInt64(SimulatorProperty(line.Properties, "Marks")) == 0L)).IsTrue();
+    }
+
+    [Test]
+    public async Task LoopDependentEntityArgument_CapturesLoopCollection_AndRollsBack_AndSimulatorAgrees() {
+        const string dsl = """
+            domain PeerLoop
+            Peer: entity key(Id) {
+              Id: Text unique prefixed("peer_")
+              kids: many Child
+              KidCount: policy { count kids >= 0 }
+            }
+            Child: entity key(Id) {
+              Id: Text unique prefixed("child_")
+              peer: Peer
+            }
+            Holder: entity key(Id) {
+              Id: Text unique prefixed("holder_")
+              Cap: Number range(0, 5) default(0)
+              peers: many Peer
+              AddPeer: action () -> Peer { create in peers { } }
+              AddChild: action (peer: Peer) {
+                create Child { peer: peer }
+              }
+              Touch: action (cap: Number) {
+                for p in peers { invoke AddChild(peer: p) }
+                assign Cap to cap
+              }
+            }
+            """;
+        var compiled = Compile(("peerloop.poly", dsl));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using PeerLoop;
+            using Poly.Runtime;
+            namespace RollbackProbe;
+            public static class Probe {
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+                public static string Run() {
+                    var holder = Must(Holder.Create());
+                    if (!holder.AddPeer().IsSuccess)
+                        return "add peer failed";
+                    var failed = holder.Touch(99);
+                    if (failed.IsSuccess)
+                        return "touch succeeded";
+                    var peer = holder.Peers.Single();
+                    if (peer.Kids.Count != 0)
+                        return $"failed touch left Kids={peer.Kids.Count}";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(files["PeerLoop/Holder.cs"]).Contains("CaptureActionState");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var holderStep = simulator.Create("peerloop", "Holder");
+        await Assert.That(holderStep.Succeeded).IsTrue().Because(holderStep.Message ?? "");
+        var addPeer = simulator.Invoke("peerloop", holderStep.InstanceId!, "AddPeer", new Dictionary<string, object?>());
+        await Assert.That(addPeer.Succeeded).IsTrue().Because(addPeer.Message ?? "");
+        var touch = simulator.Invoke("peerloop", holderStep.InstanceId!, "Touch",
+            new Dictionary<string, object?> { ["cap"] = 99L });
+        await Assert.That(touch.Succeeded).IsFalse();
+        await Assert.That(simulator.Instances("peerloop").Count(instance => instance.EntityName == "Child")).IsEqualTo(0);
+    }
 }

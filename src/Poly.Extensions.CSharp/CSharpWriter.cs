@@ -1137,6 +1137,11 @@ public sealed class CSharpWriter {
         var form = typeDef.Form;
         if (form is not (TypeDeclarationForm.Enum or TypeDeclarationForm.Interface or TypeDeclarationForm.Class or TypeDeclarationForm.Record or TypeDeclarationForm.Struct))
             throw new InvalidOperationException($"Cannot print type '{typeDef.Name}' declared as {form}.");
+        if (typeDef.Extensions is { Count: > 0 }
+            && (nested || form != TypeDeclarationForm.Class || !typeDef.IsStatic
+                || typeDef.GenericParameters is { Count: > 0 }))
+            throw new InvalidOperationException(
+                $"Cannot print extension blocks in '{typeDef.Name}': extensions must be declared in a top-level, non-generic static class.");
 
         var attrs = AttributesText(typeDef.Attributes, indent);
         var isRecordStruct = form is TypeDeclarationForm.Record && typeDef.IsRecordStruct;
@@ -1216,6 +1221,8 @@ public sealed class CSharpWriter {
                 bodyMembers.Add((prop, null));
             foreach (var method in typeDef.Methods ?? [])
                 bodyMembers.Add((method, null));
+            foreach (var extension in typeDef.Extensions ?? [])
+                bodyMembers.Add((extension, null));
             foreach (var nestedType in typeDef.NestedTypes ?? [])
                 bodyMembers.Add((nestedType, null));
         }
@@ -1262,6 +1269,7 @@ public sealed class CSharpWriter {
         || (typeDef.Constructors?.Count ?? 0) > 0
         || GetBodyProperties(typeDef).Count > 0
         || (typeDef.Methods?.Count ?? 0) > 0
+        || (typeDef.Extensions?.Count ?? 0) > 0
         || (typeDef.NestedTypes?.Count ?? 0) > 0;
 
     private static IReadOnlyList<PropertyDefinitionNode> GetBodyProperties(TypeDefinitionNode typeDef) {
@@ -1278,26 +1286,59 @@ public sealed class CSharpWriter {
 
     // ── members ──────────────────────────────────────────────────────────────
 
-    private string MemberText(Node member, int indent, string? ctorName = null) {
+    private string MemberText(Node member, int indent, string? ctorName = null, bool inExtensionBlock = false) {
         var sb = new StringBuilder();
         switch (member) {
             case AttributedNode attrNode:
                 WriteAttributes(sb, attrNode.Attributes, indent);
-                return sb.ToString() + MemberText(attrNode.Inner, indent, ctorName);
+                return sb.ToString() + MemberText(attrNode.Inner, indent, ctorName, inExtensionBlock);
             case MethodDefinitionNode method:
-                return MethodText(method, indent);
+                return MethodText(method, indent, inExtensionBlock);
             case ConstructorDefinitionNode ctor:
                 return ConstructorText(ctor, indent, ctorName ?? "ctor");
             case PropertyDefinitionNode prop:
                 return PropertyText(prop, indent);
             case FieldDefinitionNode field:
                 return FieldText(field, indent);
+            case ExtensionBlockNode extension:
+                return ExtensionBlockText(extension, indent);
             case TypeDefinitionNode nestedType:
                 WriteTypeDefinition(sb, nestedType, indent, nested: true);
                 return sb.ToString().TrimEnd('\n', '\r');
             default:
                 WriteStatement(sb, member, indent);
                 return sb.ToString().TrimEnd('\n', '\r');
+        }
+    }
+
+    private string ExtensionBlockText(ExtensionBlockNode extension, int indent) {
+        var attrs = AttributesText(extension.Attributes, indent);
+        var receiverText = extension.ReceiverName is null
+            ? Render("extension-receiver", "unnamed", TypeText(extension.ReceiverType))
+            : Render("extension-receiver", "named",
+                Fills.Of(("name", EscapeIdent(extension.ReceiverName))), TypeText(extension.ReceiverType));
+        var members = extension.DeclarationOrder is { Count: > 0 } order
+            ? order
+            : [.. extension.Methods ?? [], .. extension.Properties ?? []];
+        _declScopes.Push(new LocalScope());
+        try {
+            if (extension.ReceiverName is not null) {
+                MarkDeclared(extension.ReceiverName);
+                MarkShadowedValue(extension.ReceiverName);
+            }
+            var block = new StringBuilder();
+            for (var index = 0; index < members.Count; index++) {
+                if (extension.BlankLineBetweenMembers && index > 0)
+                    block.Append('\n');
+                block.Append('\n');
+                block.Append(MemberText(members[index], indent + 1, null, inExtensionBlock: true));
+            }
+            var body = "\n" + Pad(indent) + Render("extension-body", "body", Braces(), block + "\n" + Pad(indent));
+            var genericText = GenericParamsText(extension.GenericParameters);
+            return attrs + Pad(indent) + Render("member", "extension", new string?[] { null, genericText, receiverText, body });
+        }
+        finally {
+            _declScopes.Pop();
         }
     }
 
@@ -1314,8 +1355,10 @@ public sealed class CSharpWriter {
             field.DefaultValue != null ? " = " + Expr(field.DefaultValue) : null);
     }
 
-    private string MethodText(MethodDefinitionNode method, int indent) {
+    private string MethodText(MethodDefinitionNode method, int indent, bool inExtensionBlock = false) {
         var attrs = AttributesText(method.Attributes, indent);
+        if (inExtensionBlock && (method.Operator is not null || method.Conversion is not null))
+            return OperatorText(method, indent, attrs);
         var mods = method.ExplicitInterface is not null
             ? ""
             : AccessModifierText(method.AccessModifier)
@@ -1332,16 +1375,7 @@ public sealed class CSharpWriter {
             ? method.Name
             : $"{interfaceName}.{method.Name}";
         return WithParameters(method.Parameters, () => {
-            var body = method.Body switch {
-                Block block when _simplifyGenerated && TrySimplifiedLock(block, out var gate, out var lockedBody) =>
-                    "\n" + Pad(indent) + "{\n" + Pad(indent + 1) + $"lock ({Expr(gate)})\n"
-                    + BlockText(lockedBody, indent + 1) + "\n" + Pad(indent) + "}",
-                Block { Nodes: [Return r] } when r.Value is null => " { return; }",
-                Block { Nodes: [Return r] } => " " + Render("method-body", "arrow", Expr(r.Value!)),
-                Block block => "\n" + BlockText(block, indent),
-                null => Render("method-body", "semi"),
-                _ => "\n" + BodyText(method.Body!, indent),
-            };
+            var body = MethodBodyText(method, indent);
             if (interfaceName is not null) {
                 var parts = interfaceName.Split('.');
                 if (parts.Length == 1) {
@@ -1373,6 +1407,64 @@ public sealed class CSharpWriter {
                 ParamsText(method.Parameters),
                 body);
         });
+    }
+
+    private string MethodBodyText(MethodDefinitionNode method, int indent) => method.Body switch {
+        Block block when _simplifyGenerated && TrySimplifiedLock(block, out var gate, out var lockedBody) =>
+            "\n" + Pad(indent) + "{\n" + Pad(indent + 1) + $"lock ({Expr(gate)})\n"
+            + BlockText(lockedBody, indent + 1) + "\n" + Pad(indent) + "}",
+        Block { Nodes: [Return r] } when r.Value is null => " { return; }",
+        Block { Nodes: [Return r] } => " " + Render("method-body", "arrow", Expr(r.Value!)),
+        Block block => "\n" + BlockText(block, indent),
+        null => Render("method-body", "semi"),
+        _ => "\n" + BodyText(method.Body!, indent),
+    };
+
+    private string OperatorText(MethodDefinitionNode method, int indent, string attrs) {
+        var mods = (AccessModifierText(method.AccessModifier) + (method.IsStatic ? "static " : "")).Trim();
+        return WithParameters(method.Parameters, () => {
+            var body = MethodBodyText(method, indent);
+            if (method.Conversion is { } conversion) {
+                var pattern = conversion switch {
+                    ConversionOperatorKind.Implicit => "conversion-implicit",
+                    ConversionOperatorKind.Explicit => "conversion-explicit",
+                    _ => throw new ArgumentOutOfRangeException(nameof(conversion), conversion, "Unknown conversion kind."),
+                };
+                return attrs + Pad(indent) + Render("member", pattern,
+                    new string?[] { null, mods, TypeText(method.ReturnType), ParamsText(method.Parameters), body });
+            }
+            if (method.Operator is not { } op)
+                throw new InvalidOperationException("Cannot print an operator method without an operator kind.");
+            return attrs + Pad(indent) + Render("member", "operator",
+                new string?[] { null, mods, TypeText(method.ReturnType), " " + OperatorSymbolText(op), ParamsText(method.Parameters), body });
+        });
+    }
+
+    private static string OperatorSymbolText(OperatorKind kind) {
+        var pattern = kind switch {
+            OperatorKind.Add or OperatorKind.UnaryPlus => "plus",
+            OperatorKind.Subtract or OperatorKind.UnaryMinus => "minus",
+            OperatorKind.Multiply => "star",
+            OperatorKind.Divide => "slash",
+            OperatorKind.Modulo => "percent",
+            OperatorKind.Equal => "eqeq",
+            OperatorKind.NotEqual => "noteq",
+            OperatorKind.LessThan => "lt",
+            OperatorKind.LessThanOrEqual => "lteq",
+            OperatorKind.GreaterThan => "gt",
+            OperatorKind.GreaterThanOrEqual => "gteq",
+            OperatorKind.BitwiseAnd => "amp",
+            OperatorKind.BitwiseOr => "pipe",
+            OperatorKind.BitwiseXor => "caret",
+            OperatorKind.Not => "bang",
+            OperatorKind.BitwiseNot => "tilde",
+            OperatorKind.ShiftLeft => "shift-left",
+            OperatorKind.ShiftRight => "shift-right",
+            OperatorKind.And or OperatorKind.Or =>
+                throw new InvalidOperationException($"Operator kind '{kind}' has no C# declaration symbol."),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown operator kind."),
+        };
+        return Render("operator-symbol", pattern);
     }
 
     private string WithParameters(IReadOnlyList<Parameter>? parameters, Func<string> write) {
@@ -1435,6 +1527,8 @@ public sealed class CSharpWriter {
     }
 
     private string PropertyText(PropertyDefinitionNode prop, int indent) {
+        if (prop.IndexParameters is { Count: > 0 } indexParameters)
+            return IndexerText(prop, indent, indexParameters);
         var attrs = AttributesText(prop.Attributes, indent);
         var mods = AccessModifierText(prop.AccessModifier)
             + (prop.IsStatic ? "static " : "")
@@ -1442,6 +1536,12 @@ public sealed class CSharpWriter {
             + (prop.IsRequired ? "required " : "");
         var init = prop.Initializer?.Value is { } initializerValue ? " = " + Expr(initializerValue) + ";" : null;
         var isAuto = IsAutoProperty(prop);
+
+        if (prop.IsExpressionBodied && prop.Getter?.Body is { } expressionBody) {
+            var arrowBody = " " + Render("property-body", "arrow", Expr(expressionBody));
+            return attrs + Pad(indent) + Render("member", "property", Fills.Of(("name", EscapeIdent(MemberName(prop.Name)))),
+                null, mods.Trim(), TypeText(prop.MemberType), arrowBody, init);
+        }
 
         if (isAuto || prop.Getter != null || prop.Setter != null) {
             string accessorsBody;
@@ -1497,6 +1597,50 @@ public sealed class CSharpWriter {
         var body = " " + Render("property-body", "body", Braces(), " get; set; ");
         return attrs + Pad(indent) + Render("member", "property", Fills.Of(("name", EscapeIdent(MemberName(prop.Name)))),
             null, mods.Trim(), TypeText(prop.MemberType), body, null);
+    }
+
+    private string IndexerText(PropertyDefinitionNode prop, int indent, IReadOnlyList<Parameter> indexParameters) {
+        if (prop.IsStatic || prop.IsRequired || prop.Initializer is not null)
+            throw new InvalidOperationException(
+                $"Cannot print indexer '{prop.Name}': an indexer is an instance member and cannot be static, required or initialized.");
+        if (prop.Getter is { Body: null } || prop.Setter is { Body: null })
+            throw new InvalidOperationException(
+                $"Cannot print indexer '{prop.Name}': an indexer accessor must have a body (CS0501).");
+        var attrs = AttributesText(prop.Attributes, indent);
+        var mods = AccessModifierText(prop.AccessModifier).Trim();
+        var indexParams = Render("index-params", "list",
+            Fills.Of(("open", "["), ("close", "]")), ParamListText(indexParameters));
+        string accessorsBody;
+        if (prop.IsExpressionBodied && prop.Getter?.Body is { } expressionBody) {
+            accessorsBody = " " + Render("property-body", "arrow", Expr(expressionBody));
+        }
+        else if (prop.Getter is not null || prop.Setter is not null) {
+            var block = new StringBuilder();
+            if (prop.Getter is not null) {
+                block.Append('\n');
+                block.Append(Pad(indent + 1));
+                block.Append(Render("accessor", "get-arrow", Expr(prop.Getter.Body!)));
+            }
+            if (prop.Setter is not null) {
+                block.Append('\n');
+                block.Append(Pad(indent + 1));
+                var setterMod = prop.Setter.AccessModifier.HasValue
+                    ? AccessModifierText(prop.Setter.AccessModifier.Value).Trim()
+                    : null;
+                block.Append(setterMod is null
+                    ? Render("accessor", "set-arrow", Expr(prop.Setter.Body!))
+                    : Render("accessor", "set-mod-arrow", setterMod, Expr(prop.Setter.Body!)));
+            }
+            block.Append('\n');
+            block.Append(Pad(indent));
+            accessorsBody = "\n" + Pad(indent) + Render("property-body", "body", Braces(), block.ToString());
+        }
+        else {
+            throw new InvalidOperationException(
+                $"Cannot print indexer '{prop.Name}': an indexer needs a get or set accessor.");
+        }
+        return attrs + Pad(indent) + Render("member", "indexer",
+            new string?[] { null, mods, TypeText(prop.MemberType), indexParams, accessorsBody });
     }
 
     private static bool IsAutoProperty(PropertyDefinitionNode prop) =>

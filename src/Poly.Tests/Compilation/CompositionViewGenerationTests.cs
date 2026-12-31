@@ -258,15 +258,21 @@ public sealed class CompositionViewGenerationTests {
         await Assert.That(projectionsFile).IsNotNull().Because("view projections live in Host/BffProjections.cs");
         var projections = projectionsFile!.Text;
         await Assert.That(projections).Contains("public static class BffProjections");
-        await Assert.That(projections).Contains("public static class BffProjectionExtensions");
+        await Assert.That(projections).DoesNotContain("BffProjectionExtensions");
         await Assert.That(projections).Contains(
-            "Expression<Func<global::Authoring.Document, global::Bff.DocumentView>> ToDocumentView");
+            "private static readonly Expression<Func<global::Authoring.Document, global::Bff.DocumentView>> ToDocumentViewExpression");
         await Assert.That(Regex.IsMatch(
             projections,
-            @"ToDocumentView\s*=\s*\r?\n\s*x\s*=>\s*new\s+global::Bff\.DocumentView\s*\(\s*x\.Id\s*,\s*x\.Title\s*\)\s*;"))
+            @"ToDocumentViewExpression\s*=\s*\r?\n\s*x\s*=>\s*new\s+global::Bff\.DocumentView\s*\(\s*x\.Id\s*,\s*x\.Title\s*\)\s*;"))
             .IsTrue().Because(projections);
+        await Assert.That(projections).Contains("extension(global::Authoring.Document)");
         await Assert.That(projections).Contains(
-            "SelectDocumentView(this IQueryable<global::Authoring.Document> source)");
+            "public static Expression<Func<global::Authoring.Document, global::Bff.DocumentView>> ToDocumentView => ToDocumentViewExpression;");
+        await Assert.That(projections).Contains("extension(IQueryable<global::Authoring.Document> source)");
+        await Assert.That(projections).Contains(
+            "public IQueryable<global::Bff.DocumentView> SelectDocumentView() =>");
+        await Assert.That(projections).Contains("source.Select(global::Authoring.Document.ToDocumentView);");
+        await Assert.That(projections).DoesNotContain("this IQueryable");
         await Assert.That(projections).DoesNotContain("Compile()");
 
         await Assert.That(program).Contains("Bff.DocumentView.NotFound");
@@ -335,9 +341,17 @@ public sealed class CompositionViewGenerationTests {
         await Assert.That(projections!).Contains("public sealed record CombinedViewItemPart(string ItemLabel, string ItemId);");
         await Assert.That(projections).Contains("public sealed record CombinedViewDocPart(long DocCount);");
         await Assert.That(projections).Contains(
-            "Expression<Func<global::Alpha.Item, BffProjections.CombinedViewItemPart>> ToCombinedViewItem");
+            "private static readonly Expression<Func<global::Alpha.Item, BffProjections.CombinedViewItemPart>> ToCombinedViewItemExpression");
         await Assert.That(projections).Contains(
-            "Expression<Func<global::Zeta.Doc, BffProjections.CombinedViewDocPart>> ToCombinedViewDoc");
+            "private static readonly Expression<Func<global::Zeta.Doc, BffProjections.CombinedViewDocPart>> ToCombinedViewDocExpression");
+        await Assert.That(projections).Contains("extension(global::Alpha.Item)");
+        await Assert.That(projections).Contains("extension(global::Zeta.Doc)");
+        await Assert.That(projections).Contains(
+            "public static Expression<Func<global::Alpha.Item, BffProjections.CombinedViewItemPart>> ToCombinedViewItem => ToCombinedViewItemExpression;");
+        await Assert.That(projections).Contains(
+            "public static Expression<Func<global::Zeta.Doc, BffProjections.CombinedViewDocPart>> ToCombinedViewDoc => ToCombinedViewDocExpression;");
+        await Assert.That(projections).Contains("source.Select(global::Alpha.Item.ToCombinedViewItem);");
+        await Assert.That(projections).Contains("source.Select(global::Zeta.Doc.ToCombinedViewDoc);");
         await Assert.That(projections).DoesNotContain("Compile()");
 
         await AssertContractAsync(plan, "/api/items/{itemKey}/docs/{docKey}", "CombinedView",

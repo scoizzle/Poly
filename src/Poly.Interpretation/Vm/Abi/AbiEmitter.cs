@@ -546,7 +546,7 @@ public static partial class AbiEmitter {
             BaseConstructorInvocationNode baseCtor => throw new VmCompileRejectedException(
                 "'base' is valid only as a member access receiver or in a constructor initializer (CS0175).", at: baseCtor),
             AnonymousObjectCreation or AttributeNode or AttributedNode or CollectionTypeReference
-                or CompilationUnitNode or ConstructorDefinitionNode or FieldDefinitionNode
+                or CompilationUnitNode or ConstructorDefinitionNode or ExtensionBlockNode or FieldDefinitionNode
                 or MapTypeReference or MethodDefinitionNode or OptionalTypeReference
                 or PropertyDefinitionNode or PropertyGetterDefinitionNode
                 or PropertyInitializerDefinitionNode or PropertySetterDefinitionNode

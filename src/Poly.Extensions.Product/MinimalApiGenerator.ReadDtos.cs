@@ -435,22 +435,28 @@ public sealed partial class MinimalApiGenerator {
     }
 
     /// <summary>
-    /// The <c>{Domain}Projections.cs</c> unit next to the DTO file: one static
-    /// <c>Expression&lt;Func&lt;TEntity, TReadDto&gt;&gt;</c> and one <c>Select{TReadDto}</c> extension
-    /// per entity whose read DTO is a pure entity projection. Empty when no entity qualifies.
+    /// The <c>{Domain}Projections.cs</c> unit next to the DTO file: one static class holding a private
+    /// backing field per pure entity projection, a static extension property <c>To{TReadDto}</c> over the
+    /// entity, and an instance extension method <c>Select{TReadDto}</c> over <c>IQueryable&lt;TEntity&gt;</c>.
+    /// Empty when no entity qualifies.
     /// </summary>
     internal CompilationUnitNode BuildReadDtoProjectionsUnit() {
         var eligible = _entities.Where(HasStaticReadDtoProjection).ToList();
         if (eligible.Count == 0)
             return new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null);
         var projections = UniqueGeneratedTypeName($"{DomainStem(_domain)}Projections");
-        var extensions = UniqueGeneratedTypeName($"{DomainStem(_domain)}ProjectionExtensions");
         var fields = new List<FieldDefinitionNode>();
-        var methods = new List<MethodDefinitionNode>();
+        var extensions = new List<ExtensionBlockNode>();
+        var anyPublic = false;
         foreach (var entity in eligible) {
             var dto = ReadDtoTypeName(entity);
             var entityType = new NamedTypeReference(entity.Name);
             var dtoType = new NamedTypeReference(dto);
+            var expressionType = new NamedTypeReference("System.Linq.Expressions.Expression",
+                TypeArguments: [
+                    new NamedTypeReference("System.Func", TypeArguments: [entityType, dtoType]),
+                ]);
+            var fieldName = $"To{dto}Expression";
             var projection = ReadDtoProjection(entity, new Variable("row"), 0, [], new Variable("db"),
                 taken: ReadDtoTakenNames("row", null), rowName: "row");
             var memberAccess = EntityIsPublic(entity)
@@ -458,37 +464,52 @@ public sealed partial class MinimalApiGenerator {
                 && dtoAccess == AccessModifier.Public
                     ? AccessModifier.Public
                     : AccessModifier.Internal;
+            anyPublic |= memberAccess == AccessModifier.Public;
             fields.Add(new FieldDefinitionNode(
-                $"To{dto}",
-                new NamedTypeReference("System.Linq.Expressions.Expression",
-                    TypeArguments: [
-                        new NamedTypeReference("System.Func", TypeArguments: [entityType, dtoType]),
-                    ]),
+                fieldName,
+                expressionType,
                 new Lambda([new Parameter("row")], projection),
                 IsStatic: true,
                 IsReadOnly: true,
-                AccessModifier: memberAccess));
-            methods.Add(new MethodDefinitionNode(
+                AccessModifier: AccessModifier.Private));
+            var projectionProperty = new PropertyDefinitionNode(
+                $"To{dto}",
+                expressionType,
+                Getter: new PropertyGetterDefinitionNode(new Variable(fieldName)),
+                IsStatic: true,
+                AccessModifier: memberAccess) {
+                IsExpressionBodied = true,
+            };
+            extensions.Add(new ExtensionBlockNode(
+                entityType,
+                ReceiverName: null,
+                Properties: [projectionProperty]));
+            var queryableEntity = new NamedTypeReference("System.Linq.IQueryable", TypeArguments: [entityType]);
+            var queryableDto = new NamedTypeReference("System.Linq.IQueryable", TypeArguments: [dtoType]);
+            var selectMethod = new MethodDefinitionNode(
                 $"Select{dto}",
-                new NamedTypeReference("System.Linq.IQueryable", TypeArguments: [dtoType]),
-                [new Parameter("source", new NamedTypeReference("System.Linq.IQueryable", TypeArguments: [entityType])) {
-                    Modifier = ParameterModifier.This,
-                }],
+                queryableDto,
+                [],
                 new Block([new Return(new Invoke(
                     new Member(new Variable("source"), "Select"),
-                    new Member(new NamedTypeReference(projections), $"To{dto}")))]),
-                IsStatic: true,
-                AccessModifier: memberAccess));
+                    new Member(new NamedTypeReference(entity.Name), $"To{dto}")))]),
+                IsStatic: false,
+                AccessModifier: memberAccess);
+            extensions.Add(new ExtensionBlockNode(
+                queryableEntity,
+                ReceiverName: "source",
+                Methods: [selectMethod]));
         }
-        var classAccess = fields.Any(field => field.AccessModifier == AccessModifier.Public)
-            ? AccessModifier.Public
-            : AccessModifier.Internal;
+        var classAccess = anyPublic ? AccessModifier.Public : AccessModifier.Internal;
         return new CompilationUnitNode(
             Usings: ["System.Linq"],
             Namespace: CSharpEmit.CSharpNamespace(_domain),
             Types: [
-                new TypeDefinitionNode(projections, Fields: fields, AccessModifier: classAccess) { IsStatic = true },
-                new TypeDefinitionNode(extensions, Methods: methods, AccessModifier: classAccess) { IsStatic = true },
+                new TypeDefinitionNode(projections, Fields: fields, AccessModifier: classAccess) {
+                    IsStatic = true,
+                    Extensions = extensions,
+                    BlankLineBetweenMembers = true,
+                },
             ],
             TopLevelStatements: null);
     }

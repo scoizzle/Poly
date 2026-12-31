@@ -304,6 +304,24 @@ public static class CSharpReader {
                 ValidateModifiers(modifiers, "type declaration", [.. AccessModifierKinds, "static", "sealed"]);
             if (isInterface && body is not null) {
                 foreach (var member in Children(body, "member")) {
+                    if (member.PatternName == "extension") {
+                        var token = FirstTokenNamed(member, "extension");
+                        throw GrammarError.Error(
+                            "extension blocks are only allowed in top-level, non-generic static classes (CS9283).",
+                            token.Line, token.Col);
+                    }
+                    if (member.PatternName == "indexer") {
+                        var token = FirstTokenNamed(member, "this");
+                        throw GrammarError.Error(
+                            "indexers are only supported as extension indexers inside extension blocks.",
+                            token.Line, token.Col);
+                    }
+                    if (member.PatternName is "operator" or "conversion-implicit" or "conversion-explicit") {
+                        var token = FirstTokenNamed(member, "operator");
+                        throw GrammarError.Error(
+                            "operator declarations are only supported inside extension blocks.",
+                            token.Line, token.Col);
+                    }
                     if (member.PatternName is "field" or "ctor") {
                         var token = member.Tokens.Count > 0 ? member.Tokens[0] : Current;
                         throw GrammarError.Error(
@@ -349,6 +367,7 @@ public static class CSharpReader {
             var constructors = new List<ConstructorDefinitionNode>();
             var properties = new List<PropertyDefinitionNode>();
             var methods = new List<MethodDefinitionNode>();
+            var extensions = new List<ExtensionBlockNode>();
             var nestedTypes = new List<TypeDefinitionNode>();
             var order = new List<Node>();
             var memberMatches = body is null ? [] : Children(body, "member").ToList();
@@ -392,6 +411,32 @@ public static class CSharpReader {
                                         token.Line, token.Col);
                                 }
                                 properties.Add(folded);
+                                order.Add(folded);
+                                break;
+                            }
+                        case "indexer": {
+                                var token = FirstTokenNamed(member, "this");
+                                throw GrammarError.Error(
+                                    "indexers are only supported as extension indexers inside extension blocks.",
+                                    token.Line, token.Col);
+                            }
+                        case "operator" or "conversion-implicit" or "conversion-explicit": {
+                                var token = FirstTokenNamed(member, "operator");
+                                throw GrammarError.Error(
+                                    "operator declarations are only supported inside extension blocks.",
+                                    token.Line, token.Col);
+                            }
+                        case "extension": {
+                                var extensionToken = FirstTokenNamed(member, "extension");
+                                var validPlacement = form == TypeDeclarationForm.Class
+                                    && modifiers.Static
+                                    && (genericParameters is null || genericParameters.Count == 0);
+                                if (!validPlacement)
+                                    throw GrammarError.Error(
+                                        "extension blocks are only allowed in top-level, non-generic static classes (CS9283).",
+                                        extensionToken.Line, extensionToken.Col);
+                                var folded = FoldExtensionBlock(member);
+                                extensions.Add(folded);
                                 order.Add(folded);
                                 break;
                             }
@@ -457,9 +502,18 @@ public static class CSharpReader {
                 IsSealed = modifiers.Sealed,
                 IsStatic = modifiers.Static,
                 NestedTypes = nestedTypes.Count > 0 ? nestedTypes : null,
+                Extensions = extensions.Count > 0 ? extensions : null,
                 DeclarationOrder = order.Count > 0 ? order : null,
                 BlankLineBetweenMembers = blankLineBetween,
             };
+        }
+
+        private static CSharpToken FirstTokenNamed(MatchResult<CSharpToken, CSharpTokenKind> match, string text) {
+            foreach (var token in match.Tokens) {
+                if (string.Equals(token.Text, text, StringComparison.Ordinal))
+                    return token;
+            }
+            return match.Tokens.Count > 0 ? match.Tokens[0] : default;
         }
 
         private IReadOnlyList<Parameter> FoldLambdaParams(MatchResult<CSharpToken, CSharpTokenKind>? list) {
@@ -567,16 +621,94 @@ public static class CSharpReader {
                 : field;
         }
 
-        private PropertyDefinitionNode FoldProperty(MatchResult<CSharpToken, CSharpTokenKind> match, bool isInterface = false) {
+        private PropertyDefinitionNode FoldProperty(
+            MatchResult<CSharpToken, CSharpTokenKind> match, bool isInterface = false, bool extensionBlock = false) {
             var modifiers = FoldModifiers(MaybeChild(match, "modifiers"));
-            ValidateModifiers(modifiers, "property",
-                isInterface ? [.. AccessModifierKinds, "static", "sealed"] : [.. AccessModifierKinds, "static", "required"]);
-            PropertyGetterDefinitionNode? getter = null;
-            PropertySetterDefinitionNode? setter = null;
-            var sawInit = false;
+            if (extensionBlock)
+                ValidateModifiers(modifiers, "extension property", [.. AccessModifierKinds, "static"]);
+            else
+                ValidateModifiers(modifiers, "property",
+                    isInterface ? [.. AccessModifierKinds, "static", "sealed"] : [.. AccessModifierKinds, "static", "required"]);
             var propertyBody = Child(match, "property-body");
+            var isExpressionBodied = propertyBody.PatternName == "arrow";
+            FoldAccessors(propertyBody, out var getter, out var setter, out var sawInit);
+            var initializer = MaybeChild(match, "property-init") is { } init
+                ? new PropertyInitializerDefinitionNode(FoldExpr(init.Children[0]))
+                : sawInit ? new PropertyInitializerDefinitionNode() : null;
+            var property = new PropertyDefinitionNode(
+                Capture(match, "name"),
+                FoldType(Child(match, "type")),
+                Getter: getter,
+                Setter: setter,
+                Initializer: initializer,
+                IsStatic: modifiers.Static,
+                IsVolatile: modifiers.Volatile,
+                IsReadOnly: modifiers.Readonly,
+                IsConst: modifiers.Const,
+                AccessModifier: modifiers.Access ?? (isInterface ? AccessModifier.Public : AccessModifier.Private)) {
+                IsSealed = modifiers.Sealed,
+                IsRequired = modifiers.Required,
+                IsExpressionBodied = isExpressionBodied,
+            };
+            if (extensionBlock && (property.Getter is { Body: null } || property.Setter is { Body: null })) {
+                var nameToken = CapturedToken(match, "name");
+                throw GrammarError.Error(
+                    "An extension property accessor must have a body (CS9282).",
+                    nameToken.Line, nameToken.Col);
+            }
+            return MaybeChild(match, "attributes") is { } attrs
+                ? property with { Attributes = FoldAttributes(attrs) }
+                : property;
+        }
+
+        private PropertyDefinitionNode FoldIndexer(MatchResult<CSharpToken, CSharpTokenKind> match) {
+            var modifiers = FoldModifiers(MaybeChild(match, "modifiers"));
+            ValidateModifiers(modifiers, "indexer", [.. AccessModifierKinds]);
+            var propertyBody = Child(match, "property-body");
+            var isExpressionBodied = propertyBody.PatternName == "arrow";
+            FoldAccessors(propertyBody, out var getter, out var setter, out var sawInit);
+            var thisToken = FirstTokenNamed(match, "this");
+            if (sawInit)
+                throw GrammarError.Error("Indexers cannot have initializers.", thisToken.Line, thisToken.Col);
+            if (getter is { Body: null } || setter is { Body: null })
+                throw GrammarError.Error("An indexer accessor must have a body (CS0501).", thisToken.Line, thisToken.Col);
+            var indexParams = Child(match, "index-params");
+            IReadOnlyList<Parameter> parameters = MaybeChild(indexParams, "param-list") is { } list
+                ? FoldParamList(list)
+                : [];
+            if (parameters.Count == 0)
+                throw GrammarError.Error(
+                    "An indexer must declare at least one parameter.",
+                    thisToken.Line, thisToken.Col);
+            var property = new PropertyDefinitionNode(
+                "this",
+                FoldType(Child(match, "type")),
+                Getter: getter,
+                Setter: setter,
+                IsStatic: false,
+                IsVolatile: false,
+                IsReadOnly: false,
+                IsConst: false,
+                IndexParameters: parameters,
+                AccessModifier: modifiers.Access ?? AccessModifier.Private) {
+                IsExpressionBodied = isExpressionBodied,
+            };
+            return MaybeChild(match, "attributes") is { } attrs
+                ? property with { Attributes = FoldAttributes(attrs) }
+                : property;
+        }
+
+        private void FoldAccessors(
+            MatchResult<CSharpToken, CSharpTokenKind> propertyBody,
+            out PropertyGetterDefinitionNode? getter,
+            out PropertySetterDefinitionNode? setter,
+            out bool sawInit) {
+            getter = null;
+            setter = null;
+            sawInit = false;
             if (propertyBody.PatternName == "arrow") {
                 getter = new PropertyGetterDefinitionNode(FoldExpr(propertyBody.Children[0]));
+                return;
             }
             foreach (var accessor in Children(propertyBody, "accessor")) {
                 switch (accessor.PatternName) {
@@ -605,23 +737,6 @@ public static class CSharpReader {
                         throw new InvalidOperationException($"Cannot fold accessor '{accessor.PatternName}'.");
                 }
             }
-            var initializer = MaybeChild(match, "property-init") is { } init
-                ? new PropertyInitializerDefinitionNode(FoldExpr(init.Children[0]))
-                : sawInit ? new PropertyInitializerDefinitionNode() : null;
-            var property = new PropertyDefinitionNode(
-                Capture(match, "name"),
-                FoldType(Child(match, "type")),
-                Getter: getter,
-                Setter: setter,
-                Initializer: initializer,
-                IsStatic: modifiers.Static,
-                IsVolatile: modifiers.Volatile,
-                IsReadOnly: modifiers.Readonly,
-                IsConst: modifiers.Const,
-                AccessModifier: modifiers.Access ?? (isInterface ? AccessModifier.Public : AccessModifier.Private)) { IsSealed = modifiers.Sealed, IsRequired = modifiers.Required };
-            return MaybeChild(match, "attributes") is { } attrs
-                ? property with { Attributes = FoldAttributes(attrs) }
-                : property;
         }
 
         private static AccessModifier FoldAccessorModifier(MatchResult<CSharpToken, CSharpTokenKind> accessor) {
@@ -641,23 +756,19 @@ public static class CSharpReader {
 
         private MethodDefinitionNode FoldMethod(
             MatchResult<CSharpToken, CSharpTokenKind> match, bool isInterface = false, bool isLocalFunction = false,
-            bool allowExtensionThis = false) {
+            bool allowExtensionThis = false, bool extensionBlock = false) {
             var modifiers = FoldModifiers(MaybeChild(match, "modifiers"));
             if (isLocalFunction)
                 ValidateModifiers(modifiers, "local function", "static", "async");
             else if (isInterface)
                 ValidateModifiers(modifiers, "interface method", [.. AccessModifierKinds, "static", "async"]);
+            else if (extensionBlock)
+                ValidateModifiers(modifiers, "extension method", [.. AccessModifierKinds, "static", "async"]);
             else
                 ValidateModifiers(modifiers, "method", [.. AccessModifierKinds, "static", "override", "async", "sealed"]);
             RefuseModifierCombination(modifiers, modifiers.Override && modifiers.Static,
                 "override", "A method cannot be both 'static' and 'override' (CS0112).");
-            var body = MaybeChild(match, "method-body");
-            Node? methodBody = body?.PatternName switch {
-                "block" => FoldStatement(body.Children[0]),
-                "arrow" => new Block(Located(new Return(FoldExpr(body.Children[0])), body.Children[0])),
-                "semi" => null,
-                _ => throw new InvalidOperationException($"Cannot fold method body '{body?.PatternName}'."),
-            };
+            var methodBody = FoldMethodBody(match);
             var explicitInterface = match.PatternName switch {
                 "method-explicit" => Capture(match, "interface"),
                 "method-explicit-qualified" => $"{Capture(match, "namespaceRoot")}.{Capture(match, "namespaceTail")}.{Capture(match, "interface")}",
@@ -690,6 +801,232 @@ public static class CSharpReader {
                 ? method with { Attributes = FoldAttributes(attrs) }
                 : method;
         }
+
+        private MethodDefinitionNode FoldOperator(MatchResult<CSharpToken, CSharpTokenKind> match) {
+            var modifiers = FoldModifiers(MaybeChild(match, "modifiers"));
+            ValidateModifiers(modifiers, "operator", [.. AccessModifierKinds, "static"]);
+            if (!modifiers.Static) {
+                var token = FirstTokenNamed(match, "operator");
+                if (match.PatternName is "conversion-implicit" or "conversion-explicit")
+                    token = match.PatternName == "conversion-implicit"
+                        ? FirstTokenNamed(match, "implicit")
+                        : FirstTokenNamed(match, "explicit");
+                throw GrammarError.Error(
+                    "An operator declaration must be static (CS0215).", token.Line, token.Col);
+            }
+            var returnType = FoldType(Child(match, "type"));
+            var parameters = MaybeChild(match, "params") is { } parameterMatch ? FoldParams(parameterMatch) : [];
+            OperatorKind? op = null;
+            ConversionOperatorKind? conversion = null;
+            string name;
+            if (match.PatternName is "conversion-implicit" or "conversion-explicit") {
+                conversion = match.PatternName == "conversion-implicit"
+                    ? ConversionOperatorKind.Implicit
+                    : ConversionOperatorKind.Explicit;
+                name = ClrSpecialNames.ConversionName(conversion.Value);
+                if (parameters.Count != 1) {
+                    var token = FirstTokenNamed(match, "operator");
+                    throw GrammarError.Error(
+                        "A conversion operator takes exactly one parameter.", token.Line, token.Col);
+                }
+            }
+            else {
+                var symbol = Child(match, "operator-symbol");
+                op = OperatorKindFor(symbol, parameters.Count, match);
+                var expected = OperatorShape.ArityOf(op.Value);
+                if (parameters.Count != expected) {
+                    var token = FirstTokenNamed(match, "operator");
+                    throw GrammarError.Error(
+                        $"Operator '{symbol.PatternName}' takes {expected} operand(s), but {parameters.Count} parameter(s) were given.",
+                        token.Line, token.Col);
+                }
+                name = ClrSpecialNames.OperatorName(op.Value)
+                    ?? throw GrammarError.Error($"Operator '{symbol.PatternName}' is not supported.",
+                        FirstTokenNamed(match, "operator").Line, FirstTokenNamed(match, "operator").Col);
+            }
+            var method = new MethodDefinitionNode(
+                name,
+                returnType,
+                parameters,
+                FoldMethodBody(match),
+                IsStatic: true,
+                AccessModifier: modifiers.Access ?? AccessModifier.Private) {
+                Operator = op,
+                Conversion = conversion,
+            };
+            return MaybeChild(match, "attributes") is { } attrs
+                ? method with { Attributes = FoldAttributes(attrs) }
+                : method;
+        }
+
+        private static OperatorKind OperatorKindFor(
+            MatchResult<CSharpToken, CSharpTokenKind> symbol, int parameterCount, MatchResult<CSharpToken, CSharpTokenKind> match) {
+            var kind = symbol.PatternName switch {
+                "plus" => parameterCount == 1 ? OperatorKind.UnaryPlus : OperatorKind.Add,
+                "minus" => parameterCount == 1 ? OperatorKind.UnaryMinus : OperatorKind.Subtract,
+                "star" => OperatorKind.Multiply,
+                "slash" => OperatorKind.Divide,
+                "percent" => OperatorKind.Modulo,
+                "eqeq" => OperatorKind.Equal,
+                "noteq" => OperatorKind.NotEqual,
+                "lt" => OperatorKind.LessThan,
+                "lteq" => OperatorKind.LessThanOrEqual,
+                "gt" => OperatorKind.GreaterThan,
+                "gteq" => OperatorKind.GreaterThanOrEqual,
+                "amp" => OperatorKind.BitwiseAnd,
+                "pipe" => OperatorKind.BitwiseOr,
+                "caret" => OperatorKind.BitwiseXor,
+                "bang" => OperatorKind.Not,
+                "tilde" => OperatorKind.BitwiseNot,
+                "shift-left" => OperatorKind.ShiftLeft,
+                "shift-right" => OperatorKind.ShiftRight,
+                _ => throw GrammarError.Error(
+                    $"Operator symbol '{symbol.PatternName}' is not supported by the exported C# subset.",
+                    FirstTokenNamed(match, "operator").Line, FirstTokenNamed(match, "operator").Col),
+            };
+            return kind;
+        }
+
+        private Node? FoldMethodBody(MatchResult<CSharpToken, CSharpTokenKind> match) {
+            var body = MaybeChild(match, "method-body");
+            return body?.PatternName switch {
+                "block" => FoldStatement(body.Children[0]),
+                "arrow" => new Block(Located(new Return(FoldExpr(body.Children[0])), body.Children[0])),
+                "semi" => null,
+                _ => throw new InvalidOperationException($"Cannot fold method body '{body?.PatternName}'."),
+            };
+        }
+
+        private ExtensionBlockNode FoldExtensionBlock(MatchResult<CSharpToken, CSharpTokenKind> match) {
+            var receiverMatch = Child(match, "extension-receiver");
+            var receiverType = FoldType(Child(receiverMatch, "type"));
+            var receiverName = receiverMatch.PatternName == "named" ? Capture(receiverMatch, "name") : null;
+            var genericParameters = MaybeChild(match, "generic-params") is { } generics
+                ? FoldGenericParams(generics)
+                : null;
+            var genericNames = genericParameters?.Select(static parameter => parameter.Name).ToHashSet(StringComparer.Ordinal)
+                ?? [];
+            var body = Child(match, "extension-body");
+            var members = Children(body, "member").ToList();
+            var methods = new List<MethodDefinitionNode>();
+            var properties = new List<PropertyDefinitionNode>();
+            var order = new List<Node>();
+            foreach (var member in members) {
+                var token = member.Tokens.Count > 0 ? member.Tokens[0] : Current;
+                switch (member.PatternName) {
+                    case "method": {
+                            var folded = FoldMethod(member, extensionBlock: true);
+                            if (!folded.IsStatic && receiverName is null)
+                                throw GrammarError.Error(
+                                    "Cannot declare instance members in an extension block with an unnamed receiver parameter (CS9303).",
+                                    token.Line, token.Col);
+                            if (folded.GenericParameters is { Count: > 0 }) {
+                                foreach (var generic in folded.GenericParameters) {
+                                    if (genericNames.Contains(generic.Name))
+                                        throw GrammarError.Error(
+                                            $"Type parameter '{generic.Name}' is already declared by the extension block (CS9289).",
+                                            token.Line, token.Col);
+                                }
+                            }
+                            if (receiverName is not null && folded.Parameters is not null) {
+                                foreach (var parameter in folded.Parameters) {
+                                    if (string.Equals(parameter.Name, receiverName, StringComparison.Ordinal))
+                                        throw GrammarError.Error(
+                                            $"Parameter '{parameter.Name}' cannot have the same name as the extension receiver parameter (CS9290).",
+                                            token.Line, token.Col);
+                                }
+                            }
+                            methods.Add(folded);
+                            order.Add(folded);
+                            break;
+                        }
+                    case "operator" or "conversion-implicit" or "conversion-explicit": {
+                            var folded = FoldOperator(member);
+                            if (!ExtensionOperatorInvolvesReceiver(folded, receiverType))
+                                throw GrammarError.Error(
+                                    "An extension operator must involve the extended type (CS9319).",
+                                    token.Line, token.Col);
+                            methods.Add(folded);
+                            order.Add(folded);
+                            break;
+                        }
+                    case "property": {
+                            var folded = FoldProperty(member, extensionBlock: true);
+                            if (!folded.IsStatic && receiverName is null)
+                                throw GrammarError.Error(
+                                    "Cannot declare instance members in an extension block with an unnamed receiver parameter (CS9303).",
+                                    token.Line, token.Col);
+                            properties.Add(folded);
+                            order.Add(folded);
+                            break;
+                        }
+                    case "indexer": {
+                            if (receiverName is null)
+                                throw GrammarError.Error(
+                                    "An extension indexer requires an extension block with a named receiver parameter (CS9303).",
+                                    token.Line, token.Col);
+                            var folded = FoldIndexer(member);
+                            if (folded.IndexParameters is not null) {
+                                foreach (var parameter in folded.IndexParameters) {
+                                    if (string.Equals(parameter.Name, receiverName, StringComparison.Ordinal))
+                                        throw GrammarError.Error(
+                                            $"Parameter '{parameter.Name}' cannot have the same name as the extension receiver parameter (CS9290).",
+                                            token.Line, token.Col);
+                                }
+                            }
+                            properties.Add(folded);
+                            order.Add(folded);
+                            break;
+                        }
+                    default:
+                        throw GrammarError.Error(
+                            "Extension blocks may only declare methods, properties, indexers, conversions and operators.",
+                            token.Line, token.Col);
+                }
+            }
+            var blankLineBetween = members.Count > 1;
+            for (var i = 1; i < members.Count && blankLineBetween; i++) {
+                var previousLine = members[i - 1].Tokens.LastOrDefault().Line;
+                var currentLine = members[i].Tokens.FirstOrDefault().Line;
+                if (previousLine == 0 || currentLine == 0 || currentLine <= previousLine + 1)
+                    blankLineBetween = false;
+            }
+            var extension = new ExtensionBlockNode(
+                receiverType,
+                receiverName,
+                genericParameters,
+                methods,
+                properties) {
+                DeclarationOrder = order.Count > 0 ? order : null,
+                BlankLineBetweenMembers = blankLineBetween,
+            };
+            return MaybeChild(match, "attributes") is { } attrs
+                ? extension with { Attributes = FoldAttributes(attrs) }
+                : extension;
+        }
+
+        private static bool ExtensionOperatorInvolvesReceiver(MethodDefinitionNode method, Node receiverType) {
+            if (method.Parameters is not null && method.Parameters.Any(parameter =>
+                    parameter.TypeReference is not null && SameTypeSyntax(parameter.TypeReference, receiverType)))
+                return true;
+            return method.Conversion is not null && SameTypeSyntax(method.ReturnType, receiverType);
+        }
+
+        private static bool SameTypeSyntax(Node left, Node right) => (left, right) switch {
+            (TypeReference a, TypeReference b) => string.Equals(a.TypeName, b.TypeName, StringComparison.Ordinal),
+            (NamedTypeReference a, NamedTypeReference b) =>
+                string.Equals(a.FullName, b.FullName, StringComparison.Ordinal)
+                && (a.TypeArguments is null && b.TypeArguments is null
+                    || a.TypeArguments is not null && b.TypeArguments is not null
+                        && a.TypeArguments.Count == b.TypeArguments.Count
+                        && a.TypeArguments.Zip(b.TypeArguments).All(pair => SameTypeSyntax(pair.First, pair.Second))),
+            (OptionalTypeReference a, OptionalTypeReference b) => SameTypeSyntax(a.InnerType, b.InnerType),
+            (CollectionTypeReference a, CollectionTypeReference b) =>
+                a.Kind == b.Kind && SameTypeSyntax(a.ElementType, b.ElementType),
+            (MapTypeReference a, MapTypeReference b) =>
+                SameTypeSyntax(a.KeyType, b.KeyType) && SameTypeSyntax(a.ValueType, b.ValueType),
+            _ => false,
+        };
 
         private ConstructorDefinitionNode FoldConstructor(
             MatchResult<CSharpToken, CSharpTokenKind> match, string typeName) {

@@ -186,7 +186,8 @@ public class CSharpLanguageTests {
         static IEnumerable<TypeDefinitionNode> Flatten(IEnumerable<TypeDefinitionNode> types) =>
             types.SelectMany(type => new[] { type }.Concat(Flatten(type.NestedTypes ?? [])));
         await Assert.That(Flatten(unit.Types).Count(t => t.Form != TypeDeclarationForm.Enum))
-            .IsEqualTo(root.DescendantNodes().OfType<TypeDeclarationSyntax>().Count())
+            .IsEqualTo(root.DescendantNodes().OfType<TypeDeclarationSyntax>()
+                .Count(t => t is not ExtensionBlockDeclarationSyntax))
             .Because($"{Path.GetFileName(path)} type declarations");
         await Assert.That(unit.Types.Count(t => t.Form == TypeDeclarationForm.Enum))
             .IsEqualTo(root.DescendantNodes().OfType<EnumDeclarationSyntax>().Count())
@@ -307,6 +308,8 @@ public class CSharpLanguageTests {
             }
             foreach (var member in type.Members)
                 Walk(member);
+            foreach (var extension in type.Extensions ?? [])
+                Walk(extension);
         }
         if (unit.TopLevelStatements != null) {
             foreach (var statement in unit.TopLevelStatements)

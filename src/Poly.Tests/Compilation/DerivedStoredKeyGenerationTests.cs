@@ -172,7 +172,7 @@ public sealed class DerivedStoredKeyGenerationTests {
         await Assert.That(dtos).Contains("[Required]\n    public string? RunId { get; init; }");
         await Assert.That(program).Contains("actions.CreateAsync(dto.RunId!, dto.Fired)");
         await Assert.That(program).Contains(".SelectProjectionReadDto()");
-        await Assert.That(projections).Contains("new Consumer.ProjectionReadDto(row.Id, row.RunId, row.Label, row.Fired)");
+        await Assert.That(projections).Contains("new ProjectionReadDto(row.Id, row.RunId, row.Label, row.Fired)");
         await Assert.That(http).Contains("\"runId\": \"sample\"");
     }
 

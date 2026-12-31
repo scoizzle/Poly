@@ -41,7 +41,7 @@ public sealed record EntityDetail(
 public sealed record ActorDetail(
     string PrincipalKeyProperty,
     IReadOnlyList<string> ClaimProperties,
-    ActorStorageMode StorageMode
+    ActorStorageMode? Mode
 );
 
 /// <summary>
@@ -229,8 +229,7 @@ public static class DomainQueries {
             ? new ActorDetail(
                 metadataActor.PrincipalKeyProperty,
                 metadataActor.ClaimProperties,
-                metadata?.GetMetadata<EntityStructureMetadata>(entity)?.ActorStorage
-                    ?? metadataActor.ClassifyStorage(entity, false))
+                metadata?.GetMetadata<EntityStructureMetadata>(entity)?.ActorStorage)
             : null;
 
         return new EntityDetail(

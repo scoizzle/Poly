@@ -156,6 +156,12 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
                     $"Actor '{entity.Name}' must declare exactly one key property; mark a required Text property with 'key'.");
             }
             else {
+                if (entity.KeyProperties.Count > 0
+                    && !(entity.KeyProperties.Count == 1
+                        && string.Equals(entity.KeyProperties[0], keyName, StringComparison.Ordinal))) {
+                    ReportInvalidActor(context, entity,
+                        $"Actor '{entity.Name}' key designation conflicts with its actor key '{keyName}'.");
+                }
                 var key = entity.Properties.FirstOrDefault(p =>
                     string.Equals(p.Name, keyName, StringComparison.Ordinal));
                 if (key is null) {
@@ -164,16 +170,19 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
                 }
                 else {
                     if (!EntityStructureAnalyzer.IsRequired(key))
-                        ReportInvalidActor(context, entity,
+                        ReportInvalidActor(context, key,
                             $"Actor '{entity.Name}' key property '{keyName}' is optional; the principal key must be required.");
                     if (key.Constraints.Any(static c => c is PrefixedConstraint))
-                        ReportInvalidActor(context, entity,
+                        ReportInvalidActor(context, key,
                             $"Actor '{entity.Name}' key property '{keyName}' is 'prefixed(...)'; the principal key comes from the principal and cannot be minted.");
+                    if (key.Constraints.Any(static c => c is DefaultValueConstraint))
+                        ReportInvalidActor(context, key,
+                            $"Actor '{entity.Name}' key property '{keyName}' has a default; the principal key comes from the principal.");
                     if (!IsTextProperty(domain, key))
-                        ReportInvalidActor(context, entity,
+                        ReportInvalidActor(context, key,
                             $"Actor '{entity.Name}' key property '{keyName}' must be Text.");
                     if (EntityStructureAnalyzer.ComputeAssignOnlyPropertyNames(entity).Contains(keyName))
-                        ReportInvalidActor(context, entity,
+                        ReportInvalidActor(context, key,
                             $"Actor '{entity.Name}' key property '{keyName}' is assigned by an effect; the principal key is immutable.");
                 }
             }
@@ -202,14 +211,14 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
                     continue;
                 }
                 if (claim.Constraints.Any(static c => c is PrefixedConstraint))
-                    ReportInvalidActor(context, entity,
+                    ReportInvalidActor(context, claim,
                         $"Actor '{entity.Name}' claim property '{claimName}' is 'prefixed(...)'; a claim mirrors host claims and cannot be minted.");
             }
         }
     }
 
-    private static void ReportInvalidActor(AnalysisContext context, Entity entity, string message) =>
-        context.ReportError(entity, message, DomainModelDiagnosticCodes.InvalidActorMetadata);
+    private static void ReportInvalidActor(AnalysisContext context, Node node, string message) =>
+        context.ReportError(node, message, DomainModelDiagnosticCodes.InvalidActorMetadata);
 
     private static bool IsTextProperty(Domain domain, Property property) {
         var typeName = property.Type.TypeName;
@@ -238,7 +247,7 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
             .ToDictionary(static g => g.Key, static g => g.First(), StringComparer.Ordinal);
 
         foreach (var entity in domain.Types.OfType<Entity>()) {
-            if (KeyOf(entity).Count == 0)
+            if (entity.Actor is not null || KeyOf(entity).Count == 0)
                 continue;
 
             var seen = new HashSet<string>(StringComparer.Ordinal);

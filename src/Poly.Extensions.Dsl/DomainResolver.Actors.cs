@@ -45,13 +45,9 @@ public sealed partial class DomainResolver {
     /// Returns false for a normal member name or annotation call.
     /// </summary>
     private bool TryParseActorPropertyModifier(string propertyName) {
-        if (!_inActorBody || Current.Kind != TokenKind.Identifier)
+        if (!IsActorPropertyModifierStart())
             return false;
         var word = Current.Name();
-        if (word is not ("key" or "claim"))
-            return false;
-        if (PeekIs(TokenKind.LParen) || PeekIs(TokenKind.Colon))
-            return false;
 
         var at = Current;
         Advance();

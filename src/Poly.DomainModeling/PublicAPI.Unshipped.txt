@@ -7056,8 +7056,6 @@ Poly.DomainModeling.Ontology.ActorMetadata
 Poly.DomainModeling.Ontology.ActorMetadata.ActorMetadata(string! PrincipalKeyProperty, System.Collections.Generic.IReadOnlyList<string!>! ClaimProperties) -> void
 Poly.DomainModeling.Ontology.ActorMetadata.ClaimProperties.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Poly.DomainModeling.Ontology.ActorMetadata.ClaimProperties.init -> void
-Poly.DomainModeling.Ontology.ActorMetadata.ClassifyStorage(Poly.DomainModeling.Ontology.Entity! entity, bool referencedAsEntity) -> Poly.DomainModeling.Ontology.ActorStorageMode
-Poly.DomainModeling.Ontology.ActorMetadata.DeclaresProfile(Poly.DomainModeling.Ontology.Entity! entity) -> bool
 Poly.DomainModeling.Ontology.ActorMetadata.Deconstruct(out string! PrincipalKeyProperty, out System.Collections.Generic.IReadOnlyList<string!>! ClaimProperties) -> void
 Poly.DomainModeling.Ontology.ActorMetadata.Equals(Poly.DomainModeling.Ontology.ActorMetadata? other) -> bool
 Poly.DomainModeling.Ontology.ActorMetadata.PrincipalKeyProperty.get -> string!
@@ -7085,15 +7083,15 @@ override Poly.DomainModeling.Evolution.SetEntityActorChange.ToString() -> string
 static Poly.DomainModeling.Evolution.SetEntityActorChange.operator !=(Poly.DomainModeling.Evolution.SetEntityActorChange? left, Poly.DomainModeling.Evolution.SetEntityActorChange? right) -> bool
 static Poly.DomainModeling.Evolution.SetEntityActorChange.operator ==(Poly.DomainModeling.Evolution.SetEntityActorChange? left, Poly.DomainModeling.Evolution.SetEntityActorChange? right) -> bool
 Poly.DomainModeling.Queries.ActorDetail
-Poly.DomainModeling.Queries.ActorDetail.ActorDetail(string! PrincipalKeyProperty, System.Collections.Generic.IReadOnlyList<string!>! ClaimProperties, Poly.DomainModeling.Ontology.ActorStorageMode StorageMode) -> void
+Poly.DomainModeling.Queries.ActorDetail.ActorDetail(string! PrincipalKeyProperty, System.Collections.Generic.IReadOnlyList<string!>! ClaimProperties, Poly.DomainModeling.Ontology.ActorStorageMode? Mode) -> void
 Poly.DomainModeling.Queries.ActorDetail.ClaimProperties.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Poly.DomainModeling.Queries.ActorDetail.ClaimProperties.init -> void
-Poly.DomainModeling.Queries.ActorDetail.Deconstruct(out string! PrincipalKeyProperty, out System.Collections.Generic.IReadOnlyList<string!>! ClaimProperties, out Poly.DomainModeling.Ontology.ActorStorageMode StorageMode) -> void
+Poly.DomainModeling.Queries.ActorDetail.Deconstruct(out string! PrincipalKeyProperty, out System.Collections.Generic.IReadOnlyList<string!>! ClaimProperties, out Poly.DomainModeling.Ontology.ActorStorageMode? Mode) -> void
 Poly.DomainModeling.Queries.ActorDetail.Equals(Poly.DomainModeling.Queries.ActorDetail? other) -> bool
 Poly.DomainModeling.Queries.ActorDetail.PrincipalKeyProperty.get -> string!
 Poly.DomainModeling.Queries.ActorDetail.PrincipalKeyProperty.init -> void
-Poly.DomainModeling.Queries.ActorDetail.StorageMode.get -> Poly.DomainModeling.Ontology.ActorStorageMode
-Poly.DomainModeling.Queries.ActorDetail.StorageMode.init -> void
+Poly.DomainModeling.Queries.ActorDetail.Mode.get -> Poly.DomainModeling.Ontology.ActorStorageMode?
+Poly.DomainModeling.Queries.ActorDetail.Mode.init -> void
 override Poly.DomainModeling.Queries.ActorDetail.Equals(object? obj) -> bool
 override Poly.DomainModeling.Queries.ActorDetail.GetHashCode() -> int
 override Poly.DomainModeling.Queries.ActorDetail.ToString() -> string!

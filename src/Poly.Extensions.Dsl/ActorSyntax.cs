@@ -9,11 +9,6 @@ internal static class ActorSyntax {
             $"Actor '{actorName}' takes no visibility mark; actors are always host-internal.",
             at.Line, at.Col);
 
-    public static void LeadingVisibilityNotAllowed(DslToken at, string actorName) =>
-        throw GrammarError.Error(
-            $"Actor '{actorName}' takes no visibility mark; actors are always host-internal.",
-            at.Line, at.Col);
-
     public static void HeaderKeyNotAllowed(DslToken at, string actorName) =>
         throw GrammarError.Error(
             $"Actor '{actorName}' declares its key in the body: write '<Property>: Text key' instead of a header 'key(...)' clause.",

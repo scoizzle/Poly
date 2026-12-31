@@ -136,7 +136,8 @@ public sealed record SetEntityActorChange(
     ActorMetadata Actor
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
-        context.ReplaceInEntity(EntityName, _ => true, e => e with { Actor = Actor },
+        IReadOnlyList<string> keys = string.IsNullOrWhiteSpace(Actor.PrincipalKeyProperty) ? [] : [Actor.PrincipalKeyProperty];
+        context.ReplaceInEntity(EntityName, _ => true, e => e with { Actor = Actor, KeyProperties = keys },
             $"Entity '{EntityName}' not found — cannot set actor");
     }
 

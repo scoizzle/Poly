@@ -325,10 +325,20 @@ internal static class OutlineCommand {
         foreach (var type in domain.Types) {
             switch (type) {
                 case Entity entity: {
-                        Add(file, "entity", entity.Name,
-                            $"{entity.Name}{VisibilityColon(entity.Visibility, "entity")}", domain.Name);
-                        foreach (var property in entity.Properties)
-                            Add(file, "property", property.Name, PropertySignature(property), entity.Name);
+                        Add(file, entity.Actor is null ? "entity" : "actor", entity.Name,
+                            entity.Actor is null
+                                ? $"{entity.Name}{VisibilityColon(entity.Visibility, "entity")}"
+                                : $"{entity.Name}: actor", domain.Name);
+                        foreach (var property in entity.Properties) {
+                            var signature = PropertySignature(property);
+                            if (entity.Actor is { } actor) {
+                                if (string.Equals(actor.PrincipalKeyProperty, property.Name, StringComparison.Ordinal))
+                                    signature += " key";
+                                else if (actor.ClaimProperties.Contains(property.Name, StringComparer.Ordinal))
+                                    signature += " claim";
+                            }
+                            Add(file, "property", property.Name, signature, entity.Name);
+                        }
                         foreach (var navigation in entity.Navigations)
                             Add(file, "relationship", navigation.Name,
                                 $"{navigation.Name}: {navigation.Target.TypeName} ({navigation.Cardinality})", entity.Name);

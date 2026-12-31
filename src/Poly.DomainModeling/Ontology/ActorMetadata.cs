@@ -22,8 +22,11 @@ public sealed record ActorMetadata(
     string PrincipalKeyProperty,
     IReadOnlyList<string> ClaimProperties
 ) : DomainObject {
-    /// <summary>True when the actor declares any own property beyond its principal key and claims.</summary>
-    public bool DeclaresProfile(Entity entity) {
+    /// <summary>
+    /// True when the actor declares stored state beyond its principal key and claims: another
+    /// property, a navigation, a stage, or any effect (an assignment or transition needs a row).
+    /// </summary>
+    internal bool DeclaresProfile(Entity entity) {
         ArgumentNullException.ThrowIfNull(entity);
         foreach (var property in entity.Properties) {
             if (string.Equals(property.Name, PrincipalKeyProperty, StringComparison.Ordinal))
@@ -31,17 +34,34 @@ public sealed record ActorMetadata(
             if (!ClaimProperties.Contains(property.Name, StringComparer.Ordinal))
                 return true;
         }
+        if (entity.Navigations.Count > 0 || entity.Stages.Count > 0)
+            return true;
+        if (entity.Actions.Any(static a => a.Effects.Count > 0)
+            || entity.Stages.Any(static s => s.Actions.Any(static a => a.Effects.Count > 0)
+                || s.OnEntryEffects.Count > 0 || s.OnExitEffects.Count > 0 || s.Subscriptions.Count > 0)
+            || entity.Subscriptions.Count > 0)
+            return true;
         return false;
     }
 
     /// <summary>
-    /// Classifies the actor's storage mode: profile fields make it a stored profile actor, a
-    /// referenced key-and-claims actor is a principal snapshot, and an unreferenced one is principal-only.
+    /// Classifies the actor's storage mode: stored state makes it a profile actor, a referenced
+    /// key-and-claims actor is a principal snapshot, and an unreferenced one is principal-only.
     /// </summary>
-    public ActorStorageMode ClassifyStorage(Entity entity, bool referencedAsEntity) {
+    internal ActorStorageMode ClassifyStorage(Entity entity, bool referencedAsEntity) {
         ArgumentNullException.ThrowIfNull(entity);
         if (DeclaresProfile(entity))
             return ActorStorageMode.Profile;
         return referencedAsEntity ? ActorStorageMode.PrincipalSnapshot : ActorStorageMode.PrincipalOnly;
+    }
+
+    internal static bool IsReferencedAsEntity(Entity actor, Domain domain) {
+        foreach (var entity in domain.Types.OfType<Entity>()) {
+            if (entity.Navigations.Any(n => string.Equals(n.Target.TypeName, actor.Name, StringComparison.Ordinal)))
+                return true;
+            if (entity.Properties.Any(p => string.Equals(p.Type.TypeName, actor.Name, StringComparison.Ordinal)))
+                return true;
+        }
+        return false;
     }
 }

@@ -79,7 +79,7 @@ internal sealed record EntityDetailData(
 internal sealed record ActorData(
     [property: JsonPropertyName("principalKey")] string PrincipalKeyProperty,
     [property: JsonPropertyName("claims")] IReadOnlyList<string> ClaimProperties,
-    [property: JsonPropertyName("storageMode")] string StorageMode
+    [property: JsonPropertyName("storageMode")] string? StorageMode
 );
 
 internal sealed record PropertyData(
@@ -502,7 +502,7 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
                 n.RelationshipName, n.RelatedEntityName, n.Role, n.Cardinality, n.SourceOwnsTarget)).ToList(),
             entityNode is null ? null : InspectService.VisibilityName(entityNode.Visibility),
             detail.Actor is { } actor
-                ? new ActorData(actor.PrincipalKeyProperty, actor.ClaimProperties, actor.StorageMode.ToString())
+                ? new ActorData(actor.PrincipalKeyProperty, actor.ClaimProperties, actor.Mode?.ToString())
                 : null
         ) {
             CommitGroups = entityGroups.Count > 0 ? entityGroups : null,

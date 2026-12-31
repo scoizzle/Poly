@@ -117,7 +117,7 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
             }
         }
 
-        var actorStorage = entity.Actor?.ClassifyStorage(entity, IsReferencedAsEntity(entity, domain));
+        var actorStorage = entity.Actor?.ClassifyStorage(entity, ActorMetadata.IsReferencedAsEntity(entity, domain));
 
         return new EntityStructureMetadata(
             isRoot, hasNaturalKey, keyPropName,
@@ -128,16 +128,6 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
             entity.KeyProperties ?? [],
             actorStorage
         );
-    }
-
-    private static bool IsReferencedAsEntity(Entity actor, Domain domain) {
-        foreach (var entity in domain.Types.OfType<Entity>()) {
-            if (entity.Navigations.Any(n => string.Equals(n.Target.TypeName, actor.Name, StringComparison.Ordinal)))
-                return true;
-            if (entity.Properties.Any(p => string.Equals(p.Type.TypeName, actor.Name, StringComparison.Ordinal)))
-                return true;
-        }
-        return false;
     }
 
     /// <summary>

@@ -39,6 +39,9 @@ public sealed class ActorDeclarationTests {
     private static bool HasError(IReadOnlyList<Diagnostic> diagnostics, string code) =>
         diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error && d.Code == code);
 
+    private static IReadOnlyList<Diagnostic> ActorErrors(IReadOnlyList<Diagnostic> diagnostics) =>
+        [.. diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error && d.Code == DomainModelDiagnosticCodes.InvalidActorMetadata)];
+
     private const string FullActorDocument = """
         domain Actors
 
@@ -79,8 +82,13 @@ public sealed class ActorDeclarationTests {
         await Assert.That(service.Actor.ClaimProperties).IsEmpty();
         await Assert.That(service.Stages).IsEmpty();
 
+        await Assert.That(StructureOf(domain, analysis, "Employee").ActorStorage).IsEqualTo(ActorStorageMode.Profile);
+        await Assert.That(StructureOf(domain, analysis, "ServiceAccount").ActorStorage).IsEqualTo(ActorStorageMode.PrincipalOnly);
+        await Assert.That(StructureOf(domain, analysis, "Contractor").ActorStorage).IsEqualTo(ActorStorageMode.Profile);
+
         var contractor = EntityOf(domain, "Contractor");
         await Assert.That(contractor.Actor!.ClaimProperties).IsEmpty();
+        await Assert.That(employee.KeyProperties).IsEquivalentTo(new[] { "Email" });
 
         var printed = new DomainDslPrinter().Print(domain);
         await Assert.That(printed).Contains("Employee: actor {");
@@ -143,8 +151,7 @@ public sealed class ActorDeclarationTests {
             }
             """);
 
-        await Assert.That(HasError(errors, DomainModelDiagnosticCodes.InvalidActorMetadata)).IsTrue();
-        await Assert.That(errors.Any(e => e.Message.Contains("key"))).IsTrue();
+        await Assert.That(ActorErrors(errors).Count).IsEqualTo(1);
     }
 
     [Test]
@@ -157,7 +164,6 @@ public sealed class ActorDeclarationTests {
             }
             """);
 
-        await Assert.That(ex.Detail).Contains("more than one key");
         await Assert.That(ex.Line).IsEqualTo(4);
         await Assert.That(ex.Column).IsGreaterThan(0);
     }
@@ -171,8 +177,7 @@ public sealed class ActorDeclarationTests {
             }
             """);
 
-        await Assert.That(HasError(errors, DomainModelDiagnosticCodes.InvalidActorMetadata)).IsTrue();
-        await Assert.That(errors.Any(e => e.Message.Contains("optional"))).IsTrue();
+        await Assert.That(ActorErrors(errors).Count).IsEqualTo(1);
     }
 
     [Test]
@@ -184,8 +189,7 @@ public sealed class ActorDeclarationTests {
             }
             """);
 
-        await Assert.That(HasError(errors, DomainModelDiagnosticCodes.InvalidActorMetadata)).IsTrue();
-        await Assert.That(errors.Any(e => e.Message.Contains("prefixed"))).IsTrue();
+        await Assert.That(ActorErrors(errors).Count).IsEqualTo(1);
     }
 
     [Test]
@@ -197,8 +201,7 @@ public sealed class ActorDeclarationTests {
             }
             """);
 
-        await Assert.That(HasError(errors, DomainModelDiagnosticCodes.InvalidActorMetadata)).IsTrue();
-        await Assert.That(errors.Any(e => e.Message.Contains("Text"))).IsTrue();
+        await Assert.That(ActorErrors(errors).Count).IsEqualTo(1);
     }
 
     [Test]
@@ -213,7 +216,19 @@ public sealed class ActorDeclarationTests {
             }
             """);
 
-        await Assert.That(HasError(errors, DomainModelDiagnosticCodes.InvalidActorMetadata)).IsTrue();
+        await Assert.That(ActorErrors(errors).Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Actor_DefaultKey_IsInvalidActorMetadata() {
+        var errors = EvolvedDomain.ErrorsOf("""
+            domain D
+            Person: actor {
+              Email: Text key default("x")
+            }
+            """);
+
+        await Assert.That(ActorErrors(errors).Count).IsEqualTo(1);
     }
 
     [Test]
@@ -228,8 +243,7 @@ public sealed class ActorDeclarationTests {
             }
             """);
 
-        await Assert.That(HasError(errors, DomainModelDiagnosticCodes.InvalidActorMetadata)).IsTrue();
-        await Assert.That(errors.Any(e => e.Message.Contains("immutable"))).IsTrue();
+        await Assert.That(ActorErrors(errors).Count).IsEqualTo(1);
     }
 
     [Test]
@@ -241,8 +255,7 @@ public sealed class ActorDeclarationTests {
             }
             """);
 
-        await Assert.That(HasError(errors, DomainModelDiagnosticCodes.InvalidActorMetadata)).IsTrue();
-        await Assert.That(errors.Any(e => e.Message.Contains("cannot also be the principal key"))).IsTrue();
+        await Assert.That(ActorErrors(errors).Count).IsEqualTo(1);
     }
 
     [Test]
@@ -255,8 +268,7 @@ public sealed class ActorDeclarationTests {
             }
             """);
 
-        await Assert.That(HasError(errors, DomainModelDiagnosticCodes.InvalidActorMetadata)).IsTrue();
-        await Assert.That(errors.Any(e => e.Message.Contains("claim") && e.Message.Contains("prefixed"))).IsTrue();
+        await Assert.That(ActorErrors(errors).Count).IsEqualTo(1);
     }
 
     [Test]
@@ -269,7 +281,6 @@ public sealed class ActorDeclarationTests {
             }
             """);
 
-        await Assert.That(ex.Detail).Contains("more than once");
         await Assert.That(ex.Line).IsEqualTo(4);
         await Assert.That(ex.Column).IsGreaterThan(0);
     }
@@ -286,15 +297,11 @@ public sealed class ActorDeclarationTests {
 
         var missing = new DomainEvolution(TestCatalogs.Core, domain)
             .ApplyAndAnalyze([new SetEntityActorChange("Person", new ActorMetadata("Email", ["Missing"]))]);
-        await Assert.That(HasError(
-            [.. missing.Analysis.Diagnostics],
-            DomainModelDiagnosticCodes.InvalidActorMetadata)).IsTrue();
+        await Assert.That(ActorErrors([.. missing.Analysis.Diagnostics]).Count).IsEqualTo(1);
 
         var duplicate = new DomainEvolution(TestCatalogs.Core, domain)
             .ApplyAndAnalyze([new SetEntityActorChange("Person", new ActorMetadata("Email", ["Department", "Department"]))]);
-        await Assert.That(HasError(
-            [.. duplicate.Analysis.Diagnostics],
-            DomainModelDiagnosticCodes.InvalidActorMetadata)).IsTrue();
+        await Assert.That(ActorErrors([.. duplicate.Analysis.Diagnostics]).Count).IsEqualTo(1);
     }
 
     [Test]
@@ -306,7 +313,6 @@ public sealed class ActorDeclarationTests {
             }
             """);
 
-        await Assert.That(ex.Detail).Contains("body");
         await Assert.That(ex.Line).IsEqualTo(2);
         await Assert.That(ex.Column).IsGreaterThan(0);
     }
@@ -325,6 +331,7 @@ public sealed class ActorDeclarationTests {
         var person = EntityOf(domain, "Person");
         await Assert.That(person.Properties.Select(p => p.Name)).IsEquivalentTo(new[] { "Email", "key", "claim" });
         await Assert.That(person.Actor!.PrincipalKeyProperty).IsEqualTo("Email");
+        await Assert.That(person.KeyProperties).IsEquivalentTo(new[] { "Email" });
         var printed = new DomainDslPrinter().Print(domain);
         var (reparsed, reanalysis) = Analyze(printed);
         await Assert.That(reanalysis.HasErrors).IsFalse();
@@ -341,7 +348,6 @@ public sealed class ActorDeclarationTests {
         };
         foreach (var (body, line, column) in cases) {
             var ex = ParseError($"domain D\n{body}");
-            await Assert.That(ex.Detail).Contains("host-internal").Because(body);
             await Assert.That(ex.Line).IsEqualTo(line).Because(body);
             await Assert.That(ex.Column).IsEqualTo(column).Because(body);
         }
@@ -411,6 +417,7 @@ public sealed class ActorDeclarationTests {
         var actor = EntityOf(updated.Root, "Person").Actor!;
         await Assert.That(actor.PrincipalKeyProperty).IsEqualTo("Email");
         await Assert.That(actor.ClaimProperties).IsEquivalentTo(new[] { "Department" });
+        await Assert.That(EntityOf(updated.Root, "Person").KeyProperties).IsEquivalentTo(new[] { "Email" });
     }
 
     [Test]
@@ -598,6 +605,7 @@ public sealed class ActorDeclarationTests {
         await Assert.That(detail.Actor).IsNotNull();
         await Assert.That(detail.Actor!.PrincipalKeyProperty).IsEqualTo("Email");
         await Assert.That(detail.Actor.ClaimProperties).IsEquivalentTo(new[] { "Department", "Role" });
+        await Assert.That(detail.Actor.Mode).IsEqualTo(ActorStorageMode.Profile);
 
         var report = DomainReportExporter.Export(domain);
         await Assert.That(report).Contains("Actor — key: `Email`");

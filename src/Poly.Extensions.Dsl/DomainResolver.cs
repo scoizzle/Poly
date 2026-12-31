@@ -175,7 +175,7 @@ public sealed partial class DomainResolver : DslCursor {
         while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.Public || Current.Kind == TokenKind.Internal) {
             if (Current.Kind == TokenKind.Public || Current.Kind == TokenKind.Internal) {
                 if (Peek(1).Kind == TokenKind.Identifier && Peek(1).TextEquals("actor"))
-                    ActorSyntax.LeadingVisibilityNotAllowed(Current,
+                    ActorSyntax.VisibilityNotAllowed(Current,
                         Peek(2).Kind == TokenKind.Identifier ? Peek(2).Name() : "");
                 throw LeadingPublicError();
             }

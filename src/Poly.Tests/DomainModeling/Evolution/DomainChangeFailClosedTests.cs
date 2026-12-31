@@ -60,6 +60,7 @@ public class DomainChangeFailClosedTests {
 
     private static readonly HashSet<Type> Targetless = [
         typeof(AddEntityChange),
+        typeof(AddViewChange),
         typeof(AddValueTypeChange),
         typeof(AddPrimitiveTypeChange),
         typeof(SetDomainNameChange),
@@ -108,6 +109,7 @@ public class DomainChangeFailClosedTests {
         var valueType = new Poly.DomainModeling.Ontology.ValueType("Missing", [], []);
 
         return [
+            ("RemoveViewChange", new RemoveViewChange(missing)),
             ("SetEntityKeyChange", new SetEntityKeyChange(missing, ["X"])),
             ("SetEntityInitialStageChange", new SetEntityInitialStageChange(missing, "Missing")),
             ("RemoveEntityChange", new RemoveEntityChange(missing)),

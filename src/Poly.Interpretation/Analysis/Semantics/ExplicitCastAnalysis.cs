@@ -82,11 +82,6 @@ internal sealed class RangeEnvironment {
         return false;
     }
 
-    public void Remove(string name) {
-        _ranges.Remove(name);
-        _predicates.Remove(name);
-    }
-
     public void Clear() {
         _ranges.Clear();
         _predicates.Clear();
@@ -707,9 +702,9 @@ internal static class ExplicitCastAnalysis {
                         : (((NotEqual)effective).LeftHandValue, ((NotEqual)effective).RightHandValue);
                     var equal = (effective is Equal) == truth;
                     if (NameOf(left) is { } leftName && ConstantAsDecimal(context, right) is { } rightValue)
-                        SetEquality(env, context, leftName, left, rightValue, equal, shapes);
+                        SetEquality(env, leftName, rightValue, equal);
                     else if (NameOf(right) is { } rightName && ConstantAsDecimal(context, left) is { } leftValue)
-                        SetEquality(env, context, rightName, right, leftValue, equal, shapes);
+                        SetEquality(env, rightName, leftValue, equal);
                     return;
                 }
             case LessThan less:
@@ -822,8 +817,7 @@ internal static class ExplicitCastAnalysis {
     }
 
     private static void SetEquality(
-        RangeEnvironment env, AnalysisContext context, string name, Node operand, decimal value, bool equal,
-        ITypeShapeRules shapes) {
+        RangeEnvironment env, string name, decimal value, bool equal) {
         if (!equal)
             return;
         var fractional = value != decimal.Truncate(value);

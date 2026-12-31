@@ -107,12 +107,6 @@ public sealed partial class ParityScenario {
     /// <summary>The names of the sides the last <see cref="Run"/> executed, in order.</summary>
     public IReadOnlyList<string> Sides { get; private set; } = [];
 
-    /// <summary>The session the simulator runs on: a factory instance of its own, not the lowering one.</summary>
-    public DomainSession SimulateSession => RuntimeAnalysisCache.Session(_domain);
-
-    /// <summary>The session that lowered the printed module.</summary>
-    public DomainSession PrintedSession => RuntimeAnalysisCache.Session(_printedDomain);
-
     /// <summary>The loaded printed assembly, for support-scaffold state checks.</summary>
     internal Assembly PrintedAssembly => _assembly;
 

@@ -268,10 +268,6 @@ public sealed partial class MinimalApiGenerator {
         }
     }
 
-    /// <summary><c>db.BumpVersions(entity);</c>: the optimistic-concurrency step before an action's save (#626, #653).</summary>
-    private static Node BumpVersionsCall() =>
-        new Invoke(new Member(new TypeReference("db"), "BumpVersions"), new Variable("entity"));
-
     /// <summary><c>await db.Entry(x).Collection(e =&gt; e.Nav).LoadAsync();</c></summary>
     private static Node LoadCollection(string entityVariable, string navigation, bool configureAwait = false) {
         var entry = new Invoke(new Member(new TypeReference("db"), "Entry"), new Variable(entityVariable));
@@ -288,42 +284,4 @@ public sealed partial class MinimalApiGenerator {
         return configureAwait ? ConfiguredAwait(load) : new Await(load);
     }
 
-    /// <summary>
-    /// When a compiled constraint injected parameters, the lowered action lists
-    /// them after the DSL parameters. The lambda already has a matching name
-    /// (the host's <c>db</c>) or gains one. The entity call passes the same
-    /// suffix. The lowered catalog is the bind surface; the generator never
-    /// asks the runtime cache to lower again.
-    /// </summary>
-    private void AppendContributedArguments(
-        Entity entity,
-        BehaviorAction ia,
-        List<Parameter> actionParams,
-        List<Node> invokeArgs) {
-        if (RuntimeAnalysisCache.Session(_domain).ConstraintCompilers.Count == 0)
-            return;
-        var method = ModuleMethod(entity, ia.Name);
-        if (method?.Parameters is not { Count: > 0 } parameters)
-            return;
-        var declared = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var param in ia.Parameters)
-            declared.Add(param.Name);
-        var arguments = new Dictionary<string, Node>(StringComparer.Ordinal);
-        for (var i = 0; i < ia.Parameters.Count && i < invokeArgs.Count; i++)
-            arguments[ia.Parameters[i].Name] = invokeArgs[i];
-        invokeArgs.Clear();
-        foreach (var parameter in parameters) {
-            if (declared.Contains(parameter.Name)) {
-                if (!arguments.TryGetValue(parameter.Name, out var argument))
-                    throw new InvalidOperationException(
-                        $"Action '{entity.Name}.{ia.Name}' carries module parameter '{parameter.Name}' "
-                        + "without a route argument.");
-                invokeArgs.Add(argument);
-                continue;
-            }
-            if (!actionParams.Exists(p => string.Equals(p.Name, parameter.Name, StringComparison.Ordinal)))
-                actionParams.Add(new Parameter(parameter.Name, parameter.TypeReference));
-            invokeArgs.Add(new Variable(parameter.Name));
-        }
-    }
 }

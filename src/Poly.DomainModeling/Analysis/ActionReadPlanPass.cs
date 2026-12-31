@@ -37,9 +37,9 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
             return;
 
         _ = context.RequireMetadata<DomainCatalogMetadata>(domain);
-        var navigationPlan = context.RequireModuleMetadata<NavigationPlanMetadata>();
+        _ = context.RequireModuleMetadata<NavigationPlanMetadata>();
         var subscriptionPlan = context.RequireMetadata<DomainSubscriptionPlanMetadata>(domain);
-        var planner = new Planner(context, domain, navigationPlan);
+        var planner = new Planner(context, domain);
 
         var actionPlans = new List<ActionReadPlan>();
         var policyPlans = new List<ActionReadPlan>();
@@ -104,18 +104,14 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
 
     private sealed class Planner {
         private readonly INodeMetadataProvider _analysis;
-        private readonly NavigationPlanMetadata _navigationPlan;
-        private readonly RelationshipLookupMetadata? _relations;
         private readonly List<Entity> _entities;
         private readonly Dictionary<string, Entity> _entityByName;
         private readonly Dictionary<(string Entity, string Name), IReadOnlyList<Action>> _actionsByName = [];
         private readonly Dictionary<(string Entity, string Name), Policy?> _policyByName = [];
 
-        public Planner(AnalysisContext context, Domain domain, NavigationPlanMetadata navigationPlan) {
+        public Planner(AnalysisContext context, Domain domain) {
             _analysis = context;
             Domain = domain;
-            _navigationPlan = navigationPlan;
-            _relations = context.GetRelationshipLookup(domain) ?? context.GetRelationshipLookup();
             _entities = domain.Types.OfType<Entity>()
                 .GroupBy(entity => entity.Name, StringComparer.Ordinal)
                 .Select(group => group.First())
@@ -127,7 +123,6 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
         public IReadOnlyList<Entity> Entities => _entities;
         public IReadOnlyDictionary<string, Entity> EntityByName => _entityByName;
         public INodeMetadataProvider Analysis => _analysis;
-        public NavigationPlanMetadata NavigationPlan => _navigationPlan;
 
         public IReadOnlyList<Action> ActionsNamed(string entityName, string actionName) {
             var key = (entityName, actionName);
@@ -200,25 +195,6 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
             return null;
         }
 
-        public bool IsEmitted(string entityName, Relationship relationship) =>
-            _navigationPlan.IsEmitted(entityName, relationship.Name);
-
-        public bool TryRelationship(string entityName, string relationshipName, out Relationship? relationship) {
-            if (_relations is not null && _relations.TryGetRelationship(entityName, relationshipName, out relationship))
-                return true;
-            relationship = null;
-            return false;
-        }
-
-        public string? RelationshipTarget(string entityName, string relationshipName) {
-            if (TryRelationship(entityName, relationshipName, out var relationship) && relationship is not null)
-                return relationship.Target.TypeName;
-            if (FindEntity(entityName) is { } entity
-                && FindNavigation(entity, relationshipName) is { } navigation)
-                return navigation.Target.TypeName;
-            return null;
-        }
-
         public static bool IsCollection(Relationship relationship) =>
             relationship.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
 
@@ -265,7 +241,7 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                     }
                     foreach (var (name, parameterCtx) in parameterRoots) {
                         _binders[name] = parameterCtx;
-                        AddBinding(name, parameterCtx.Entity, parameterCtx.Path, parameterCtx);
+                        AddBinding(name, parameterCtx.Entity, parameterCtx.Path);
                     }
                     try {
                         _ignoringGuardTerms = true;
@@ -319,7 +295,7 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                     var linkCtx = new ScanContext(linkRoot, null, targetEntity.Name, parameter);
                     _linkBinders[parameter] = linkCtx;
                     _linkBinders[slot.Name] = linkCtx;
-                    AddBinding(parameter, linkCtx.Entity, linkCtx.Path, linkCtx);
+                    AddBinding(parameter, linkCtx.Entity, linkCtx.Path);
                 }
                 try {
                     // Create runs the initial stage's entry effects, then checks every stage policy
@@ -410,9 +386,8 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                 return root;
             }
 
-            private void AddBinding(string name, string entity, string path, ScanContext ctx) {
+            private void AddBinding(string name, string entity, string path) {
                 _bindings.TryAdd(name, new ActionReadBinding(name, entity, path));
-                _ = ctx;
             }
 
             private void AddSubscription(Entity watcher, StageSubscription subscription, ScanContext ctx, bool includeRelationship) {
@@ -426,7 +401,7 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                     var peerRoot = Root("__peer", peerEntity);
                     _binders.TryGetValue(peerBinding!, out previousPeer);
                     _binders[peerBinding!] = new ScanContext(peerRoot, null, peerEntity, "__peer");
-                    AddBinding(peerBinding!, peerEntity, "__peer", _binders[peerBinding!]);
+                    AddBinding(peerBinding!, peerEntity, "__peer");
                 }
                 try {
                     ScanEffects(watcher, subscription.Effects, ctx);
@@ -453,7 +428,7 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                 foreach (var key in boundKeys.Distinct(StringComparer.Ordinal)) {
                     previous[key] = _binders.TryGetValue(key, out var old) ? old : null;
                     _binders[key] = new ScanContext(peerRoot, null, entry.ProducerEntityName, "__peer");
-                    AddBinding(key, entry.ProducerEntityName, "__peer", _binders[key]);
+                    AddBinding(key, entry.ProducerEntityName, "__peer");
                 }
                 try {
                     ScanEffects(consumer, entry.Effects, ctx);
@@ -679,7 +654,7 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                             var previous = _binders.TryGetValue(forEach.BinderName, out var old) ? old : (ScanContext?)null;
                             var binder = forEachChild with { Entity = targetName };
                             _binders[forEach.BinderName] = binder;
-                            AddBinding(forEach.BinderName, targetName, forEachChild.Path, binder);
+                            AddBinding(forEach.BinderName, targetName, forEachChild.Path);
                             if (forEach.Where is not null)
                                 ScanExpression(entity, forEach.Where, ctx);
                             _work.Push(new RestoreBinderItem(forEach.BinderName, previous));
@@ -699,7 +674,7 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                             var previous = _binders.TryGetValue(forEachInvoke.BinderName, out var old) ? old : (ScanContext?)null;
                             var binder = invokeChild with { Entity = targetName };
                             _binders[forEachInvoke.BinderName] = binder;
-                            AddBinding(forEachInvoke.BinderName, targetName, invokeChild.Path, binder);
+                            AddBinding(forEachInvoke.BinderName, targetName, invokeChild.Path);
                             try {
                                 foreach (var binding in forEachInvoke.ParameterBindings)
                                     ScanExpression(entity, binding.Expression, ctx);
@@ -873,7 +848,7 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                     if (subscription.PeerBinding is { Length: > 0 } peerBinding) {
                         var previousPeer = _binders.TryGetValue(peerBinding, out var oldPeer) ? oldPeer : (ScanContext?)null;
                         _binders[peerBinding] = item.TargetCtx with { Entity = item.Target.Name };
-                        AddBinding(peerBinding, item.Target.Name, item.TargetCtx.Path, _binders[peerBinding]);
+                        AddBinding(peerBinding, item.Target.Name, item.TargetCtx.Path);
                         _work.Push(item);
                         _work.Push(new RestoreBinderItem(peerBinding, previousPeer));
                         PushEffectSequence(subscriber, subscription.Effects, subscriberCtx);

@@ -18,7 +18,6 @@ internal static class SupportSyntax {
     internal static Node IntType => TypeReference.To(typeof(int));
     internal static Node LongType => TypeReference.To(typeof(long));
     internal static Node CharType => TypeReference.To(typeof(char));
-    internal static Node ExcType => TypeReference.To(typeof(Exception));
 
     internal static Node Optional(Node inner) => new OptionalTypeReference(inner);
 
@@ -38,9 +37,6 @@ internal static class SupportSyntax {
 
     internal static Node IReadOnlyListOf(Node element) =>
         new NamedTypeReference("IReadOnlyList", TypeArguments: [element]);
-
-    internal static Node SyntaxListOf(Node element) =>
-        new NamedTypeReference("List", TypeArguments: [element]);
 
     internal static Node Null => new Constant(null);
     internal static Node True => new Constant(true);
@@ -73,7 +69,6 @@ internal static class SupportSyntax {
     internal static Node Neq(Node left, Node right) => new NotEqual(left, right);
     internal static Node AndAlso(Node left, Node right) => new And(left, right);
     internal static Node OrElse(Node left, Node right) => new Or(left, right);
-    internal static Node NotExpr(Node value) => new Not(value);
     internal static Node IsNull(Node value) => new Equal(value, Null);
     internal static Node IsNotNull(Node value) => new NotEqual(value, Null);
 
@@ -86,18 +81,9 @@ internal static class SupportSyntax {
     internal static Node StrIsNullOrEmpty(Node value) =>
         OrElse(IsNull(value), Eq(Prop(value, "Length"), new Constant(0)));
 
-    internal static Node TypeIsPattern(Node operand, Node targetType, string variableName) =>
-        new TypeIs(operand, targetType) { VariableName = variableName };
-
     internal static Node IsType(Node operand, Node targetType) => new TypeIs(operand, targetType);
 
     internal static Node Cast(Node operand, Node targetType) => new TypeCast(operand, targetType);
-
-    internal static ConstructorDefinitionNode Ctor(
-        IReadOnlyList<Parameter>? parameters,
-        Node? body,
-        AccessModifier access = AccessModifier.Public) =>
-        new(parameters, body, AccessModifier: access);
 
     internal static MethodDefinitionNode Method(
         string name,
@@ -110,17 +96,6 @@ internal static class SupportSyntax {
         IReadOnlyList<Parameter>? genericParameters = null) =>
         new(name, returnType, parameters, body, isStatic, IsOverride: isOverride,
             GenericParameters: genericParameters, AccessModifier: access);
-
-    internal static PropertyDefinitionNode GetterProperty(
-        string name,
-        Node type,
-        Node? getterBody = null,
-        bool isStatic = false,
-        AccessModifier access = AccessModifier.Public) =>
-        new(name, type,
-            Getter: new PropertyGetterDefinitionNode(getterBody),
-            IsStatic: isStatic,
-            AccessModifier: access);
 
     internal static PropertyDefinitionNode AutoProperty(
         string name,
@@ -150,10 +125,4 @@ internal static class SupportSyntax {
     /// <summary><c>if (value == null) throw new ArgumentNullException(name);</c></summary>
     internal static IfStatement RequireNotNull(Node value, string parameterName) =>
         If(IsNull(value), ThrowNew(typeof(ArgumentNullException), new Constant(parameterName)));
-
-    /// <summary>A <c>Monitor.Enter(gate)</c> + try/finally <c>Monitor.Exit(gate)</c> body.</summary>
-    internal static Block Locked(Node gate, Node body) =>
-        B(
-            StaticCall(typeof(Monitor), "Enter", gate),
-            new TryCatchFinally(body, FinallyBlock: B(StaticCall(typeof(Monitor), "Exit", gate))));
 }

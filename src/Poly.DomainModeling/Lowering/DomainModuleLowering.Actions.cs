@@ -154,7 +154,7 @@ public sealed partial class DomainModuleLowering {
             var factsMethodName = ActionAggregateFacts.MethodName(methodName);
             provenance?.AddMethod(entity.Name, factsMethodName, actionPath, actionLocation);
             var factsTypeName = entity.Name + DomainTypeMapping.ToPascalCase(methodName) + "Facts";
-            _ = BuildActionFactsType(factsTypeName, realizedFacts, types);
+            BuildActionFactsType(factsTypeName, realizedFacts, types);
             var wrapper = BuildAggregateFactsCall(entity, action, domain, analysis, returnType, quantifierHelpers,
                 body, realizedFacts, factsTypeName, factsMethodName, out var factsMethodParameters);
             provenance?.AnchorSubtree(wrapper, actionPath, actionLocation);

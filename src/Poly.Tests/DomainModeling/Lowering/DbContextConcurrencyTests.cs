@@ -476,7 +476,7 @@ public class DbContextConcurrencyTests {
         return Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) ?? "null";
     }
 
-    private static void Apply(EfModel model, DbContext db, object document, string title) =>
+    private static void Apply(EfModel model, object document, string title) =>
         GeneratedEntity.Invoke(model, document, "ApplyDirect", ("nextTitle", title));
 
     // The generated handler marks the route aggregate root Modified before its single SaveChanges;
@@ -557,12 +557,12 @@ public class DbContextConcurrencyTests {
         await Assert.That(StateVersion(model.Db, document)).IsEqualTo(0L);
         await Assert.That(Scalar(model, "SELECT Version FROM Documents WHERE Id = 1")).IsEqualTo("0");
 
-        Apply(model, model.Db, document, "second");
+        Apply(model, document, "second");
         await model.Db.SaveChangesAsync();
         await Assert.That(StateVersion(model.Db, document)).IsEqualTo(1L);
         await Assert.That(Scalar(model, "SELECT Version FROM Documents WHERE Id = 1")).IsEqualTo("1");
 
-        Apply(model, model.Db, document, "third");
+        Apply(model, document, "third");
         await model.Db.SaveChangesAsync();
         await Assert.That(StateVersion(model.Db, document)).IsEqualTo(2L);
         await Assert.That(Scalar(model, "SELECT Version FROM Documents WHERE Id = 1")).IsEqualTo("2");
@@ -582,8 +582,8 @@ public class DbContextConcurrencyTests {
         var firstDocument = GeneratedEntity.LoadSingle(model, first, "Document");
         var secondDocument = GeneratedEntity.LoadSingle(model, second, "Document");
 
-        Apply(model, first, firstDocument, "A");
-        Apply(model, second, secondDocument, "B");
+        Apply(model, firstDocument, "A");
+        Apply(model, secondDocument, "B");
 
         await first.SaveChangesAsync();
         await Assert.That(Scalar(model, "SELECT Title FROM Documents WHERE Id = 1")).IsEqualTo("A");

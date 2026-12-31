@@ -164,15 +164,6 @@ internal static class AstPatterns {
     public static AstPattern NotEqual(AstPattern left, AstPattern right) =>
         new NodeShapePattern<NotEqual>(null, static node => [node.LeftHandValue, node.RightHandValue], [left, right]);
 
-    public static AstPattern OrNode(AstPattern left, AstPattern right) =>
-        new NodeShapePattern<Or>(null, static node => [node.LeftHandValue, node.RightHandValue], [left, right]);
-
-    public static AstPattern AndNode(AstPattern left, AstPattern right) =>
-        new NodeShapePattern<And>(null, static node => [node.LeftHandValue, node.RightHandValue], [left, right]);
-
-    public static AstPattern NullLiteral { get; } = new PredicatePattern<Constant>(
-        null, static constant => constant.Value is null, static _ => [], []);
-
     /// <summary>The lowered <c>IS NULL</c> primitive: the shared built-in call named IS NULL with one operand.</summary>
     public static AstPattern IsNull(AstPattern operand) =>
         new PredicatePattern<Invoke>(

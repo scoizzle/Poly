@@ -276,7 +276,6 @@ public sealed partial class MinimalApiGenerator {
         _ = backRefRaw;
         var childStore = GetStorageEntity(entity);
         var parentStore = GetStorageEntity(parentEntity);
-        var relName = DomainTypeMapping.ToCamelCase(relNameRaw);
         var parentRouteKey = RouteKeyFor(parentStore);
         var childRouteKey = RouteKeyFor(childStore);
         var parentKey = parentRouteKey.Name;

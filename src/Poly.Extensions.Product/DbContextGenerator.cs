@@ -61,7 +61,7 @@ public sealed partial class DbContextGenerator {
         _domain = domain;
         _entities = domain.Types.OfType<Entity>().Where(entity => storageModel.Entities.Any(store => string.Equals(store.Name, entity.Name, StringComparison.Ordinal))).ToList();
         _contextName = $"{domain.Name}DbContext";
-        _storageModel = storageModel ?? throw new ArgumentNullException(nameof(storageModel));
+        _storageModel = storageModel;
         _dialect = _storageModel.Dialect;
         _storageLookup = _storageModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
         _versionProperty = VersionPropertyName();
@@ -435,33 +435,6 @@ public sealed partial class DbContextGenerator {
     private static List<Node> TargetRegistrationNodes(
         string trackedVariable, SubscriptionWatcher watcher) {
         var nodes = new List<Node>();
-        if (watcher.InversePropertyName is { } inverseName) {
-            if (watcher.InverseIsCollection) {
-                var subscriber = new Variable("subscriber");
-                var calls = watcher.RegisterMethods
-                    .Select(name => (Node)new Invoke(
-                        new Member(new Variable(trackedVariable), name),
-                        [subscriber]))
-                    .ToList();
-                nodes.Add(new ForEachLoop(
-                    subscriber,
-                    new Member(new Variable(trackedVariable), inverseName),
-                    new Block(calls)));
-            }
-            else {
-                var calls = watcher.RegisterMethods
-                    .Select(name => (Node)new Invoke(
-                        new Member(new Variable(trackedVariable), name),
-                        [new Member(new Variable(trackedVariable), inverseName)]))
-                    .ToList();
-                nodes.Add(new IfStatement(
-                    new NotEqual(
-                        new Member(new Variable(trackedVariable), inverseName),
-                        new Constant(null!)),
-                    new Block(calls)));
-            }
-            return nodes;
-        }
         var oneWaySubscriber = new Variable("subscriber");
         var linked = new Variable("linked");
         var navigation = DomainTypeMapping.ToPascalCase(watcher.Relationship.Name);

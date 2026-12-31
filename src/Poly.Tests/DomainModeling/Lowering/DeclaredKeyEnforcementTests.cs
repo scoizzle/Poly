@@ -139,9 +139,6 @@ public sealed class DeclaredKeyEnforcementTests {
         await Assert.That(outcomes[2].Success).IsTrue();
     }
 
-    private static string KeyTuple(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) =>
-        "K|" + entity + "|" + string.Join("|", properties.Select((property, index) => property + "=" + values[index]));
-
     private static string PrintedModule(string poly) {
         var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, [.. ProductCatalog.AuthoringSeed, "persistence"], TestCatalogs.Core);
         var changes = new PolyDslParser(poly, session).Parse();
@@ -207,8 +204,4 @@ public sealed class DeclaredKeyEnforcementTests {
     private static bool Success(object? result) =>
         (bool)result!.GetType().GetProperty("IsSuccess", Any)!.GetValue(result)!;
 
-    private static string? Failure(object? result, string member) {
-        var error = result!.GetType().GetProperty("Error", Any)!.GetValue(result);
-        return error?.GetType().GetProperty(member, Any)?.GetValue(error)?.ToString();
-    }
 }

@@ -35,11 +35,6 @@ public static partial class AbiEmitter {
         return null;
     }
 
-    private static object? TagSyntax(object? value, AstTypeDefinition type) {
-        SyntaxRuntime.Tag(value, type);
-        return value;
-    }
-
     private static AstTypeDefinition? TargetSyntaxType(Node typeRef, Node typedNode, Context ctx) {
         var target = (ctx.Analysis?.GetResolvedType(typeRef) as AstTypeDefinition)
             ?? (ctx.Analysis?.GetResolvedType(typedNode) as AstTypeDefinition);

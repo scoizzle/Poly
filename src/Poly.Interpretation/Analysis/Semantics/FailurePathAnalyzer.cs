@@ -141,13 +141,6 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         if (rules is not null)
             AnalyzeNullTrapNode(context, node, walk, rules);
         switch (node) {
-            case Invoke or New or TargetTypedNew:
-                walk.VisitedCalls.Add(node.Id);
-                break;
-            default:
-                break;
-        }
-        switch (node) {
             case TryCatchFinally tryCatch: {
                     var clauseInfo = new List<(CatchClause Clause, ITypeDefinition? ExceptionType, bool HasFilter, bool Analyzable, FailureHandler? Handler, FailurePathFlow Flow)>();
                     foreach (var clause in tryCatch.CatchClauses ?? []) {
@@ -1493,7 +1486,6 @@ internal sealed class FailurePathWalk {
     private readonly Stack<Dictionary<string, FailurePathCatchScope?>> _bindings = new();
     private readonly Stack<FailurePathCatchFrame> _enclosingCatches = new();
 
-    public IReadOnlyCollection<FailurePathCatchScope> Scopes => _scopes;
     public FailurePathCatchScope? CurrentCatch => _scopes.Count == 0 ? null : _scopes.Peek();
     public Stack<Node> Ancestors { get; } = new();
     public Node? Parent { get; set; }
@@ -1508,7 +1500,6 @@ internal sealed class FailurePathWalk {
     public List<FailurePathMetadata> Candidates { get; init; } = [];
     public List<BoundaryCandidateMetadata> BoundaryCandidates { get; init; } = [];
     public List<NullabilityCoverageSite> NullabilityCoverage { get; } = [];
-    public HashSet<NodeId> VisitedCalls { get; } = [];
     private readonly HashSet<FailurePathCandidateKey> _candidateKeys = [];
 
     public IEnumerable<FailurePathCatchFrame> EnclosingCatchFrames => _enclosingCatches;
@@ -1559,8 +1550,6 @@ internal sealed class FailurePathWalk {
         }
         return null;
     }
-
-    public void AddCandidate(FailurePathMetadata metadata) => _ = TryAddCandidate(metadata);
 
     public bool TryAddCandidate(FailurePathMetadata metadata) {
         var key = new FailurePathCandidateKey(
@@ -1668,8 +1657,6 @@ internal readonly record struct FailurePathFlow(
         FailurePathObservation.None, false, false, Break: true);
     public static FailurePathFlow ContinueOnly => new(false, FailurePathObservation.None, false, false,
         FailurePathObservation.None, false, false, Continue: true);
-
-    public bool CanCompleteNormally => Fallthrough || ReturnVoid || ReturnValue;
 
     public FailurePathFlow WithNormalObservation(FailurePathObservation observation) => new(
         Fallthrough,

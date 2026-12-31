@@ -291,7 +291,6 @@ public static class RuntimeAnalysisCache {
             // The cache stays keyed by the entries from the lower that built the
             // module. Match that one plan by signature so the handler is not
             // replaced with a missing-body throw.
-            byStage = null;
             Dictionary<string, Node>? only = null;
             var matches = 0;
             foreach (var pair in holder.SubscriptionBodies) {

@@ -55,13 +55,10 @@ public sealed class Wave6RuntimeHardeningTests {
 
     private static readonly BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-    private static (string Cs, Assembly Assembly) Print(string dsl, string name) {
+    private static (string Cs, Assembly Assembly) Print(string dsl) {
         var module = PrintedModule.For(dsl);
         return (module.Cs, module.Assembly.Value);
     }
-
-    private static Exception Unwrap(Exception exception) =>
-        exception is TargetInvocationException { InnerException: { } inner } ? inner : exception;
 
     private static (bool Success, string? Kind, string? Message) InvokeResult(object instance, string action, params object?[] args) {
         try {
@@ -91,7 +88,7 @@ public sealed class Wave6RuntimeHardeningTests {
         await Assert.That(doc.Bag["Title"]).IsEqualTo("v1");
         await Assert.That(doc.Bag["Count"]).IsEqualTo(0L);
 
-        var (cs, assembly) = Print(GuardDsl, "Wave6NullAction");
+        var (cs, assembly) = Print(GuardDsl);
         await Assert.That(cs).Contains("DomainResult Rename(string text)");
         var printed = ExportedCSharp.CreateEntity(assembly, "Doc");
         var printedResult = InvokeResult(printed, "Rename", new object?[] { null });
@@ -115,7 +112,7 @@ public sealed class Wave6RuntimeHardeningTests {
         await Assert.That(source).Contains("'Code' must be at least 1 character.");
         await Assert.That(source).Contains("'Code' must be at most 1 character.");
 
-        var (_, assembly) = Print(GuardDsl, "Wave6NullCreate");
+        var (_, assembly) = Print(GuardDsl);
         var ownerType = assembly.GetType("Owner")!;
         var create = ownerType.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic)
             .Single(method => method.Name == "Create");
@@ -127,18 +124,15 @@ public sealed class Wave6RuntimeHardeningTests {
         await Assert.That(error.GetType().GetProperty("Kind")!.GetValue(error)!.ToString()).IsEqualTo("Required");
         await Assert.That(error.GetType().GetProperty("Message")!.GetValue(error)!.ToString()).Contains("'Name' is required.");
 
-        var (simDomain, _, exec) = EvolvedDomain.Executable(GuardDsl);
+        var (_, _, exec) = EvolvedDomain.Executable(GuardDsl);
         var simulated = exec.Create("Owner", new Dictionary<string, object?>());
         await Assert.That(simulated.Succeeded).IsFalse();
         await Assert.That(simulated.Failure!.Kind).IsEqualTo(FailureKind.Required);
         await Assert.That(simulated.Failure.Message).Contains("'Name' is required.");
-        _ = simDomain;
     }
 
     [Test]
     public async Task UnreadOwnerNavigation_IsDroppedAndCollectionStaysWriteOnlyInternal() {
-        var (_, assembly) = Print(GuardDsl, "Wave6OwnerGuard");
-        _ = assembly;
         var (domain, analysis) = EvolvedDomain.FromDsl("""
             domain Links
             Owner: entity {
@@ -160,7 +154,7 @@ public sealed class Wave6RuntimeHardeningTests {
 
     [Test]
     public async Task AppendOnlyAction_IsPlainPoco_WithoutSnapshotOrScope() {
-        var (cs, assembly) = Print(SnapshotDsl, "Wave6Snapshot");
+        var (cs, assembly) = Print(SnapshotDsl);
         await Assert.That(cs).DoesNotContain("__Snapshot");
         await Assert.That(cs).DoesNotContain("__Restore");
         await Assert.That(cs).DoesNotContain("ActionScope");

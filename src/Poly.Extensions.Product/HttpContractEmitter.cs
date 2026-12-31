@@ -324,7 +324,7 @@ public static class HttpContractEmitter {
             return "Shared";
         var parts = domain.Split(['.', '-', '_', ' '], StringSplitOptions.RemoveEmptyEntries);
         var stem = string.Concat(parts.Select(part =>
-            part.Length == 0 ? "" : char.ToUpperInvariant(part[0]) + part[1..]));
+            char.ToUpperInvariant(part[0]) + part[1..]));
         var builder = new StringBuilder(stem.Length);
         foreach (var character in stem) {
             if (char.IsLetterOrDigit(character) || character == '_')

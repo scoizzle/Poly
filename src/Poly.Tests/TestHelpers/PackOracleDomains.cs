@@ -1431,7 +1431,4 @@ public static class PackOracleDomains {
 
     /// <summary>The PR-tier boot set (OQ-10): exactly Inventory588 and Warehouse620.</summary>
     public static IReadOnlyList<PackOracleDomain> Subset { get; } = [Inventory588, Warehouse620];
-
-    /// <summary>Every fixture that boots.</summary>
-    public static IReadOnlyList<PackOracleDomain> Full { get; } = All.Where(d => d.Boots).ToList();
 }

@@ -10,8 +10,6 @@ public class AnyChildTests {
         public string PassName => nameof(NoOpAnalyzer);
     }
 
-    private sealed record AnyChildTestMetadata : IAnalysisMetadata;
-
     [Test]
     public async Task AnyChild_DirectChild_ReturnsTrue() {
         var root = new Block(new ThrowStatement(new Variable("ex")));

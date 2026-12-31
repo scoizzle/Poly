@@ -69,7 +69,7 @@ public sealed partial class DomainDslPrinter {
 
         // Actions
         foreach (var action in stage.Actions) {
-            PrintAction(action, indent + "  ", stageName: stage.Name);
+            PrintAction(action, indent + "  ");
         }
 
         _sb.Append(indent);

@@ -13,7 +13,6 @@ public class RecordReviewRound11ReproTests {
     private const string Refused = "REFUSED";
     private const string Unpositioned = "UNPOSITIONED-REFUSAL";
     private const string Usings = "using System; using System.Text; using System.Collections.Generic; ";
-    private const string MasterBagText = "System.Collections.Generic.Dictionary`2[System.String,System.Object]";
 
     private static VmProgram Compile(string source) {
         var unit = CSharpScript.ReadUnit(Usings + source);

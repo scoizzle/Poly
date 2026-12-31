@@ -36,15 +36,6 @@ public sealed partial class MinimalApiGenerator {
     /// <summary>The first typed domain-shape refusal met while generating, or null when the host emits.</summary>
     internal ArtifactRefusal? Refusal { get; private set; }
 
-    /// <summary>The providers whose database enforces the unique index the model declares. The InMemory
-    /// fallback enforces no index, so it has no refusal to map.</summary>
-    private bool EnforcesUniqueIndex => _vendor switch {
-        "sqlite" or "sqlserver" => true,
-        null => false,
-        _ => throw new InvalidOperationException(
-            $"Unknown host storage vendor '{_vendor}'; the Minimal API host supports 'sqlite' and 'sqlserver' (or no vendor for in-memory)."),
-    };
-
     /// <param name="catalog">
     /// The lowered module the host reads. Without one (shape-only generation, a few tests) there is nothing to read, so an action
     /// route preloads the one-hop floor only; production always passes one (<c>MinimalApiHostArtifactContributor</c>), and a test
@@ -117,11 +108,6 @@ public sealed partial class MinimalApiGenerator {
 
     private bool MayMutateAcrossDomain(string entityName, string methodName) =>
         CrossDomainPlan.ActionMayMutateAcrossDomain(entityName, methodName);
-
-    private string GeneratedEntityMethodName(string entityName, string methodName) =>
-        IsAsyncEntityMethod(entityName, methodName)
-            ? CrossDomainAccessPlan.AsyncName(methodName)
-            : methodName;
 
     private Node CrossDomainReadScope(Node body, bool readsCache) =>
         readsCache && CrossDomainPlan.HasCrossDomainCalls

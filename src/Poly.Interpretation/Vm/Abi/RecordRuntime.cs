@@ -16,9 +16,6 @@ internal sealed record RecordPrintMember(string Name, AstPropertyDefinition? Com
 /// auto-properties; computed getters are not stored and are not compared or hashed.
 /// </summary>
 internal static class RecordRuntime {
-    internal static bool IsTaggedCollection(object? value) =>
-        value is not null && SyntaxRuntime.CollectionTypeOf(value) is not null;
-
     internal static string? CollectionTypeName(object? value) =>
         value is not null && SyntaxRuntime.CollectionTypeOf(value) is { } collection
             ? RuntimeCollectionTypeName(value, collection)

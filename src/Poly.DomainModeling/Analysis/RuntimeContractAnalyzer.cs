@@ -149,7 +149,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
             foreach (var name in subscription.StageNames.Distinct(StringComparer.Ordinal)) {
                 if (string.IsNullOrWhiteSpace(name))
                     continue;
-                var resolved = SubscriptionPlanFacts.ResolveObservable(domain, relation, sourceEntity, name);
+                var resolved = SubscriptionPlanFacts.ResolveObservable(domain, relation, name);
                 if (resolved.Status != SubscriptionObservableStatus.Resolved)
                     continue;
                 observables.Add(new SubscriptionObservablePlan(
@@ -221,7 +221,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
             foreach (var observableName in subscription.StageNames.Distinct(StringComparer.Ordinal)) {
                 if (string.IsNullOrWhiteSpace(observableName))
                     continue;
-                var resolved = SubscriptionPlanFacts.ResolveObservable(domain, relation, entity, observableName);
+                var resolved = SubscriptionPlanFacts.ResolveObservable(domain, relation, observableName);
                 if (resolved.Status != SubscriptionObservableStatus.Resolved)
                     continue;
 
@@ -436,8 +436,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
         string domainName,
         string targetEntityName,
         string targetStageName,
-        string? consumerEntityName = null,
-        string? consumerStageName = null) {
+        string? consumerEntityName,
+        string? consumerStageName) {
         // A stage-scoped consumer only remains active while its own entity occupies the gate
         // stage; a transition of that same entity to another stage disables the subscription.
         if (consumerStageName is { Length: > 0 } gate
@@ -455,8 +455,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
         ObservableNode trigger,
         string domainName,
         string targetEntityName,
-        string? consumerEntityName = null,
-        string? consumerStageName = null) {
+        string? consumerEntityName,
+        string? consumerStageName) {
         foreach (var effect in effects) {
             switch (effect) {
                 case StageTransitionEffect transition when StageTransitionChangesMembership(

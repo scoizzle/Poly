@@ -595,26 +595,24 @@ public sealed partial class EffectLoweringPass {
         check.Kind switch {
             ConstraintCheckWriter.Kind.Required => facts.NonNull,
             ConstraintCheckWriter.Kind.LengthMinimum =>
-                BoundValue(check.Condition, length: true) is { } min
+                BoundValue(check.Condition) is { } min
                 && facts.LengthMin is { } lengthMin && lengthMin >= min,
             ConstraintCheckWriter.Kind.LengthMaximum =>
-                BoundValue(check.Condition, length: true) is { } max
+                BoundValue(check.Condition) is { } max
                 && facts.LengthMax is { } lengthMax && lengthMax <= max,
             ConstraintCheckWriter.Kind.RangeMinimum =>
-                BoundValue(check.Condition, length: false) is { } rangeMin
+                BoundValue(check.Condition) is { } rangeMin
                 && facts.RangeMin is { } guardMin && guardMin >= rangeMin,
             ConstraintCheckWriter.Kind.RangeMaximum =>
-                BoundValue(check.Condition, length: false) is { } rangeMax
+                BoundValue(check.Condition) is { } rangeMax
                 && facts.RangeMax is { } guardMax && guardMax <= rangeMax,
             _ => false,
         };
 
-    private static decimal? BoundValue(Node condition, bool length) {
-        Node? bound = (condition, length) switch {
-            (LessThan less, true) => less.RightHandValue,
-            (GreaterThan greater, true) => greater.RightHandValue,
-            (LessThan less, false) => less.RightHandValue,
-            (GreaterThan greater, false) => greater.RightHandValue,
+    private static decimal? BoundValue(Node condition) {
+        Node? bound = condition switch {
+            LessThan less => less.RightHandValue,
+            GreaterThan greater => greater.RightHandValue,
             _ => null,
         };
         return bound switch {

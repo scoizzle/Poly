@@ -17,11 +17,11 @@ internal static class X86Fixtures {
 
     public static byte[] Elf(
         byte[] code, IReadOnlyList<FunctionSymbol>? symbols = null, ushort type = 2,
-        bool relocations = false, bool dynamicSection = false, ulong textAddress = 0x401000) {
+        bool relocations = false, bool dynamicSection = false) {
         symbols ??= [new("f", 0, code.Length)];
         const int headerSize = 64;
         var sections = new List<(string Name, uint Type, ulong Flags, ulong Address, byte[] Data, uint Link, ulong EntSize)>();
-        sections.Add((".text", 1, 0x6, type == 1 ? 0 : textAddress, code, 0, 0));
+        sections.Add((".text", 1, 0x6, type == 1 ? 0 : 0x401000UL, code, 0, 0));
         var strtabIndex = 0;
         if (symbols.Count > 0) {
             var strings = new List<byte> { 0 };
@@ -40,7 +40,7 @@ internal static class X86Fixtures {
                 symtab[at + 4] = 0x12; // GLOBAL FUNC
                 symtab[at + 5] = 0;
                 BinaryPrimitives.WriteUInt16LittleEndian(symtab.AsSpan(at + 6), 1);
-                BinaryPrimitives.WriteUInt64LittleEndian(symtab.AsSpan(at + 8), type == 1 ? (ulong)symbol.Offset : textAddress + (ulong)symbol.Offset);
+                BinaryPrimitives.WriteUInt64LittleEndian(symtab.AsSpan(at + 8), type == 1 ? (ulong)symbol.Offset : 0x401000UL + (ulong)symbol.Offset);
                 BinaryPrimitives.WriteUInt64LittleEndian(symtab.AsSpan(at + 16), (ulong)symbol.Length);
             }
             strtabIndex = sections.Count + 2;
@@ -61,7 +61,6 @@ internal static class X86Fixtures {
             shstrtab.AddRange(Encoding.UTF8.GetBytes(section.Name));
             shstrtab.Add(0);
         }
-        var shstrNameOffset = (uint)shstrtab.Count;
         shstrtab.AddRange(".shstrtab"u8.ToArray());
         shstrtab.Add(0);
         sections.Add((".shstrtab", 3, 0, 0, [.. shstrtab], 0, 0));
@@ -109,8 +108,6 @@ internal static class X86Fixtures {
         }
         // The null section's name is zero and the shstrtab index is the last section.
         WriteU32(bytes, (int)(shoff + 0 * 64L), 0);
-        // fix shstrtab section header's name: it was written above as zero because it was added after dictionary? no, it was added.
-        _ = shstrNameOffset;
         return bytes;
     }
 

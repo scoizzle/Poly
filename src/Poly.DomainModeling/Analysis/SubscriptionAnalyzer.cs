@@ -260,7 +260,7 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         foreach (var observableName in subscription.StageNames.Distinct(StringComparer.Ordinal)) {
             if (string.IsNullOrWhiteSpace(observableName))
                 continue;
-            var resolved = SubscriptionPlanFacts.ResolveObservable(domain, relation, entity, observableName);
+            var resolved = SubscriptionPlanFacts.ResolveObservable(domain, relation, observableName);
             switch (resolved.Status) {
                 case SubscriptionObservableStatus.Resolved:
                     resolvedStages.Add(observableName);
@@ -785,7 +785,7 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
             && relation.Relationship.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne)
             return false;
         return sub.StageNames.All(name =>
-            SubscriptionPlanFacts.ResolveObservable(domain, relation, entity, name).Status
+            SubscriptionPlanFacts.ResolveObservable(domain, relation, name).Status
                 == SubscriptionObservableStatus.Resolved);
     }
 

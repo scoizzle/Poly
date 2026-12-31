@@ -256,13 +256,6 @@ public sealed partial class DomainModuleLowering {
         return contributions;
     }
 
-    /// <summary>A create-minted key component (prefixed or default(Guid)) cannot collide; match unique lowering.</summary>
-    private static bool IsPolyMintedKeyProperty(Property property) =>
-        property.Constraints.Any(static c => c is PrefixedConstraint)
-        || (property.Type.TypeName is "Text" or "String" or "Uuid" or "Guid"
-            && property.Constraints.OfType<DefaultValueConstraint>()
-                .Any(static c => c.Expression is PropertyAccess { Name: "Guid" }));
-
     internal sealed record DeclaredKeyProbe(
         Node Call, IReadOnlyList<Node> Prelude, IReadOnlyList<Node> Variables);
 
@@ -312,7 +305,7 @@ public sealed partial class DomainModuleLowering {
         var invariant = new Member(new TypeReference("System.Globalization.CultureInfo"), "InvariantCulture");
         if (isEnum)
             return new Invoke(new Member(new TypeReference("System.Convert"), "ToString"),
-                new TypeCast(value, new NamedTypeReference(EnumTypeName(typeNode, value))), invariant);
+                new TypeCast(value, new NamedTypeReference(EnumTypeName(typeNode))), invariant);
         if (clrType == typeof(DateTime))
             return new Invoke(new Member(new TypeCast(value, TypeReference.To(typeof(DateTime))), "ToString"),
                 new Constant("O"), invariant);
@@ -333,15 +326,12 @@ public sealed partial class DomainModuleLowering {
             new Member(new TypeReference("System.Convert"), "ToString"),
             new TypeCast(value, typeNode), invariant);
 
-        static string EnumTypeName(Node typeNode, Node value) => typeNode switch {
+        static string EnumTypeName(Node typeNode) => typeNode switch {
             NamedTypeReference named => named.TypeName,
             TypeDefinitionReference definition => definition.TypeDefinition.Name,
             _ => throw new InvalidOperationException("An enum key value needs a named enum type."),
         };
     }
-
-    private static Node UnwrapType(Node type) =>
-        type is OptionalTypeReference optional ? optional.InnerType : type;
 
     private static bool UsesStoragePortParameter(Node node) {
         if (node is Member { Value: Parameter parameter } && RuntimeSupport.IsStoragePort(parameter.TypeReference))

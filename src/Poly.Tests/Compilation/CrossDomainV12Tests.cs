@@ -181,33 +181,6 @@ public sealed class CrossDomainV12Tests {
         await Assert.That(new DomainDslPrinter(session).Print(reparsed)).IsEqualTo(printed);
     }
 
-    private const string CleanConsumer = """
-        domain Mcp
-        uses billing
-
-        Quota: entity {
-          Id: Text
-          Meter: Meter
-          Deny: QuotaDenyReason default(None)
-          Counter: Number default(0)
-          Read: action (meter: Meter) {
-            assign Meter to meter
-            assign Deny to None
-          }
-          Reserve: action (charge: UsageCharge) {
-            assign Counter to Counter + 1
-          }
-          Local: action (payload: LocalCharge) {
-            assign Deny to None
-          }
-        }
-
-        LocalCharge: value {
-          Meter: Meter
-          Quantity: Number
-        }
-        """;
-
     [Test]
     public async Task Consumer_UsesImportedPublicEnumsInStoredPropertyActionGuardAndPayload() {
         const string billing = """

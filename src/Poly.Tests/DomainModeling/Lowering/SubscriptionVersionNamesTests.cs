@@ -53,14 +53,6 @@ public sealed class SubscriptionVersionNamesTests {
 
     [Test]
     public async Task UserLowercaseSubscriptionVersionProperty_IsCaseInsensitiveColumnCollision() {
-        var run = ParseEntity("""
-            domain D
-            Run: entity key(Id) {
-              Id: Text
-              subscriptionVersion: Number default(7)
-              Publish: action { }
-            }
-            """);
 
         await Assert.That(SubscriptionVersionNames.ColumnName(["Id", "subscriptionVersion"]))
             .IsEqualTo("SubscriptionVersion2");

@@ -244,7 +244,7 @@ public sealed class SubscriptionHookTests {
     private static bool BoolProperty(object target, string name) =>
         (bool)GeneratedEntity.Property(target, name)!;
 
-    private static long VersionOf(EfModel model, DbContext db, object entity) {
+    private static long VersionOf(DbContext db, object entity) {
         var entry = db.Entry(entity);
         return Convert.ToInt64(entry.Property("Version").CurrentValue, System.Globalization.CultureInfo.InvariantCulture);
     }
@@ -343,7 +343,6 @@ public sealed class SubscriptionHookTests {
         model.Db.ChangeTracker.Clear();
 
         // Seed exactly one tracked matching row; the other two stay untracked.
-        var trackerType = GeneratedEntity.Type(model, "Tracker");
         var trackedT1 = Rows(model, model.Db, "Tracker").Single(row => StringProperty(row, "Id") == "t1");
         var methodName = MethodNameFor("Sub", "Tracker", "run", "stage", "Published");
         var result = InvokeSubscription(model, "Tracker", model.Db, methodName, "r1");
@@ -355,9 +354,9 @@ public sealed class SubscriptionHookTests {
         await Assert.That(BoolProperty(rows["t1"], "draftRecorded")).IsTrue();
         await Assert.That(BoolProperty(rows["t2"], "draftRecorded")).IsTrue();
         await Assert.That(BoolProperty(rows["t3"], "draftRecorded")).IsFalse();
-        await Assert.That(VersionOf(model, model.Db, rows["t1"])).IsEqualTo(1L);
-        await Assert.That(VersionOf(model, model.Db, rows["t2"])).IsEqualTo(1L);
-        await Assert.That(VersionOf(model, model.Db, rows["t3"])).IsEqualTo(0L);
+        await Assert.That(VersionOf(model.Db, rows["t1"])).IsEqualTo(1L);
+        await Assert.That(VersionOf(model.Db, rows["t2"])).IsEqualTo(1L);
+        await Assert.That(VersionOf(model.Db, rows["t3"])).IsEqualTo(0L);
     }
 
     [Test]
@@ -401,8 +400,8 @@ public sealed class SubscriptionHookTests {
         var rows = Rows(model, model.Db, "Tracker").ToDictionary(row => StringProperty(row, "Id")!, row => row);
         await Assert.That(BoolProperty(rows["t1"], "draftRecorded")).IsTrue();
         await Assert.That(BoolProperty(rows["t2"], "draftRecorded")).IsTrue();
-        await Assert.That(VersionOf(model, model.Db, rows["t1"])).IsEqualTo(1L);
-        await Assert.That(VersionOf(model, model.Db, rows["t2"])).IsEqualTo(1L);
+        await Assert.That(VersionOf(model.Db, rows["t1"])).IsEqualTo(1L);
+        await Assert.That(VersionOf(model.Db, rows["t2"])).IsEqualTo(1L);
         // The fresh-context path skips the change-tracker scan and tracked save; the dirty tracked
         // property is not flushed and only ExecuteUpdate's one Version bump lands.
         await Assert.That(StringProperty(rows["t1"], "Note")).IsEqualTo("");
@@ -464,7 +463,7 @@ public sealed class SubscriptionHookTests {
         await Assert.That(IsSuccess(noOp)).IsTrue();
         var row = Rows(optionalModel, optionalModel.Db, "Tracker").Single();
         await Assert.That(BoolProperty(row, "draftRecorded")).IsFalse();
-        await Assert.That(VersionOf(optionalModel, optionalModel.Db, row)).IsEqualTo(0L);
+        await Assert.That(VersionOf(optionalModel.Db, row)).IsEqualTo(0L);
     }
 
     [Test]

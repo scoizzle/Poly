@@ -55,7 +55,7 @@ public sealed class RoundTripMatrixTests {
     /// <summary>Ratchet on the skips. Raising it is a visible edit; the skips are listed in <see cref="Skips"/>.</summary>
     internal const int MaxSkips = 16;
 
-    /// <summary>Ratchet on the expected-failure cells. It can only go down; G-36 deletes the table and asserts it empty.</summary>
+    /// <summary>Ratchet on the expected-failure cells. The baseline is 121 and must not be raised; it may go down. G-36 deletes the table and asserts it empty.</summary>
     internal const int MaxExpectedFailureCells = 121;
 
     // ── running one cell ─────────────────────────────────────────────────────────────

@@ -632,33 +632,10 @@ public sealed class NavigationDirectionTests {
         return result.Files!.Single(file => file.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
     }
 
-    private static object? GetProperty(object instance, string name) =>
-        instance.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(instance);
-
     private static string Scalar(EfModel model, string sql) {
         using var command = model.Connection.CreateCommand();
         command.CommandText = sql;
         return Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) ?? "null";
     }
 
-    private sealed class SelectCounter : DbCommandInterceptor {
-        public int Selects { get; private set; }
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default) {
-            if (command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
-                Selects++;
-            return ValueTask.FromResult(result);
-        }
-    }
-
-    private static DbContext NewContextWith(EfModel model, params IInterceptor[] interceptors) {
-        var contextType = model.Db.GetType();
-        var builderType = typeof(DbContextOptionsBuilder<>).MakeGenericType(contextType);
-        var builder = (DbContextOptionsBuilder)Activator.CreateInstance(builderType)!;
-        builder.UseSqlite(model.Connection);
-        builder.AddInterceptors(interceptors);
-        return (DbContext)Activator.CreateInstance(contextType, builder.Options)!;
-    }
 }

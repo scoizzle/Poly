@@ -131,7 +131,6 @@ Poly.Extensions.Storage.SqlGuardActionPlan.Equals(Poly.Extensions.Storage.SqlGua
 Poly.Extensions.Storage.SqlGuardActionPlan.Facts.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardFactPlan!>!
 Poly.Extensions.Storage.SqlGuardActionPlan.Facts.init -> void
 Poly.Extensions.Storage.SqlGuardActionPlan.FindFact(Poly.DomainModeling.Lowering.ActionAggregateFact! fact) -> Poly.Extensions.Storage.SqlGuardFactPlan?
-Poly.Extensions.Storage.SqlGuardActionPlan.FindGuard(Poly.DomainModeling.Ontology.DomainExpression! expression, string? stageName = null, Poly.Extensions.Storage.SqlGuardSiteKind? siteKind = null) -> Poly.Extensions.Storage.SqlGuardGuardPlan?
 Poly.Extensions.Storage.SqlGuardActionPlan.FindTranslation(string? targetEntityName, Poly.Extensions.Storage.SqlGuardTranslationKind kind, Poly.DomainModeling.Ontology.DomainExpression! expression) -> Poly.Extensions.Storage.SqlGuardTranslation?
 Poly.Extensions.Storage.SqlGuardActionPlan.Guards.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardGuardPlan!>!
 Poly.Extensions.Storage.SqlGuardActionPlan.Guards.init -> void
@@ -266,7 +265,6 @@ Poly.Extensions.Storage.SqlGuardPolicyPlan.Deconstruct(out Poly.DomainModeling.O
 Poly.Extensions.Storage.SqlGuardPolicyPlan.Entity.get -> Poly.DomainModeling.Ontology.Entity!
 Poly.Extensions.Storage.SqlGuardPolicyPlan.Entity.init -> void
 Poly.Extensions.Storage.SqlGuardPolicyPlan.Equals(Poly.Extensions.Storage.SqlGuardPolicyPlan? other) -> bool
-Poly.Extensions.Storage.SqlGuardPolicyPlan.IsLowerable.get -> bool
 Poly.Extensions.Storage.SqlGuardPolicyPlan.Policy.get -> Poly.DomainModeling.Ontology.Policy!
 Poly.Extensions.Storage.SqlGuardPolicyPlan.Policy.init -> void
 Poly.Extensions.Storage.SqlGuardPolicyPlan.PolicyName.get -> string!
@@ -496,7 +494,6 @@ Poly.Extensions.Storage.QueryLoadActionPlan.StageName.get -> string?
 Poly.Extensions.Storage.QueryLoadActionPlan.StageName.init -> void
 Poly.Extensions.Storage.QueryLoadCollectionInclude
 Poly.Extensions.Storage.QueryLoadCollectionInclude.<Clone>$() -> Poly.Extensions.Storage.QueryLoadCollectionInclude!
-Poly.Extensions.Storage.QueryLoadCollectionInclude.CanonicalItemName.get -> string!
 Poly.Extensions.Storage.QueryLoadCollectionInclude.Deconstruct(out string! Navigation, out string! ItemParameterName, out Poly.AbstractSyntax.Node? Predicate, out Poly.AbstractSyntax.Node? TakeBound, out bool IsFiltered, out bool FromEffectCondition, out System.Collections.Generic.IReadOnlyList<string!>! SourceNavigationPaths) -> void
 Poly.Extensions.Storage.QueryLoadCollectionInclude.Equals(Poly.Extensions.Storage.QueryLoadCollectionInclude? other) -> bool
 Poly.Extensions.Storage.QueryLoadCollectionInclude.FromEffectCondition.get -> bool
@@ -520,11 +517,9 @@ Poly.Extensions.Storage.QueryLoadEstimates.BranchBounds.get -> System.Collection
 Poly.Extensions.Storage.QueryLoadEstimates.BranchBounds.init -> void
 Poly.Extensions.Storage.QueryLoadEstimates.CollectionBranchCount.get -> int
 Poly.Extensions.Storage.QueryLoadEstimates.CollectionBranchCount.init -> void
-Poly.Extensions.Storage.QueryLoadEstimates.CollectionBranchPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
-Poly.Extensions.Storage.QueryLoadEstimates.CollectionBranchPaths.init -> void
+Poly.Extensions.Storage.QueryLoadEstimates.Deconstruct(out int CollectionBranchCount, out int JoinDepth, out int ColumnWidth, out long FanOut, out long EstimatedRows, out long EstimatedColumnValues, out System.Collections.Generic.IReadOnlyList<int?>! BranchBounds) -> void
 Poly.Extensions.Storage.QueryLoadEstimates.ColumnWidth.get -> int
 Poly.Extensions.Storage.QueryLoadEstimates.ColumnWidth.init -> void
-Poly.Extensions.Storage.QueryLoadEstimates.Deconstruct(out int CollectionBranchCount, out int JoinDepth, out int ColumnWidth, out long FanOut, out long EstimatedRows, out long EstimatedColumnValues, out System.Collections.Generic.IReadOnlyList<int?>! BranchBounds, out System.Collections.Generic.IReadOnlyList<string!>! CollectionBranchPaths) -> void
 Poly.Extensions.Storage.QueryLoadEstimates.Equals(Poly.Extensions.Storage.QueryLoadEstimates? other) -> bool
 Poly.Extensions.Storage.QueryLoadEstimates.EstimatedColumnValues.get -> long
 Poly.Extensions.Storage.QueryLoadEstimates.EstimatedColumnValues.init -> void
@@ -534,7 +529,7 @@ Poly.Extensions.Storage.QueryLoadEstimates.FanOut.get -> long
 Poly.Extensions.Storage.QueryLoadEstimates.FanOut.init -> void
 Poly.Extensions.Storage.QueryLoadEstimates.JoinDepth.get -> int
 Poly.Extensions.Storage.QueryLoadEstimates.JoinDepth.init -> void
-Poly.Extensions.Storage.QueryLoadEstimates.QueryLoadEstimates(int CollectionBranchCount, int JoinDepth, int ColumnWidth, long FanOut, long EstimatedRows, long EstimatedColumnValues, System.Collections.Generic.IReadOnlyList<int?>! BranchBounds, System.Collections.Generic.IReadOnlyList<string!>! CollectionBranchPaths) -> void
+Poly.Extensions.Storage.QueryLoadEstimates.QueryLoadEstimates(int CollectionBranchCount, int JoinDepth, int ColumnWidth, long FanOut, long EstimatedRows, long EstimatedColumnValues, System.Collections.Generic.IReadOnlyList<int?>! BranchBounds) -> void
 Poly.Extensions.Storage.QueryLoadFactDecision
 Poly.Extensions.Storage.QueryLoadFactDecision.<Clone>$() -> Poly.Extensions.Storage.QueryLoadFactDecision!
 Poly.Extensions.Storage.QueryLoadFactDecision.Deconstruct(out Poly.DomainModeling.Lowering.ActionAggregateFact! Fact, out bool IsSqlLowerable, out Poly.Extensions.Storage.SqlGuardRefusal? Refusal, out Poly.AbstractSyntax.Node? Sql, out bool Projectable, out bool RowHydrationForced, out System.Collections.Generic.IReadOnlyList<string!>! NavigationPaths) -> void
@@ -761,7 +756,6 @@ Poly.Extensions.Storage.QueryLoadShapePlanner
 const Poly.Extensions.Storage.QueryLoadPlanPass.Id = "QueryLoadPlanPass" -> string!
 const Poly.Extensions.Storage.QueryLoadShapePlanner.MaxSingleQueryColumnValues = 512 -> int
 const Poly.Extensions.Storage.QueryLoadShapePlanner.MaxSingleQueryFanOut = 16 -> int
-const Poly.Extensions.Storage.QueryLoadShapePlanner.MaxSingleQueryRows = 64 -> int
 const Poly.Extensions.Storage.QueryLoadShapePlanner.UnboundedBranchEstimate = 8 -> int
 override Poly.Extensions.Storage.QueryLoadActionPlan.Equals(object? obj) -> bool
 override Poly.Extensions.Storage.QueryLoadActionPlan.GetHashCode() -> int

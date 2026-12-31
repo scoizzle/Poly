@@ -315,7 +315,7 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private TypeDefinitionNode HandlerType(string name, string dbContextName, List<MethodDefinitionNode> methods,
-        IReadOnlyList<ContractDependency>? dependencies = null) {
+        IReadOnlyList<ContractDependency>? dependencies) {
         var dbType = new NamedTypeReference(dbContextName);
         var dbParam = new Parameter("db", dbType);
         var dbField = new Variable("_db");
@@ -602,7 +602,7 @@ public sealed partial class MinimalApiGenerator {
     private Node BuildCreateEntityRefLoad(CreateEntityRefParameter entityRef, QueryLoadReadPlan loadPlan) {
         var rootPlan = loadPlan.FindRoot(entityRef.SlotParameterName)
             ?? new QueryLoadRootPlan(entityRef.SlotParameterName, entityRef.Target.Name, [],
-                new QueryLoadEstimates(0, 1, 1, 1, 1, 1, [], []), QueryLoadShape.Single,
+                new QueryLoadEstimates(0, 1, 1, 1, 1, 1, []), QueryLoadShape.Single,
                 QueryLoadSplitReason.None, null, false);
         var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entityRef.Target.Name)), rootPlan);
         var predicate = RouteKeyPredicate(
@@ -1026,9 +1026,7 @@ public sealed partial class MinimalApiGenerator {
             actionNodes.Add(new Assignment(failureVar, SharedSaveCall(entity, keyParam, new Variable("ct"))));
         }
         var successReturn = resultVar;
-        var failureReturn = action.IsVoid || action.ResultTypeName is null
-            ? new Invoke(new Member(returnType, "Failure"), failureVar)
-            : new Invoke(new Member(returnType, "Failure"), failureVar);
+        var failureReturn = new Invoke(new Member(returnType, "Failure"), failureVar);
         actionNodes.Add(new Return(new Conditional(
             new Equal(failureVar, new Constant(null!)),
             successReturn,
@@ -1936,11 +1934,6 @@ public sealed partial class MinimalApiGenerator {
             new Member(new NamedTypeReference(HandlerSupportName()), "SaveAsync"),
             Db, new Constant(entity.Name), keyExpr, ct));
 
-    private Node SharedSaveCallSync(Entity entity, Node keyExpr) =>
-        new Invoke(
-            new Member(new NamedTypeReference(HandlerSupportName()), "Save"),
-            Db, new Constant(entity.Name), keyExpr);
-
     private TypeDefinitionNode BuildHandlerSupportType() {
         var stringType = TypeReference.To(typeof(string));
         var failureType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime"));
@@ -2242,40 +2235,4 @@ public sealed partial class MinimalApiGenerator {
         return result;
     }
 
-    private IReadOnlyList<string> CreatedEntitiesOf(Entity entity, BehaviorAction action) {
-        var names = new List<string>();
-        foreach (var definition in entity.Actions
-                     .Concat(entity.Stages.SelectMany(stage => stage.Actions))
-                     .Where(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal)))
-            foreach (var effect in definition.Effects)
-                CollectEffectCreated(effect, names);
-        return names.Distinct(StringComparer.Ordinal).ToList();
-
-        static void CollectEffectCreated(Effect effect, List<string> into) {
-            switch (effect) {
-                case Poly.DomainModeling.Ontology.Effects.CreateEntityInstance create:
-                    into.Add(create.Type.TypeName);
-                    break;
-                case Poly.DomainModeling.Ontology.Effects.CreateEntityInRelationshipEffect createIn:
-                    if (createIn.ResolvedTargetType is { } resolved)
-                        into.Add(resolved.TypeName);
-                    break;
-                case Poly.DomainModeling.Ontology.Effects.CompositeEffect composite:
-                    foreach (var child in composite.Effects)
-                        CollectEffectCreated(child, into);
-                    break;
-                case Poly.DomainModeling.Ontology.Effects.ConditionalEffect conditional:
-                    foreach (var child in conditional.ThenEffects)
-                        CollectEffectCreated(child, into);
-                    if (conditional.ElseEffects is { } otherwise)
-                        foreach (var child in otherwise)
-                            CollectEffectCreated(child, into);
-                    break;
-                case Poly.DomainModeling.Ontology.Effects.ForEachEffect forEach:
-                    foreach (var child in forEach.Body)
-                        CollectEffectCreated(child, into);
-                    break;
-            }
-        }
-    }
 }

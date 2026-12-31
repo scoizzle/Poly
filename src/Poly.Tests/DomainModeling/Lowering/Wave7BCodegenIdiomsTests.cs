@@ -233,8 +233,6 @@ public sealed class Wave7BCodegenIdiomsTests {
             }
             """;
         var source = Source(dsl);
-        var body = ExportedCSharp.ExtractMethod(source, "internal DomainResult Go(");
-
         await Assert.That(source).DoesNotContain("ActionScope");
     }
 

@@ -39,13 +39,13 @@ public sealed partial class DomainDslPrinter {
                     break;
                 case EntityMemberKind.Policy:
                     _sb.Append("  ");
-                    PrintPolicy((Policy)member.Node, "  ");
+                    PrintPolicy((Policy)member.Node);
                     break;
                 case EntityMemberKind.Stage:
                     PrintStage((Stage)member.Node, "  ", entity);
                     break;
                 case EntityMemberKind.Action:
-                    PrintAction((Action)member.Node, "  ", stageName: null);
+                    PrintAction((Action)member.Node, "  ");
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(member), member.Kind, null);

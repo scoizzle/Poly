@@ -17,9 +17,6 @@ namespace Poly.IntegrationTests.DomainModeling.Packs;
 /// </summary>
 [NotInParallel("ChildProcessSlots")]
 public class PackOracleTests {
-    public static IEnumerable<Func<PackOracleDomain>> SubsetFixtures() =>
-        PackOracleDomains.Subset.Select<PackOracleDomain, Func<PackOracleDomain>>(d => () => d);
-
     [After(Class)]
     public static async Task NoRecordedChildSurvivesTheClass() {
         // Every child this class ever booted, checked by pid (kill -0 semantics), not by a machine-wide pgrep.

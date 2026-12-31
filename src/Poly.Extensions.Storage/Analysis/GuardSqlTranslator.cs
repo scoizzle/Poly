@@ -449,11 +449,11 @@ internal sealed class GuardSqlTranslator {
             var rootEntity = EntityNamed(_rootEntityName)
                 ?? throw Refuse(SqlGuardRefusalKind.UnknownEntity, $"Unknown entity '{_rootEntityName}'.");
             right = TranslateComparisonOperand(
-                comparison.Right, _rootEntityName, _rootSubject, left.EnumName, rootEntity);
+                comparison.Right, _rootEntityName, _rootSubject, left.EnumName);
         }
         catch (GuardSqlRefusalException) {
             right = TranslateComparisonOperand(
-                comparison.Right, targetEntityName, targetSubject, left.EnumName, targetEntity);
+                comparison.Right, targetEntityName, targetSubject, left.EnumName);
         }
         return CombineComparison(comparison.Kind, left, right);
     }
@@ -518,8 +518,8 @@ internal sealed class GuardSqlTranslator {
         SqlGuardValue left;
         SqlGuardValue right;
         try {
-            left = TranslateComparisonOperand(comparison.Left, entityName, subject, rightEnum, entity);
-            right = TranslateComparisonOperand(comparison.Right, entityName, subject, leftEnum, entity);
+            left = TranslateComparisonOperand(comparison.Left, entityName, subject, rightEnum);
+            right = TranslateComparisonOperand(comparison.Right, entityName, subject, leftEnum);
         }
         catch (GuardSqlRefusalException ex) when (ex.Refusal.Kind == SqlGuardRefusalKind.ArithmeticOverflow) {
             if (ReferenceEquals(comparison, _overflowRewriteRoot)
@@ -743,7 +743,7 @@ internal sealed class GuardSqlTranslator {
     }
 
     private SqlGuardValue TranslateComparisonOperand(
-        DomainExpression expression, string entityName, Node subject, string? enumHint, Entity entity) {
+        DomainExpression expression, string entityName, Node subject, string? enumHint) {
         if (enumHint is not null && TryTranslateEnumMember(expression, enumHint, entityName, out var enumValue))
             return enumValue;
         return Translate(expression, entityName, subject);

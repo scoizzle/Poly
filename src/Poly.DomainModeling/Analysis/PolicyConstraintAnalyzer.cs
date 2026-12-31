@@ -598,7 +598,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         // (`document revision == baseRevision`, `entitlementRef tenant Id == Id`); a name only the
         // related entity declares resolves in its scope (`document revision == Title`).
         if (CallerDeclaresScope(
-                context, lookup, side, outerScope, outerMap, parameterMap)) {
+                side, outerScope, outerMap, parameterMap)) {
             ValidatePolicyPropertyReferences(
                 context, lookup, side, outerScope, outerMap, visited, parameterMap, inlineGuard);
             return;
@@ -619,8 +619,6 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
     }
 
     private static bool CallerDeclaresScope(
-        AnalysisContext context,
-        DomainTypeLookupMetadata lookup,
         DomainExpression expr,
         Entity outerScope,
         Dictionary<string, Property> outerMap,
@@ -636,7 +634,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
                 return false;
             default:
                 return expr.Children.OfType<DomainExpression>()
-                    .Any(child => CallerDeclaresScope(context, lookup, child, outerScope, outerMap, parameterMap));
+                    .Any(child => CallerDeclaresScope(child, outerScope, outerMap, parameterMap));
         }
     }
 

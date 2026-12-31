@@ -413,7 +413,7 @@ public sealed class PolyCompiler {
 
         var analysisPlacement = placing is null ? null : new AnalysisPlacement(placing);
         foreach (var diagnostic in analysisDiagnostics)
-            diags.Add(PlaceAnalysis(build, document, text, analysisPlacement, domainName, diagnostic));
+            diags.Add(PlaceAnalysis(build, document, text, analysisPlacement, diagnostic));
         foreach (var mutation in outcome.MutationErrors)
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, mutation, domainName));
 
@@ -498,11 +498,7 @@ public sealed class PolyCompiler {
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, refusal.Message, domain.Name));
 
         var reports = ReportsOf(catalog, domain.Name);
-        var cleanFiles = refusal is null
-            && (emitted?.Refusal is null || emitted.Refusal.Count == 0)
-            && !diags.Any(d => d.IsError)
-            ? files
-            : [];
+        var cleanFiles = !diags.Any(d => d.IsError) ? files : [];
         return new ProduceOutcome(cleanFiles, catalog, reports);
     }
 
@@ -614,7 +610,7 @@ public sealed class PolyCompiler {
     }
 
     private CompileDiagnostic PlaceAnalysis(
-        DiagnosticBuilder build, FrontEndDocument document, string text, AnalysisPlacement? placement, string domainName,
+        DiagnosticBuilder build, FrontEndDocument document, string text, AnalysisPlacement? placement,
         Diagnostic diagnostic) {
         var severity = SeverityOf(diagnostic.Severity);
         var code = diagnostic.Code ?? DiagnosticCodes.AnalysisUncoded;

@@ -726,13 +726,7 @@ public sealed class CrossDomainAccessPlan {
                     ? label
                     : new LabelDeclaration(label.Name, statement);
             }
-            case ContinueStatement loopContinue: {
-                var label = loopContinue.Label;
-                if (label is null)
-                    return loopContinue;
-                return loopContinue;
-            }
-            case BreakStatement or Constant or Variable or Parameter or ThisReference
+            case BreakStatement or ContinueStatement or Constant or Variable or Parameter or ThisReference
                 or NamedTypeReference or TypeReference or OptionalTypeReference or Default
                 or TypeDefinitionReference or TypeOf or ParameterReference or ResolvedTypeReference:
                 return node;

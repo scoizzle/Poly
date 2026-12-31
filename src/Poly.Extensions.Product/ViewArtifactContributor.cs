@@ -84,8 +84,7 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
         }
 
         var http = analysis.GetMetadata<HttpSurfaceMetadata>(domain) is not null;
-        var storage = analysis.GetMetadata<StorageMappingMetadata>(domain) is not null;
-        if (http && !storage) {
+        if (http) {
             catalog.DeclareType(HttpContractModel.ArtifactType, mayPointAt: []);
             artifacts.Add(new Artifact(
                 new ArtifactDescriptor(
@@ -117,8 +116,7 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
         ViewField Field,
         string TypeName,
         bool IsOptional,
-        ImportedContract? Contract,
-        bool IsImportedEnum);
+        ImportedContract? Contract);
 
     private sealed record ResolvedView(DomainView View, IReadOnlyList<ResolvedField> Fields);
 
@@ -138,7 +136,7 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
                 throw new InvalidOperationException(
                     $"View '{domain.Name}.{view.Name}' field '{field.Name}' has type '{typeName}', which is not a built-in scalar, imported enum or imported value type of contract '{contract.Name}'.");
             }
-            fields.Add(new ResolvedField(field, typeName, optional, contract, isEnum));
+            fields.Add(new ResolvedField(field, typeName, optional, contract));
         }
         return new ResolvedView(view, fields);
     }
@@ -266,11 +264,10 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
         IReadOnlyList<DomainPort> ports) {
         var types = new List<HttpContractType>();
         var typeKeys = new HashSet<(string Domain, string Name)>();
-        bool AddType(HttpContractType type) {
+        void AddType(HttpContractType type) {
             if (!typeKeys.Add((type.Domain, type.Name)))
-                return false;
+                return;
             types.Add(type);
-            return true;
         }
 
         foreach (var resolved in views) {

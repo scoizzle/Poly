@@ -138,10 +138,6 @@ public sealed class WorkspaceCodegenAtomicityTests {
         return compiled;
     }
 
-    private static string FileOf(WorkspaceCompileResult compiled, string domain, string fileName) =>
-        compiled.Documents.Single(unit => unit.DomainName == domain)
-            .Files.Single(file => file.FileName == fileName).Source;
-
     private static (Assembly Assembly, Dictionary<string, string> Files) CompileWorkspaceAssembly(
         WorkspaceCompileResult compiled, string probeSource) {
         var directory = HostingTestSupport.TempDir();

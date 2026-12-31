@@ -1686,7 +1686,7 @@ public sealed class CSharpWriter {
                 return GroundTypeText((TypeDefinitionReference)node, spelled);
             case TypeDefinitionReference { TypeDefinition: IClrTypeDefinition { RuntimeType: var clr } }:
                 // The receiver of a static call: `object.Equals`, not `System.Object.Equals`.
-                return ClrTypeTextForContext(node, clr, asArgument: false);
+                return ClrTypeTextForContext(clr, asArgument: false);
             case TypeReference typeRef:
                 // Callee position stays raw: nameof(...) and string.Concat, unless a member shadows the type.
                 return TypeReferenceReceiverText(typeRef);
@@ -2642,7 +2642,7 @@ public sealed class CSharpWriter {
         TypeDefinitionReference t when CSharpTypeNames.SpellingOf(t.TypeDefinition) is { } spelled =>
             GroundTypeText(t, spelled),
         TypeDefinitionReference t when t.TypeDefinition is IClrTypeDefinition { RuntimeType: var clr } =>
-            ClrTypeTextForContext(t, clr, asArgument),
+            ClrTypeTextForContext(clr, asArgument),
         TypeDefinitionReference t => DefinitionTypeText(t),
         TypeReference t => TypeReferenceTypeText(t),
         NamedTypeReference n => NamedTypeText(n, asArgument),
@@ -2731,18 +2731,18 @@ public sealed class CSharpWriter {
         return IsShadowed(simple) ? QualifyShadowed(full, simple, null) : EscapeTypeName(full);
     }
 
-    private string ClrTypeTextForContext(Node node, Type clr, bool asArgument) {
+    private string ClrTypeTextForContext(Type clr, bool asArgument) {
         if (clr.IsArray) {
             var element = clr.GetElementType();
             if (element is null || !IsShadowed(SimpleClrTypeName(element)))
                 return asArgument ? ArgumentSpelling(ClrTypeName(clr)) : ClrTypeText(clr);
-            return ClrTypeTextForContext(node, element, asArgument: true) + "[]";
+            return ClrTypeTextForContext(element, asArgument: true) + "[]";
         }
         var nullable = Nullable.GetUnderlyingType(clr);
         if (nullable is not null) {
             if (!IsShadowed(SimpleClrTypeName(nullable)))
                 return asArgument ? ArgumentSpelling(ClrTypeName(clr)) : ClrTypeText(clr);
-            return ClrTypeTextForContext(node, nullable, asArgument: true) + "?";
+            return ClrTypeTextForContext(nullable, asArgument: true) + "?";
         }
         var simple = SimpleClrTypeName(clr);
         if (!IsShadowed(simple))
@@ -2750,7 +2750,7 @@ public sealed class CSharpWriter {
         if (clr.IsGenericType) {
             var definition = clr.GetGenericTypeDefinition();
             var head = MakeAbsolute(StripGenericArity(ClrTypeName(definition)));
-            var arguments = clr.GetGenericArguments().Select(argument => ClrTypeTextForContext(node, argument, asArgument: true));
+            var arguments = clr.GetGenericArguments().Select(argument => ClrTypeTextForContext(argument, asArgument: true));
             return head + "<" + string.Join(", ", arguments) + ">";
         }
         return MakeAbsolute(StripGenericArity(ClrTypeName(clr)));

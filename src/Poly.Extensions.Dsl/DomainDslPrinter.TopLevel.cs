@@ -263,7 +263,7 @@ public sealed partial class DomainDslPrinter {
         _sb.AppendLine("}");
     }
 
-    private void PrintPolicy(Policy policy, string indent) {
+    private void PrintPolicy(Policy policy) {
         _sb.Append(policy.Name);
         _sb.Append(": policy { ");
         _sb.Append(PrintExpression(policy.Expression));

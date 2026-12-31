@@ -99,8 +99,9 @@ public sealed partial class DomainModuleLowering {
         AddEntityProperties(entity, domain, metadata, esm, props);
 
         // ── Relationships ─────────────────────────────────────────
+        var rollbackCatalog = BuildActionRollbackCatalog(domain, metadata);
         AddNavigationMembers(entity, domain, domainRelationships, metadata, subscriberSubs,
-            props, fields, methods);
+            props, fields, methods, rollbackCatalog: rollbackCatalog);
         if (NeedsCreatedChildCapture(entity, metadata.GetModuleMetadata<NavigationPlanMetadata>()))
             AddCreatedChildCaptureMembers(fields, methods);
         var subscriptionHooks = SubscriptionHooksForEntity(domain, entity);
@@ -131,7 +132,7 @@ public sealed partial class DomainModuleLowering {
         var quantifierHelpers = new QuantifierHelperSink();
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
             previousStageNotifyStages, domain, metadata, provenance,
-            quantifierHelpers, targetSubs, subscriptionHooks, typeDefs);
+            quantifierHelpers, targetSubs, subscriptionHooks, typeDefs, rollbackCatalog);
 
         // ── Policies as bool methods ──────────────────────────────
         AddPolicyMethods(entity, domain, metadata, methods, policyBodies, provenance, quantifierHelpers);
@@ -153,7 +154,7 @@ public sealed partial class DomainModuleLowering {
         // ── Private constructor + public static Create factory ─────
         var ctors = AddCreateFactory(entity, domain, metadata, esm, stageEnumTypeName,
             postTransitionNotifyStages, previousStageNotifyStages, subscriberSubs, methods, provenance,
-            subscriptionHooks: subscriptionHooks);
+            subscriptionHooks: subscriptionHooks, rollbackCatalog: rollbackCatalog);
 
         // Generated C# fans out via Notify{Stage}Subscribers; do not emit a
         // no-op Notify(string) (Fleet dogfood).
@@ -168,6 +169,9 @@ public sealed partial class DomainModuleLowering {
         AddAutomaticTransitionLoopGuard(entity, fields, methods);
         if (targetSubs is { Count: > 0 })
             AddNotifyCascadeDepthGuard(entity, fields, methods);
+        var actionStateTypes = rollbackCatalog.PlansFor(entity.Name).Count > 0
+            ? AddActionStateMembers(entity, props, fields, methods, rollbackCatalog, domain, metadata)
+            : [];
 
         typeDefs.Add(new TypeDefinitionNode(
             entity.Name,
@@ -178,6 +182,7 @@ public sealed partial class DomainModuleLowering {
             AccessModifier: DomainAccess.ForEntity(domain, entity),
             Semantics: Syntactic.TypeDefinitionSemantics.MutableReference
         ));
+        typeDefs.AddRange(actionStateTypes);
 
         return typeDefs;
     }

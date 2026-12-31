@@ -38,8 +38,9 @@ public sealed partial class DomainModuleLowering {
         Domain domain,
         List<SubscriptionInfo>? subscriberSubs,
         List<MethodDefinitionNode> methods,
-        INodeMetadataProvider metadata) =>
-        AddCreateNavMethod(entity, rel, domain, subscriberSubs, fieldName: null, methods, metadata);
+        INodeMetadataProvider metadata,
+        ActionRollbackCatalog? rollbackCatalog = null) =>
+        AddCreateNavMethod(entity, rel, domain, subscriberSubs, fieldName: null, methods, metadata, rollbackCatalog);
 
     private static void AddCreateNavMethod(
         Entity entity,
@@ -48,7 +49,8 @@ public sealed partial class DomainModuleLowering {
         List<SubscriptionInfo>? subscriberSubs,
         string? fieldName,
         List<MethodDefinitionNode> methods,
-        INodeMetadataProvider metadata) {
+        INodeMetadataProvider metadata,
+        ActionRollbackCatalog? rollbackCatalog = null) {
         ArgumentNullException.ThrowIfNull(metadata);
 
         var pascalName = ToPascalCase(rel.Name);
@@ -64,6 +66,12 @@ public sealed partial class DomainModuleLowering {
             return;
 
         var methodName = $"Create{pascalName}";
+        var navRollbackWritePlan = rollbackCatalog?.CreateNavPlan(entity.Name, rel.Name);
+        var navRollback = navRollbackWritePlan is not null
+            ? BuildActionRollbackPlan(entity, navRollbackWritePlan, domain, metadata, rollbackCatalog!)
+            : null;
+        if (navRollback is { Locals.Count: 0 })
+            navRollback = null;
         var targetHasActionState = CreateSlotsOf(targetEntity, metadata)
             .Any(slot => slot.Kind == CreateSlotKind.ActionInitialized);
         var targetFactory = targetHasActionState ? ActionStateCreateMethodName : "Create";
@@ -293,7 +301,8 @@ public sealed partial class DomainModuleLowering {
                 createResultType,
                 methodParams,
                 new Block([new Return(new Invoke(new Member(targetType, targetBody), [.. createArgs]))]),
-                AccessModifier.Internal);
+                AccessModifier.Internal,
+                rollback: navRollback);
             return;
         }
 
@@ -306,7 +315,8 @@ public sealed partial class DomainModuleLowering {
             createResultType,
             methodParams,
             new Block(bodyNodes, locals),
-            AccessModifier.Internal);
+            AccessModifier.Internal,
+            rollback: navRollback);
     }
 
     /// <summary>
@@ -674,7 +684,8 @@ public sealed partial class DomainModuleLowering {
         List<MethodDefinitionNode> methods,
         LoweringProvenance? provenance = null,
         bool actionStateFactory = false,
-        IReadOnlyList<SubscriptionHook>? subscriptionHooks = null) {
+        IReadOnlyList<SubscriptionHook>? subscriptionHooks = null,
+        ActionRollbackCatalog? rollbackCatalog = null) {
         var entityPath = LoweringSourceLocations.Path(domain, entity);
         var entityLocation = LoweringSourceLocations.Own(entity);
         // ── Private constructor + public static Create factory ─────
@@ -866,6 +877,7 @@ public sealed partial class DomainModuleLowering {
         createSuccessNodes.AddRange(constraintChecks);
         var createdLocal = FreshLocal("__created", slotLocals);
         var createLocals = new List<Node>(slotLocals) { createdLocal };
+        var createBodyLocalStart = createLocals.Count;
         var createdValue = new New(
             new NamedTypeReference(entity.Name),
             ctorArgs.ToArray());
@@ -1057,8 +1069,10 @@ public sealed partial class DomainModuleLowering {
                 ])));
         }
 
-        var createdReferenced = createSuccessNodes.Any(node =>
-            !ReferenceEquals(node, createdAssignment) && ReferencesVariable(node, createdLocal.Name));
+        var createRollback = rollbackCatalog?.CreateRollbackPlan(entity, createdLocal, domain, metadata);
+        var createdReferenced = createRollback is not null
+            || createSuccessNodes.Any(node =>
+                !ReferenceEquals(node, createdAssignment) && ReferencesVariable(node, createdLocal.Name));
         if (!createdReferenced) {
             createSuccessNodes.Remove(createdAssignment);
             createLocals.RemoveAll(local => local is Variable variable
@@ -1068,6 +1082,33 @@ public sealed partial class DomainModuleLowering {
             new Invoke(
                 new Member(createResultType, "Success"),
                 [createdReferenced ? createdLocal : createdValue])));
+        if (createRollback is not null) {
+            var createdIndex = createSuccessNodes.FindIndex(node => ReferenceEquals(node, createdAssignment));
+            if (createdIndex < 0 || createSuccessNodes[^1] is not Return successReturn)
+                throw new InvalidOperationException(
+                    $"Cannot emit create rollback for entity '{entity.Name}': the factory body has an unexpected shape.");
+            var prefix = createSuccessNodes.GetRange(0, createdIndex + 1);
+            var remaining = createSuccessNodes.GetRange(createdIndex + 1, createSuccessNodes.Count - createdIndex - 1);
+            remaining.RemoveAt(remaining.Count - 1);
+            var succeeded = new Variable("__succeeded");
+            remaining.Add(new Assignment(succeeded, new Constant(true)));
+            remaining.Add(successReturn);
+            var wrapper = new List<Node>(prefix);
+            wrapper.AddRange(createRollback.Capture);
+            wrapper.Add(new Assignment(succeeded, new Constant(false)));
+            var bodyLocals = createLocals.GetRange(createBodyLocalStart, createLocals.Count - createBodyLocalStart);
+            createLocals.RemoveRange(createBodyLocalStart, createLocals.Count - createBodyLocalStart);
+            wrapper.Add(new TryCatchFinally(
+                new Block(remaining, bodyLocals),
+                FinallyBlock: new Block([
+                    new IfStatement(
+                        new Poly.AbstractSyntax.Nodes.Not(succeeded),
+                        new Block([.. createRollback.Restore]))
+                ])));
+            createSuccessNodes = wrapper;
+            createLocals.AddRange(createRollback.Locals);
+            createLocals.Add(succeeded);
+        }
 
         // #1596: a child whose factory attaches the new row into an owning parent's collection is reachable
         // only through the parent's internal Create{Nav} (called from declared actions), never from a public
@@ -1094,7 +1135,8 @@ public sealed partial class DomainModuleLowering {
             && ActionStateFactoryNeeded(entity, domain)) {
             _ = AddCreateFactory(entity, domain, metadata, esm, stageEnumTypeName,
                 postTransitionNotifyStages, previousStageNotifyStages, subscriberSubs, methods,
-                provenance, actionStateFactory: true, subscriptionHooks: subscriptionHooks);
+                provenance, actionStateFactory: true, subscriptionHooks: subscriptionHooks,
+                rollbackCatalog: rollbackCatalog);
         }
 
         return ctors;

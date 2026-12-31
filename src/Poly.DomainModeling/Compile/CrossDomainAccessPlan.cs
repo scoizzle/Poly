@@ -597,6 +597,13 @@ public sealed class CrossDomainAccessPlan {
                     return n;
                 return new New(type, [.. arguments]);
             }
+            case NewArray array: {
+                var elementType = Rewrite(array.ElementType, ctName);
+                var length = Rewrite(array.Length, ctName);
+                if (ReferenceEquals(elementType, array.ElementType) && ReferenceEquals(length, array.Length))
+                    return array;
+                return new NewArray(elementType, length);
+            }
             case TargetTypedNew n: {
                 var arguments = MapList(n.Arguments, argument => Rewrite(argument, ctName));
                 return ReferenceEquals(arguments, n.Arguments) ? n : new TargetTypedNew([.. arguments]);

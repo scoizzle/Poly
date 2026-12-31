@@ -123,7 +123,7 @@ public class GeneralForExecutionTests {
         await Assert.That(Marks(bad)).IsEqualTo(0L);
         await Assert.That(Marks(later)).IsEqualTo(0L);
 
-        // Plain POCO printed method: the failure is returned before any save; the caller discards the scoped DbContext.
+        // Printed generated action shares the rollback: its failure restores earlier marks like the simulator.
         var asm = ExportedCSharp.CompileAndLoad(
             new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var lineType = asm.GetType("Line")!;
@@ -135,12 +135,12 @@ public class GeneralForExecutionTests {
         var printed = ExportedCSharp.CreateEntity(invoiceType, ("lines", lines));
         var printedResult = invoiceType.GetMethod("Touch", PrintedMembers.Any)!.Invoke(printed, null)!;
         await Assert.That((bool)printedResult.GetType().GetProperty("IsSuccess", PrintedMembers.Any)!.GetValue(printedResult)!).IsFalse();
-        // Plain action keeps the earlier in-memory mark and stops before the later records; the caller discards the
-        // scoped DbContext/transaction so nothing persists.
+        // Generated action is all-or-nothing: the failed loop restores earlier in-memory marks too,
+        // matching the simulator's rollback.
         var printedLines = ((System.Collections.IEnumerable)invoiceType.GetProperty("Lines", PrintedMembers.Any)!.GetValue(printed)!)
             .Cast<object>().Select(line => Convert.ToInt64(lineType.GetProperty("Marks", PrintedMembers.Any)!.GetValue(line)))
             .ToList();
-        await Assert.That(printedLines).IsEquivalentTo(new List<long> { 1L, 0L, 0L });
+        await Assert.That(printedLines).IsEquivalentTo(new List<long> { 0L, 0L, 0L });
     }
 
     [Test]

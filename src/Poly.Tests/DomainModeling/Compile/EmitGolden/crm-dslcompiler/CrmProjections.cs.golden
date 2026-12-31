@@ -8,16 +8,51 @@ namespace Crm;
 
 public static class CrmProjections
 {
-    public static readonly System.Linq.Expressions.Expression<System.Func<Site, SiteReadDto>> ToSiteReadDto = row => new SiteReadDto(row.City, row.Region);
-    public static readonly System.Linq.Expressions.Expression<System.Func<Product, ProductReadDto>> ToProductReadDto = row => new ProductReadDto(row.Sku, row.Name, row.ListPrice);
-    public static readonly System.Linq.Expressions.Expression<System.Func<Lead, LeadReadDto>> ToLeadReadDto = row => new LeadReadDto(row.Name, row.Email, row.Company, (row.Account == null ? null : new AccountReadDto(row.Account.Name, row.Account.Industry, row.Account.WonCount, row.Account.OpenPipeline, row.Account.ClosedTickets, null, null, false, false, false, row.Account.CurrentStage)), row.CurrentStage);
-    public static readonly System.Linq.Expressions.Expression<System.Func<Ticket, TicketReadDto>> ToTicketReadDto = row => new TicketReadDto(row.Subject, new AccountReadDto(row.Account.Name, row.Account.Industry, row.Account.WonCount, row.Account.OpenPipeline, row.Account.ClosedTickets, null, null, false, false, row.Account.Tickets.Any(), row.Account.CurrentStage), row.CurrentStage);
-}
+    private static readonly System.Linq.Expressions.Expression<System.Func<Site, SiteReadDto>> ToSiteReadDtoExpression = row => new SiteReadDto(row.City, row.Region);
 
-public static class CrmProjectionExtensions
-{
-    public static System.Linq.IQueryable<SiteReadDto> SelectSiteReadDto(this System.Linq.IQueryable<Site> source) => source.Select(CrmProjections.ToSiteReadDto);
-    public static System.Linq.IQueryable<ProductReadDto> SelectProductReadDto(this System.Linq.IQueryable<Product> source) => source.Select(CrmProjections.ToProductReadDto);
-    public static System.Linq.IQueryable<LeadReadDto> SelectLeadReadDto(this System.Linq.IQueryable<Lead> source) => source.Select(CrmProjections.ToLeadReadDto);
-    public static System.Linq.IQueryable<TicketReadDto> SelectTicketReadDto(this System.Linq.IQueryable<Ticket> source) => source.Select(CrmProjections.ToTicketReadDto);
+    private static readonly System.Linq.Expressions.Expression<System.Func<Product, ProductReadDto>> ToProductReadDtoExpression = row => new ProductReadDto(row.Sku, row.Name, row.ListPrice);
+
+    private static readonly System.Linq.Expressions.Expression<System.Func<Lead, LeadReadDto>> ToLeadReadDtoExpression = row => new LeadReadDto(row.Name, row.Email, row.Company, (row.Account == null ? null : new AccountReadDto(row.Account.Name, row.Account.Industry, row.Account.WonCount, row.Account.OpenPipeline, row.Account.ClosedTickets, null, null, false, false, false, row.Account.CurrentStage)), row.CurrentStage);
+
+    private static readonly System.Linq.Expressions.Expression<System.Func<Ticket, TicketReadDto>> ToTicketReadDtoExpression = row => new TicketReadDto(row.Subject, new AccountReadDto(row.Account.Name, row.Account.Industry, row.Account.WonCount, row.Account.OpenPipeline, row.Account.ClosedTickets, null, null, false, false, row.Account.Tickets.Any(), row.Account.CurrentStage), row.CurrentStage);
+
+    extension(Site)
+    {
+        public static System.Linq.Expressions.Expression<System.Func<Site, SiteReadDto>> ToSiteReadDto => ToSiteReadDtoExpression;
+    }
+
+    extension(System.Linq.IQueryable<Site> source)
+    {
+        public System.Linq.IQueryable<SiteReadDto> SelectSiteReadDto() => source.Select(Site.ToSiteReadDto);
+    }
+
+    extension(Product)
+    {
+        public static System.Linq.Expressions.Expression<System.Func<Product, ProductReadDto>> ToProductReadDto => ToProductReadDtoExpression;
+    }
+
+    extension(System.Linq.IQueryable<Product> source)
+    {
+        public System.Linq.IQueryable<ProductReadDto> SelectProductReadDto() => source.Select(Product.ToProductReadDto);
+    }
+
+    extension(Lead)
+    {
+        public static System.Linq.Expressions.Expression<System.Func<Lead, LeadReadDto>> ToLeadReadDto => ToLeadReadDtoExpression;
+    }
+
+    extension(System.Linq.IQueryable<Lead> source)
+    {
+        public System.Linq.IQueryable<LeadReadDto> SelectLeadReadDto() => source.Select(Lead.ToLeadReadDto);
+    }
+
+    extension(Ticket)
+    {
+        public static System.Linq.Expressions.Expression<System.Func<Ticket, TicketReadDto>> ToTicketReadDto => ToTicketReadDtoExpression;
+    }
+
+    extension(System.Linq.IQueryable<Ticket> source)
+    {
+        public System.Linq.IQueryable<TicketReadDto> SelectTicketReadDto() => source.Select(Ticket.ToTicketReadDto);
+    }
 }

@@ -2282,3 +2282,35 @@ Poly.AbstractSyntax.Analysis.INodeAnalyzer.Produces.get -> System.Collections.Ge
 Poly.AbstractSyntax.Analysis.INodeAnalyzer.Requires.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
 Poly.AbstractSyntax.Analysis.INodeMetadataProvider.RequireMetadata<TMetadata>(Poly.AbstractSyntax.Node! node) -> TMetadata!
 Poly.AbstractSyntax.Analysis.INodeMetadataProvider.RequireModuleMetadata<TMetadata>() -> TMetadata!
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.Attributes.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.AttributeNode!>!
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.Attributes.init -> void
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.BlankLineBetweenMembers.get -> bool
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.BlankLineBetweenMembers.init -> void
+override Poly.AbstractSyntax.Nodes.ExtensionBlockNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.DeclarationOrder.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>?
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.DeclarationOrder.init -> void
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.Deconstruct(out Poly.AbstractSyntax.Node! ReceiverType, out string? ReceiverName, out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>? GenericParameters, out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.MethodDefinitionNode!>? Methods, out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.PropertyDefinitionNode!>? Properties) -> void
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.Equals(Poly.AbstractSyntax.Nodes.ExtensionBlockNode? other) -> bool
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.ExtensionBlockNode(Poly.AbstractSyntax.Node! ReceiverType, string? ReceiverName = null, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>? GenericParameters = null, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.MethodDefinitionNode!>? Methods = null, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.PropertyDefinitionNode!>? Properties = null) -> void
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.GenericParameters.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>?
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.GenericParameters.init -> void
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.Methods.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.MethodDefinitionNode!>?
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.Methods.init -> void
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.Properties.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.PropertyDefinitionNode!>?
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.Properties.init -> void
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.ReceiverName.get -> string?
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.ReceiverName.init -> void
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.ReceiverType.get -> Poly.AbstractSyntax.Node!
+Poly.AbstractSyntax.Nodes.ExtensionBlockNode.ReceiverType.init -> void
+override Poly.AbstractSyntax.Nodes.ExtensionBlockNode.<Clone>$() -> Poly.AbstractSyntax.Nodes.ExtensionBlockNode!
+override Poly.AbstractSyntax.Nodes.ExtensionBlockNode.Equals(object? obj) -> bool
+override Poly.AbstractSyntax.Nodes.ExtensionBlockNode.GetHashCode() -> int
+override Poly.AbstractSyntax.Nodes.ExtensionBlockNode.ToString() -> string!
+override sealed Poly.AbstractSyntax.Nodes.ExtensionBlockNode.Equals(Poly.AbstractSyntax.Node? other) -> bool
+static Poly.AbstractSyntax.Nodes.ExtensionBlockNode.operator !=(Poly.AbstractSyntax.Nodes.ExtensionBlockNode? left, Poly.AbstractSyntax.Nodes.ExtensionBlockNode? right) -> bool
+static Poly.AbstractSyntax.Nodes.ExtensionBlockNode.operator ==(Poly.AbstractSyntax.Nodes.ExtensionBlockNode? left, Poly.AbstractSyntax.Nodes.ExtensionBlockNode? right) -> bool
+Poly.AbstractSyntax.Nodes.TypeDefinitionNode.Extensions.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.ExtensionBlockNode!>?
+Poly.AbstractSyntax.Nodes.TypeDefinitionNode.Extensions.init -> void
+Poly.AbstractSyntax.Nodes.PropertyDefinitionNode.IsExpressionBodied.get -> bool
+Poly.AbstractSyntax.Nodes.PropertyDefinitionNode.IsExpressionBodied.init -> void

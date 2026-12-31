@@ -8,16 +8,51 @@ namespace Library;
 
 public static class LibraryProjections
 {
-    public static readonly System.Linq.Expressions.Expression<System.Func<Book, BookReadDto>> ToBookReadDto = row => new BookReadDto(row.Title, row.Author, row.ISBN, row.Pages, row.Genre);
-    public static readonly System.Linq.Expressions.Expression<System.Func<Patron, PatronReadDto>> ToPatronReadDto = row => new PatronReadDto(row.Name, row.Email, row.MemberSince, row.Status, row.MaxItems, row.CurrentBorrowCount, row.OutstandingFines, row.Loans.Select(loan => new LoanReadDto(loan.Status, loan.CheckedOutAt, loan.DueDate, loan.ReturnedAt, loan.TimesRenewed, null, null, loan.CurrentStage)).ToList(), row.Fines.Select(fine => new FineReadDto(fine.Amount, fine.Reason, fine.DateIssued, fine.Paid, null, fine.CurrentStage)).ToList(), row.CurrentStage);
-    public static readonly System.Linq.Expressions.Expression<System.Func<Fine, FineReadDto>> ToFineReadDto = row => new FineReadDto(row.Amount, row.Reason, row.DateIssued, row.Paid, new PatronReadDto(row.Patron.Name, row.Patron.Email, row.Patron.MemberSince, row.Patron.Status, row.Patron.MaxItems, row.Patron.CurrentBorrowCount, row.Patron.OutstandingFines, false, row.Patron.Fines.Any(), row.Patron.CurrentStage), row.CurrentStage);
-    public static readonly System.Linq.Expressions.Expression<System.Func<PremiumPatron, PremiumPatronReadDto>> ToPremiumPatronReadDto = row => new PremiumPatronReadDto(row.Name, row.Email, row.RewardPoints, row.Tier, row.PriorityAccess);
-}
+    private static readonly System.Linq.Expressions.Expression<System.Func<Book, BookReadDto>> ToBookReadDtoExpression = row => new BookReadDto(row.Title, row.Author, row.ISBN, row.Pages, row.Genre);
 
-public static class LibraryProjectionExtensions
-{
-    public static System.Linq.IQueryable<BookReadDto> SelectBookReadDto(this System.Linq.IQueryable<Book> source) => source.Select(LibraryProjections.ToBookReadDto);
-    public static System.Linq.IQueryable<PatronReadDto> SelectPatronReadDto(this System.Linq.IQueryable<Patron> source) => source.Select(LibraryProjections.ToPatronReadDto);
-    public static System.Linq.IQueryable<FineReadDto> SelectFineReadDto(this System.Linq.IQueryable<Fine> source) => source.Select(LibraryProjections.ToFineReadDto);
-    public static System.Linq.IQueryable<PremiumPatronReadDto> SelectPremiumPatronReadDto(this System.Linq.IQueryable<PremiumPatron> source) => source.Select(LibraryProjections.ToPremiumPatronReadDto);
+    private static readonly System.Linq.Expressions.Expression<System.Func<Patron, PatronReadDto>> ToPatronReadDtoExpression = row => new PatronReadDto(row.Name, row.Email, row.MemberSince, row.Status, row.MaxItems, row.CurrentBorrowCount, row.OutstandingFines, row.Loans.Select(loan => new LoanReadDto(loan.Status, loan.CheckedOutAt, loan.DueDate, loan.ReturnedAt, loan.TimesRenewed, null, null, loan.CurrentStage)).ToList(), row.Fines.Select(fine => new FineReadDto(fine.Amount, fine.Reason, fine.DateIssued, fine.Paid, null, fine.CurrentStage)).ToList(), row.CurrentStage);
+
+    private static readonly System.Linq.Expressions.Expression<System.Func<Fine, FineReadDto>> ToFineReadDtoExpression = row => new FineReadDto(row.Amount, row.Reason, row.DateIssued, row.Paid, new PatronReadDto(row.Patron.Name, row.Patron.Email, row.Patron.MemberSince, row.Patron.Status, row.Patron.MaxItems, row.Patron.CurrentBorrowCount, row.Patron.OutstandingFines, false, row.Patron.Fines.Any(), row.Patron.CurrentStage), row.CurrentStage);
+
+    private static readonly System.Linq.Expressions.Expression<System.Func<PremiumPatron, PremiumPatronReadDto>> ToPremiumPatronReadDtoExpression = row => new PremiumPatronReadDto(row.Name, row.Email, row.RewardPoints, row.Tier, row.PriorityAccess);
+
+    extension(Book)
+    {
+        public static System.Linq.Expressions.Expression<System.Func<Book, BookReadDto>> ToBookReadDto => ToBookReadDtoExpression;
+    }
+
+    extension(System.Linq.IQueryable<Book> source)
+    {
+        public System.Linq.IQueryable<BookReadDto> SelectBookReadDto() => source.Select(Book.ToBookReadDto);
+    }
+
+    extension(Patron)
+    {
+        public static System.Linq.Expressions.Expression<System.Func<Patron, PatronReadDto>> ToPatronReadDto => ToPatronReadDtoExpression;
+    }
+
+    extension(System.Linq.IQueryable<Patron> source)
+    {
+        public System.Linq.IQueryable<PatronReadDto> SelectPatronReadDto() => source.Select(Patron.ToPatronReadDto);
+    }
+
+    extension(Fine)
+    {
+        public static System.Linq.Expressions.Expression<System.Func<Fine, FineReadDto>> ToFineReadDto => ToFineReadDtoExpression;
+    }
+
+    extension(System.Linq.IQueryable<Fine> source)
+    {
+        public System.Linq.IQueryable<FineReadDto> SelectFineReadDto() => source.Select(Fine.ToFineReadDto);
+    }
+
+    extension(PremiumPatron)
+    {
+        public static System.Linq.Expressions.Expression<System.Func<PremiumPatron, PremiumPatronReadDto>> ToPremiumPatronReadDto => ToPremiumPatronReadDtoExpression;
+    }
+
+    extension(System.Linq.IQueryable<PremiumPatron> source)
+    {
+        public System.Linq.IQueryable<PremiumPatronReadDto> SelectPremiumPatronReadDto() => source.Select(PremiumPatron.ToPremiumPatronReadDto);
+    }
 }

@@ -50,6 +50,9 @@ public sealed record PropertyDefinitionNode : MemberDefinitionNode {
     /// <summary>True when the property carries the C# <c>required</c> member modifier.</summary>
     public bool IsRequired { get; init; }
 
+    /// <summary>True when the property is written with an expression body (<c>P =&gt; expr;</c>).</summary>
+    public bool IsExpressionBodied { get; init; }
+
     public bool IsReadOnly { get; }
 
     public bool IsConst { get; }

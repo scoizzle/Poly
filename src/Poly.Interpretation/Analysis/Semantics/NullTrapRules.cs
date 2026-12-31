@@ -67,12 +67,8 @@ internal static class NullTrapRules {
             context.AddUnknown(site, NullabilityConstruct);
             return null;
         }
-        if (membership.Operands.Count != 1 || membership.Items.Count != 1) {
-            // A well-formed multi-column NOT IN is also outside the single-column rule; arity errors are already ledgered by lowering.
-            if (membership.Operands.Count == membership.Items.Count)
-                context.AddUnknown(site, NullabilityConstruct);
+        if (membership.Operands.Count != 1 || membership.Items.Count != 1)
             return null;
-        }
         var selected = membership.Items[0];
         if (membership.Filter is not null && FilterExcludesNull(membership.Filter, selected, context))
             return null;

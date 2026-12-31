@@ -385,7 +385,7 @@ public sealed class PlSqlNullTrapTests {
     }
 
     [Test]
-    public async Task MultiColumnNotInSubquery_IsLedgeredNotReported() {
+    public async Task MultiColumnNotInSubquery_IsOutsideTheSingleColumnRule() {
         var result = Read("""
             CREATE PROCEDURE p IS
               n NUMBER;
@@ -396,7 +396,5 @@ public sealed class PlSqlNullTrapTests {
             /
             """);
         await Assert.That(Traps(result)).IsEmpty();
-        await Assert.That(result.Coverage.Entries.Any(static entry => entry.Code == "nullability-unknown"
-            && entry.Construct == "sql-nullability")).IsTrue();
     }
 }

@@ -146,7 +146,7 @@ public sealed class CompositionHubGenerationTests {
         var presenceSource = presenceEntryFile.FileName is null ? "" : presenceEntryFile.Source;
         await Assert.That(presenceSource).Contains("public sealed record PresenceEntry(string DocumentId, string ActorName, bool Proposing, string ConnectionId);");
 
-        var program = PlanText(plan, "Host/Program.cs");
+        var program = PlanText(plan, "Host/CompositionHost.cs");
         await Assert.That(program).Contains("builder.Services.AddSignalR().AddJsonProtocol(options => options.PayloadSerializerOptions.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter()));");
         await Assert.That(program).Contains("builder.Services.AddSingleton<global::Poly.Generated.Host.DocumentHubPresenceState>();");
         await Assert.That(program).Contains("app.MapHub<global::Poly.Generated.Host.DocumentHub>(\"/hubs/documents\");");
@@ -320,6 +320,16 @@ public sealed class CompositionHubGenerationTests {
               group document(documentId: Text)
               subscribe Subscribe(documentId: Text) on document(documentId)
             }
+
+            public CompositionHost: hub "/hubs/composition-host" {
+              group document(documentId: Text)
+              subscribe Subscribe(documentId: Text) on document(documentId)
+            }
+
+            public ProblemDetailsTransport: hub "/hubs/problem-details" {
+              group document(documentId: Text)
+              subscribe Subscribe(documentId: Text) on document(documentId)
+            }
             """;
         var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
             .Compile([
@@ -334,6 +344,8 @@ public sealed class CompositionHubGenerationTests {
         await Assert.That(client).Contains("public sealed class BetaBffNotificationsClient");
         await Assert.That(client).Contains("public sealed class PolyApi2Client");
         await Assert.That(PlanText(plan, "Host/PolyApi.cs")).Contains("public sealed class PolyApi :");
+        await Assert.That(PlanText(plan, "Host/CompositionHost2.cs")).Contains("public sealed class CompositionHost2 :");
+        await Assert.That(PlanText(plan, "Host/ProblemDetailsTransport2.cs")).Contains("public sealed class ProblemDetailsTransport2 :");
     }
 
 }

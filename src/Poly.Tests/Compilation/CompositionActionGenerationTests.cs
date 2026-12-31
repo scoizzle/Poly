@@ -83,12 +83,17 @@ public sealed class CompositionActionGenerationTests {
         await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
 
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
-        var program = PlanText(plan, "Host/Program.cs");
+        await Assert.That(PlanText(plan, "Host/Program.cs"))
+            .Contains("global::Poly.Generated.Host.CompositionHost.Run(args);");
+        var program = PlanText(plan, "Host/CompositionHost.cs");
+        await Assert.That(program).Contains("public static class CompositionHost");
+        await Assert.That(program).Contains("global::Microsoft.AspNetCore.Builder.WebApplication Build(");
+        await Assert.That(program).Contains("configureServices?.Invoke(builder.Services);");
         await Assert.That(program).Contains(
             "MapPut(\"/api/documents/{docId}/counters/{counterId}/save\"");
         await Assert.That(program).Contains("composition.SaveAsync(docId, counterId, request, ct)");
         await Assert.That(program).Contains("if (!result.IsSuccess)");
-        await Assert.That(program).Contains("FailureProblem(result.Error!)");
+        await Assert.That(program).Contains("global::Poly.Generated.Host.ProblemDetailsTransport.FromDomainFailure(result.Error!)");
         await Assert.That(program).Contains("BeginTransactionAsync");
         await Assert.That(program).Contains("WorkspaceTransactionScope.Enter");
         await Assert.That(program).Contains("RequireAmbientTransaction");
@@ -295,13 +300,15 @@ public sealed class CompositionActionGenerationTests {
         await Assert.That(client).Contains("problem?.Code == \"Bff.DraftView.NotFound\"");
         await Assert.That(client).DoesNotContain("bff.draft_not_found");
 
-        var program = PlanText(plan, "Host/Program.cs");
-        await Assert.That(program).Contains("static IResult FailureProblem(global::Poly.Runtime.DomainFailure failure, int? statusOverride = null, string? alias = null)");
-        await Assert.That(program).Contains("var statusCode = global::Poly.Runtime.DomainFailureStatus.Http(failure.Kind, statusOverride);");
+        var program = PlanText(plan, "Host/CompositionHost.cs");
+        var transport = PlanText(plan, "Host/ProblemDetailsTransport.cs");
+        await Assert.That(transport).Contains("public static global::Microsoft.AspNetCore.Http.IResult FromDomainFailure(");
+        await Assert.That(transport).Contains("global::Poly.Runtime.DomainFailureStatus.Http(failure.Kind, statusOverride)");
+        await Assert.That(transport).Contains("global::Microsoft.AspNetCore.Http.Results.Problem(");
         await Assert.That(program).Contains("case \"Zeta.Counter.Id.Required\":");
-        await Assert.That(program).Contains("return FailureProblem(failure, 422, \"bff.missing_id\");");
+        await Assert.That(program).Contains("return global::Poly.Generated.Host.ProblemDetailsTransport.FromDomainFailure(failure, 422, \"bff.missing_id\");");
         await Assert.That(program).Contains("case global::Poly.Runtime.DomainFailureKind.MissingTarget:");
-        await Assert.That(program).Contains("return FailureProblem(failure, 404, \"bff.not_found\");");
+        await Assert.That(program).Contains("return global::Poly.Generated.Host.ProblemDetailsTransport.FromDomainFailure(failure, 404, \"bff.not_found\");");
         await Assert.That(program).DoesNotContain("failure.Message.Contains");
         await Assert.That(program).DoesNotContain("failure.Guard ==");
         await Assert.That(program).DoesNotContain("failure.Guard.Contains");

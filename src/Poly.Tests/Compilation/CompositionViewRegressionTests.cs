@@ -228,7 +228,7 @@ public sealed class CompositionViewRegressionTests {
         await Assert.That(result.Succeeded).IsTrue().Because(Diagnostics(result));
 
         var plan = WorkspaceCSharpGenerator.Plan(result.Documents);
-        var program = PlanText(plan, "Host/Program.cs");
+        var program = PlanText(plan, "Host/CompositionHost.cs");
         var hostProject = PlanText(plan, "Host/Host.csproj");
 
         await Assert.That(program).Contains("UseInMemoryDatabase(\"Authoring\")");
@@ -266,7 +266,7 @@ public sealed class CompositionViewRegressionTests {
 
         var plan = WorkspaceCSharpGenerator.Plan(result.Documents);
         var views = DomainSource(result, plan, "Bff", "BffViews.cs");
-        var program = PlanText(plan, "Host/Program.cs");
+        var program = PlanText(plan, "Host/CompositionHost.cs");
         await Assert.That(views).Contains("DocStatus");
         await Assert.That(program).Contains("JsonStringEnumConverter");
         await Assert.That(program).Contains("ConfigureHttpJsonOptions");
@@ -301,7 +301,7 @@ public sealed class CompositionViewRegressionTests {
         await Assert.That(result.Succeeded).IsTrue().Because(Diagnostics(result));
 
         var plan = WorkspaceCSharpGenerator.Plan(result.Documents);
-        var program = PlanText(plan, "Host/Program.cs");
+        var program = PlanText(plan, "Host/CompositionHost.cs");
         var hostProject = PlanText(plan, "Host/Host.csproj");
         var views = DomainSource(result, plan, "Bff", "BffViews.cs");
 
@@ -334,7 +334,7 @@ public sealed class CompositionViewRegressionTests {
     public async Task Plan_SingleSourceView_PrunesUnusedProgramUsings() {
         var withoutNotFound = CompileProduce(("authoring.poly", AuthoringSqlite), ("bff.poly", BffView));
         await Assert.That(withoutNotFound.Succeeded).IsTrue().Because(Diagnostics(withoutNotFound));
-        var plainProgram = PlanText(WorkspaceCSharpGenerator.Plan(withoutNotFound.Documents), "Host/Program.cs");
+        var plainProgram = PlanText(WorkspaceCSharpGenerator.Plan(withoutNotFound.Documents), "Host/CompositionHost.cs");
         await Assert.That(plainProgram).DoesNotContain("using System.Threading.Tasks;");
         await Assert.That(plainProgram).DoesNotContain("using Microsoft.AspNetCore.Routing;");
 
@@ -353,7 +353,9 @@ public sealed class CompositionViewRegressionTests {
             """;
         var notFoundResult = CompileProduce(("authoring.poly", AuthoringSqlite), ("bff.poly", withNotFound));
         await Assert.That(notFoundResult.Succeeded).IsTrue().Because(Diagnostics(notFoundResult));
-        var notFoundProgram = PlanText(WorkspaceCSharpGenerator.Plan(notFoundResult.Documents), "Host/Program.cs");
-        await Assert.That(notFoundProgram).Contains("using System.Collections.Generic;");
+        var notFoundPlan = WorkspaceCSharpGenerator.Plan(notFoundResult.Documents);
+        var notFoundProgram = PlanText(notFoundPlan, "Host/CompositionHost.cs");
+        await Assert.That(notFoundProgram).DoesNotContain("using System.Collections.Generic;");
+        await Assert.That(PlanText(notFoundPlan, "Host/ProblemDetailsTransport.cs")).Contains("System.Collections.Generic.Dictionary");
     }
 }

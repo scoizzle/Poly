@@ -82,6 +82,12 @@ public static class WorkspaceCSharpGenerator {
                 unit.SubscriptionHooks))
             .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
             .ToList();
+        var compositionViewDomains = domains
+            .Where(entry => entry.Domain.Views.Count > 0 && !entry.HasDbContext)
+            .Where(HasViewHttpContract)
+            .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
+            .ToList();
+        var hasCompositionViews = compositionViewDomains.Count > 0;
         var surfaceIndex = BuildSurfaceIndex(domains);
         var surfaces = surfaceIndex.ByContract;
         var domainSurfaces = surfaceIndex.ByDomain;
@@ -128,11 +134,13 @@ public static class WorkspaceCSharpGenerator {
         var emittedDomains = domains
             .Where(entry => projectDomains.Contains(entry.Domain.Name))
             .ToList();
-        files.Add(new WorkspaceGeneratedFile("Host/Host.csproj", HostProject(emittedDomains)));
+        files.Add(new WorkspaceGeneratedFile("Host/Host.csproj", HostProject(emittedDomains, hasCompositionViews)));
         files.Add(new WorkspaceGeneratedFile("Host/WorkspaceHost.cs", host.ToString()));
         files.Add(new WorkspaceGeneratedFile("Host/WorkspaceIntegration.cs", integration.ToString()));
         if (composition is not null)
             files.Add(new WorkspaceGeneratedFile("Host/WorkspaceComposition.cs", composition));
+        if (hasCompositionViews)
+            files.Add(new WorkspaceGeneratedFile("Host/Program.cs", EmitCompositionViewHost(domains, compositionViewDomains)));
         var contractModels = workspaceUnits
             .Where(unit => unit.Domain is not null && unit.Catalog is not null)
             .Select(unit => (unit.Domain!.Name, Model: HttpContractModel.FromCatalog(unit.Catalog!, unit.Domain!.Name)))
@@ -191,9 +199,11 @@ public static class WorkspaceCSharpGenerator {
         + "  </ItemGroup>\n"
         + "</Project>\n";
 
-    private static string HostProject(IReadOnlyList<DomainEntry> domains) {
+    private static string HostProject(IReadOnlyList<DomainEntry> domains, bool compositionViewHost) {
         var sb = new StringBuilder();
-        sb.AppendLine("<Project Sdk=\"Microsoft.NET.Sdk\">");
+        sb.AppendLine(compositionViewHost
+            ? "<Project Sdk=\"Microsoft.NET.Sdk.Web\">"
+            : "<Project Sdk=\"Microsoft.NET.Sdk\">");
         sb.AppendLine("  <PropertyGroup>");
         sb.AppendLine("    <TargetFramework>net11.0</TargetFramework>");
         sb.AppendLine("    <Nullable>enable</Nullable>");
@@ -208,6 +218,291 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("  </ItemGroup>");
         sb.AppendLine("</Project>");
         return sb.ToString();
+    }
+
+    private static bool HasViewHttpContract(DomainEntry entry) =>
+        (entry.Catalog is not null
+            && HttpContractModel.FromCatalog(entry.Catalog, entry.Domain.Name) is not null)
+        || entry.Domain.Extensions.Contains("http", StringComparer.Ordinal);
+
+    private sealed record CompositionProducer(DomainEntry Entry, string Namespace, string DbContextType);
+
+    private sealed record CompositionViewSource(
+        ViewSource Source,
+        CompositionProducer Producer,
+        string ParameterName,
+        string EntityType,
+        string KeyProperty);
+
+    private sealed class NameAllocator {
+        private readonly HashSet<string> _used;
+
+        public NameAllocator(IEnumerable<string> reserved) {
+            _used = new HashSet<string>(reserved, StringComparer.Ordinal);
+        }
+
+        public string Unique(string preferred) {
+            if (_used.Add(preferred))
+                return preferred;
+            for (var suffix = 2; ; suffix++) {
+                var candidate = preferred + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (_used.Add(candidate))
+                    return candidate;
+            }
+        }
+    }
+
+    private static string EmitCompositionViewHost(
+        IReadOnlyList<DomainEntry> domains,
+        IReadOnlyList<DomainEntry> viewDomains) {
+        var producersByName = new Dictionary<string, CompositionProducer>(StringComparer.Ordinal);
+        foreach (var domain in viewDomains) {
+            foreach (var view in domain.Domain.Views) {
+                foreach (var source in view.Sources) {
+                    var producer = ResolveViewProducer(domain, source, domains);
+                    producersByName.TryAdd(producer.Entry.Domain.Name, producer);
+                }
+            }
+        }
+
+        var routeParameterNames = viewDomains
+            .SelectMany(domain => domain.Domain.Views)
+            .SelectMany(view => view.Parameters)
+            .Select(parameter => parameter.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        routeParameterNames.Add("args");
+        var topLevelNames = new NameAllocator(routeParameterNames);
+        var builderName = topLevelNames.Unique("builder");
+        var appName = topLevelNames.Unique("app");
+
+        var sb = new StringBuilder();
+        sb.AppendLine("// <auto-generated/>");
+        sb.AppendLine();
+        sb.AppendLine("#nullable enable");
+        sb.AppendLine();
+        sb.AppendLine("using System;");
+        sb.AppendLine("using System.Collections.Generic;");
+        sb.AppendLine("using System.Linq;");
+        sb.AppendLine("using System.Threading;");
+        sb.AppendLine("using System.Threading.Tasks;");
+        sb.AppendLine("using Microsoft.AspNetCore.Builder;");
+        sb.AppendLine("using Microsoft.AspNetCore.Http;");
+        sb.AppendLine("using Microsoft.AspNetCore.Routing;");
+        sb.AppendLine("using Microsoft.EntityFrameworkCore;");
+        sb.AppendLine("using Microsoft.Extensions.Configuration;");
+        sb.AppendLine("using Microsoft.Extensions.DependencyInjection;");
+        sb.AppendLine();
+        sb.AppendLine($"var {Escape(builderName)} = WebApplication.CreateBuilder(args);");
+        sb.AppendLine();
+        foreach (var producer in producersByName.Values.OrderBy(item => item.Entry.Domain.Name, StringComparer.Ordinal)) {
+            var provider = ViewProviderUse(producer, "options", Escape(builderName));
+            sb.AppendLine($"{Escape(builderName)}.Services.AddDbContextFactory<{producer.DbContextType}>(options =>");
+            sb.AppendLine($"    {provider});");
+        }
+        if (producersByName.Count > 0)
+            sb.AppendLine();
+        sb.AppendLine($"var {Escape(appName)} = {Escape(builderName)}.Build();");
+        sb.AppendLine();
+
+        foreach (var domain in viewDomains) {
+            foreach (var view in domain.Domain.Views) {
+                var names = new NameAllocator([.. routeParameterNames, builderName, appName]);
+                var sources = view.Sources
+                    .Select(source => {
+                        var producer = producersByName[ResolveViewProducer(domain, source, domains).Entry.Domain.Name];
+                        return new CompositionViewSource(
+                            source,
+                            producer,
+                            source.ParameterName,
+                            $"global::{producer.Namespace}.{Escape(source.Entity)}",
+                            Escape(DomainTypeMapping.ToPascalCase(source.KeyField)));
+                    })
+                    .ToList();
+                var viewProducers = sources
+                    .Select(source => source.Producer)
+                    .DistinctBy(producer => producer.Entry.Domain.Name)
+                    .ToList();
+                var factoryNames = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var producer in viewProducers)
+                    factoryNames[producer.Entry.Domain.Name] = names.Unique(FactoryBaseName(producer.Entry.Domain.Name));
+
+                var lambdaParameters = new List<string>();
+                foreach (var parameter in view.Parameters)
+                    lambdaParameters.Add($"{RouteScalarType(parameter.Type.TypeName)} {Escape(parameter.Name)}");
+                foreach (var producer in viewProducers) {
+                    lambdaParameters.Add(
+                        $"IDbContextFactory<{producer.DbContextType}> {Escape(factoryNames[producer.Entry.Domain.Name])}");
+                }
+                var tokenName = names.Unique("ct");
+                lambdaParameters.Add($"CancellationToken {Escape(tokenName)}");
+
+                var dtoType = $"global::{CSharpEmit.CSharpNamespace(domain.Domain)}.{Escape(view.Name)}";
+                sb.AppendLine(
+                    $"{Escape(appName)}.MapGet(\"{EscapeViewString(view.RoutePath)}\", async ({string.Join(", ", lambdaParameters)}) =>");
+                sb.AppendLine("{");
+                if (sources.Count == 1) {
+                    var source = sources[0];
+                    var dbName = names.Unique("db");
+                    var rowName = names.Unique("row");
+                    var alias = names.Unique("x");
+                    var factory = Escape(factoryNames[source.Producer.Entry.Domain.Name]);
+                    var arguments = string.Join(", ", view.Fields.Select(field =>
+                        $"{Escape(alias)}.{Escape(DomainTypeMapping.ToPascalCase(field.FieldName))}"));
+                    sb.AppendLine($"    using var {Escape(dbName)} = await {factory}.CreateDbContextAsync({Escape(tokenName)});");
+                    sb.AppendLine(
+                        $"    var {Escape(rowName)} = await {Escape(dbName)}.Set<{source.EntityType}>().AsNoTracking()"
+                        + $".Where({Escape(alias)} => {Escape(alias)}.{source.KeyProperty} == {Escape(source.ParameterName)})"
+                        + $".Select({Escape(alias)} => new {dtoType}({arguments}))"
+                        + $".SingleOrDefaultAsync({Escape(tokenName)});");
+                    sb.AppendLine($"    if ({Escape(rowName)} is null)");
+                    sb.AppendLine($"        return {ViewNotFoundProblem(view.NotFoundNullCode)};");
+                    sb.AppendLine($"    return Results.Ok({Escape(rowName)});");
+                }
+                else {
+                    var fieldTargets = new (string Row, string Property)[view.Fields.Count];
+                    var rowNames = new List<string>();
+                    for (var sourceIndex = 0; sourceIndex < sources.Count; sourceIndex++) {
+                        var source = sources[sourceIndex];
+                        var dbName = names.Unique("db");
+                        var rowName = names.Unique("row");
+                        rowNames.Add(rowName);
+                        var alias = names.Unique("x");
+                        var factory = Escape(factoryNames[source.Producer.Entry.Domain.Name]);
+                        var sourceFields = view.Fields
+                            .Select((field, fieldIndex) => (field, fieldIndex))
+                            .Where(item => string.Equals(item.field.SourceName, source.Source.Name, StringComparison.Ordinal))
+                            .ToList();
+                        var propertyNames = new HashSet<string>(StringComparer.Ordinal);
+                        var entries = new List<string>();
+                        foreach (var (field, fieldIndex) in sourceFields) {
+                            var baseName = DomainTypeMapping.ToPascalCase(field.Name);
+                            var propertyName = baseName;
+                            for (var suffix = 2; !propertyNames.Add(propertyName); suffix++)
+                                propertyName = baseName + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                            fieldTargets[fieldIndex] = (rowName, propertyName);
+                            entries.Add(
+                                $"{Escape(propertyName)} = {Escape(alias)}.{Escape(DomainTypeMapping.ToPascalCase(field.FieldName))}");
+                        }
+                        if (entries.Count == 0)
+                            entries.Add($"Key = {Escape(alias)}.{source.KeyProperty}");
+                        sb.AppendLine($"    using var {Escape(dbName)} = await {factory}.CreateDbContextAsync({Escape(tokenName)});");
+                        sb.AppendLine(
+                            $"    var {Escape(rowName)} = await {Escape(dbName)}.Set<{source.EntityType}>().AsNoTracking()"
+                            + $".Where({Escape(alias)} => {Escape(alias)}.{source.KeyProperty} == {Escape(source.ParameterName)})"
+                            + $".Select({Escape(alias)} => new {{ {string.Join(", ", entries)} }})"
+                            + $".SingleOrDefaultAsync({Escape(tokenName)});");
+                    }
+                    foreach (var rowName in rowNames) {
+                        sb.AppendLine($"    if ({Escape(rowName)} is null)");
+                        sb.AppendLine($"        return {ViewNotFoundProblem(view.NotFoundNullCode)};");
+                    }
+                    var finalArguments = string.Join(", ", fieldTargets.Select(target =>
+                        $"{Escape(target.Row)}.{Escape(target.Property)}"));
+                    sb.AppendLine($"    return Results.Ok(new {dtoType}({finalArguments}));");
+                }
+                sb.AppendLine("});");
+                sb.AppendLine();
+            }
+        }
+        sb.AppendLine($"{Escape(appName)}.Run();");
+        return sb.ToString();
+    }
+
+    private static CompositionProducer ResolveViewProducer(
+        DomainEntry consumer,
+        ViewSource source,
+        IReadOnlyList<DomainEntry> domains) {
+        var contract = consumer.Domain.ImportedContracts.FirstOrDefault(candidate =>
+                candidate.EntityKeys.Any(key => string.Equals(key.Entity, source.Entity, StringComparison.Ordinal))
+                || candidate.EntitySurfaces.Any(surface => string.Equals(surface.Entity, source.Entity, StringComparison.Ordinal)))
+            ?? throw new InvalidOperationException(
+                $"View source '{source.Entity}' in domain '{consumer.Domain.Name}' has no imported contract that owns it.");
+        var producer = domains.FirstOrDefault(entry =>
+                string.Equals(entry.Domain.Name, contract.SourceIdentifier, StringComparison.Ordinal)
+                || string.Equals(entry.Domain.Name, contract.Name, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException(
+                $"View source '{source.Entity}' in domain '{consumer.Domain.Name}' names contract '{contract.Name}' "
+                + $"({contract.SourceIdentifier}), which matches no compiled domain.");
+        if (!producer.HasDbContext)
+            throw new InvalidOperationException(
+                $"View source '{source.Entity}' in domain '{consumer.Domain.Name}' targets producer domain "
+                + $"'{producer.Domain.Name}', which has no generated DbContext.");
+        return new CompositionProducer(
+            producer,
+            CSharpEmit.CSharpNamespace(producer.Domain),
+            $"global::{CSharpEmit.CSharpNamespace(producer.Domain)}.{Escape(producer.Domain.Name + "DbContext")}");
+    }
+
+    private static string ViewProviderUse(CompositionProducer producer, string options, string builder) {
+        var ids = producer.Entry.Domain.Extensions;
+        var sqlite = ids.Contains("sqlite", StringComparer.Ordinal);
+        var sqlServer = ids.Contains("sqlserver", StringComparer.Ordinal);
+        if (sqlite && sqlServer)
+            throw new InvalidOperationException(
+                $"View producer domain '{producer.Entry.Domain.Name}' uses both sqlite and sqlserver; choose one provider.");
+        if (sqlite) {
+            var connectionName = EscapeViewString(producer.Entry.Domain.Name);
+            var defaultFile = EscapeViewString(producer.Entry.Domain.Name.ToLowerInvariant() + ".db");
+            return $"{options}.UseSqlite({builder}.Configuration.GetConnectionString(\"{connectionName}\") ?? \"Data Source={defaultFile}\")";
+        }
+        if (sqlServer) {
+            var connectionName = EscapeViewString(producer.Entry.Domain.Name);
+            var defaultConnection = EscapeViewString(
+                $"Server=(localdb)\\mssqllocaldb;Database={producer.Entry.Domain.Name};Trusted_Connection=True");
+            return $"{options}.UseSqlServer({builder}.Configuration.GetConnectionString(\"{connectionName}\") ?? \"{defaultConnection}\")";
+        }
+        throw new InvalidOperationException(
+            $"View producer domain '{producer.Entry.Domain.Name}' uses no sqlite or sqlserver provider; "
+            + "the generated composition view host requires one of those storage providers.");
+    }
+
+    private static string ViewNotFoundProblem(string? notFoundNullCode) =>
+        notFoundNullCode is null
+            ? "Results.Problem(statusCode: 404, title: \"Not Found\")"
+            : "Results.Problem(statusCode: 404, title: \"Not Found\", extensions: new Dictionary<string, object?> { [\"code\"] = \""
+                + EscapeViewString(notFoundNullCode) + "\" })";
+
+    private static string RouteScalarType(string domainTypeName) => domainTypeName switch {
+        "Text" or "String" => "string",
+        "Number" or "Int64" => "long",
+        "Int" or "Int32" => "int",
+        "Boolean" or "Bool" => "bool",
+        "Uuid" or "Guid" => "Guid",
+        "DateTime" or "Timestamp" => "DateTime",
+        "Date" => "DateOnly",
+        "Time" => "TimeOnly",
+        "Duration" or "TimeSpan" => "TimeSpan",
+        "Decimal" => "decimal",
+        "Float" or "Double" => "double",
+        "Float32" => "float",
+        _ => throw new InvalidOperationException(
+            $"View route parameter type '{domainTypeName}' has no scalar C# host mapping."),
+    };
+
+    private static string FactoryBaseName(string domainName) {
+        var camel = DomainTypeMapping.ToCamelCase(domainName);
+        var builder = new StringBuilder(camel.Length + 20);
+        foreach (var character in camel)
+            builder.Append(char.IsLetterOrDigit(character) || character == '_' ? character : '_');
+        if (builder.Length == 0 || char.IsDigit(builder[0]))
+            builder.Insert(0, '_');
+        builder.Append("DbContextFactory");
+        return builder.ToString();
+    }
+
+    private static string EscapeViewString(string text) {
+        var builder = new StringBuilder(text.Length + 8);
+        foreach (var character in text) {
+            switch (character) {
+                case '\\': builder.Append("\\\\"); break;
+                case '"': builder.Append("\\\""); break;
+                case '\r': builder.Append("\\r"); break;
+                case '\n': builder.Append("\\n"); break;
+                case '\t': builder.Append("\\t"); break;
+                default: builder.Append(character); break;
+            }
+        }
+        return builder.ToString();
     }
 
     private static string Solution(IReadOnlyList<DomainEntry> domains, bool includeApiClient) {

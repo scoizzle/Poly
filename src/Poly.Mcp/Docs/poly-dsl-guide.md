@@ -524,7 +524,8 @@ public DocumentView: view (documentId: Document.Id) {
   3. `sourceName: EntityName where KeyField == paramName` — names an imported public keyed entity's single-column `key(...)` schema and a declared parameter whose base scalar type matches the key field (`DMVIEW005`–`DMVIEW008`, `DMVIEW011`). A composite key is refused in this slice.
   4. `fieldName: sourceName.FieldName` — reads one exported field directly from a declared source (a key field resolves from the entity key schema when the field surface omits it). Nested access is refused (`DMVIEW009`).
 - View names are unique against domain declarations and other views (`DMVIEW001`), parameter names are unique (`DMVIEW002`), and parameter/source/field names share one member namespace (`DMVIEW003`).
-- **Slice scope:** GET routes, single-column keys, and direct source fields only; computed field expressions and HTTP contract/host emission are later slices.
+- **Generated output:** a domain with views emits `<Domain>Views.cs` with a `sealed record` per view (PascalCase fields typed from the imported contract surface, `?` on optional fields); a view domain with `uses http` and no storage metadata also emits an `http-contract` artifact (view records, referenced imported enum/value types, shared `Problem` record, one `GET` operation per view). In a workspace, `Host/Program.cs` maps each view's route as a composition host over each producer's `IDbContextFactory`, querying sources with `AsNoTracking` + key `Where` + direct `Select` projection and returning `Results.Ok` or a 404 `Results.Problem` carrying the `notFoundNull` code extension.
+- **Slice scope:** GET routes, single-column keys, and direct source fields only; computed field expressions are later slices.
 
 Subscriptions are the only cross-entity and cross-domain observable surface. A consuming
 entity declares `when <relationship> <Stage> [as peer] { ... }` (see section 7);

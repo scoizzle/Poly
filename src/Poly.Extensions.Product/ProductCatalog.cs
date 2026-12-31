@@ -70,6 +70,7 @@ public static class ProductCatalog {
             .With(new PersistenceEmitLibrary(wired ? new DbContextArtifactContributor() : null))
             .With(new TestsLibrary())
             .WithArtifactContributor(new DocumentExportArtifactContributor())
+            .WithArtifactContributor(new ViewArtifactContributor())
             .With(new SqliteLibrary(wired ? new DbContextArtifactContributor() : null))
             .With(new SqlServerLibrary(wired ? new DbContextArtifactContributor() : null))
             .With(new HttpLibrary(wired ? new MinimalApiHostArtifactContributor() : null))

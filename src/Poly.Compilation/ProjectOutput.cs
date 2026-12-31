@@ -169,8 +169,11 @@ public sealed class ProjectOutput {
         }
         string? projectFile = null;
         if (outputs.Any(output => output.Name.EndsWith(".cs", StringComparison.Ordinal))) {
+            var viewOnlyComposition = unit.Domain is { } domain
+                && domain.Views.Count > 0
+                && !domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Any();
             var project = new OutputFile(ContributedFile.Type, $"{name}.csproj",
-                CSharpHostDependencies.ProjectFile(session, projectReferences));
+                CSharpHostDependencies.ProjectFile(session, projectReferences, asLibrary: viewOnlyComposition));
             outputs.Add(project);
             projectFile = Path.Combine(directory, project.Name);
         }

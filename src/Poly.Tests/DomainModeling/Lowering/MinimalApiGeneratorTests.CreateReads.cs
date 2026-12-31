@@ -8,9 +8,13 @@ public partial class MinimalApiGeneratorTests {
         var compile = CompileForHost("""
             domain Chain
             Region: entity { Code: Text unique  Name: Text }
+            Note: entity { Text: Text }
             Course: entity {
               Code: Text unique
+              Count: Number default(0)
               region: owned Region optional
+              notes: many Note
+              CountNotes: action { assign Count to count notes }
             }
             Section: entity {
               Code: Text unique
@@ -27,7 +31,7 @@ public partial class MinimalApiGeneratorTests {
         var entities = compile.Domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().ToDictionary(e => e.Name);
 
         await Assert.That(generator.ReadsOfCreate(entities["Section"]).Render()).IsEqualTo("this{}; course{Region}");
-        await Assert.That(generator.ReadsOfCreate(entities["Lecture"]).Render()).IsEqualTo("this{}; course{Region}");
+        await Assert.That(generator.ReadsOfCreate(entities["Lecture"]).Render()).IsEqualTo("this{}; course{}");
         await Assert.That(generator.ReadsOfCreate(entities["Course"]).Render()).IsEqualTo("this{}");
     }
 

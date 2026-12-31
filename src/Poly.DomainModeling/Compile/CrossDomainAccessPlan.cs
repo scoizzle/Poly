@@ -29,6 +29,7 @@ public sealed class CrossDomainAccessPlan {
     private readonly AnalysisResult _moduleAnalysis;
     private readonly HashSet<MethodKey> _asyncMethods;
     private readonly HashSet<MethodKey> _mutatingMethods;
+    private readonly Dictionary<MethodKey, HashSet<string>> _mutatingAccessByMethod;
     private readonly IReadOnlySet<string> _asyncSubscriptionInterfaces;
     private readonly HashSet<AccessMemberReference> _referencedMembers;
     private readonly HashSet<MethodKey> _cacheReadingMethods;
@@ -40,6 +41,7 @@ public sealed class CrossDomainAccessPlan {
         AnalysisResult moduleAnalysis,
         HashSet<MethodKey> asyncMethods,
         HashSet<MethodKey> mutatingMethods,
+        Dictionary<MethodKey, HashSet<string>> mutatingAccessByMethod,
         IReadOnlySet<string> asyncSubscriptionInterfaces,
         HashSet<AccessMemberReference> referencedMembers,
         HashSet<MethodKey> cacheReadingMethods) {
@@ -49,6 +51,7 @@ public sealed class CrossDomainAccessPlan {
         _moduleAnalysis = moduleAnalysis;
         _asyncMethods = asyncMethods;
         _mutatingMethods = mutatingMethods;
+        _mutatingAccessByMethod = mutatingAccessByMethod;
         _asyncSubscriptionInterfaces = asyncSubscriptionInterfaces;
         _referencedMembers = referencedMembers;
         _cacheReadingMethods = cacheReadingMethods;
@@ -135,6 +138,7 @@ public sealed class CrossDomainAccessPlan {
         var edges = new Dictionary<MethodKey, HashSet<MethodKey>>();
         var directAsync = new HashSet<MethodKey>();
         var directMutation = new HashSet<MethodKey>();
+        var directMutatingAccess = new Dictionary<MethodKey, HashSet<string>>();
         var directCacheRead = new HashSet<MethodKey>();
         var referencedMembers = new HashSet<AccessMemberReference>();
         foreach (var type in moduleTypes) {
@@ -145,6 +149,7 @@ public sealed class CrossDomainAccessPlan {
                 var methodEdges = new HashSet<MethodKey>();
                 var portHit = false;
                 var mutationHit = false;
+                HashSet<string>? mutatingInterfaces = null;
                 var cacheReadHit = false;
                 var pending = new Stack<Node>();
                 pending.Push(method.Body);
@@ -158,8 +163,11 @@ public sealed class CrossDomainAccessPlan {
                         }
                         if (ClassifyPort(member, out var portInterface) is { } port) {
                             portHit = true;
-                            if (port.Mutates)
+                            if (port.Mutates) {
                                 mutationHit = true;
+                                mutatingInterfaces ??= new HashSet<string>(StringComparer.Ordinal);
+                                mutatingInterfaces.Add(portInterface!);
+                            }
                             if (port.Cached)
                                 cacheReadHit = true;
                             referencedMembers.Add(new AccessMemberReference(portInterface!, member.MemberName));
@@ -176,8 +184,10 @@ public sealed class CrossDomainAccessPlan {
                 edges[key] = methodEdges;
                 if (portHit)
                     directAsync.Add(key);
-                if (mutationHit)
+                if (mutationHit) {
                     directMutation.Add(key);
+                    directMutatingAccess[key] = mutatingInterfaces!;
+                }
                 if (cacheReadHit)
                     directCacheRead.Add(key);
             }
@@ -185,10 +195,37 @@ public sealed class CrossDomainAccessPlan {
 
         var asyncMethods = Fixpoint(directAsync, edges);
         var mutatingMethods = Fixpoint(directMutation, edges);
+        var mutatingAccessByMethod = FixpointInterfaces(directMutatingAccess, edges);
         var cacheReadingMethods = Fixpoint(directCacheRead, edges);
         return new CrossDomainAccessPlan(
             portMethods, methodNamesByType, moduleTypes, moduleAnalysis, asyncMethods, mutatingMethods,
-            asyncSubscriptionInterfaces, referencedMembers, cacheReadingMethods);
+            mutatingAccessByMethod, asyncSubscriptionInterfaces, referencedMembers, cacheReadingMethods);
+    }
+
+    private static Dictionary<MethodKey, HashSet<string>> FixpointInterfaces(
+        Dictionary<MethodKey, HashSet<string>> seed, Dictionary<MethodKey, HashSet<MethodKey>> edges) {
+        var result = new Dictionary<MethodKey, HashSet<string>>();
+        foreach (var (method, interfaces) in seed)
+            result[method] = new HashSet<string>(interfaces, StringComparer.Ordinal);
+        var changed = true;
+        while (changed) {
+            changed = false;
+            foreach (var (method, targets) in edges) {
+                foreach (var target in targets) {
+                    if (!result.TryGetValue(target, out var targetInterfaces))
+                        continue;
+                    if (!result.TryGetValue(method, out var current)) {
+                        current = new HashSet<string>(StringComparer.Ordinal);
+                        result[method] = current;
+                    }
+                    foreach (var interfaceName in targetInterfaces) {
+                        if (current.Add(interfaceName))
+                            changed = true;
+                    }
+                }
+            }
+        }
+        return result;
     }
 
     private static HashSet<MethodKey> Fixpoint(HashSet<MethodKey> seed, Dictionary<MethodKey, HashSet<MethodKey>> edges) {
@@ -238,6 +275,15 @@ public sealed class CrossDomainAccessPlan {
     /// </summary>
     public bool ActionMayMutateAcrossDomain(string entityName, string actionName) =>
         _mutatingMethods.Contains(new MethodKey(entityName, actionName));
+
+    /// <summary>
+    /// The direct-call access interfaces whose mutating actions the named module method can reach,
+    /// directly or through local module calls.
+    /// </summary>
+    public IReadOnlyList<string> MutatingAccessInterfaces(string typeName, string methodName) =>
+        _mutatingAccessByMethod.TryGetValue(new MethodKey(typeName, methodName), out var interfaces)
+            ? [.. interfaces.OrderBy(name => name, StringComparer.Ordinal)]
+            : [];
 
     /// <summary>The direct-call access interfaces required as parameters by the named module method.</summary>
     public IReadOnlyList<string> RequiredAccessInterfaces(string typeName, string methodName) {

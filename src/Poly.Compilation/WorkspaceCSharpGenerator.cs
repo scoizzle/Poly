@@ -86,7 +86,16 @@ public static class WorkspaceCSharpGenerator {
         var surfaces = surfaceIndex.ByContract;
         var domainSurfaces = surfaceIndex.ByDomain;
         var referencedAccess = ReferencedAccessMembers(workspaceUnits);
-        var accessAdapters = BuildAccessAdapters(domains, surfaces, referencedAccess);
+        var hostTypeNames = new HashSet<string>(StringComparer.Ordinal) {
+            "WorkspaceComposition", "WorkspaceContractResults",
+        };
+        if (domains.Any(entry => (entry.SubscriptionHooks ?? []).Any(hook => hook.IsBoundary))) {
+            hostTypeNames.Add("SubscriptionOutboxDelivery");
+            hostTypeNames.Add("ISubscriptionOutboxChannel");
+            hostTypeNames.Add("WorkspaceSubscriptionOutbox");
+        }
+        var accessAdapters = BuildAccessAdapters(domains, surfaces, referencedAccess, hostTypeNames);
+        var subscriptionAdapters = BuildSubscriptionAdapters(domains, surfaces, hostTypeNames);
         var includeCrossDomainReadCache = accessAdapters.Any(AdapterReadsCache);
 
         var projectDomains = ProjectDomainNames(domains, workspaceUnits);
@@ -113,15 +122,17 @@ public static class WorkspaceCSharpGenerator {
         var host = new StringBuilder();
         EmitHost(host, domains);
         var integration = new StringBuilder();
-        EmitHostIntegration(integration, domains, surfaces, accessAdapters, includeCrossDomainReadCache);
-        var composition = EmitWorkspaceComposition(domains, surfaceIndex, accessAdapters);
+        EmitHostIntegration(
+            integration, domains, surfaces, accessAdapters, subscriptionAdapters, includeCrossDomainReadCache);
+        var composition = EmitWorkspaceComposition(domains, surfaceIndex, accessAdapters, hostTypeNames);
         var emittedDomains = domains
             .Where(entry => projectDomains.Contains(entry.Domain.Name))
             .ToList();
         files.Add(new WorkspaceGeneratedFile("Host/Host.csproj", HostProject(emittedDomains)));
         files.Add(new WorkspaceGeneratedFile("Host/WorkspaceHost.cs", host.ToString()));
         files.Add(new WorkspaceGeneratedFile("Host/WorkspaceIntegration.cs", integration.ToString()));
-        files.Add(new WorkspaceGeneratedFile("Host/WorkspaceComposition.cs", composition));
+        if (composition is not null)
+            files.Add(new WorkspaceGeneratedFile("Host/WorkspaceComposition.cs", composition));
         var contractModels = workspaceUnits
             .Where(unit => unit.Domain is not null && unit.Catalog is not null)
             .Select(unit => (unit.Domain!.Name, Model: HttpContractModel.FromCatalog(unit.Catalog!, unit.Domain!.Name)))
@@ -632,16 +643,26 @@ public static class WorkspaceCSharpGenerator {
     }
 
     private sealed record CompositionActionPlan(
-        Entity Entity, Action Action, IReadOnlyList<AccessAdapterEntry> Adapters, bool MayMutate);
+        Entity Entity,
+        Action Action,
+        IReadOnlyList<AccessAdapterEntry> Adapters,
+        IReadOnlyList<AccessAdapterEntry> MutatingAdapters,
+        bool MayMutate);
 
-    private sealed record CompositionPlan(DomainEntry Entry, IReadOnlyList<CompositionActionPlan> Actions);
+    private sealed record CompositionPlan(
+        string ClassName, DomainEntry Entry, IReadOnlyList<CompositionActionPlan> Actions);
 
     private sealed record CompositionFactoryPlan(
         DomainEntry Producer, string ParameterName, string FieldName, string DbContextType);
 
+    private sealed record CompositionDependencyPlan(
+        string CSharpType, string ParameterName, bool IsRequired);
+
     private sealed record CompositionAdapterPlan(
         AccessAdapterEntry Adapter, string FieldName,
         IReadOnlyList<(string AdapterParameterName, string CompositionParameterName)> Dependencies);
+
+    private sealed record CompositionCreateParameter(string Name, string TypeName);
 
     private static readonly HashSet<string> CompositionReservedTypeNames = new(StringComparer.Ordinal) {
         "ArgumentNullException", "CancellationToken", "DomainResult", "Func", "PolyRuntimeStorage",
@@ -652,10 +673,11 @@ public static class WorkspaceCSharpGenerator {
 
     private sealed record CompositionTypeReference(string? Namespace, string Name);
 
-    private static string EmitWorkspaceComposition(
+    private static string? EmitWorkspaceComposition(
         IReadOnlyList<DomainEntry> domains,
         SurfaceIndex surfaceIndex,
-        IReadOnlyList<AccessAdapterEntry> accessAdapters) {
+        IReadOnlyList<AccessAdapterEntry> accessAdapters,
+        HashSet<string> usedHostTypeNames) {
         var adapterByInterface = new Dictionary<string, AccessAdapterEntry>(StringComparer.Ordinal);
         foreach (var adapter in accessAdapters)
             adapterByInterface.TryAdd(adapter.InterfaceName, adapter);
@@ -666,12 +688,14 @@ public static class WorkspaceCSharpGenerator {
                 continue;
             var actions = new List<CompositionActionPlan>();
             foreach (var entity in entry.Domain.Types.OfType<Entity>()) {
-                var definitions = entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions));
-                foreach (var group in definitions.GroupBy(action => action.Name, StringComparer.Ordinal)) {
+                foreach (var group in CompositionActions(entity).GroupBy(action => action.Name, StringComparer.Ordinal)) {
                     var action = group.FirstOrDefault(candidate => candidate.Result.Members.Count > 0) ?? group.First();
                     var interfaces = crossDomainPlan.RequiredAccessInterfaces(entity.Name, action.Name);
                     if (interfaces.Count == 0)
                         continue;
+                    var mutatingInterfaceNames = crossDomainPlan.MutatingAccessInterfaces(entity.Name, action.Name)
+                        .ToHashSet(StringComparer.Ordinal);
+                    var mayMutate = crossDomainPlan.ActionMayMutateAcrossDomain(entity.Name, action.Name);
                     var adapters = new List<AccessAdapterEntry>();
                     foreach (var interfaceName in interfaces) {
                         if (!adapterByInterface.TryGetValue(interfaceName, out var adapter))
@@ -682,13 +706,18 @@ public static class WorkspaceCSharpGenerator {
                                 candidate.InterfaceName, adapter.InterfaceName, StringComparison.Ordinal)))
                             adapters.Add(adapter);
                     }
-                    actions.Add(new CompositionActionPlan(
-                        entity,
-                        action,
-                        [.. adapters
-                            .OrderBy(candidate => candidate.Producer.Domain.Name, StringComparer.Ordinal)
-                            .ThenBy(candidate => candidate.InterfaceName, StringComparer.Ordinal)],
-                        crossDomainPlan.ActionMayMutateAcrossDomain(entity.Name, action.Name)));
+                    var orderedAdapters = adapters
+                        .OrderBy(candidate => candidate.Producer.Domain.Name, StringComparer.Ordinal)
+                        .ThenBy(candidate => candidate.InterfaceName, StringComparer.Ordinal)
+                        .ToList();
+                    var mutatingAdapters = orderedAdapters
+                        .Where(candidate => mutatingInterfaceNames.Contains(candidate.InterfaceName))
+                        .ToList();
+                    if (mayMutate && mutatingAdapters.Count == 0)
+                        throw new InvalidOperationException(
+                            $"Cannot generate composition entry for '{entry.Domain.Name}.{entity.Name}.{action.Name}': "
+                            + "the action mutates across domains but no mutating access interface is reached.");
+                    actions.Add(new CompositionActionPlan(entity, action, orderedAdapters, mutatingAdapters, mayMutate));
                 }
             }
             if (actions.Count == 0)
@@ -697,10 +726,11 @@ public static class WorkspaceCSharpGenerator {
                 var byEntity = string.CompareOrdinal(left.Entity.Name, right.Entity.Name);
                 return byEntity != 0 ? byEntity : string.CompareOrdinal(left.Action.Name, right.Action.Name);
             });
-            compositions.Add(new CompositionPlan(entry, actions));
+            var className = AllocateHostTypeName(Escape(entry.Domain.Name) + "Composition", usedHostTypeNames);
+            compositions.Add(new CompositionPlan(className, entry, actions));
         }
         if (compositions.Count == 0)
-            return "// <auto-generated/>\n\n#nullable enable\n\nnamespace Poly.Generated.Host;\n";
+            return null;
 
         var resolvedTypes = new Dictionary<(string Domain, string TypeName), CompositionTypeReference>();
         void AddTypeUsage(Domain domain, string typeName) {
@@ -708,12 +738,20 @@ public static class WorkspaceCSharpGenerator {
             if (!resolvedTypes.ContainsKey(key))
                 resolvedTypes[key] = ResolveCompositionType(domain, typeName, surfaceIndex);
         }
+        var createParametersByEntity = new Dictionary<(string Domain, string Entity), IReadOnlyList<CompositionCreateParameter>>();
         foreach (var composition in compositions) {
             foreach (var action in composition.Actions) {
                 foreach (var parameter in action.Action.Parameters)
                     AddTypeUsage(composition.Entry.Domain, parameter.Type.TypeName);
                 if (action.Action.Result.Members.Count > 0)
                     AddTypeUsage(composition.Entry.Domain, action.Action.Result.Members[0].Type.TypeName);
+                var key = (composition.Entry.Domain.Name, action.Entity.Name);
+                if (!createParametersByEntity.TryGetValue(key, out var createParameters)) {
+                    createParameters = RequiredCreateParameters(composition.Entry, action.Entity);
+                    createParametersByEntity[key] = createParameters;
+                    foreach (var createParameter in createParameters)
+                        AddTypeUsage(composition.Entry.Domain, createParameter.TypeName);
+                }
             }
         }
         var namespacesBySimple = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
@@ -725,8 +763,7 @@ public static class WorkspaceCSharpGenerator {
             namespaces.Add(resolved.Namespace);
         }
         var reservedTypeNames = new HashSet<string>(CompositionReservedTypeNames, StringComparer.Ordinal);
-        foreach (var composition in compositions)
-            reservedTypeNames.Add(Escape(composition.Entry.Domain.Name) + "Composition");
+        reservedTypeNames.UnionWith(usedHostTypeNames);
         var shortTypeNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (name, namespaces) in namespacesBySimple) {
             if (namespaces.Count == 1 && !reservedTypeNames.Contains(name))
@@ -744,24 +781,30 @@ public static class WorkspaceCSharpGenerator {
             .Where(resolved => resolved.Namespace is not null && shortTypeNames.Contains(resolved.Name))
             .Select(resolved => resolved.Namespace!)
             .Distinct(StringComparer.Ordinal)
-            .OrderBy(ns => ns, StringComparer.Ordinal)
             .ToList();
         var hasMutatingAction = compositions.Any(composition => composition.Actions.Any(action => action.MayMutate));
+
+        var usingNamespaces = new List<string> { "System", "System.Threading", "System.Threading.Tasks" };
+        if (hasMutatingAction) {
+            usingNamespaces.Add("Microsoft.EntityFrameworkCore");
+            usingNamespaces.Add("Microsoft.EntityFrameworkCore.Storage");
+        }
+        usingNamespaces.Add("Poly.Runtime");
+        usingNamespaces.AddRange(typeUsings);
+        usingNamespaces = [.. usingNamespaces
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(ns => ns.StartsWith("System", StringComparison.Ordinal) ? 0
+                : ns.StartsWith("Microsoft", StringComparison.Ordinal) ? 1
+                : ns.StartsWith("Poly", StringComparison.Ordinal) ? 2
+                : 3)
+            .ThenBy(ns => ns, StringComparer.Ordinal)];
 
         var sb = new StringBuilder();
         sb.AppendLine("// <auto-generated/>");
         sb.AppendLine();
         sb.AppendLine("#nullable enable");
         sb.AppendLine();
-        sb.AppendLine("using System;");
-        if (hasMutatingAction) {
-            sb.AppendLine("using Microsoft.EntityFrameworkCore;");
-            sb.AppendLine("using Microsoft.EntityFrameworkCore.Storage;");
-        }
-        sb.AppendLine("using System.Threading;");
-        sb.AppendLine("using System.Threading.Tasks;");
-        sb.AppendLine("using Poly.Runtime;");
-        foreach (var ns in typeUsings)
+        foreach (var ns in usingNamespaces)
             sb.AppendLine($"using {ns};");
         sb.AppendLine();
         sb.AppendLine("namespace Poly.Generated.Host;");
@@ -770,7 +813,7 @@ public static class WorkspaceCSharpGenerator {
         foreach (var composition in compositions) {
             var entry = composition.Entry;
             var domain = entry.Domain;
-            var className = Escape(domain.Name) + "Composition";
+            var className = composition.ClassName;
             var compositionAdapters = composition.Actions
                 .SelectMany(action => action.Adapters)
                 .GroupBy(adapter => adapter.InterfaceName, StringComparer.Ordinal)
@@ -810,8 +853,8 @@ public static class WorkspaceCSharpGenerator {
 
             var adapterPlans = new List<CompositionAdapterPlan>();
             var adapterByFieldInterface = new Dictionary<string, CompositionAdapterPlan>(StringComparer.Ordinal);
-            var dependencyByType = new Dictionary<string, string>(StringComparer.Ordinal);
-            var dependencies = new List<(string ParameterName, string CSharpType)>();
+            var dependencyIndexByType = new Dictionary<string, int>(StringComparer.Ordinal);
+            var dependencies = new List<CompositionDependencyPlan>();
             foreach (var adapter in compositionAdapters) {
                 var stem = adapter.InterfaceName.Length > 1
                     && adapter.InterfaceName[0] == 'I'
@@ -825,25 +868,33 @@ public static class WorkspaceCSharpGenerator {
                     fieldName = fieldBase + suffix++;
                 var dependencyArgs = new List<(string, string)>();
                 foreach (var dependency in RequiredAdapterDependencies(adapter)) {
-                    if (!dependencyByType.TryGetValue(dependency.CSharpType, out var compositionParameter)) {
+                    if (!dependencyIndexByType.TryGetValue(dependency.CSharpType, out var dependencyIndex)) {
                         var baseName = Escape(dependency.ParameterName);
-                        compositionParameter = baseName;
+                        var compositionParameter = baseName;
                         suffix = 2;
                         while (!usedConstructorNames.Add(compositionParameter))
                             compositionParameter = baseName + suffix++;
-                        dependencyByType[dependency.CSharpType] = compositionParameter;
-                        dependencies.Add((compositionParameter, dependency.CSharpType));
+                        dependencyIndex = dependencies.Count;
+                        dependencyIndexByType[dependency.CSharpType] = dependencyIndex;
+                        dependencies.Add(new CompositionDependencyPlan(
+                            dependency.CSharpType, compositionParameter, !dependency.IsOptional));
                     }
-                    dependencyArgs.Add((Escape(dependency.ParameterName), compositionParameter));
+                    else if (!dependency.IsOptional && !dependencies[dependencyIndex].IsRequired) {
+                        dependencies[dependencyIndex] = dependencies[dependencyIndex] with { IsRequired = true };
+                    }
+                    dependencyArgs.Add((Escape(dependency.ParameterName), dependencies[dependencyIndex].ParameterName));
                 }
                 var adapterPlan = new CompositionAdapterPlan(adapter, fieldName, dependencyArgs);
                 adapterPlans.Add(adapterPlan);
                 adapterByFieldInterface[adapter.InterfaceName] = adapterPlan;
             }
-            dependencies.Sort((left, right) => string.CompareOrdinal(left.ParameterName, right.ParameterName));
+            var orderedDependencies = dependencies
+                .OrderBy(dependency => dependency.IsRequired ? 0 : 1)
+                .ThenBy(dependency => dependency.ParameterName, StringComparer.Ordinal)
+                .ToList();
             var coordinatorProducers = composition.Actions
                 .Where(action => action.MayMutate)
-                .Select(action => action.Adapters
+                .Select(action => action.MutatingAdapters
                     .OrderBy(adapter => adapter.Producer.Domain.Name, StringComparer.Ordinal)
                     .ThenBy(adapter => adapter.InterfaceName, StringComparer.Ordinal)
                     .First().Producer.Domain.Name)
@@ -859,15 +910,18 @@ public static class WorkspaceCSharpGenerator {
             var constructorParameters = new List<string>();
             foreach (var factory in factories)
                 constructorParameters.Add($"Func<{factory.DbContextType}> {factory.ParameterName}");
-            foreach (var dependency in dependencies)
-                constructorParameters.Add($"{dependency.CSharpType} {dependency.ParameterName}");
+            foreach (var dependency in orderedDependencies) {
+                constructorParameters.Add(dependency.IsRequired
+                    ? $"{dependency.CSharpType} {dependency.ParameterName}"
+                    : $"{dependency.CSharpType}? {dependency.ParameterName} = null");
+            }
             sb.AppendLine($"    public {className}(");
             for (var index = 0; index < constructorParameters.Count; index++)
                 sb.AppendLine($"        {constructorParameters[index]}{(index < constructorParameters.Count - 1 ? "," : ")")}");
             sb.AppendLine("    {");
             foreach (var factory in factories)
                 sb.AppendLine($"        ArgumentNullException.ThrowIfNull({factory.ParameterName});");
-            foreach (var dependency in dependencies)
+            foreach (var dependency in orderedDependencies.Where(dependency => dependency.IsRequired))
                 sb.AppendLine($"        ArgumentNullException.ThrowIfNull({dependency.ParameterName});");
             foreach (var factory in factories.Where(factory => coordinatorProducers.Contains(factory.Producer.Domain.Name)))
                 sb.AppendLine($"        {factory.FieldName} = {factory.ParameterName};");
@@ -882,13 +936,15 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("    }");
 
             var actionEntityCounts = domain.Types.OfType<Entity>()
-                .SelectMany(entity => entity.Actions
-                    .Concat(entity.Stages.SelectMany(stage => stage.Actions))
+                .SelectMany(entity => CompositionActions(entity)
                     .Select(action => action.Name)
                     .Distinct(StringComparer.Ordinal)
                     .Select(name => (Name: name, Entity: entity.Name)))
                 .GroupBy(item => item.Name, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.Select(item => item.Entity).Distinct(StringComparer.Ordinal).Count(), StringComparer.Ordinal);
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.Select(item => item.Entity).Distinct(StringComparer.Ordinal).Count(),
+                    StringComparer.Ordinal);
 
             foreach (var actionPlan in composition.Actions) {
                 var action = actionPlan.Action;
@@ -900,14 +956,30 @@ public static class WorkspaceCSharpGenerator {
                 var portNames = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var adapter in actionPlan.Adapters)
                     portNames[adapter.InterfaceName] = CompositionPortName(domain, adapter.InterfaceName, action);
-                var usedParameterNames = new HashSet<string>(
-                    action.Parameters.Select(parameter => parameter.Name), StringComparer.Ordinal);
+                var usedParameterNames = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var parameter in action.Parameters)
+                    usedParameterNames.Add(Escape(parameter.Name));
                 foreach (var portName in portNames.Values)
-                    usedParameterNames.Add(portName);
+                    usedParameterNames.Add(Escape(portName));
+                var createParameters = createParametersByEntity[(domain.Name, entity.Name)];
+                var createParameterNames = new List<(string Label, string Variable)>();
+                foreach (var createParameter in createParameters) {
+                    var label = Escape(createParameter.Name);
+                    var variableBase = label;
+                    var variable = variableBase;
+                    var suffix = 2;
+                    while (!usedParameterNames.Add(variable))
+                        variable = variableBase + suffix++;
+                    createParameterNames.Add((label, variable));
+                }
                 var ctName = "ct";
                 for (var suffix = 2; usedParameterNames.Contains(ctName); suffix++)
                     ctName = "ct" + suffix;
                 var methodParameters = new List<string>();
+                for (var index = 0; index < createParameters.Count; index++) {
+                    var createParameter = createParameters[index];
+                    methodParameters.Add($"{TypeText(domain, createParameter.TypeName)} {createParameterNames[index].Variable}");
+                }
                 foreach (var parameter in action.Parameters)
                     methodParameters.Add($"{TypeText(domain, parameter.Type.TypeName)} {Escape(parameter.Name)}");
                 methodParameters.Add($"CancellationToken {Escape(ctName)} = default");
@@ -921,28 +993,36 @@ public static class WorkspaceCSharpGenerator {
                         $"{Escape(portNames[adapter.InterfaceName])}: {adapterByFieldInterface[adapter.InterfaceName].FieldName}");
                 }
                 callArguments.Add($"{Escape(ctName)}: {Escape(ctName)}");
-                var createCall = $"{CompositionEntityTypeName(domain, entity)}.Create({CompositionCreateArguments(entry, entity)}).Value!";
-                var actionCall = $"await __entity.{Escape(CrossDomainAccessPlan.AsyncName(action.Name))}({string.Join(", ", callArguments)}).ConfigureAwait(false)";
+                var createArgumentList = string.Join(", ", createParameterNames.Select(parameter =>
+                    $"{parameter.Label}: {parameter.Variable}"));
+                var createCall = $"{CompositionEntityTypeName(domain, entity)}.Create({createArgumentList}).Value!";
+                string ActionCall(string entityVariable) =>
+                    $"await {entityVariable}.{Escape(CrossDomainAccessPlan.AsyncName(action.Name))}({string.Join(", ", callArguments)}).ConfigureAwait(false)";
                 sb.AppendLine();
                 sb.AppendLine($"    public async Task<{resultType}> {methodName}({string.Join(", ", methodParameters)})");
                 sb.AppendLine("    {");
                 if (!actionPlan.MayMutate) {
                     sb.AppendLine($"        var __entity = {createCall};");
-                    sb.AppendLine($"        return {actionCall};");
+                    sb.AppendLine($"        return {ActionCall("__entity")};");
                 }
                 else {
-                    var coordinator = actionPlan.Adapters
+                    var coordinator = actionPlan.MutatingAdapters
                         .OrderBy(adapter => adapter.Producer.Domain.Name, StringComparer.Ordinal)
                         .ThenBy(adapter => adapter.InterfaceName, StringComparer.Ordinal)
                         .First();
                     var coordinatorFactory = factoryByProducer[coordinator.Producer.Domain.Name];
-                    sb.AppendLine($"        using var __db = {coordinatorFactory.FieldName}();");
-                    sb.AppendLine($"        using var __transaction = await __db.Database.BeginTransactionAsync({Escape(ctName)}).ConfigureAwait(false);");
+                    sb.AppendLine("        if (WorkspaceTransactionScope.CurrentTransaction is not null)");
+                    sb.AppendLine("        {");
+                    sb.AppendLine($"            var __ambientEntity = {createCall};");
+                    sb.AppendLine($"            return {ActionCall("__ambientEntity")};");
+                    sb.AppendLine("        }");
+                    sb.AppendLine($"        await using var __db = {coordinatorFactory.FieldName}();");
+                    sb.AppendLine($"        await using var __transaction = await __db.Database.BeginTransactionAsync({Escape(ctName)}).ConfigureAwait(false);");
                     sb.AppendLine("        using var __scope = WorkspaceTransactionScope.Enter(__transaction.GetDbTransaction());");
                     sb.AppendLine($"        var __entity = {createCall};");
                     sb.AppendLine("        try");
                     sb.AppendLine("        {");
-                    sb.AppendLine($"            var __result = {actionCall};");
+                    sb.AppendLine($"            var __result = {ActionCall("__entity")};");
                     sb.AppendLine("            if (!__result.IsSuccess)");
                     sb.AppendLine("            {");
                     sb.AppendLine("                await PolyRuntimeStorage.RollbackQuietlyAsync(__transaction).ConfigureAwait(false);");
@@ -984,8 +1064,8 @@ public static class WorkspaceCSharpGenerator {
         return [.. actionDependencies.Concat(queryDependencies)
             .GroupBy(dependency => dependency.ParameterName + "\0" + dependency.InterfaceName, StringComparer.Ordinal)
             .Select(group => group.First())
-            .Where(dependency => !dependency.IsOptional)
-            .OrderBy(dependency => dependency.ParameterName, StringComparer.Ordinal)];
+            .OrderBy(dependency => dependency.IsOptional)
+            .ThenBy(dependency => dependency.ParameterName, StringComparer.Ordinal)];
     }
 
     private static string CompositionPortName(Domain domain, string interfaceName, Action action) {
@@ -1003,10 +1083,15 @@ public static class WorkspaceCSharpGenerator {
             $"Cannot generate composition call for '{action.Name}': interface '{interfaceName}' is not an imported entity access surface.");
     }
 
+    private static IEnumerable<Action> CompositionActions(Entity entity) =>
+        entity.InitialStage is { } initialStage
+            ? entity.Actions.Concat(initialStage.Actions)
+            : entity.Actions;
+
     private static string CompositionEntityTypeName(Domain domain, Entity entity) =>
         $"global::{CSharpEmit.CSharpNamespace(domain)}.{Escape(entity.Name)}";
 
-    private static string CompositionCreateArguments(DomainEntry entry, Entity entity) {
+    private static IReadOnlyList<CompositionCreateParameter> RequiredCreateParameters(DomainEntry entry, Entity entity) {
         var type = ProducerTypes(entry).FirstOrDefault(candidate =>
             string.Equals(candidate.Name, entity.Name, StringComparison.Ordinal));
         var create = type?.Methods?.FirstOrDefault(method =>
@@ -1014,17 +1099,46 @@ public static class WorkspaceCSharpGenerator {
         if (create is null)
             throw new InvalidOperationException(
                 $"Cannot generate composition entry for '{entry.Domain.Name}.{entity.Name}': the generated entity has no Create factory.");
-        var required = (create.Parameters ?? [])
-            .Where(parameter => parameter.DefaultValue is null)
-            .Select(_ => "default!")
-            .ToList();
-        return string.Join(", ", required);
+        var result = new List<CompositionCreateParameter>();
+        foreach (var parameter in create.Parameters ?? []) {
+            if (parameter.DefaultValue is not null)
+                continue;
+            var typeName = CreateParameterTypeName(parameter.TypeReference)
+                ?? throw new InvalidOperationException(
+                    $"Cannot generate composition entry for '{entry.Domain.Name}.{entity.Name}': Create parameter '{parameter.Name}' has no resolved type.");
+            result.Add(new CompositionCreateParameter(parameter.Name, typeName));
+        }
+        return result;
     }
+
+    private static string? CreateParameterTypeName(Poly.AbstractSyntax.Node? typeReference) {
+        switch (typeReference) {
+            case OptionalTypeReference optional:
+                return CreateParameterTypeName(optional.InnerType) + "?";
+            case TypeDefinitionReference { TypeDefinition: var definition }:
+                return CSharpTypeNames.SpellingOf(definition)
+                    ?? Escape(definition.FullName);
+            case NamedTypeReference named:
+                return named.TypeName;
+            case TypeReference reference:
+                return reference.TypeName;
+            default:
+                return null;
+        }
+    }
+
+    private static readonly HashSet<string> CompositionClrTypeNames = new(StringComparer.Ordinal) {
+        "bool", "byte", "byte[]", "sbyte", "short", "ushort", "int", "uint", "long", "ulong",
+        "float", "double", "decimal", "char", "string", "object",
+        "DateOnly", "DateTime", "DateTimeOffset", "Guid", "TimeOnly", "TimeSpan",
+    };
 
     private static CompositionTypeReference ResolveCompositionType(
         Domain domain, string typeName, SurfaceIndex surfaceIndex) {
         if (ContractValueShape.IsBuiltInClrType(typeName))
             return new CompositionTypeReference(null, ContractValueShape.ClrTypeName(typeName));
+        if (CompositionClrTypeNames.Contains(typeName))
+            return new CompositionTypeReference(null, typeName);
         var clr = ContractValueShape.ClrTypeName(typeName);
         if (surfaceIndex.ByDomain.TryGetValue(domain.Name, out var ownSurface)
             && SurfaceOwnsType(ownSurface, typeName)) {
@@ -1238,7 +1352,8 @@ public static class WorkspaceCSharpGenerator {
     private static List<AccessAdapterEntry> BuildAccessAdapters(
         IReadOnlyList<DomainEntry> domains,
         IReadOnlyDictionary<string, ImportedContract> surfaces,
-        IReadOnlySet<CrossDomainAccessPlan.AccessMemberReference> referencedAccess) {
+        IReadOnlySet<CrossDomainAccessPlan.AccessMemberReference> referencedAccess,
+        HashSet<string> usedHostTypeNames) {
         var entries = new List<AccessAdapterEntry>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in domains) {
@@ -1272,7 +1387,8 @@ public static class WorkspaceCSharpGenerator {
                     var queryDeps = HandlerDependencies(producer, $"{surface.Entity}Queries");
                     entries.Add(new AccessAdapterEntry(
                         producer, ownerSurface, surface, key, owner, interfaceName,
-                        AccessAdapterClassName(interfaceName), actionDeps, queryDeps, referencedMethods));
+                        AllocateHostTypeName(AccessAdapterClassName(interfaceName), usedHostTypeNames),
+                        actionDeps, queryDeps, referencedMethods));
                 }
             }
         }
@@ -1288,6 +1404,13 @@ public static class WorkspaceCSharpGenerator {
                 ? interfaceName[1..]
                 : interfaceName;
         return Escape(stem + "Adapter");
+    }
+
+    private static string AllocateHostTypeName(string baseName, HashSet<string> used) {
+        var name = baseName;
+        for (var suffix = 2; !used.Add(name); suffix++)
+            name = baseName + suffix;
+        return name;
     }
 
     private static string ContractTypeName(string typeName, string owner) =>
@@ -1618,9 +1741,9 @@ public static class WorkspaceCSharpGenerator {
 
     private static List<SubscriptionAdapterEntry> BuildSubscriptionAdapters(
         IReadOnlyList<DomainEntry> domains,
-        IReadOnlyDictionary<string, ImportedContract> surfaces) {
+        IReadOnlyDictionary<string, ImportedContract> surfaces,
+        HashSet<string> usedHostTypeNames) {
         var entries = new List<SubscriptionAdapterEntry>();
-        var usedNames = new HashSet<string>(StringComparer.Ordinal);
         var planEntriesByDomain = new Dictionary<string, IReadOnlyList<SubscriptionPlanEntry>>(StringComparer.Ordinal);
         var stemsByConsumerEntity = new Dictionary<(string Domain, string Entity), IReadOnlyDictionary<string, string>>();
         foreach (var producer in domains) {
@@ -1633,10 +1756,7 @@ public static class WorkspaceCSharpGenerator {
                 if (consumer is null)
                     continue;
                 var interfaceName = SubscriptionHookFacts.InterfaceName(hook);
-                var baseName = AccessAdapterClassName(interfaceName);
-                var className = baseName;
-                for (var suffix = 2; !usedNames.Add(className); suffix++)
-                    className = $"{baseName}{suffix}";
+                var className = AllocateHostTypeName(AccessAdapterClassName(interfaceName), usedHostTypeNames);
                 if (!planEntriesByDomain.TryGetValue(consumer.Domain.Name, out var planEntries)) {
                     planEntries = consumer.Analysis?
                         .GetMetadata<DomainSubscriptionPlanMetadata>(consumer.Domain)?.Entries ?? [];
@@ -2198,8 +2318,8 @@ public static class WorkspaceCSharpGenerator {
         IReadOnlyList<DomainEntry> domains,
         IReadOnlyDictionary<string, ImportedContract> surfaces,
         IReadOnlyList<AccessAdapterEntry> accessAdapters,
+        IReadOnlyList<SubscriptionAdapterEntry> subscriptionAdapters,
         bool includeCrossDomainReadCache) {
-        var subscriptionAdapters = BuildSubscriptionAdapters(domains, surfaces);
         var hasBoundaryAdapters = subscriptionAdapters.Any(adapter => adapter.Hook.IsBoundary);
         sb.AppendLine("// <auto-generated/>");
         sb.AppendLine();

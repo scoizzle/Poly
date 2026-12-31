@@ -125,7 +125,7 @@ internal sealed record CompilationSettings(
         foreach (var id in DiagnosticIds(warningsAsErrors))
             specificDiagnostics[id] = ReportDiagnostic.Error;
         foreach (var id in DiagnosticIds(warningsNotAsErrors))
-            specificDiagnostics[id] = ReportDiagnostic.Warn;
+            specificDiagnostics[id] = ReportDiagnostic.Default;
         // Suppression wins over promotion, as it does in csc.
         foreach (var id in DiagnosticIds(noWarn))
             specificDiagnostics[id] = ReportDiagnostic.Suppress;
@@ -140,8 +140,29 @@ internal sealed record CompilationSettings(
             .WithSpecificDiagnosticOptions(SpecificDiagnosticOptions)
             .WithGeneralDiagnosticOption(GeneralDiagnosticOption);
 
-    private static IEnumerable<string> DiagnosticIds(string value) =>
-        Split(value, ';', ',').Select(NormalizeDiagnosticId).OfType<string>();
+    // Roslyn's ErrorFacts.NullableWarnings for C# 5.12; csc expands the "nullable" group token in
+    // /nowarn and /warnaserror to these IDs.
+    private static readonly string[] NullableWarningIds = [
+        "CS8597", "CS8600", "CS8601", "CS8602", "CS8603", "CS8604", "CS8605", "CS8607", "CS8608",
+        "CS8609", "CS8610", "CS8611", "CS8612", "CS8613", "CS8614", "CS8615", "CS8616", "CS8617",
+        "CS8618", "CS8619", "CS8620", "CS8621", "CS8622", "CS8624", "CS8625", "CS8629", "CS8631",
+        "CS8633", "CS8634", "CS8643", "CS8644", "CS8645", "CS8655", "CS8667", "CS8670", "CS8714",
+        "CS8762", "CS8763", "CS8764", "CS8765", "CS8766", "CS8767", "CS8768", "CS8769", "CS8770",
+        "CS8774", "CS8775", "CS8776", "CS8777", "CS8819", "CS8824", "CS8825", "CS8847", "CS9158",
+        "CS9159", "CS9264",
+    ];
+
+    private static IEnumerable<string> DiagnosticIds(string value) {
+        foreach (var token in Split(value, ';', ',')) {
+            if (token.Equals("nullable", StringComparison.OrdinalIgnoreCase)) {
+                foreach (var id in NullableWarningIds)
+                    yield return id;
+                continue;
+            }
+            if (NormalizeDiagnosticId(token) is { } normalized)
+                yield return normalized;
+        }
+    }
 
     private static string? NormalizeDiagnosticId(string value) {
         var token = value.Trim();

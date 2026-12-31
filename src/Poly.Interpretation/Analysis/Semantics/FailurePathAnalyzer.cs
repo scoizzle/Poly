@@ -488,13 +488,31 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         if (chain.Length == 0 || !ReferenceEquals(chain[^1], tryCatch))
             return FailurePathFlow.Normal;
         var after = FailurePathFlow.Normal;
-        for (var i = 0; i + 1 < chain.Length; i++)
-            after = FailurePathFlow.Then(
-                TailWithinParent(context, chain[i], chain[i + 1], rules), after);
+        for (var i = chain.Length - 1; i > 0; i--) {
+            var parent = chain[i - 1];
+            var child = chain[i];
+            // A nested callable owns its own completion: its statements after a catch never continue into the
+            // enclosing callable's following statements.
+            if (parent is MethodDefinitionNode or ConstructorDefinitionNode or Lambda)
+                return after;
+            // Normal completion inside a loop body returns to the loop instead of falling through to the code
+            // after the loop, so an enclosing throw cannot be assumed for a swallowed failure in an iteration.
+            if (parent is WhileLoop or DoWhileLoop or ForLoop or ForEachLoop)
+                return UncertainControlBoundary(after);
+            if (TailWithinParent(context, parent, child, rules) is not { } tail)
+                return UncertainControlBoundary(after);
+            after = FailurePathFlow.Then(after, tail);
+        }
         return after;
     }
 
-    private static FailurePathFlow TailWithinParent(
+    private static FailurePathFlow UncertainControlBoundary(FailurePathFlow after) =>
+        !after.Fallthrough && !after.ReturnVoid && !after.ReturnValue
+        && !after.Break && !after.Continue && (after.ThrowRethrow || after.ThrowReplacement)
+            ? after
+            : FailurePathFlow.Normal;
+
+    private static FailurePathFlow? TailWithinParent(
         AnalysisContext context, Node parent, Node child, IFailurePathRules rules) {
         switch (parent) {
             case Block block: {
@@ -517,8 +535,12 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                 return ReferenceEquals(tryCatch.FinallyBlock, child) || tryCatch.FinallyBlock is not { } finallyBlock
                     ? FailurePathFlow.Normal
                     : Evaluate(context, finallyBlock, rules);
-            default:
+            // A branch completing normally continues after the statement that owns it; the enclosing chain adds
+            // the continuation after that statement.
+            case IfStatement or SwitchStatement or LabelDeclaration:
                 return FailurePathFlow.Normal;
+            default:
+                return null;
         }
     }
 

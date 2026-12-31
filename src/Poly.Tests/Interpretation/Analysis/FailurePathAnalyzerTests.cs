@@ -1360,6 +1360,26 @@ public class FailurePathAnalyzerTests {
     }
 
     [Test]
+    public async Task TryCatchContinuation_DoesNotCrossCallableOrLoopBoundaries() {
+        const string source = """
+            using System;
+            class C {
+                static void Work() { }
+                void LoopReturns(int[] xs) {
+                    foreach (var x in xs) { if (x == 0) return; try { Work(); } catch { } }
+                    throw new InvalidOperationException();
+                }
+                Action LambdaThenThrow() { Action a = () => { try { Work(); } catch { } }; throw new InvalidOperationException(); }
+                void LocalThenThrow() { void Local() { try { Work(); } catch { } } throw new InvalidOperationException(); }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
+        await Assert.That(failures.Select(static fact => fact.Member ?? string.Empty).Order(StringComparer.Ordinal).ToArray())
+            .IsEquivalentTo(["C.LambdaThenThrow()", "C.LocalThenThrow()", "C.LoopReturns(int[])"]);
+    }
+
+    [Test]
     public async Task CompoundBitwiseAssignments_AreAlwaysEvaluated_UnlikeShortCircuit() {
         const string source = """
             using System;

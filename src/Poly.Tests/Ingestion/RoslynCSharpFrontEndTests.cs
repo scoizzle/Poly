@@ -204,6 +204,11 @@ public class RoslynCSharpFrontEndTests {
             "int -> short: Numeric csharp.numeric.constant return implicit");
 
     [Test]
+    public async Task SwitchExpression_NaturalType_StillConvertsAtTheConsumer() =>
+        await AssertFacts("class C { static long M(bool b) => b switch { true => 1, false => 2 }; }",
+            "int -> long: Numeric csharp.numeric.widening return implicit");
+
+    [Test]
     public async Task CompoundAssignment_SmallIntegralBitwise_ResultConversion_IsNotLossy() =>
         await AssertFacts("class C { static byte N(byte a, byte b) { a ^= b; return a; } }",
             "byte -> int: Numeric csharp.numeric.widening operand implicit",
@@ -931,5 +936,20 @@ public class RoslynCSharpFrontEndTests {
             (RoslynCSharpFrontEnd.WarningsNotAsErrorsOption, "CS0168"),
         ]);
         await Assert.That(excepted.Coverage.Entries.Any(static entry => entry.Kind == CoverageEntryKind.DocumentHasErrors)).IsFalse();
+
+        const string nullableSource = "class C { int M() { string s = null; return s.Length; } }";
+        using var nullablePackage = new RoslynPackage(("A.cs", nullableSource));
+        var nullableSuppressed = nullablePackage.Ingest(options: [
+            (RoslynCSharpFrontEnd.TreatWarningsAsErrorsOption, "true"),
+            (RoslynCSharpFrontEnd.NoWarnOption, "nullable"),
+        ]);
+        await Assert.That(nullableSuppressed.Coverage.Entries.Any(static entry => entry.Kind == CoverageEntryKind.DocumentHasErrors)).IsFalse();
+
+        var nullablePromoted = nullablePackage.Ingest(options: [
+            (RoslynCSharpFrontEnd.WarningsAsErrorsOption, "nullable"),
+        ]);
+        await Assert.That(nullablePromoted.Coverage.Entries.Any(static entry => entry is {
+            Kind: CoverageEntryKind.DocumentHasErrors, Code: "CS8600",
+        })).IsTrue();
     }
 }

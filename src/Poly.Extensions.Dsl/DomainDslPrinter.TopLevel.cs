@@ -75,6 +75,52 @@ public sealed partial class DomainDslPrinter {
         _sb.AppendLine("}");
     }
 
+    private void PrintHub(DomainHub hub) {
+        if (hub.Visibility == Visibility.Public)
+            _sb.Append("public ");
+        _sb.Append(hub.Name);
+        _sb.Append(": hub \"");
+        _sb.Append(EscapeStringLiteral(hub.Path));
+        _sb.AppendLine("\" {");
+        foreach (var group in hub.Groups) {
+            _sb.AppendLine($"  group {group.Name}({group.KeyField}: {PrintTypeName(group.KeyType)})");
+        }
+        foreach (var subscription in hub.Subscriptions) {
+            _sb.Append(subscription.Subscribe ? "  subscribe " : "  unsubscribe ");
+            _sb.Append(subscription.Name);
+            _sb.Append('(');
+            PrintHubFields(subscription.Parameters);
+            _sb.Append($") on {subscription.GroupName}({subscription.KeyField})");
+            _sb.AppendLine();
+        }
+        foreach (var notice in hub.Notices) {
+            _sb.Append("  notice ");
+            _sb.Append(notice.Name);
+            _sb.Append('(');
+            PrintHubFields(notice.Fields);
+            _sb.Append($") on {notice.GroupName}({notice.KeyField}) after {notice.AfterEntity}.{notice.AfterAction}");
+            _sb.AppendLine();
+        }
+        if (hub.Presence is { } presence) {
+            _sb.Append("  presence ");
+            _sb.Append(presence.Name);
+            _sb.Append('(');
+            PrintHubFields(presence.Fields);
+            _sb.Append($") on {presence.GroupName}({presence.KeyField})");
+            _sb.AppendLine();
+        }
+        _sb.AppendLine("}");
+    }
+
+    private void PrintHubFields(IReadOnlyList<HubField> fields) {
+        for (var i = 0; i < fields.Count; i++) {
+            if (i > 0) _sb.Append(", ");
+            _sb.Append(fields[i].Name);
+            _sb.Append(": ");
+            _sb.Append(PrintTypeName(fields[i].Type));
+        }
+    }
+
     private void PrintContract(ImportedContract contract) {
         var kind = contract.SourceKind == ContractSourceKind.ExternalProvider ? "external" : "internal";
         _sb.Append(contract.Name);

@@ -60,12 +60,33 @@ public sealed record HttpContractOperation(
     public IReadOnlyList<HttpContractFailure> Failures { get; init; } = [];
 }
 
+/// <summary>One client-invokable realtime hub method carried by the shared contract.</summary>
+public sealed record HttpContractHubMethod(
+    string Name,
+    string Kind,
+    IReadOnlyList<HttpContractParameter> Parameters,
+    string? Response = null);
+
+/// <summary>One server-to-client realtime hub push message carried by the shared contract.</summary>
+public sealed record HttpContractHubMessage(
+    string Name,
+    IReadOnlyList<HttpContractParameter> Payload);
+
+/// <summary>One realtime hub described in the shared contract.</summary>
+public sealed record HttpContractHub(
+    string Name,
+    string Path,
+    IReadOnlyList<HttpContractHubMethod> Methods,
+    IReadOnlyList<HttpContractHubMessage> Messages);
+
 /// <summary>The machine-readable HTTP contract of one domain.</summary>
 public sealed record HttpContractModel(
     string Domain,
     string Namespace,
     IReadOnlyList<HttpContractType> Types,
     IReadOnlyList<HttpContractOperation> Operations) {
+    /// <summary>Realtime hubs carried beside the HTTP operations in the same contract.</summary>
+    public IReadOnlyList<HttpContractHub> Hubs { get; init; } = [];
     /// <summary>The artifact type declared for HTTP contracts.</summary>
     public const string ArtifactType = "http-contract";
 

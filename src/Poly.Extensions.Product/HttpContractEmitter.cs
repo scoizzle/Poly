@@ -147,6 +147,48 @@ public static class HttpContractEmitter {
         }
         ResolveOperationIds(resolvedOperations);
 
+        var rawHubs = new List<(string Domain, HttpContractHub Hub, List<ResolvedHubMethod> Methods, List<ResolvedHubMessage> Messages)>();
+        for (var modelIndex = 0; modelIndex < orderedModels.Count; modelIndex++) {
+            var model = orderedModels[modelIndex];
+            var map = modelNameMaps[modelIndex];
+            foreach (var hub in model.Hubs) {
+                var methods = hub.Methods
+                    .Select(method => new ResolvedHubMethod(
+                        method.Name,
+                        method.Kind,
+                        method.Parameters
+                            .Select(parameter => new HttpContractParameter(
+                                parameter.Name, RewriteType(parameter.Type, map), parameter.Constraints))
+                            .ToList(),
+                        RewriteNullableType(method.Response, map)))
+                    .ToList();
+                var messages = hub.Messages
+                    .Select(message => new ResolvedHubMessage(
+                        message.Name,
+                        message.Payload
+                            .Select(parameter => new HttpContractParameter(
+                                parameter.Name, RewriteType(parameter.Type, map), parameter.Constraints))
+                            .ToList()))
+                    .ToList();
+                rawHubs.Add((model.Domain, hub, methods, messages));
+            }
+        }
+        var resolvedHubs = new List<ResolvedHub>();
+        var usedHubBaseNames = new HashSet<string>(StringComparer.Ordinal) {
+            "PolyApi", "PolyApiClient", "PolyApiException", "IPolyHubTransport",
+        };
+        foreach (var raw in rawHubs) {
+            var duplicateName = rawHubs.Any(other =>
+                !string.Equals(other.Domain, raw.Domain, StringComparison.Ordinal)
+                && string.Equals(other.Hub.Name, raw.Hub.Name, StringComparison.Ordinal));
+            var preferred = duplicateName ? DomainStem(raw.Domain) + raw.Hub.Name : raw.Hub.Name;
+            var clientName = preferred;
+            for (var suffix = 2; !usedHubBaseNames.Add(clientName); suffix++)
+                clientName = preferred + suffix.ToString(CultureInfo.InvariantCulture);
+            resolvedHubs.Add(new ResolvedHub(
+                raw.Domain, raw.Hub.Name, raw.Hub.Path, clientName, raw.Methods, raw.Messages));
+        }
+
         var schemaNames = manifestTypes.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
         var enumNames = manifestTypes
             .Where(type => type.Kind == HttpContractTypeKind.Enum)
@@ -154,7 +196,7 @@ public static class HttpContractEmitter {
             .ToHashSet(StringComparer.Ordinal);
 
         var files = new List<HttpContractFile> {
-            new(OperationsPath, WriteOperationsJson(manifestTypes, resolvedOperations, problemName)),
+            new(OperationsPath, WriteOperationsJson(manifestTypes, resolvedOperations, resolvedHubs, problemName)),
         };
         var hasDuplicateRoute = resolvedOperations
             .GroupBy(operation => (operation.Path, operation.Method))
@@ -175,15 +217,16 @@ public static class HttpContractEmitter {
                     WriteOpenApiJson(
                         manifestTypes,
                         resolvedOperations.Where(operation => string.Equals(operation.Domain, domain, StringComparison.Ordinal)).ToList(),
+                        resolvedHubs.Where(hub => string.Equals(hub.Domain, domain, StringComparison.Ordinal)).ToList(),
                         problemName)));
             }
         }
         else {
-            files.Add(new HttpContractFile(OpenApiPath, WriteOpenApiJson(manifestTypes, resolvedOperations, problemName)));
+            files.Add(new HttpContractFile(OpenApiPath, WriteOpenApiJson(manifestTypes, resolvedOperations, resolvedHubs, problemName)));
         }
         files.Add(new HttpContractFile(ProjectPath, ProjectSource));
         files.Add(new HttpContractFile(ContractsPath, WriteContractsSource(manifestTypes, schemaNames, enumNames, problemName)));
-        files.Add(new HttpContractFile(ClientPath, WriteClientSource(resolvedOperations, schemaNames, enumNames, problemName)));
+        files.Add(new HttpContractFile(ClientPath, WriteClientSource(resolvedOperations, resolvedHubs, schemaNames, enumNames, problemName)));
         return files;
     }
 
@@ -242,6 +285,24 @@ public static class HttpContractEmitter {
         public IReadOnlyList<string> FailureCodes { get; }
         public IReadOnlyList<HttpContractFailure> Failures { get; }
     }
+
+    private sealed record ResolvedHubMethod(
+        string Name,
+        string Kind,
+        IReadOnlyList<HttpContractParameter> Parameters,
+        string? Response);
+
+    private sealed record ResolvedHubMessage(
+        string Name,
+        IReadOnlyList<HttpContractParameter> Payload);
+
+    private sealed record ResolvedHub(
+        string Domain,
+        string Name,
+        string Path,
+        string ClientName,
+        IReadOnlyList<ResolvedHubMethod> Methods,
+        IReadOnlyList<ResolvedHubMessage> Messages);
 
     private static string ShapeKey(HttpContractType type) {
         var builder = new StringBuilder();
@@ -322,6 +383,7 @@ public static class HttpContractEmitter {
     private static string WriteOperationsJson(
         IReadOnlyList<HttpContractType> types,
         IReadOnlyList<ResolvedOperation> operations,
+        IReadOnlyList<ResolvedHub> hubs,
         string problemName) {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream, JsonOptions())) {
@@ -400,14 +462,104 @@ public static class HttpContractEmitter {
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
+            if (hubs.Count > 0) {
+                writer.WriteStartArray("hubs");
+                foreach (var hub in hubs) {
+                    writer.WriteStartObject();
+                    writer.WriteString("name", hub.Name);
+                    writer.WriteString("domain", hub.Domain);
+                    writer.WriteString("path", hub.Path);
+                    writer.WriteStartArray("methods");
+                    foreach (var method in hub.Methods) {
+                        writer.WriteStartObject();
+                        writer.WriteString("name", method.Name);
+                        writer.WriteString("kind", method.Kind);
+                        writer.WriteStartArray("parameters");
+                        foreach (var parameter in method.Parameters) {
+                            writer.WriteStartObject();
+                            writer.WriteString("name", parameter.Name);
+                            writer.WriteString("type", parameter.Type);
+                            writer.WriteEndObject();
+                        }
+                        writer.WriteEndArray();
+                        if (method.Response is not null)
+                            writer.WriteString("response", method.Response);
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                    writer.WriteStartArray("messages");
+                    foreach (var message in hub.Messages) {
+                        writer.WriteStartObject();
+                        writer.WriteString("name", message.Name);
+                        writer.WriteStartArray("payload");
+                        foreach (var field in message.Payload) {
+                            writer.WriteStartObject();
+                            writer.WriteString("name", field.Name);
+                            writer.WriteString("type", field.Type);
+                            writer.WriteEndObject();
+                        }
+                        writer.WriteEndArray();
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+            }
             writer.WriteEndObject();
         }
         return FinishJson(stream);
     }
 
+    private static void WriteHubs(Utf8JsonWriter writer, IReadOnlyList<ResolvedHub> hubs) {
+        writer.WriteStartArray("x-poly-hubs");
+        foreach (var hub in hubs) {
+            writer.WriteStartObject();
+            writer.WriteString("name", hub.Name);
+            writer.WriteString("domain", hub.Domain);
+            writer.WriteString("path", hub.Path);
+            writer.WriteStartArray("methods");
+            foreach (var method in hub.Methods) {
+                writer.WriteStartObject();
+                writer.WriteString("name", method.Name);
+                writer.WriteString("kind", method.Kind);
+                writer.WriteStartArray("parameters");
+                foreach (var parameter in method.Parameters) {
+                    writer.WriteStartObject();
+                    writer.WriteString("name", parameter.Name);
+                    writer.WriteString("type", parameter.Type);
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+                if (method.Response is not null)
+                    writer.WriteString("response", method.Response);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteStartArray("messages");
+            foreach (var message in hub.Messages) {
+                writer.WriteStartObject();
+                writer.WriteString("name", message.Name);
+                writer.WriteStartArray("payload");
+                foreach (var field in message.Payload) {
+                    writer.WriteStartObject();
+                    writer.WriteString("name", field.Name);
+                    writer.WriteString("type", field.Type);
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
+
     private static string WriteOpenApiJson(
         IReadOnlyList<HttpContractType> types,
         IReadOnlyList<ResolvedOperation> operations,
+        IReadOnlyList<ResolvedHub> hubs,
         string problemName) {
         var schemaNames = types.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
         var paths = new Dictionary<string, List<ResolvedOperation>>(StringComparer.Ordinal);
@@ -525,6 +677,8 @@ public static class HttpContractEmitter {
                 writer.WriteEndObject();
             }
             writer.WriteEndObject();
+            if (hubs.Count > 0)
+                WriteHubs(writer, hubs);
             writer.WriteStartObject("components");
             writer.WriteStartObject("schemas");
             foreach (var type in types) {
@@ -896,6 +1050,7 @@ public static class HttpContractEmitter {
 
     private static string WriteClientSource(
         IReadOnlyList<ResolvedOperation> operations,
+        IReadOnlyList<ResolvedHub> hubs,
         IReadOnlySet<string> typeNames,
         IReadOnlySet<string> enumNames,
         string problemName) {
@@ -938,7 +1093,63 @@ public static class HttpContractEmitter {
         builder.Append("        }\n");
         builder.Append("    }\n");
         builder.Append("}\n");
+        if (hubs.Count > 0)
+            WriteHubClients(builder, hubs, typeNames);
         return builder.ToString();
+    }
+
+    private static void WriteHubClients(
+        StringBuilder builder,
+        IReadOnlyList<ResolvedHub> hubs,
+        IReadOnlySet<string> typeNames) {
+        builder.Append("\npublic interface IPolyHubTransport\n");
+        builder.Append("{\n");
+        builder.Append("    global::System.Threading.Tasks.Task InvokeAsync(string method, object?[] arguments, global::System.Threading.CancellationToken cancellationToken = default);\n");
+        builder.Append("    global::System.Threading.Tasks.Task<T> InvokeAsync<T>(string method, object?[] arguments, global::System.Threading.CancellationToken cancellationToken = default);\n");
+        builder.Append("}\n\n");
+        foreach (var hub in hubs) {
+            var className = EscapeIdentifier(hub.ClientName + "Client");
+            builder.Append("public sealed class ").Append(className).Append("\n");
+            builder.Append("{\n");
+            builder.Append("    public const string Path = \"").Append(EscapeStringLiteral(hub.Path)).Append("\";\n");
+            builder.Append("    private readonly IPolyHubTransport _transport;\n\n");
+            builder.Append("    public ").Append(className).Append("(IPolyHubTransport transport)\n");
+            builder.Append("    {\n");
+            builder.Append("        global::System.ArgumentNullException.ThrowIfNull(transport);\n");
+            builder.Append("        _transport = transport;\n");
+            builder.Append("    }\n");
+            foreach (var method in hub.Methods) {
+                var parameterNames = new HashSet<string>(StringComparer.Ordinal);
+                var parameters = new List<string>();
+                foreach (var parameter in method.Parameters) {
+                    parameterNames.Add(parameter.Name);
+                    parameters.Add($"{CSharpType(parameter.Type, typeNames)} {EscapeIdentifier(parameter.Name)}");
+                }
+                var tokenName = "cancellationToken";
+                for (var suffix = 2; !parameterNames.Add(tokenName); suffix++)
+                    tokenName = "cancellationToken" + suffix.ToString(CultureInfo.InvariantCulture);
+                parameters.Add($"global::System.Threading.CancellationToken {tokenName} = default");
+                var args = string.Join(", ", method.Parameters.Select(parameter => EscapeIdentifier(parameter.Name)));
+                builder.Append("\n    public global::System.Threading.Tasks.Task");
+                if (method.Response is not null)
+                    builder.Append('<').Append(CSharpType(method.Response, typeNames)).Append('>');
+                builder.Append(' ').Append(EscapeIdentifier(method.Name + "Async"))
+                    .Append('(').Append(string.Join(", ", parameters)).Append(") =>\n");
+                builder.Append("        _transport.InvokeAsync");
+                if (method.Response is not null)
+                    builder.Append('<').Append(CSharpType(method.Response, typeNames)).Append('>');
+                builder.Append("(\"").Append(EscapeStringLiteral(method.Name)).Append("\", [")
+                    .Append(args).Append("], ").Append(tokenName).Append(");\n");
+            }
+            builder.Append("}\n\n");
+            if (hub.Messages.Count > 0) {
+                builder.Append("public static class ").Append(EscapeIdentifier(hub.ClientName + "Messages")).Append("\n{\n");
+                foreach (var message in hub.Messages)
+                    builder.Append("    public const string ").Append(EscapeIdentifier(message.Name))
+                        .Append(" = \"").Append(EscapeStringLiteral(message.Name)).Append("\";\n");
+                builder.Append("}\n\n");
+            }
+        }
     }
 
     private static void WriteClientMethod(

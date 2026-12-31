@@ -134,7 +134,7 @@ public static class WorkspaceCSharpGenerator {
             .ToList();
         var compositionHttpDomains = domains
             .Where(entry => !entry.HasDbContext
-                && (entry.Domain.Views.Count > 0 || RoutedActions(entry.Domain).Count > 0))
+                && (entry.Domain.Views.Count > 0 || RoutedActions(entry.Domain).Count > 0 || entry.Domain.Hubs.Count > 0))
             .Where(HasViewHttpContract)
             .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
             .ToList();
@@ -142,14 +142,38 @@ public static class WorkspaceCSharpGenerator {
             hasCompositionViews = true;
         var hostProducers = CollectCompositionHostProducers(domains, compositionHttpDomains, compositionPlans);
         var compositionViewsNeedInMemory = hostProducers.Values.Any(ProducerNeedsInMemory);
+        var hubTypeNames = new Dictionary<(string Domain, string Hub), string>();
+        var usedHubNames = new HashSet<string>(hostTypeNames, StringComparer.Ordinal);
+        foreach (var domain in compositionHttpDomains) {
+            foreach (var hub in domain.Domain.Hubs) {
+                var preferred = Escape(hub.Name);
+                var hubClassName = preferred;
+                for (var suffix = 2; !AllFree(hubClassName); suffix++)
+                    hubClassName = preferred + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                usedHubNames.Add(hubClassName);
+                usedHubNames.Add(hubClassName + "Groups");
+                usedHubNames.Add(hubClassName + "PresenceState");
+                hubTypeNames[(domain.Domain.Name, hub.Name)] = hubClassName;
+                bool AllFree(string candidate) =>
+                    !usedHubNames.Contains(candidate)
+                    && !usedHubNames.Contains(candidate + "Groups")
+                    && !usedHubNames.Contains(candidate + "PresenceState");
+            }
+        }
         files.Add(new WorkspaceGeneratedFile("Host/Host.csproj", HostProject(emittedDomains, hasCompositionViews, compositionViewsNeedInMemory)));
         files.Add(new WorkspaceGeneratedFile("Host/WorkspaceHost.cs", host.ToString()));
         files.Add(new WorkspaceGeneratedFile("Host/WorkspaceIntegration.cs", integration.ToString()));
         if (composition is not null)
             files.Add(new WorkspaceGeneratedFile("Host/WorkspaceComposition.cs", composition));
+        foreach (var domain in compositionHttpDomains) {
+            foreach (var hub in domain.Domain.Hubs) {
+                var hubClassName = hubTypeNames[(domain.Domain.Name, hub.Name)];
+                files.Add(new WorkspaceGeneratedFile($"Host/{hubClassName}.cs", EmitHub(domain, hub, hubClassName, surfaceIndex)));
+            }
+        }
         if (compositionHttpDomains.Count > 0)
             files.Add(new WorkspaceGeneratedFile("Host/Program.cs", EmitCompositionViewHost(
-                domains, compositionHttpDomains, compositionPlans, hostProducers, accessAdapters, surfaceIndex)));
+                domains, compositionHttpDomains, compositionPlans, hostProducers, accessAdapters, surfaceIndex, hubTypeNames)));
         var contractModels = workspaceUnits
             .Where(unit => unit.Domain is not null && unit.Catalog is not null)
             .Select(unit => (unit.Domain!.Name, Model: HttpContractModel.FromCatalog(unit.Catalog!, unit.Domain!.Name)))
@@ -389,7 +413,8 @@ public static class WorkspaceCSharpGenerator {
         IReadOnlyList<CompositionPlan> compositionPlans,
         IReadOnlyDictionary<string, CompositionProducer> producersByName,
         IReadOnlyList<AccessAdapterEntry> accessAdapters,
-        SurfaceIndex surfaceIndex) {
+        SurfaceIndex surfaceIndex,
+        IReadOnlyDictionary<(string Domain, string Hub), string> hubTypeNames) {
         var views = new List<(DomainEntry Domain, DomainView View, List<CompositionViewSource> Sources)>();
         foreach (var domain in viewDomains) {
             foreach (var view in domain.Domain.Views) {
@@ -429,14 +454,38 @@ public static class WorkspaceCSharpGenerator {
             return byEntity != 0 ? byEntity : string.CompareOrdinal(left.Routed.Action.Name, right.Routed.Action.Name);
         });
 
+        var hubs = new List<(DomainEntry Domain, DomainHub Hub, string ClassName)>();
+        foreach (var domain in viewDomains) {
+            foreach (var hub in domain.Domain.Hubs)
+                hubs.Add((domain, hub, hubTypeNames[(domain.Domain.Name, hub.Name)]));
+        }
+        var noticesByAction = new Dictionary<(string Domain, string Entity, string Action), List<(DomainEntry Domain, DomainHub Hub, string HubClass, HubNotice Notice)>>();
+        foreach (var (domain, hub, hubClass) in hubs) {
+            foreach (var notice in hub.Notices) {
+                var key = (domain.Domain.Name, notice.AfterEntity, notice.AfterAction);
+                if (!noticesByAction.TryGetValue(key, out var list))
+                    noticesByAction[key] = list = [];
+                list.Add((domain, hub, hubClass, notice));
+            }
+        }
+
         var routeParameterNames = views
             .SelectMany(item => item.View.Parameters)
             .Select(parameter => parameter.Name)
             .ToHashSet(StringComparer.Ordinal);
+        foreach (var (_, hub, _) in hubs) {
+            foreach (var subscription in hub.Subscriptions)
+                foreach (var parameter in subscription.Parameters)
+                    routeParameterNames.Add(parameter.Name);
+            if (hub.Presence is { } presence)
+                foreach (var field in presence.Fields)
+                    routeParameterNames.Add(field.Name);
+        }
         routeParameterNames.Add("args");
         var topLevelNames = new NameAllocator(routeParameterNames);
         var builderName = topLevelNames.Unique("builder");
         var appName = topLevelNames.Unique("app");
+        var publishName = topLevelNames.Unique("PublishHubNotice");
 
         var hasActionRoutes = routedActions.Count > 0;
         var hasHostTransaction = routedActions.Any(item =>
@@ -464,34 +513,48 @@ public static class WorkspaceCSharpGenerator {
             || routedActions.Any(item =>
                 item.Routed.Action.Parameters.Any(parameter => RouteScalarUsesSystem(parameter.Type.TypeName)));
         var hasConfiguration = producersByName.Values.Any(ProducerNeedsConfiguration);
-        var usesImportedEnum = AnyViewUsesImportedEnum(viewDomains) || hasActionRoutes;
+        var hasHubs = hubs.Count > 0;
+        var hasHubNotices = noticesByAction.Count > 0;
+        var usesImportedEnum = AnyViewUsesImportedEnum(viewDomains) || hasActionRoutes || hasHubs;
 
         var sb = new StringBuilder();
         sb.AppendLine("// <auto-generated/>");
         sb.AppendLine();
         sb.AppendLine("#nullable enable");
         sb.AppendLine();
-        if (usesSystem)
+        if (usesSystem || hasHubNotices)
             sb.AppendLine("using System;");
         if (hasNotFoundDictionary)
             sb.AppendLine("using System.Collections.Generic;");
         if (hasSources)
             sb.AppendLine("using System.Linq;");
-        if (hasSources || hasActionRoutes)
+        if (hasSources || hasActionRoutes || hasHubNotices)
             sb.AppendLine("using System.Threading;");
+        if (hasHubNotices)
+            sb.AppendLine("using System.Threading.Tasks;");
         sb.AppendLine("using Microsoft.AspNetCore.Builder;");
         sb.AppendLine("using Microsoft.AspNetCore.Http;");
+        if (hasHubNotices)
+            sb.AppendLine("using Microsoft.AspNetCore.SignalR;");
         if (hasSources)
             sb.AppendLine("using Microsoft.EntityFrameworkCore;");
         if (hasHostTransaction)
             sb.AppendLine("using Microsoft.EntityFrameworkCore.Storage;");
         if (hasConfiguration)
             sb.AppendLine("using Microsoft.Extensions.Configuration;");
-        if (hasSources || usesImportedEnum || hasActionRoutes)
+        if (hasSources || usesImportedEnum || hasActionRoutes || hasHubs)
             sb.AppendLine("using Microsoft.Extensions.DependencyInjection;");
         sb.AppendLine();
         sb.AppendLine($"var {Escape(builderName)} = WebApplication.CreateBuilder(args);");
         sb.AppendLine();
+        if (hasHubs) {
+            sb.AppendLine($"{Escape(builderName)}.Services.AddSignalR().AddJsonProtocol(options => options.PayloadSerializerOptions.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter()));");
+            foreach (var (_, hub, hubClass) in hubs) {
+                if (hub.Presence is not null)
+                    sb.AppendLine($"{Escape(builderName)}.Services.AddSingleton<global::Poly.Generated.Host.{hubClass}PresenceState>();");
+            }
+            sb.AppendLine();
+        }
         if (usesImportedEnum) {
             sb.AppendLine(
                 $"{Escape(builderName)}.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter()));");
@@ -569,6 +632,25 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine();
         sb.AppendLine($"var {Escape(appName)} = {Escape(builderName)}.Build();");
         sb.AppendLine();
+        if (hasHubNotices) {
+            var hubType = "global::Microsoft.AspNetCore.SignalR.Hub";
+            sb.AppendLine($"static void {publishName}<THub>(global::Microsoft.AspNetCore.SignalR.IHubContext<THub> hub, string group, string message, params object?[] args) where THub : {hubType}");
+            sb.AppendLine("{");
+            sb.AppendLine("    try");
+            sb.AppendLine("    {");
+            sb.AppendLine("        _ = hub.Clients.Group(group).SendCoreAsync(message, args)");
+            sb.AppendLine("            .ContinueWith(static task => _ = task.Exception, CancellationToken.None,");
+            sb.AppendLine("                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,");
+            sb.AppendLine("                TaskScheduler.Default);");
+            sb.AppendLine("    }");
+            sb.AppendLine("    catch (Exception exception)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        // A broken realtime transport must never fail or roll back the committed write.");
+            sb.AppendLine("        global::System.Diagnostics.Debug.WriteLine(\"Realtime push failed: {0}\", exception);");
+            sb.AppendLine("    }");
+            sb.AppendLine("}");
+            sb.AppendLine();
+        }
         if (hasActionRoutes) {
             sb.AppendLine("static IResult FailureProblem(global::Poly.Runtime.DomainFailure failure, int? statusOverride = null, string? alias = null)");
             sb.AppendLine("{");
@@ -731,6 +813,14 @@ public static class WorkspaceCSharpGenerator {
             }
             var compositionName = names.Unique("composition");
             lambdaParameters.Add($"global::Poly.Generated.Host.{plan.ClassName} {Escape(compositionName)}");
+            noticesByAction.TryGetValue((domain.Domain.Name, entity.Name, action.Name), out var actionNotices);
+            actionNotices ??= [];
+            var hubContextVariables = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var hubClass in actionNotices.Select(notice => notice.HubClass).Distinct(StringComparer.Ordinal)) {
+                var hubVariable = names.Unique("hub");
+                hubContextVariables[hubClass] = hubVariable;
+                lambdaParameters.Add($"global::Microsoft.AspNetCore.SignalR.IHubContext<global::Poly.Generated.Host.{hubClass}> {Escape(hubVariable)}");
+            }
 
             DomainView? responseView = null;
             List<CompositionViewSource> responseSources = [];
@@ -830,12 +920,21 @@ public static class WorkspaceCSharpGenerator {
             else {
                 sb.AppendLine($"        return {failureCall}({Escape(resultName)}.Error!);");
             }
+            var inputBindings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var create in createParameters)
+                inputBindings[create.Name] = Escape(create.Name);
+            foreach (var parameter in action.Parameters)
+                inputBindings[parameter.Name] = Escape(parameter.Name);
             if (responseView is null) {
+                AppendHubNoticeCalls(sb, "    ", actionNotices, hubContextVariables, inputBindings,
+                    responseView: null, resultExpression: null, publishName);
                 sb.AppendLine("    return Results.NoContent();");
             }
             else {
                 var dtoType = $"global::{CSharpEmit.CSharpNamespace(domain.Domain)}.{Escape(responseView.Name)}";
                 if (responseSources.Count == 0) {
+                    AppendHubNoticeCalls(sb, "    ", actionNotices, hubContextVariables, inputBindings,
+                        responseView, resultExpression: null, publishName);
                     sb.AppendLine($"    return Results.Ok(new {dtoType}());");
                 }
                 else {
@@ -857,14 +956,276 @@ public static class WorkspaceCSharpGenerator {
                     }
                     AppendViewProjection(sb, domain, responseView, responseSources, dbNames, names, tokenNameAction, "    ",
                         ViewNotFoundProblem(domain.Domain, responseView, routed.Route.Failures),
-                        transactionName, transactionDbName);
+                        transactionName, transactionDbName,
+                        (projection, indent, resultExpression) => AppendHubNoticeCalls(
+                            projection, indent, actionNotices, hubContextVariables, inputBindings,
+                            responseView, resultExpression, publishName));
                 }
             }
             sb.AppendLine("});");
             sb.AppendLine();
         }
+        foreach (var (_, hub, hubClass) in hubs)
+            sb.AppendLine($"{Escape(appName)}.MapHub<global::Poly.Generated.Host.{hubClass}>(\"{EscapeViewString(hub.Path)}\");");
+        if (hubs.Count > 0)
+            sb.AppendLine();
         sb.AppendLine($"{Escape(appName)}.Run();");
         return sb.ToString();
+    }
+
+    private static string EmitHub(
+        DomainEntry domain,
+        DomainHub hub,
+        string hubClassName,
+        SurfaceIndex surfaceIndex) {
+        var sb = new StringBuilder();
+        sb.AppendLine("// <auto-generated/>");
+        sb.AppendLine();
+        sb.AppendLine("#nullable enable");
+        sb.AppendLine();
+        sb.AppendLine("using Microsoft.AspNetCore.SignalR;");
+        sb.AppendLine();
+        sb.AppendLine("namespace Poly.Generated.Host;");
+        sb.AppendLine();
+        sb.AppendLine($"public static class {hubClassName}Groups");
+        sb.AppendLine("{");
+        foreach (var group in hub.Groups) {
+            var keyType = CompositionTypeText(domain.Domain, group.KeyType.TypeName, surfaceIndex);
+            sb.AppendLine($"    public static string {Escape(DomainTypeMapping.ToPascalCase(group.Name))}({keyType} {Escape(group.KeyField)}) =>");
+            sb.AppendLine($"        \"{EscapeViewString(hub.Name)}:{EscapeViewString(group.Name)}:\" + global::System.Convert.ToString({Escape(group.KeyField)}, global::System.Globalization.CultureInfo.InvariantCulture);");
+        }
+        sb.AppendLine("}");
+        sb.AppendLine();
+
+        var presence = hub.Presence;
+        var presenceType = presence is null
+            ? null
+            : $"global::{CSharpEmit.CSharpNamespace(domain.Domain)}.{Escape(presence.Name)}";
+        sb.AppendLine($"public sealed class {hubClassName} : global::Microsoft.AspNetCore.SignalR.Hub");
+        sb.AppendLine("{");
+        if (presence is not null) {
+            sb.AppendLine($"    private readonly {hubClassName}PresenceState _presence;");
+            sb.AppendLine();
+            sb.AppendLine($"    public {hubClassName}({hubClassName}PresenceState presence)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(presence);");
+            sb.AppendLine("        _presence = presence;");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+        }
+        foreach (var subscription in hub.Subscriptions) {
+            var parameters = string.Join(", ", subscription.Parameters.Select(field =>
+                $"{CompositionTypeText(domain.Domain, field.Type.TypeName, surfaceIndex)} {Escape(field.Name)}"));
+            var keyField = subscription.Parameters.FirstOrDefault(field =>
+                string.Equals(field.Name, subscription.KeyField, StringComparison.Ordinal));
+            if (keyField is null)
+                throw new InvalidOperationException($"Hub '{hub.Name}' subscription '{subscription.Name}' has no key field '{subscription.KeyField}'.");
+            var groupCall = $"{hubClassName}Groups.{Escape(DomainTypeMapping.ToPascalCase(subscription.GroupName))}({Escape(keyField.Name)})";
+            sb.AppendLine($"    public global::System.Threading.Tasks.Task {Escape(subscription.Name)}({parameters}) =>");
+            sb.AppendLine(subscription.Subscribe
+                ? $"        this.Groups.AddToGroupAsync(this.Context.ConnectionId, {groupCall});"
+                : $"        this.Groups.RemoveFromGroupAsync(this.Context.ConnectionId, {groupCall});");
+            sb.AppendLine();
+        }
+        if (presence is not null) {
+            var fields = presence.Fields;
+            var keyField = fields.First(field => string.Equals(field.Name, presence.KeyField, StringComparison.Ordinal));
+            var keyType = CompositionTypeText(domain.Domain, keyField.Type.TypeName, surfaceIndex);
+            var keyName = Escape(keyField.Name);
+            var groupCall = $"{hubClassName}Groups.{Escape(DomainTypeMapping.ToPascalCase(presence.GroupName))}({keyName})";
+            IReadOnlyList<(HubField Field, string Type, string Name)> FieldVariables(IEnumerable<HubField> selected) =>
+                [.. selected.Select(field => (
+                    field,
+                    CompositionTypeText(domain.Domain, field.Type.TypeName, surfaceIndex),
+                    Escape(field.Name)))];
+            var allFields = FieldVariables(fields);
+            var joinParameters = string.Join(", ", allFields.Select(field => $"{field.Type} {field.Name}"));
+            var joinArguments = string.Join(", ", allFields.Select(field => field.Name));
+            var recordArguments = string.Join(", ", allFields.Select(field => field.Name).Append("connectionId"));
+            sb.AppendLine($"    public async global::System.Threading.Tasks.Task Join({joinParameters})");
+            sb.AppendLine("    {");
+            sb.AppendLine($"        var entries = _presence.Join({groupCall}, this.Context.ConnectionId, {joinArguments});");
+            sb.AppendLine($"        await this.Groups.AddToGroupAsync(this.Context.ConnectionId, {groupCall}).ConfigureAwait(false);");
+            sb.AppendLine($"        await this.Clients.Group({groupCall}).SendAsync(\"Presence\", {keyName}, entries).ConfigureAwait(false);");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+            var proposing = fields.First(field => string.Equals(field.Name, "proposing", StringComparison.Ordinal));
+            var proposingType = CompositionTypeText(domain.Domain, proposing.Type.TypeName, surfaceIndex);
+            sb.AppendLine($"    public async global::System.Threading.Tasks.Task SetProposing({keyType} {keyName}, {proposingType} {Escape(proposing.Name)})");
+            sb.AppendLine("    {");
+            sb.AppendLine($"        var entries = _presence.SetProposing({groupCall}, this.Context.ConnectionId, {keyName}, {Escape(proposing.Name)});");
+            sb.AppendLine($"        await this.Clients.Group({groupCall}).SendAsync(\"Presence\", {keyName}, entries).ConfigureAwait(false);");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+            sb.AppendLine($"    public async global::System.Threading.Tasks.Task Leave({keyType} {keyName})");
+            sb.AppendLine("    {");
+            sb.AppendLine($"        var entries = _presence.Leave({groupCall}, this.Context.ConnectionId, {keyName});");
+            sb.AppendLine($"        await this.Groups.RemoveFromGroupAsync(this.Context.ConnectionId, {groupCall}).ConfigureAwait(false);");
+            sb.AppendLine($"        await this.Clients.Group({groupCall}).SendAsync(\"Presence\", {keyName}, entries).ConfigureAwait(false);");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+            sb.AppendLine($"    public {presenceType}[] GetPresence({keyType} {keyName}) =>");
+            sb.AppendLine($"        _presence.Who({groupCall});");
+            sb.AppendLine();
+            sb.AppendLine("    public override async global::System.Threading.Tasks.Task OnDisconnectedAsync(global::System.Exception? exception)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        try");
+            sb.AppendLine("        {");
+            sb.AppendLine("            foreach (var departure in _presence.LeaveAll(this.Context.ConnectionId))");
+            sb.AppendLine("            {");
+            sb.AppendLine("                try");
+            sb.AppendLine("                {");
+            sb.AppendLine("                    await this.Clients.Group(departure.Group).SendAsync(\"Presence\", departure.Key, departure.Entries).ConfigureAwait(false);");
+            sb.AppendLine("                }");
+            sb.AppendLine("                catch (global::System.Exception)");
+            sb.AppendLine("                {");
+            sb.AppendLine("                    // Presence cleanup is best-effort; the connection may already be gone.");
+            sb.AppendLine("                }");
+            sb.AppendLine("            }");
+            sb.AppendLine("        }");
+            sb.AppendLine("        finally");
+            sb.AppendLine("        {");
+            sb.AppendLine("            await base.OnDisconnectedAsync(exception).ConfigureAwait(false);");
+            sb.AppendLine("        }");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+        }
+        sb.AppendLine("}");
+        sb.AppendLine();
+
+        if (presence is not null) {
+            var fields = presence.Fields;
+            var keyField = fields.First(field => string.Equals(field.Name, presence.KeyField, StringComparison.Ordinal));
+            var keyType = CompositionTypeText(domain.Domain, keyField.Type.TypeName, surfaceIndex);
+            var keyName = Escape(keyField.Name);
+            sb.AppendLine($"public sealed class {hubClassName}PresenceState");
+            sb.AppendLine("{");
+            sb.AppendLine("    private readonly object _gate = new();");
+            sb.AppendLine("    private readonly global::System.Collections.Generic.Dictionary<string, global::System.Collections.Generic.Dictionary<string, Entry>> _groups = new(global::System.StringComparer.Ordinal);");
+            sb.AppendLine();
+            var entryParameters = new List<string>();
+            foreach (var field in fields) {
+                var type = CompositionTypeText(domain.Domain, field.Type.TypeName, surfaceIndex);
+                entryParameters.Add($"{type} {Escape(DomainTypeMapping.ToPascalCase(field.Name))}");
+            }
+            entryParameters.Add("string ConnectionId");
+            sb.AppendLine($"    private sealed record Entry({string.Join(", ", entryParameters)});");
+            sb.AppendLine();
+            sb.AppendLine($"    public sealed record Departure(string Group, {keyType} Key, {presenceType}[] Entries);");
+            sb.AppendLine();
+            var joinParameters = string.Join(", ", fields.Select(field =>
+                $"{CompositionTypeText(domain.Domain, field.Type.TypeName, surfaceIndex)} {Escape(field.Name)}"));
+            var entryInit = string.Join(", ", fields.Select(field =>
+                $"{Escape(DomainTypeMapping.ToPascalCase(field.Name))}: {Escape(field.Name)}").Append("ConnectionId: connectionId"));
+            sb.AppendLine($"    public {presenceType}[] Join(string group, string connectionId, {joinParameters})");
+            sb.AppendLine("    {");
+            sb.AppendLine("        lock (_gate)");
+            sb.AppendLine("        {");
+            sb.AppendLine("            if (!_groups.TryGetValue(group, out var entries))");
+            sb.AppendLine("                _groups[group] = entries = new global::System.Collections.Generic.Dictionary<string, Entry>(global::System.StringComparer.Ordinal);");
+            sb.AppendLine($"            entries[connectionId] = new Entry({entryInit});");
+            sb.AppendLine("            return Snapshot(entries);");
+            sb.AppendLine("        }");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+            var proposing = fields.First(field => string.Equals(field.Name, "proposing", StringComparison.Ordinal));
+            sb.AppendLine($"    public {presenceType}[] SetProposing(string group, string connectionId, {keyType} {keyName}, bool proposing)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        lock (_gate)");
+            sb.AppendLine("        {");
+            sb.AppendLine("            if (!_groups.TryGetValue(group, out var entries))");
+            sb.AppendLine("                return [];");
+            sb.AppendLine("            if (entries.TryGetValue(connectionId, out var existing))");
+            sb.AppendLine($"                entries[connectionId] = existing with {{ {Escape(DomainTypeMapping.ToPascalCase(proposing.Name))} = proposing }};");
+            sb.AppendLine("            return Snapshot(entries);");
+            sb.AppendLine("        }");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+            sb.AppendLine($"    public {presenceType}[] Leave(string group, string connectionId, {keyType} {keyName})");
+            sb.AppendLine("    {");
+            sb.AppendLine("        lock (_gate)");
+            sb.AppendLine("        {");
+            sb.AppendLine("            if (!_groups.TryGetValue(group, out var entries))");
+            sb.AppendLine("                return [];");
+            sb.AppendLine("            entries.Remove(connectionId);");
+            sb.AppendLine("            if (entries.Count == 0)");
+            sb.AppendLine("                _groups.Remove(group);");
+            sb.AppendLine("            return Snapshot(entries);");
+            sb.AppendLine("        }");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+            sb.AppendLine($"    public {presenceType}[] Who(string group)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        lock (_gate)");
+            sb.AppendLine("            return _groups.TryGetValue(group, out var entries) ? Snapshot(entries) : [];");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+            sb.AppendLine("    public Departure[] LeaveAll(string connectionId)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        lock (_gate)");
+            sb.AppendLine("        {");
+            sb.AppendLine("            var result = new global::System.Collections.Generic.List<Departure>();");
+            sb.AppendLine("            var empty = new global::System.Collections.Generic.List<string>();");
+            sb.AppendLine("            foreach (var pair in _groups)");
+            sb.AppendLine("            {");
+            sb.AppendLine("                if (!pair.Value.TryGetValue(connectionId, out var removed))");
+            sb.AppendLine("                    continue;");
+            sb.AppendLine("                pair.Value.Remove(connectionId);");
+            sb.AppendLine($"                result.Add(new Departure(pair.Key, removed.{Escape(DomainTypeMapping.ToPascalCase(keyField.Name))}, Snapshot(pair.Value)));");
+            sb.AppendLine("                if (pair.Value.Count == 0)");
+            sb.AppendLine("                    empty.Add(pair.Key);");
+            sb.AppendLine("            }");
+            sb.AppendLine("            foreach (var group in empty)");
+            sb.AppendLine("                _groups.Remove(group);");
+            sb.AppendLine("            return [.. result];");
+            sb.AppendLine("        }");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+            var snapshotArgs = string.Join(", ", fields.Select(field =>
+                $"entry.{Escape(DomainTypeMapping.ToPascalCase(field.Name))}").Append("entry.ConnectionId"));
+            sb.AppendLine($"    private static {presenceType}[] Snapshot(global::System.Collections.Generic.Dictionary<string, Entry> entries)");
+            sb.AppendLine("    {");
+            sb.AppendLine($"        var result = new global::System.Collections.Generic.List<{presenceType}>(entries.Count);");
+            sb.AppendLine("        foreach (var entry in entries.Values)");
+            sb.AppendLine($"            result.Add(new {presenceType}({snapshotArgs}));");
+            sb.AppendLine("        return [.. result];");
+            sb.AppendLine("    }");
+            sb.AppendLine("}");
+        }
+        return sb.ToString();
+    }
+
+    private static void AppendHubNoticeCalls(
+        StringBuilder sb,
+        string indent,
+        IReadOnlyList<(DomainEntry Domain, DomainHub Hub, string HubClass, HubNotice Notice)> notices,
+        IReadOnlyDictionary<string, string> hubContextVariables,
+        IReadOnlyDictionary<string, string> inputBindings,
+        DomainView? responseView,
+        string? resultExpression,
+        string publishName) {
+        foreach (var (_, hub, hubClass, notice) in notices) {
+            var hubVariable = hubContextVariables[hubClass];
+            var groupMethod = $"global::Poly.Generated.Host.{hubClass}Groups.{Escape(DomainTypeMapping.ToPascalCase(notice.GroupName))}";
+            string ResolveField(string fieldName) {
+                if (inputBindings.TryGetValue(fieldName, out var input))
+                    return input;
+                if (responseView is not null && resultExpression is not null) {
+                    var viewField = responseView.Fields.FirstOrDefault(field =>
+                        string.Equals(field.Name, fieldName, StringComparison.OrdinalIgnoreCase));
+                    if (viewField is not null)
+                        return $"{resultExpression}.{Escape(DomainTypeMapping.ToPascalCase(viewField.Name))}";
+                }
+                throw new InvalidOperationException(
+                    $"Hub notice '{hub.Name}.{notice.Name}' field '{fieldName}' binds no action input or projected response-view field.");
+            }
+            var keyExpression = ResolveField(notice.KeyField);
+            var arguments = notice.Fields.Select(field => ResolveField(field.Name)).ToList();
+            sb.AppendLine(
+                $"{indent}{publishName}({Escape(hubVariable)}, {groupMethod}({keyExpression}), \"{EscapeViewString(notice.Name)}\""
+                + (arguments.Count > 0 ? ", " + string.Join(", ", arguments) : "")
+                + ");");
+        }
     }
 
     private static void AppendViewProjection(
@@ -878,7 +1239,8 @@ public static class WorkspaceCSharpGenerator {
         string indent,
         string notFoundProblem,
         string? transactionName = null,
-        string? transactionDbName = null) {
+        string? transactionDbName = null,
+        Action<StringBuilder, string, string?>? afterCommit = null) {
         var dtoType = $"global::{CSharpEmit.CSharpNamespace(domain.Domain)}.{Escape(view.Name)}";
         void EmitNotFound(string currentIndent) {
             if (transactionName is null) {
@@ -907,6 +1269,7 @@ public static class WorkspaceCSharpGenerator {
             EmitNotFound(indent + "    ");
             if (transactionName is not null)
                 sb.AppendLine($"{indent}await {Escape(transactionName)}.CommitAsync({Escape(tokenName)}).ConfigureAwait(false);");
+            afterCommit?.Invoke(sb, indent, rowName);
             sb.AppendLine($"{indent}return Results.Ok({Escape(rowName)});");
             return;
         }
@@ -945,7 +1308,10 @@ public static class WorkspaceCSharpGenerator {
             $"{Escape(target.Row)}.{Escape(target.Property)}"));
         if (transactionName is not null)
             sb.AppendLine($"{indent}await {Escape(transactionName)}.CommitAsync({Escape(tokenName)}).ConfigureAwait(false);");
-        sb.AppendLine($"{indent}return Results.Ok(new {dtoType}({finalArguments}));");
+        var responseName = names.Unique("response");
+        sb.AppendLine($"{indent}var {Escape(responseName)} = new {dtoType}({finalArguments});");
+        afterCommit?.Invoke(sb, indent, responseName);
+        sb.AppendLine($"{indent}return Results.Ok({Escape(responseName)});");
     }
 
     private static IReadOnlyList<string> ExtractPlaceholders(string path) {

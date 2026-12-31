@@ -22,7 +22,9 @@ namespace Poly.IntegrationTests.DomainModeling;
 public sealed class NavigationDirectionIntegrationTests {
     private static string HostSource(HostCompilation.CompileResult result) =>
         string.Join("\n", result.Files!
-            .Where(file => file.FileName == "Program.cs" || file.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal))
+            .Where(file => file.FileName == "Program.cs"
+                || file.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal)
+                || file.FileName.EndsWith("Projections.cs", StringComparison.Ordinal))
             .Select(file => file.Source));
 
     private const string Fixture = """
@@ -451,7 +453,7 @@ public sealed class NavigationDirectionIntegrationTests {
         var program = HostSource(result);
         await Assert.That(program).Contains("public ParentReadDto(string id, string name, bool hasChildren)");
         await Assert.That(program).Contains("this.Children = (hasChildren ? [(ChildReadDto)null!] : []);");
-        await Assert.That(program).Contains("new ParentReadDto(row.Parent.Id, row.Parent.Name, row.Parent.Children.Any())");
+        await Assert.That(program).Contains("new NavCycleDto.ParentReadDto(row.Parent.Id, row.Parent.Name, row.Parent.Children.Any())");
         await Assert.That(program).DoesNotContain("Take(1)");
         var diagnostics = CSharpCompilation.Create(
             "NavCycleDtoHost",
@@ -516,7 +518,7 @@ public sealed class NavigationDirectionIntegrationTests {
         var program = HostSource(result);
         await Assert.That(program).Contains("IReadOnlyList<ChildReadDto> Children");
         await Assert.That(program).Contains("ParentReadDto? Parent");
-        await Assert.That(program).Contains("db.Parents.AsNoTracking().Select(row => new ParentReadDto(");
+        await Assert.That(program).Contains("db.Parents.AsNoTracking().SelectParentReadDto()");
         await Assert.That(program).DoesNotContain("Include(");
         await Assert.That(program).DoesNotContain("db.Parents.ToListAsync()");
 

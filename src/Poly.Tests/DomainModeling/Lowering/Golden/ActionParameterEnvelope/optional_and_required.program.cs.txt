@@ -38,9 +38,9 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-app.MapGet("/api/notes", async (TDbCtx db) => await db.Notes.AsNoTracking().Select(row => new NoteReadDto(row.Body, row.Memo)).ToListAsync().ConfigureAwait(false));
+app.MapGet("/api/notes", async (TDbCtx db) => await db.Notes.AsNoTracking().SelectNoteReadDto().ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/notes/{id}", async (int id, TDbCtx db) => (await db.Notes.AsNoTracking().Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "Id") == id).Select(row => new NoteReadDto(row.Body, row.Memo)).FirstOrDefaultAsync().ConfigureAwait(false) is NoteReadDto note ? Results.Ok(note) : StatusProblem(404, "Not Found", null, "t.note_not_found")));
+app.MapGet("/api/notes/{id}", async (int id, TDbCtx db) => (await db.Notes.AsNoTracking().Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "Id") == id).SelectNoteReadDto().FirstOrDefaultAsync().ConfigureAwait(false) is NoteReadDto note ? Results.Ok(note) : StatusProblem(404, "Not Found", null, "t.note_not_found")));
 
 app.MapPost("/api/notes", async (NoteDto dto, TDbCtx db, NoteActions actions) => {
     var noteResult = await actions.CreateAsync(dto.Body);

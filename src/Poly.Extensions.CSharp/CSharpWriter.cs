@@ -2831,6 +2831,7 @@ public sealed class CSharpWriter {
         var modifierText = param.Modifier switch {
             ParameterModifier.Out => "out ",
             ParameterModifier.Params => "params ",
+            ParameterModifier.This => "this ",
             _ => "",
         };
         return attributes

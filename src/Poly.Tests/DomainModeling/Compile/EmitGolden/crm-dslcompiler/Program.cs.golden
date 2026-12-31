@@ -82,9 +82,9 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-app.MapGet("/api/products", async (CrmDbContext db) => await db.Products.AsNoTracking().Select(row => new ProductReadDto(row.Sku, row.Name, row.ListPrice)).ToListAsync().ConfigureAwait(false));
+app.MapGet("/api/products", async (CrmDbContext db) => await db.Products.AsNoTracking().SelectProductReadDto().ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/products/{sku}", async (string sku, CrmDbContext db) => (await db.Products.AsNoTracking().Where(row => row.Sku == sku).Select(row => new ProductReadDto(row.Sku, row.Name, row.ListPrice)).FirstOrDefaultAsync().ConfigureAwait(false) is ProductReadDto product ? Results.Ok(product) : StatusProblem(404, "Not Found", null, "crm.product_not_found")));
+app.MapGet("/api/products/{sku}", async (string sku, CrmDbContext db) => (await db.Products.AsNoTracking().Where(row => row.Sku == sku).SelectProductReadDto().FirstOrDefaultAsync().ConfigureAwait(false) is ProductReadDto product ? Results.Ok(product) : StatusProblem(404, "Not Found", null, "crm.product_not_found")));
 
 app.MapPost("/api/products", async (ProductDto dto, CrmDbContext db, ProductActions actions) => {
     if (dto.Sku != null && dto.Sku.Contains("/"))
@@ -103,9 +103,9 @@ app.MapPost("/api/products", async (ProductDto dto, CrmDbContext db, ProductActi
     return Results.Created(string.Concat("/api/products/", System.Uri.EscapeDataString(productResult.Value.Sku)), productResult.Value);
 });
 
-app.MapGet("/api/leads", async (CrmDbContext db) => await db.Leads.AsNoTracking().Select(row => new LeadReadDto(row.Name, row.Email, row.Company, (row.Account == null ? null : new AccountReadDto(row.Account.Name, row.Account.Industry, row.Account.WonCount, row.Account.OpenPipeline, row.Account.ClosedTickets, null, null, false, false, false, row.Account.CurrentStage)), row.CurrentStage)).ToListAsync().ConfigureAwait(false));
+app.MapGet("/api/leads", async (CrmDbContext db) => await db.Leads.AsNoTracking().SelectLeadReadDto().ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/leads/{email}", async (string email, CrmDbContext db) => (await db.Leads.AsNoTracking().Where(row => row.Email == email).Select(row => new LeadReadDto(row.Name, row.Email, row.Company, (row.Account == null ? null : new AccountReadDto(row.Account.Name, row.Account.Industry, row.Account.WonCount, row.Account.OpenPipeline, row.Account.ClosedTickets, null, null, false, false, false, row.Account.CurrentStage)), row.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false) is LeadReadDto lead ? Results.Ok(lead) : StatusProblem(404, "Not Found", null, "crm.lead_not_found")));
+app.MapGet("/api/leads/{email}", async (string email, CrmDbContext db) => (await db.Leads.AsNoTracking().Where(row => row.Email == email).SelectLeadReadDto().FirstOrDefaultAsync().ConfigureAwait(false) is LeadReadDto lead ? Results.Ok(lead) : StatusProblem(404, "Not Found", null, "crm.lead_not_found")));
 
 app.MapPost("/api/leads", async (LeadDto dto, CrmDbContext db, LeadActions actions) => {
     if (dto.Email != null && dto.Email.Contains("/"))
@@ -256,12 +256,12 @@ app.MapGet("/api/accounts/{id}/tickets", async (int id, CrmDbContext db) => {
     {
         return StatusProblem(404, "Not Found", null, "crm.account_not_found");
     }
-    var __children = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Tickets).AsNoTracking().Select(row => new TicketReadDto(row.Subject, new AccountReadDto(row.Account.Name, row.Account.Industry, row.Account.WonCount, row.Account.OpenPipeline, row.Account.ClosedTickets, null, null, false, false, row.Account.Tickets.Any(), row.Account.CurrentStage), row.CurrentStage)).ToListAsync().ConfigureAwait(false);
+    var __children = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Tickets).AsNoTracking().SelectTicketReadDto().ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
 });
 
 app.MapGet("/api/accounts/{id}/tickets/{ticketId}", async (int id, int ticketId, CrmDbContext db) => {
-    var __read = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Tickets).AsNoTracking().Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "Id") == ticketId).Select(row => new TicketReadDto(row.Subject, new AccountReadDto(row.Account.Name, row.Account.Industry, row.Account.WonCount, row.Account.OpenPipeline, row.Account.ClosedTickets, null, null, false, false, row.Account.Tickets.Any(), row.Account.CurrentStage), row.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
+    var __read = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Tickets).AsNoTracking().Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "Id") == ticketId).SelectTicketReadDto().FirstOrDefaultAsync().ConfigureAwait(false);
     if (__read == null)
     {
         return StatusProblem(404, "Not Found", null, "crm.ticket_not_found");

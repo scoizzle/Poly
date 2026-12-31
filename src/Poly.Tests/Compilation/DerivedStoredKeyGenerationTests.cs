@@ -164,13 +164,15 @@ public sealed class DerivedStoredKeyGenerationTests {
         var files = Files();
         var program = files["Consumer/Program.cs"];
         var dtos = files["Consumer/ConsumerDtos.cs"];
+        var projections = files["Consumer/ConsumerProjections.cs"];
         var http = files["Consumer/demo.http"];
 
         await Assert.That(dtos).Contains("public ProjectionReadDto(string id, string runId, string label, bool fired)");
         await Assert.That(dtos).Contains("public string RunId { get; }");
         await Assert.That(dtos).Contains("[Required]\n    public string? RunId { get; init; }");
         await Assert.That(program).Contains("actions.CreateAsync(dto.RunId!, dto.Fired)");
-        await Assert.That(program).Contains("new ProjectionReadDto(row.Id, row.RunId, row.Label, row.Fired)");
+        await Assert.That(program).Contains(".SelectProjectionReadDto()");
+        await Assert.That(projections).Contains("new Consumer.ProjectionReadDto(row.Id, row.RunId, row.Label, row.Fired)");
         await Assert.That(http).Contains("\"runId\": \"sample\"");
     }
 

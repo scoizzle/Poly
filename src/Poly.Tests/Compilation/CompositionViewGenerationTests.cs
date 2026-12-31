@@ -250,12 +250,24 @@ public sealed class CompositionViewGenerationTests {
         var terminalIndex = program.IndexOf("SingleOrDefaultAsync(ct)", StringComparison.Ordinal);
         var terminalStatement = StatementAround(program, terminalIndex);
         await Assert.That(terminalStatement).Contains(".AsNoTracking()");
-        await Assert.That(terminalStatement).Contains(".Select(");
+        await Assert.That(terminalStatement).Contains(".SelectDocumentView()");
         await Assert.That(terminalStatement).Contains(".SingleOrDefaultAsync(ct)");
+        await Assert.That(terminalStatement).DoesNotContain("new ");
+
+        var projectionsFile = plan.Files.SingleOrDefault(file => file.RelativePath == "Host/BffProjections.cs");
+        await Assert.That(projectionsFile).IsNotNull().Because("view projections live in Host/BffProjections.cs");
+        var projections = projectionsFile!.Text;
+        await Assert.That(projections).Contains("public static class BffProjections");
+        await Assert.That(projections).Contains("public static class BffProjectionExtensions");
+        await Assert.That(projections).Contains(
+            "Expression<Func<global::Authoring.Document, global::Bff.DocumentView>> DocumentView");
         await Assert.That(Regex.IsMatch(
-            terminalStatement,
-            @"new\s+(?:global::)?Bff\.DocumentView\s*\(\s*\w+\.Id\s*,\s*\w+\.Title\s*\)"))
-            .IsTrue().Because(terminalStatement);
+            projections,
+            @"DocumentView\s*=\s*\r?\n\s*x\s*=>\s*new\s+global::Bff\.DocumentView\s*\(\s*x\.Id\s*,\s*x\.Title\s*\)\s*;"))
+            .IsTrue().Because(projections);
+        await Assert.That(projections).Contains(
+            "SelectDocumentView(this IQueryable<global::Authoring.Document> source)");
+        await Assert.That(projections).DoesNotContain("Compile()");
 
         await Assert.That(program).Contains("Bff.DocumentView.NotFound");
         await Assert.That(program).Contains("bff.draft_not_found");
@@ -309,12 +321,24 @@ public sealed class CompositionViewGenerationTests {
         foreach (var terminalIndex in terminalIndexes) {
             var statement = StatementAround(program, terminalIndex);
             await Assert.That(statement).Contains(".AsNoTracking()");
-            await Assert.That(statement).Contains(".Select(");
+            await Assert.That(statement).DoesNotContain(".Select(");
             await Assert.That(statement).DoesNotContain("FindAsync");
         }
+        await Assert.That(program).Contains(".SelectCombinedViewItem()");
+        await Assert.That(program).Contains(".SelectCombinedViewDoc()");
         await Assert.That(program).Contains("CombinedView");
-        await Assert.That(Occurrences(program, ".Select(")).IsGreaterThanOrEqualTo(2);
+        await Assert.That(Occurrences(program, ".Select(")).IsEqualTo(0);
         await Assert.That(program).Contains("global::Bff.CombinedView");
+
+        var projections = plan.Files.SingleOrDefault(file => file.RelativePath == "Host/BffProjections.cs")?.Text;
+        await Assert.That(projections).IsNotNull();
+        await Assert.That(projections!).Contains("public sealed record CombinedViewItemPart(string ItemLabel, string ItemId);");
+        await Assert.That(projections).Contains("public sealed record CombinedViewDocPart(long DocCount);");
+        await Assert.That(projections).Contains(
+            "Expression<Func<global::Alpha.Item, BffProjections.CombinedViewItemPart>> CombinedViewItem");
+        await Assert.That(projections).Contains(
+            "Expression<Func<global::Zeta.Doc, BffProjections.CombinedViewDocPart>> CombinedViewDoc");
+        await Assert.That(projections).DoesNotContain("Compile()");
 
         await AssertContractAsync(plan, "/api/items/{itemKey}/docs/{docKey}", "CombinedView",
             null, ["itemLabel", "itemId", "docCount"]);

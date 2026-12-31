@@ -171,7 +171,7 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(dtos).Contains("class RecordReadDto");
         var projections = result.Files!.Single(f => f.FileName == "ParitySqlProjections.cs").Source;
         await Assert.That(projections).Contains(
-            "RecordReadDto = row => new ParitySql.RecordReadDto(row.Id, row.Status, row.Code);");
+            "ToRecordReadDto = row => new RecordReadDto(row.Id, row.Status, row.Code);");
         await Assert.That(program).Contains("db.Records.AsNoTracking().SelectRecordReadDto().ToListAsync()");
         await Assert.That(program).Contains("db.Records.AsNoTracking().Where(row => row.Id == id).SelectRecordReadDto().FirstOrDefaultAsync()");
         await Assert.That(program).DoesNotContain("db.Records.ToListAsync()");
@@ -267,7 +267,7 @@ public partial class MinimalApiGeneratorTests {
         var program = generator.GenerateCompilationUnit("TDbCtx").Render();
         await Assert.That(program).Contains("SelectOrderReadDto()");
         var projections = generator.GenerateHostUnits("TDbCtx").Projections.Render();
-        await Assert.That(projections).Contains("new Shop.OrderReadDto(row.Id, row.Label)");
+        await Assert.That(projections).Contains("ToOrderReadDto = row => new OrderReadDto(row.Id, row.Label)");
         await Assert.That(projections).DoesNotContain("row.Price");
     }
 

@@ -459,7 +459,7 @@ public sealed partial class MinimalApiGenerator {
                     ? AccessModifier.Public
                     : AccessModifier.Internal;
             fields.Add(new FieldDefinitionNode(
-                dto,
+                $"To{dto}",
                 new NamedTypeReference("System.Linq.Expressions.Expression",
                     TypeArguments: [
                         new NamedTypeReference("System.Func", TypeArguments: [entityType, dtoType]),
@@ -476,7 +476,7 @@ public sealed partial class MinimalApiGenerator {
                 }],
                 new Block([new Return(new Invoke(
                     new Member(new Variable("source"), "Select"),
-                    new Member(new NamedTypeReference(projections), dto)))]),
+                    new Member(new NamedTypeReference(projections), $"To{dto}")))]),
                 IsStatic: true,
                 AccessModifier: memberAccess));
         }
@@ -484,7 +484,7 @@ public sealed partial class MinimalApiGenerator {
             ? AccessModifier.Public
             : AccessModifier.Internal;
         return new CompilationUnitNode(
-            Usings: ["System", "System.Linq", "System.Linq.Expressions"],
+            Usings: ["System.Linq"],
             Namespace: CSharpEmit.CSharpNamespace(_domain),
             Types: [
                 new TypeDefinitionNode(projections, Fields: fields, AccessModifier: classAccess) { IsStatic = true },

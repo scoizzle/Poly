@@ -1975,11 +1975,11 @@ public static class WorkspaceCSharpGenerator {
                     var arguments = string.Join(", ", view.Fields.Select(field =>
                         $"x.{Escape(DomainTypeMapping.ToPascalCase(field.FieldName))}"));
                     fields.Add(
-                        $"    public static readonly Expression<Func<{entityType}, {dtoType}>> {sourceNames.ExpressionName} =\n"
+                        $"    public static readonly Expression<Func<{entityType}, {dtoType}>> To{sourceNames.ExpressionName} =\n"
                         + $"        x => new {dtoType}({arguments});");
                     methods.Add(
                         $"    public static IQueryable<{dtoType}> {sourceNames.ExtensionName}(this IQueryable<{entityType}> source) =>\n"
-                        + $"        source.Select({names.ProjectionsClass}.{sourceNames.ExpressionName});");
+                        + $"        source.Select({names.ProjectionsClass}.To{sourceNames.ExpressionName});");
                     continue;
                 }
                 var partTypeName = sourceNames.PartTypeName!;
@@ -1989,7 +1989,7 @@ public static class WorkspaceCSharpGenerator {
                     var keyType = ViewFieldClrType(domain.Domain, source, source.KeyField, nonNullable: true);
                     records.Add($"    public sealed record {partTypeName}({keyType} Key);");
                     fields.Add(
-                        $"    public static readonly Expression<Func<{entityType}, {partTypeRef}>> {sourceNames.ExpressionName} =\n"
+                        $"    public static readonly Expression<Func<{entityType}, {partTypeRef}>> To{sourceNames.ExpressionName} =\n"
                         + $"        x => new {partTypeName}(x.{keyProperty});");
                 }
                 else {
@@ -1999,12 +1999,12 @@ public static class WorkspaceCSharpGenerator {
                     var arguments = string.Join(", ", sourceNames.Properties.Select(item =>
                         $"x.{Escape(DomainTypeMapping.ToPascalCase(item.Field.FieldName))}"));
                     fields.Add(
-                        $"    public static readonly Expression<Func<{entityType}, {partTypeRef}>> {sourceNames.ExpressionName} =\n"
+                        $"    public static readonly Expression<Func<{entityType}, {partTypeRef}>> To{sourceNames.ExpressionName} =\n"
                         + $"        x => new {partTypeName}({arguments});");
                 }
                 methods.Add(
                     $"    public static IQueryable<{partTypeRef}> {sourceNames.ExtensionName}(this IQueryable<{entityType}> source) =>\n"
-                    + $"        source.Select({names.ProjectionsClass}.{sourceNames.ExpressionName});");
+                    + $"        source.Select({names.ProjectionsClass}.To{sourceNames.ExpressionName});");
             }
         }
         var builder = new StringBuilder();

@@ -1631,3 +1631,7 @@ Poly.Interpretation.Contracts.ContractField.EqualsValues.get -> System.Collectio
 Poly.Interpretation.Contracts.ContractField.EqualsValues.init -> void
 Poly.Interpretation.Analysis.Semantics.ConversionMetadata.ExplicitCastSuppressed.get -> bool
 Poly.Interpretation.Analysis.Semantics.ConversionMetadata.ExplicitCastSuppressed.init -> void
+Poly.Interpretation.Analysis.Semantics.CheckedArithmeticMetadata
+static readonly Poly.Interpretation.Analysis.Semantics.CheckedArithmeticMetadata.Instance -> Poly.Interpretation.Analysis.Semantics.CheckedArithmeticMetadata!
+Poly.Interpretation.Analysis.Semantics.WrittenVariableMetadata
+static readonly Poly.Interpretation.Analysis.Semantics.WrittenVariableMetadata.Instance -> Poly.Interpretation.Analysis.Semantics.WrittenVariableMetadata!

@@ -76,8 +76,16 @@ internal sealed record InsertedImplicitCastMetadata : IAnalysisMetadata {
 
 /// <summary>Marks an integral arithmetic node the source checks for overflow (inside a checked expression or
 /// statement, or a project compiled with overflow checks). The arithmetic is a guarded failure, not silent loss.</summary>
-internal sealed record CheckedArithmeticMetadata : IAnalysisMetadata {
+public sealed class CheckedArithmeticMetadata : IAnalysisMetadata {
+    private CheckedArithmeticMetadata() { }
     public static readonly CheckedArithmeticMetadata Instance = new();
+}
+
+/// <summary>Marks a lowered node whose evaluation writes a local or parameter (an increment/decrement,
+/// a ref/out argument or a deconstruction target), so range facts about that variable are forgotten.</summary>
+public sealed class WrittenVariableMetadata : IAnalysisMetadata {
+    private WrittenVariableMetadata() { }
+    public static readonly WrittenVariableMetadata Instance = new();
 }
 
 internal sealed class ConversionCatalogState {
@@ -316,7 +324,7 @@ internal static class ConversionRecorder {
                 reasons.Add("may overflow");
             if (explicitDecision.Issues.HasFlag(ExplicitCastIssues.Precision))
                 reasons.Add("can lose precision");
-            context.ReportDiagnostic(node, DiagnosticSeverity.Warning,
+            context.ReportDiagnostic(node, DiagnosticSeverity.Hint,
                 $"explicit cast from '{sourceType.FullName}' to '{targetType.FullName}' is lossy: {string.Join(", ", reasons)}"
                 + (metadata.Category is null ? "" : $" ({metadata.Category})"),
                 ExplicitCastDiagnosticCode);

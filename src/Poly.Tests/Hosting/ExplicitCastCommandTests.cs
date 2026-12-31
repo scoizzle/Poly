@@ -26,7 +26,7 @@ public class ExplicitCastCommandTests {
         var findings = json["findings"]!.AsArray();
         await Assert.That(findings.Count).IsEqualTo(2);
         var explicitCast = findings.Single(static finding => (string)finding!["code"]! == "CNV0002")!;
-        await Assert.That((string)explicitCast["severity"]!).IsEqualTo("warning");
+        await Assert.That((string)explicitCast["severity"]!).IsEqualTo("hint");
         await Assert.That((string)explicitCast["category"]!).IsEqualTo("csharp.numeric.explicit");
         await Assert.That((bool)explicitCast["implicit"]!).IsFalse();
         var implicitConversion = findings.Single(static finding => (string)finding!["code"]! == "CNV0001")!;
@@ -36,7 +36,7 @@ public class ExplicitCastCommandTests {
 
     [Test]
     public async Task SeverityAndImplicitOnlyFilters_SeparateTheTwoKinds() {
-        var (warningExit, warningJson) = Analyze("--lossy", "--severity", "warning");
+        var (warningExit, warningJson) = Analyze("--lossy", "--severity", "hint");
         await Assert.That(warningExit).IsEqualTo(0);
         var warningFindings = warningJson["findings"]!.AsArray();
         await Assert.That(warningFindings.Count).IsEqualTo(1);

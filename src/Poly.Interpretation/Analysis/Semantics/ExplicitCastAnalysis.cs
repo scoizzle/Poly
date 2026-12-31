@@ -93,7 +93,8 @@ internal sealed class RangeEnvironment {
     }
 
     /// <summary>Merges another path's ranges into this one by taking their union; a name present on only one path
-    /// is dropped so no range is claimed that only one path proves.</summary>
+    /// is dropped so no range is claimed that only one path proves. Saved conditions survive only when both paths
+    /// state the same condition.</summary>
     public void UnionWith(RangeEnvironment other) {
         foreach (var name in _ranges.Keys.ToArray()) {
             if (other._ranges.TryGetValue(name, out var right))
@@ -101,6 +102,16 @@ internal sealed class RangeEnvironment {
             else
                 _ranges.Remove(name);
         }
+        foreach (var name in _predicates.Keys.ToArray()) {
+            if (!other._predicates.TryGetValue(name, out var right) || !ReferenceEquals(_predicates[name], right))
+                _predicates.Remove(name);
+        }
+    }
+
+    /// <summary>Forgets a variable's range and every saved condition that reads it.</summary>
+    public void Forget(string name) {
+        _ranges.Remove(name);
+        InvalidatePredicatesReading(name);
     }
 
     /// <summary>Applies a child scope's updates to this one; when <paramref name="onlyExisting"/> is true, names the
@@ -500,25 +511,43 @@ internal static class ExplicitCastAnalysis {
         catch (OverflowException) { return (left < 0) ^ (right < 0) ? decimal.MinValue : decimal.MaxValue; }
     }
 
+    private static decimal SatDiv(decimal left, decimal right) {
+        try { return left / right; }
+        catch (OverflowException) { return (left < 0) ^ (right < 0) ? decimal.MinValue : decimal.MaxValue; }
+    }
+
+    private static bool IsFloatingOrDecimalType(AnalysisContext context, Node node, ITypeShapeRules shapes) {
+        var type = context.GetResolvedType(node) ?? context.GetResolvedType(context.GetEffectiveNode(node));
+        if (type is null)
+            return true;
+        var shape = shapes.ShapeOf(context.TypeSystem.NullableOf(type) ?? type);
+        return shape is PrimitiveShape.Float32 or PrimitiveShape.Float64 or PrimitiveShape.Decimal;
+    }
+
     private static ValueRange DivideRanges(
         AnalysisContext context, Divide divide, RangeEnvironment? ranges, ITypeShapeRules shapes) {
         var left = RangeOf(context, divide.LeftHandValue, ranges, shapes);
         var right = RangeOf(context, divide.RightHandValue, ranges, shapes);
         if (right.Min <= 0 && right.Max >= 0)
             return TypeRange(context, divide, shapes);
-        decimal[] values = [left.Min / right.Min, left.Min / right.Max, left.Max / right.Min, left.Max / right.Max];
-        return new ValueRange(values.Min(), values.Max(), left.Fractional || right.Fractional);
+        decimal[] values = [
+            SatDiv(left.Min, right.Min), SatDiv(left.Min, right.Max),
+            SatDiv(left.Max, right.Min), SatDiv(left.Max, right.Max),
+        ];
+        return new ValueRange(values.Min(), values.Max(),
+            left.Fractional || right.Fractional || IsFloatingOrDecimalType(context, divide, shapes));
     }
 
     private static ValueRange ModuloRanges(
         AnalysisContext context, Modulo modulo, RangeEnvironment? ranges, ITypeShapeRules shapes) {
         var left = RangeOf(context, modulo.LeftHandValue, ranges, shapes);
         var right = RangeOf(context, modulo.RightHandValue, ranges, shapes);
+        var fractional = IsFloatingOrDecimalType(context, modulo, shapes);
         if (right.Min > 0 && right.Max == right.Min) {
             var max = right.Min - 1;
             if (left.Min >= 0)
-                return ValueRange.Integral(0, Math.Min(left.Max, max));
-            return ValueRange.Integral(-max, max);
+                return new ValueRange(0, Math.Min(left.Max, max), fractional);
+            return new ValueRange(-max, max, fractional);
         }
         return TypeRange(context, modulo, shapes);
     }

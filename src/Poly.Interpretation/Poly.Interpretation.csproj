@@ -15,7 +15,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Poly.Tests" />
-    <InternalsVisibleTo Include="Poly.Extensions.CSharp.Roslyn" />
     <InternalsVisibleTo Include="Poly.IntegrationTests" />
   </ItemGroup>
 

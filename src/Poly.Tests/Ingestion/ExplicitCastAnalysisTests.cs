@@ -28,7 +28,7 @@ public class ExplicitCastAnalysisTests {
         var implicitFindings = Findings(result, "CNV0001");
         await Assert.That(explicitFindings.Count).IsEqualTo(2);
         await Assert.That(explicitFindings.All(static finding =>
-            finding.Severity == "warning"
+            finding.Severity == "hint"
             && finding.FactKind == AnalysisFactKinds.Conversion
             && finding.Category == "csharp.numeric.explicit"
             && finding.Site == ConversionSites.Cast)).IsTrue();
@@ -64,7 +64,7 @@ public class ExplicitCastAnalysisTests {
         var reported = Findings(result, "CNV0002");
         await Assert.That(reported.Count).IsEqualTo(3);
         await Assert.That(reported.Any(static finding => finding.SourceType == "decimal"
-            && finding.TargetType == "int" && finding.Severity == "warning")).IsTrue();
+            && finding.TargetType == "int" && finding.Severity == "hint")).IsTrue();
         await Assert.That(reported.Any(static finding => finding.SourceType == "decimal"
             && finding.TargetType == "double")).IsTrue();
         await Assert.That(reported.Any(static finding => finding.SourceType == "decimal"
@@ -194,7 +194,7 @@ public class ExplicitCastAnalysisTests {
         await Assert.That(narrowing[0].TargetType).IsEqualTo("byte");
         await Assert.That(overflow.Count).IsEqualTo(1);
         await Assert.That(overflow[0].Category).IsEqualTo("csharp.numeric.overflow");
-        await Assert.That(overflow[0].Severity).IsEqualTo("warning");
+        await Assert.That(overflow[0].Severity).IsEqualTo("hint");
     }
 
     [Test]
@@ -204,6 +204,98 @@ public class ExplicitCastAnalysisTests {
         await Assert.That(reported.Count).IsEqualTo(1);
         await Assert.That(reported[0].SourceType).IsEqualTo("double");
         await Assert.That(reported[0].TargetType).IsEqualTo("float");
-        await Assert.That(reported[0].Severity).IsEqualTo("warning");
+        await Assert.That(reported[0].Severity).IsEqualTo("hint");
+    }
+
+    [Test]
+    public async Task SmallFractionalDivisor_DoesNotCrashOrLoseDocument() {
+        var result = Read("class C { int M(double d) => (int)(d / 0.5); }");
+        await Assert.That(result.Coverage.Entries).IsEmpty();
+        await Assert.That(Findings(result, "CNV0002").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task LoopModifiedVariables_DoNotKeepPreLoopRanges() {
+        var result = Read("""
+            class C {
+                void ForLoop(int n) { byte b = 0; for (int i = 0; i < n; i++) { b = (byte)i; } _ = b; }
+                void WhileLoop(int n) { int x = 0; byte b = 0; while (n-- > 0) { b = (byte)x; x += 300; } _ = b; }
+                void DoLoop(int n) { int x = 0; byte b = 0; do { b = (byte)x; x += 300; } while (n-- > 0); _ = b; }
+            }
+            """);
+        await Assert.That(Findings(result, "CNV0002").Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task IncrementRefOutDeconstructionAndLambdaWrites_ForgetRanges() {
+        var result = Read("""
+            class C {
+                static void Set(out int x) { x = 1000; }
+                byte Increment(int x) { if (x < 0 || x > 255) return 0; x++; return (byte)x; }
+                byte OutArgument(int x) { if (x < 0 || x > 255) return 0; Set(out x); return (byte)x; }
+                byte Deconstruct(int x) { if (x < 0 || x > 255) return 0; (x, _) = (1000, 1); return (byte)x; }
+                byte LambdaWrite(int x) {
+                    if (x < 0 || x > 255) return 0;
+                    Action a = () => x = 1000;
+                    a();
+                    return (byte)x;
+                }
+            }
+            """);
+        await Assert.That(Findings(result, "CNV0002").Count).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task BranchSwitchTryAndSavedConditionMerges_DoNotKeepStaleRanges() {
+        var result = Read("""
+            class C {
+                static void Foo() { }
+                byte SavedCondition(int x, bool c) {
+                    bool ok = x >= 0 && x <= 255;
+                    if (c) x = 1000;
+                    if (ok) return (byte)x;
+                    return 0;
+                }
+                byte SwitchMerge(int x, int k) {
+                    if (x < 0 || x > 255) return 0;
+                    switch (k) {
+                        case 1: x = 1000; break;
+                        case 2: x = 5; break;
+                    }
+                    return (byte)x;
+                }
+                byte TryMerge(int x) {
+                    if (x < 0 || x > 255) return 0;
+                    try { x = 1000; Foo(); x = 5; } catch { }
+                    return (byte)x;
+                }
+            }
+            """);
+        await Assert.That(Findings(result, "CNV0002").Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task FloatingPointDivisionAndModulo_ArePossiblyFractional() {
+        var result = Read("""
+            class C {
+                int Modulo(double d) => (int)(d % 10);
+                int Divide(double a) => (int)(a / 2.0);
+                int DivideDecimal(decimal a) => (int)(a / 3m);
+            }
+            """);
+        await Assert.That(Findings(result, "CNV0002").Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task GuardedMultiplication_IsNotUncheckedOverflow() {
+        var result = Read("""
+            class C {
+                long Guarded(long x) {
+                    if (x < -1000 || x > 1000) return 0;
+                    return x * 2;
+                }
+            }
+            """);
+        await Assert.That(Findings(result, "CNV0003")).IsEmpty();
     }
 }

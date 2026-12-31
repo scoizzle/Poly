@@ -31,6 +31,12 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         ranges ??= new RangeEnvironment();
         ExecutionStack.Ensure();
         span = node.Location ?? span;
+        if (context.GetMetadata<WrittenVariableMetadata>(node) is not null) {
+            var written = new HashSet<string>(StringComparer.Ordinal);
+            CollectVariableNames(node, written);
+            foreach (var name in written)
+                ranges.Forget(name);
+        }
         switch (node) {
             case IArgumentConversionNode argumentNode: {
                     foreach (var argument in argumentNode.Arguments)
@@ -205,6 +211,8 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     }
                     Visit(context, conditional.IfTrue, span, returnTarget, yieldTarget, trueRanges);
                     Visit(context, conditional.IfFalse, span, returnTarget, yieldTarget, falseRanges);
+                    trueRanges.UnionWith(falseRanges);
+                    ranges.Apply(trueRanges);
                     var target = TypeOf(context, conditional);
                     Record(context, conditional.IfTrue, TypeOf(context, conditional.IfTrue), target,
                         isImplicit: true, conditional.IfTrue, span);
@@ -260,7 +268,11 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
             case ForEachLoop loop: {
                     Visit(context, loop.Collection, span, returnTarget, yieldTarget, ranges);
                     Visit(context, loop.DeclaredType, span, returnTarget, yieldTarget, ranges);
-                    Visit(context, loop.Body, span, returnTarget, yieldTarget, ranges.Clone());
+                    var loopWrites = CollectWrittenNames(context, loop.Body);
+                    loopWrites.Add(loop.LoopVariable.Name);
+                    var loopRanges = ranges.Clone();
+                    ForgetNames(loopRanges, loopWrites);
+                    Visit(context, loop.Body, span, returnTarget, yieldTarget, loopRanges);
                     ranges.Clear();
                     var collectionType = TypeOf(context, loop.Collection);
                     if (collectionType is not null && collectionType.FullName.EndsWith("[]", StringComparison.Ordinal)
@@ -284,32 +296,46 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
             case SwitchStatement switchStatement: {
                     Visit(context, switchStatement.Value, span, returnTarget, yieldTarget, ranges);
                     var target = TypeOf(context, switchStatement);
+                    var afterSwitch = ranges.Clone();
                     foreach (var item in switchStatement.Cases) {
-                        Visit(context, item.Pattern, span, returnTarget, yieldTarget, ranges);
+                        var caseRanges = ranges.Clone();
+                        Visit(context, item.Pattern, span, returnTarget, yieldTarget, caseRanges);
                         if (item.Guard is not null)
-                            Visit(context, item.Guard, span, returnTarget, yieldTarget, ranges);
-                        Visit(context, item.Body, span, returnTarget, yieldTarget, ranges);
+                            Visit(context, item.Guard, span, returnTarget, yieldTarget, caseRanges);
+                        Visit(context, item.Body, span, returnTarget, yieldTarget, caseRanges);
                         Record(context, item.Body, TypeOf(context, item.Body), target, isImplicit: true,
                             item.Body, span);
+                        afterSwitch.UnionWith(caseRanges);
                     }
                     if (switchStatement.DefaultCase is not null) {
-                        Visit(context, switchStatement.DefaultCase, span, returnTarget, yieldTarget, ranges);
+                        var defaultRanges = ranges.Clone();
+                        Visit(context, switchStatement.DefaultCase, span, returnTarget, yieldTarget, defaultRanges);
                         Record(context, switchStatement.DefaultCase, TypeOf(context, switchStatement.DefaultCase),
                             target, isImplicit: true, switchStatement.DefaultCase, span);
+                        afterSwitch.UnionWith(defaultRanges);
                     }
+                    ranges.Apply(afterSwitch);
                     return;
                 }
             case SwitchExpression switchExpression: {
                     Visit(context, switchExpression.Subject, span, returnTarget, yieldTarget, ranges);
                     var target = TypeOf(context, switchExpression);
+                    RangeEnvironment? afterSwitch = null;
                     foreach (var arm in switchExpression.Arms) {
-                        Visit(context, arm.Pattern, span, returnTarget, yieldTarget, ranges);
+                        var armRanges = ranges.Clone();
+                        Visit(context, arm.Pattern, span, returnTarget, yieldTarget, armRanges);
                         if (arm.Guard is not null)
-                            Visit(context, arm.Guard, span, returnTarget, yieldTarget, ranges);
-                        Visit(context, arm.Value, span, returnTarget, yieldTarget, ranges);
+                            Visit(context, arm.Guard, span, returnTarget, yieldTarget, armRanges);
+                        Visit(context, arm.Value, span, returnTarget, yieldTarget, armRanges);
                         Record(context, arm.Value, TypeOf(context, arm.Value), target, isImplicit: true,
                             arm.Value, span);
+                        if (afterSwitch is null)
+                            afterSwitch = armRanges;
+                        else
+                            afterSwitch.UnionWith(armRanges);
                     }
+                    if (afterSwitch is not null)
+                        ranges.Apply(afterSwitch);
                     return;
                 }
             case ConstantPattern or RelationalPattern: {
@@ -369,10 +395,13 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                 VisitParameter(context, parameter, span, returnTarget, yieldTarget, ranges);
                 return;
             case Lambda lambda: {
+                    var captured = CollectWrittenNames(context, lambda);
+                    ForgetNames(ranges, captured);
+                    var lambdaRanges = ranges.Clone();
                     foreach (var parameter in lambda.Parameters)
-                        VisitParameter(context, parameter, span, returnTarget, yieldTarget, ranges);
+                        VisitParameter(context, parameter, span, returnTarget, yieldTarget, lambdaRanges);
                     var lambdaReturn = LambdaReturnType(context, lambda);
-                    Visit(context, lambda.Body, span, lambdaReturn, yieldTarget);
+                    Visit(context, lambda.Body, span, lambdaReturn, yieldTarget, lambdaRanges);
                     if (lambda.Body is not (Block or Return))
                         Record(context, lambda.Body, TypeOf(context, lambda.Body), lambdaReturn, isImplicit: true,
                             lambda.Body, lambda.Body.Location ?? span);
@@ -411,20 +440,39 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
             case NullForgiving forgiving:
                 Visit(context, forgiving.Operand, span, returnTarget, yieldTarget, ranges);
                 return;
-            case TryCatchFinally tryCatch:
-                Visit(context, tryCatch.TryBlock, span, returnTarget, yieldTarget, ranges);
-                foreach (var clause in tryCatch.CatchClauses ?? []) {
-                    Visit(context, clause.ExceptionType, span, returnTarget, yieldTarget, ranges);
-                    Visit(context, clause.Filter, span, returnTarget, yieldTarget, ranges);
-                    foreach (var other in clause.AlsoCatches ?? [])
-                        Visit(context, other, span, returnTarget, yieldTarget, ranges);
-                    Visit(context, clause.Body, span, returnTarget, yieldTarget, ranges);
+            case TryCatchFinally tryCatch: {
+                    var tryWrites = CollectWrittenNames(context, tryCatch.TryBlock);
+                    var tryRanges = ranges.Clone();
+                    Visit(context, tryCatch.TryBlock, span, returnTarget, yieldTarget, tryRanges);
+                    ForgetNames(tryRanges, tryWrites);
+                    var afterTry = tryRanges.Clone();
+                    foreach (var clause in tryCatch.CatchClauses ?? []) {
+                        var catchRanges = ranges.Clone();
+                        ForgetNames(catchRanges, tryWrites);
+                        Visit(context, clause.ExceptionType, span, returnTarget, yieldTarget, catchRanges);
+                        Visit(context, clause.Filter, span, returnTarget, yieldTarget, catchRanges);
+                        foreach (var other in clause.AlsoCatches ?? [])
+                            Visit(context, other, span, returnTarget, yieldTarget, catchRanges);
+                        Visit(context, clause.Body, span, returnTarget, yieldTarget, catchRanges);
+                        ForgetNames(catchRanges, tryWrites);
+                        afterTry.UnionWith(catchRanges);
+                    }
+                    if (tryCatch.FinallyBlock is not null) {
+                        var finallyRanges = afterTry.Clone();
+                        Visit(context, tryCatch.FinallyBlock, span, returnTarget, yieldTarget, finallyRanges);
+                        afterTry = finallyRanges;
+                    }
+                    ranges.Apply(afterTry);
+                    return;
                 }
-                Visit(context, tryCatch.FinallyBlock, span, returnTarget, yieldTarget, ranges);
-                return;
             case ForLoop loop: {
                     var loopRanges = ranges.Clone();
                     Visit(context, loop.Initializer, span, returnTarget, yieldTarget, loopRanges);
+                    var loopWrites = new HashSet<string>(StringComparer.Ordinal);
+                    loopWrites.UnionWith(CollectWrittenNames(context, loop.Condition));
+                    loopWrites.UnionWith(CollectWrittenNames(context, loop.Body));
+                    loopWrites.UnionWith(CollectWrittenNames(context, loop.Increment));
+                    ForgetNames(loopRanges, loopWrites);
                     Visit(context, loop.Condition, span, returnTarget, yieldTarget, loopRanges);
                     Visit(context, loop.Body, span, returnTarget, yieldTarget, loopRanges);
                     Visit(context, loop.Increment, span, returnTarget, yieldTarget, loopRanges);
@@ -433,6 +481,9 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                 }
             case WhileLoop loop: {
                     var loopRanges = ranges.Clone();
+                    var loopWrites = CollectWrittenNames(context, loop.Condition);
+                    loopWrites.UnionWith(CollectWrittenNames(context, loop.Body));
+                    ForgetNames(loopRanges, loopWrites);
                     Visit(context, loop.Condition, span, returnTarget, yieldTarget, loopRanges);
                     Visit(context, loop.Body, span, returnTarget, yieldTarget, loopRanges);
                     ranges.Clear();
@@ -440,6 +491,9 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                 }
             case DoWhileLoop loop: {
                     var loopRanges = ranges.Clone();
+                    var loopWrites = CollectWrittenNames(context, loop.Condition);
+                    loopWrites.UnionWith(CollectWrittenNames(context, loop.Body));
+                    ForgetNames(loopRanges, loopWrites);
                     Visit(context, loop.Body, span, returnTarget, yieldTarget, loopRanges);
                     Visit(context, loop.Condition, span, returnTarget, yieldTarget, loopRanges);
                     ranges.Clear();
@@ -717,7 +771,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         if (ExplicitCastAnalysis.ShapeRange(shape, asSource: false) is not { } bounds
             || resultRange.Fits(bounds.Min, bounds.Max))
             return;
-        context.ReportDiagnostic(node, DiagnosticSeverity.Warning,
+        context.ReportDiagnostic(node, DiagnosticSeverity.Hint,
             $"unchecked multiplication may overflow '{type.FullName}'",
             "CNV0003");
     }
@@ -740,6 +794,34 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
             allowExplicitPair = true;
         ConversionRecorder.Record(context, site, source, target, isImplicit, constantSource, span,
             allowExplicitPair, preOperandNode, explicitDecision, rangePreserving);
+    }
+
+    private static HashSet<string> CollectWrittenNames(AnalysisContext context, Node? node) {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        if (node is null)
+            return names;
+        void Walk(Node current) {
+            if (context.GetMetadata<WrittenVariableMetadata>(current) is not null)
+                CollectVariableNames(current, names);
+            if (current is Assignment assignment && assignment.Destination is Variable destination)
+                names.Add(destination.Name);
+            foreach (var child in current.Children)
+                Walk(child);
+        }
+        Walk(node);
+        return names;
+    }
+
+    private static void CollectVariableNames(Node node, HashSet<string> names) {
+        if (node is Variable variable)
+            names.Add(variable.Name);
+        foreach (var child in node.Children)
+            CollectVariableNames(child, names);
+    }
+
+    private static void ForgetNames(RangeEnvironment ranges, IEnumerable<string> names) {
+        foreach (var name in names)
+            ranges.Forget(name);
     }
 
     private static bool Terminates(Node node) => node switch {

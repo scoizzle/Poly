@@ -64,6 +64,7 @@ internal sealed class RoslynLoweredDocument {
     public required IReadOnlyList<(Node Node, object? Value)> Constants { get; init; }
     public required IReadOnlyDictionary<(NodeId Node, bool IsImplicit), ConversionSite> Sites { get; init; }
     public required IReadOnlyList<Node> CheckedArithmetic { get; init; }
+    public required IReadOnlyList<Node> WrittenVariables { get; init; }
     public required IReadOnlyList<RoslynGap> Gaps { get; init; }
 }
 
@@ -87,6 +88,7 @@ internal sealed partial class RoslynLowering {
     private readonly List<RoslynGap> _gaps = [];
     private readonly List<Node> _extraNodes = [];
     private readonly List<Node> _checkedArithmetic = [];
+    private readonly List<Node> _writtenVariables = [];
     private readonly HashSet<(string? Member, string Construct, string Code, int Start, int End)> _gapKeys = [];
     private string? _currentMember;
     private Node? _conditionalReceiver;
@@ -129,6 +131,7 @@ internal sealed partial class RoslynLowering {
             Constants = _constantFacts,
             Sites = _sites,
             CheckedArithmetic = _checkedArithmetic,
+            WrittenVariables = _writtenVariables,
             Gaps = _gaps,
         };
     }
@@ -974,6 +977,7 @@ internal sealed partial class RoslynLowering {
         var operand = LowerExpression(postfix.Operand, ConversionSites.Operand);
         if (postfix.Kind() is SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression) {
             var type = _model.GetTypeInfo(postfix, _cancellationToken).Type;
+            _writtenVariables.Add(operand);
             return Stamp(new RoslynExpressionFormNode(postfix.Kind().ToString(), [operand]), postfix, site, type: type);
         }
         if (postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression)) {
@@ -1235,6 +1239,8 @@ internal sealed partial class RoslynLowering {
     private Node LowerPrefix(PrefixUnaryExpressionSyntax prefix, string site) {
         var operand = LowerExpression(prefix.Operand, ConversionSites.Operand);
         var type = _model.GetTypeInfo(prefix, _cancellationToken).Type;
+        if (prefix.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression)
+            _writtenVariables.Add(operand);
         if (prefix.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression
             or SyntaxKind.PointerIndirectionExpression)
             return Stamp(new RoslynExpressionFormNode(prefix.Kind().ToString(), [operand]), prefix, site, type: type);
@@ -1471,7 +1477,11 @@ internal sealed partial class RoslynLowering {
         foreach (var argument in syntaxArguments) {
             if (argument.NameColon is not null)
                 hasNamed = true;
-            lowered.Add(LowerExpression(argument.Expression, ConversionSites.Argument));
+            var loweredArgument = LowerExpression(argument.Expression, ConversionSites.Argument);
+            lowered.Add(loweredArgument);
+            if (argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword)
+                || argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword))
+                _writtenVariables.Add(loweredArgument);
         }
         if (!hasNamed) {
             arguments = [.. prefix, .. lowered];

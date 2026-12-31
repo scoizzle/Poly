@@ -201,12 +201,12 @@ public static partial class PostLoweringIngestion {
                 var resolved = analysis.GetResolvedType(node);
                 var spelled = resolved is null ? "arithmetic" : typeSystem.Spell(resolved) ?? resolved.FullName;
                 var fact = new ConversionFact(package.Language, span, spelled, spelled, ConversionKind.Numeric,
-                    false, site?.Name ?? ConversionSites.Operand, Category: "csharp.numeric.overflow",
+                    false, ConversionSites.Operand, Category: "csharp.numeric.overflow",
                     Traits: ConversionTraits.Lossy, Member: site?.Member);
                 if (!overflowSites.Add(fact.Id))
                     continue;
                 conversions[i].Add(fact);
-                findings[i].Add(AnalysisFinding.ForConversion(fact, diagnostic.Code ?? "CNV0003", "warning", diagnostic.Message));
+                findings[i].Add(AnalysisFinding.ForConversion(fact, diagnostic.Code ?? "CNV0003", "hint", diagnostic.Message));
             }
             foreach (var candidate in analysis.GetBoundaryCandidates()) {
                 cancellationToken.ThrowIfCancellationRequested();

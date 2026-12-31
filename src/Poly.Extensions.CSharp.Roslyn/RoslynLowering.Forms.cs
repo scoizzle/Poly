@@ -560,8 +560,11 @@ internal sealed partial class RoslynLowering {
                     targets[i].Syntax, ConversionSites.Assignment, type: targets[i].Type));
             }
         }
-        foreach (var (node, _, _) in targets)
+        foreach (var (node, _, _) in targets) {
             operands.Add(node);
+            if (node is Variable)
+                _writtenVariables.Add(node);
+        }
         var result = new RoslynExpressionFormNode(assignment.Kind().ToString(), operands);
         var type = _model.GetTypeInfo(assignment, _cancellationToken).Type;
         return Stamp(result, assignment, site, type: type);
@@ -649,8 +652,11 @@ internal sealed partial class RoslynLowering {
             operands.Add(Stamp(new RoslynConversionFormNode("DeconstructionForEach", dummy, sourceNode, targetNode),
                 targets[i].Syntax, ConversionSites.ForEach, type: targets[i].Type));
         }
-        foreach (var (node, _, _) in targets)
+        foreach (var (node, _, _) in targets) {
             operands.Add(node);
+            if (node is Variable)
+                _writtenVariables.Add(node);
+        }
         var loopBody = LowerStatement(loop.Statement);
         if (loopBody is not Block)
             loopBody = Stamp(new Block([loopBody]), loop.Statement, ConversionSites.Operand);

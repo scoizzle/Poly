@@ -173,7 +173,7 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   the server keeps serving; a broken frame exits 2. **`poly mcp`** serves the five tools below
   and the `poly://guide*` resources, and with `--code-root <directory>` also `poly_analyze` and
   `poly_impact` (`--allow-project-eval` lets `poly_analyze` evaluate `.csproj` files inside that root with MSBuild).
-- **`poly conversions <path>`** lists the type conversions in C# or PL/SQL source; **`poly analyze <path>`** lists every analysis finding (conversion diagnostics and failure paths, including explicit lossy casts as `CNV0002` warnings with in-range constants, guards, clamps, masks and checked contexts suppressed) and what was not covered. **`poly check <source>`** and `poly lsp` report the same findings and coverage as package diagnostics.
+- **`poly conversions <path>`** lists the type conversions in C# or PL/SQL source; **`poly analyze <path>`** lists every analysis finding (conversion diagnostics and failure paths, including explicit lossy casts as `CNV0002` hints with in-range constants, guards, clamps, masks and checked contexts suppressed) and what was not covered. **`poly check <source>`** and `poly lsp` report the same findings and coverage as package diagnostics.
 - **`poly refs <symbol> <path>`** answers "who uses this symbol, and what does changing it affect?" across a
   `.slnx` solution, `.csproj` project, directory or single C# file. It returns the declaration, references
   grouped by project, file and enclosing member, call sites (`--callers` filters to calls), tests that

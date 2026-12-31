@@ -62,7 +62,7 @@ public sealed class DeclarationOrderTests {
             Advance: action { }
           }
           Ship: action { }
-          public action Pay { }
+          Pay: public action { }
           Cancel(reason: Text): action { }
           Ok: policy { Total > 0 }
           Retry: { }

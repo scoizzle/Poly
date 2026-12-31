@@ -9,17 +9,11 @@ namespace Poly.Extensions.Dsl;
 // DomainResolver (Ports) — in-process port declarations: method/path operations over local value types.
 
 public sealed partial class DomainResolver {
-    /// <summary><c>public port Name { … }</c>, the keyword form of a public port.</summary>
-    private void ParsePublicPort(List<DomainChange> changes) {
-        Advance(); // 'public'
-        ExpectWord("port");
-        var name = ExpectIdentifier(TokenKind.Identifier, "port name");
-        ParsePortAfterKind(changes, name, Visibility.Public);
-    }
-
-    private void ParsePort(List<DomainChange> changes, Visibility visibility) {
+    /// <summary><c>Name: [public] port { … }</c>.</summary>
+    private void ParsePort(List<DomainChange> changes) {
         var name = ExpectIdentifier(TokenKind.Identifier, "port name");
         Expect(TokenKind.Colon);
+        var visibility = ParseOptionalVisibility();
         ExpectWord("port");
         ParsePortAfterKind(changes, name, visibility);
     }

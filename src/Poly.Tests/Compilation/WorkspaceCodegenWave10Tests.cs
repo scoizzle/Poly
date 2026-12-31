@@ -61,11 +61,11 @@ public sealed class WorkspaceCodegenWave10Tests {
     private const string ContractForwarding = """
         domain Cutover
 
-        public entity CutoverPlan key(Id) {
+        CutoverPlan: public entity key(Id) {
           Id: Text
           Ready: Boolean
           IsReady: policy { Ready }
-          public action CheckReady (sliceNameText: Text) require IsReady { }
+          CheckReady: public action (sliceNameText: Text) require IsReady { }
         }
         """;
 

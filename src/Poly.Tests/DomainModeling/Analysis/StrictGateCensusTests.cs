@@ -214,7 +214,7 @@ public class StrictGateCensusTests {
             "if (F(Bogus) == 1) { assign N to 2 }",
         }) {
             var dsl = With(body).Replace("  Go:", "  Take: action (x: Number) { assign N to x }\n  Go:", StringComparison.Ordinal)
-                + "\nfunction F(v: Number): Number = v";
+                + "\nF: function (v: Number) -> Number = v";
             var errors = Errors(dsl);
             await Assert.That(string.Join(",", errors.Select(e => e.Code).Distinct())).IsEqualTo("DMSEM005");
             await Assert.That(errors[0].Message).Contains("'Bogus' is not a property, parameter or enum member");

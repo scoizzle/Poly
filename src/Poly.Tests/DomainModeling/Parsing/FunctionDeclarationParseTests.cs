@@ -21,7 +21,7 @@ public sealed class FunctionDeclarationParseTests {
           Price: Number
         }
 
-        function Add(a: Number, b: Number): Number = a + b
+        Add: function (a: Number, b: Number) -> Number = a + b
         """;
 
     /// <summary>The policy-in-entity harness (see <c>SumParseTests</c>): one expression body.</summary>
@@ -86,11 +86,11 @@ public sealed class FunctionDeclarationParseTests {
         const string poly = """
             domain Shop
 
-            function Pi(): Number = 3
+            Pi: function () -> Number = 3
             """;
         var printed = new DomainDslPrinter().Print(Apply(poly));
 
-        await Assert.That(printed).Contains("function Pi(): Number = 3");
+        await Assert.That(printed).Contains("Pi: function () -> Number = 3");
         await Assert.That(Apply(printed).Functions.Single().Name).IsEqualTo("Pi");
     }
 
@@ -99,7 +99,7 @@ public sealed class FunctionDeclarationParseTests {
         const string poly = """
             domain Shop
 
-            function Add(a: Number): Number
+            Add: function (a: Number) -> Number
             Product: entity {
               Price: Number
             }
@@ -138,14 +138,14 @@ public sealed class FunctionDeclarationParseTests {
 
         var documents = new[] {
             Doc("""
-                function A(x: Number): Number = x + 1
-                function B(x: Number): Number = x
+                A: function (x: Number) -> Number = x + 1
+                B: function (x: Number) -> Number = x
                 """),
             Doc("""
-                function A(): Number = 3
-                function B(): Number = 4
+                A: function () -> Number = 3
+                B: function () -> Number = 4
                 """),
-            Doc("""function A(): Number = 3 function B(): Number = 4"""),
+            Doc("""A: function () -> Number = 3 B: function () -> Number = 4"""),
         };
 
         foreach (var poly in documents) {
@@ -161,7 +161,7 @@ public sealed class FunctionDeclarationParseTests {
         const string poly = """
             domain Shop
 
-            function F(): Number = 3 Foo
+            F: function () -> Number = 3 Foo
             """;
         var (line, column) = PositionOf(poly, "Foo");
 
@@ -207,7 +207,7 @@ public sealed class FunctionDeclarationParseTests {
         const string poly = """
             domain Shop
 
-            function F(): Number = 3 Foo: entity {
+            F: function () -> Number = 3 Foo: entity {
               Price: Number
             }
             """;
@@ -227,7 +227,7 @@ public sealed class FunctionDeclarationParseTests {
         const string poly = """
             domain Shop
 
-            function F(): Number = 3
+            F: function () -> Number = 3
             Foo
             """;
         var (line, column) = PositionOf(poly, "Foo");
@@ -242,18 +242,17 @@ public sealed class FunctionDeclarationParseTests {
     }
 
     [Test]
-    public async Task Parse_FunctionWithoutName_FailsClosedAtParen() {
+    public async Task Parse_LegacyFunctionHead_IsRejectedWithFixIt() {
         const string poly = """
             domain Shop
 
-            function (a: Number): Number = a
+            function Add(a: Number, b: Number): Number = a + b
             """;
 
         var error = Assert.Throws<GrammarException>(() => new PolyDslParser(poly).Parse())!;
 
-        await Assert.That(error.Detail)
-            .IsEqualTo("Expected function name after 'function', got '('");
+        await Assert.That(error.Detail).Contains("Add: function (a: Number, b: Number) -> Number = a + b");
         await Assert.That(error.Line).IsEqualTo(3);
-        await Assert.That(error.Column).IsEqualTo(10);
+        await Assert.That(error.Column).IsEqualTo(1);
     }
 }

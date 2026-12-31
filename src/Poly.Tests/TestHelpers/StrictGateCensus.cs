@@ -70,7 +70,7 @@ internal static class StrictGateCensus {
             case "subscription": subscription = $"assign T_{t} to {f}"; break;
             case "return":
                 if (form.InFunction is null) return null;
-                function = $"function R(a: Number, f: Boolean): {t} = {form.InFunction}";
+                function = $"R: function (a: Number, f: Boolean) -> {t} = {form.InFunction}";
                 break;
             default: throw new InvalidOperationException(position);
         }
@@ -92,7 +92,7 @@ internal static class StrictGateCensus {
         var targets = string.Join("\n", TargetTypes.Select(type => $"  T_{type}: {type} optional"));
         var callees = string.Join("\n", TargetTypes.Select(type => $"  Callee_{type}: action (x: {type}) {{ assign T_{type} to x }}"));
         var boxes = string.Join("\n", TargetTypes.Select(type => $"Box_{type}: entity {{\n  W: {type} optional\n}}"));
-        var functions = string.Join("\n", TargetTypes.Select(type => $"function F_{type}(v: {type}): Number = 1"));
+        var functions = string.Join("\n", TargetTypes.Select(type => $"F_{type}: function (v: {type}) -> Number = 1"));
         return $$"""
             domain T
             uses temporal
@@ -166,7 +166,7 @@ internal static class StrictGateCensus {
             "action never invoked" => Template(null, null, null, null, null, orderMember: $"Never: action {{ {Bind(form, $"assign T_{t} to {f}")} }}"),
             "function called from an uncalled function" => form.InFunction is null ? null
                 : Template(null, null, null, null,
-                    $"function R(a: Number, f: Boolean): {t} = {form.InFunction}\nfunction H(a: Number, f: Boolean): {t} = R(a, f)"),
+                    $"R: function (a: Number, f: Boolean) -> {t} = {form.InFunction}\nH: function (a: Number, f: Boolean) -> {t} = R(a, f)"),
             _ => throw new InvalidOperationException(position),
         };
         return doc;

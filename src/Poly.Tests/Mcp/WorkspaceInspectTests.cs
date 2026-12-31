@@ -182,9 +182,9 @@ internal sealed class WorkspaceInspectTests {
         await File.WriteAllTextAsync(Path.Combine(dir, "authoring.poly"), """
             domain Authoring
 
-            public ProjectName: Text length(1, 256)
+            ProjectName: public Text length(1, 256)
 
-            public entity Project {
+            Project: public entity {
               Name: ProjectName
               Rename: action (nameText: Project.Name) {
                 assign Name to nameText

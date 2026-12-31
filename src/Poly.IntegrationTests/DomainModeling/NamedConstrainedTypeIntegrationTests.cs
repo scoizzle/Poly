@@ -28,7 +28,7 @@ public sealed class NamedConstrainedTypeIntegrationTests {
         uses http
 
         ProjectName: Text length(1, 256)
-        public PublicCode: Text length(2, 12)
+        PublicCode: public Text length(2, 12)
 
         Project: entity key(Id) {
           Id: Text unique
@@ -241,11 +241,11 @@ public sealed class NamedConstrainedTypeIntegrationTests {
         const string billing = """
             domain Billing
 
-            public ProjectCode: Text length(2, 12)
+            ProjectCode: public Text length(2, 12)
 
-            public entity Project {
+            Project: public entity {
               Name: Text length(1, 256)
-              public action Post (project: ProjectCode) { }
+              Post: public action (project: ProjectCode) { }
             }
             """;
         const string mcp = """

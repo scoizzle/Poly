@@ -21,7 +21,7 @@ uses persistence
 // callee/member verdict that the service hands to the Authoring contradiction
 // queue when blocked.
 
-public enum OracleFactKind {
+OracleFactKind: public enum {
   Table,
   Column,
   PrimaryKey,
@@ -133,7 +133,7 @@ DecompositionWorkspace: entity key(Id) {
   }
 }
 
-public entity DecompositionRun key(Id) {
+DecompositionRun: public entity key(Id) {
   Id: Text unique prefixed("drun_")
   domainName: Text length(1, 1024)
   tableCount: Number range(0,)
@@ -173,7 +173,7 @@ public entity DecompositionRun key(Id) {
   // transitioning once into Published, validated against the recorded draft
   // error count; the consuming ProjectionResult subscribes to stage Published.
   Drafting: stage {
-    public action PublishDraft (errorCountCheck: Number)
+    PublishDraft: public action (errorCountCheck: Number)
       require errorCountCheck >= 0
       require errorCountCheck == errorCount
     {

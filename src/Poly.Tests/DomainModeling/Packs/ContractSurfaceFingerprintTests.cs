@@ -167,14 +167,14 @@ public sealed class ContractSurfaceFingerprintTests {
         const string Plain = """
             domain billing
 
-            public value Money {
+            Money: public value {
               Amount: Number
             }
 
-            public entity Order {
+            Order: public entity {
               Total: Number
               Positive: policy { Total > 0 }
-              public action Charge (request: Money) {
+              Charge: public action (request: Money) {
               }
             }
             """;
@@ -182,14 +182,14 @@ public sealed class ContractSurfaceFingerprintTests {
         const string Negated = """
             domain billing
 
-            public value Money {
+            Money: public value {
               Amount: Number
             }
 
-            public entity Order {
+            Order: public entity {
               Total: Number
               Positive: policy { Total > 0 }
-              public action Charge (request: Money)
+              Charge: public action (request: Money)
                 require not Positive
               {
               }
@@ -208,13 +208,13 @@ public sealed class ContractSurfaceFingerprintTests {
         var empty = Produce("""
             domain billing
 
-            public value Money {
+            Money: public value {
               Amount: Number
             }
 
-            public entity Order {
+            Order: public entity {
               Total: Number
-              public action Charge (request: Money) {
+              Charge: public action (request: Money) {
               }
             }
             """);
@@ -222,13 +222,13 @@ public sealed class ContractSurfaceFingerprintTests {
         var withEffects = Produce("""
             domain billing
 
-            public value Money {
+            Money: public value {
               Amount: Number
             }
 
-            public entity Order {
+            Order: public entity {
               Total: Number
-              public action Charge (request: Money) {
+              Charge: public action (request: Money) {
                 if (Total > 0) { }
               }
             }
@@ -244,7 +244,7 @@ public sealed class ContractSurfaceFingerprintTests {
         var plain = Produce("""
             domain billing
 
-            public entity Order {
+            Order: public entity {
               Total: Number
             }
             """);
@@ -252,7 +252,7 @@ public sealed class ContractSurfaceFingerprintTests {
         var bounded = Produce("""
             domain billing
 
-            public entity Order {
+            Order: public entity {
               Total: Number range(0, 100)
             }
             """);

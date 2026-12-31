@@ -72,7 +72,7 @@ public sealed class DomainDslPrinterTests {
 
         var printed = new DomainDslPrinter().Print(domain);
 
-        await Assert.That(printed).Contains("function Add(a: Number, b: Number): Number = (a + b)");
+        await Assert.That(printed).Contains("Add: function (a: Number, b: Number) -> Number = (a + b)");
     }
 
     [Test]
@@ -86,7 +86,7 @@ public sealed class DomainDslPrinterTests {
 
         var printed = new DomainDslPrinter().Print(domain);
 
-        await Assert.That(printed).Contains("function Pi(): Number = 3");
+        await Assert.That(printed).Contains("Pi: function () -> Number = 3");
     }
 
     [Test]
@@ -139,8 +139,7 @@ public sealed class DomainDslPrinterTests {
     private static IReadOnlyList<string> MemberNames(string text, string entityName) {
         var lines = text.Split('\n');
         var start = Array.FindIndex(lines, l =>
-            l.StartsWith(entityName + ":", StringComparison.Ordinal)
-            || l.StartsWith("public entity " + entityName + " ", StringComparison.Ordinal));
+            l.StartsWith(entityName + ":", StringComparison.Ordinal));
         var names = new List<string>();
         for (var i = start + 1; i < lines.Length && lines[i] != "}"; i++) {
             var line = lines[i];
@@ -155,9 +154,7 @@ public sealed class DomainDslPrinterTests {
 
     private static IReadOnlyList<string> EntityOrder(string text) =>
         [.. text.Split('\n').Where(l => l.Length > 0 && l[0] != ' ' && l[0] != '}' && l.Contains("entity", StringComparison.Ordinal))
-            .Select(l => l.StartsWith("public entity ", StringComparison.Ordinal)
-                ? l["public entity ".Length..].Split(' ')[0]
-                : l[..l.IndexOf(':')])];
+            .Select(l => l[..l.IndexOf(':')])];
 
     [Test]
     public async Task Print_KeepsEntityAndMemberDeclarationOrder() {

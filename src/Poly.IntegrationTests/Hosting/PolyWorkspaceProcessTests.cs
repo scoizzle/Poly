@@ -9,13 +9,13 @@ public class PolyWorkspaceProcessTests {
     private const string Billing = """
         domain Billing
 
-        public value ChargeRequest {
+        ChargeRequest: public value {
           Amount: Number
         }
 
-        public entity Ledger key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text
-          public action Charge (request: ChargeRequest) {
+          Charge: public action (request: ChargeRequest) {
           }
         }
         """;
@@ -63,17 +63,17 @@ public class PolyWorkspaceProcessTests {
         const string billing = """
             domain Billing
 
-            public enum Meter { Documents, Writes }
+            Meter: public enum { Documents, Writes }
 
-            public value UsageCharge {
+            UsageCharge: public value {
               Meter: Meter
               Quantity: Number
             }
 
-            public entity Entitlement key(Id) {
+            Entitlement: public entity key(Id) {
               Id: Text
               Limit: Number
-              public action View (request: UsageCharge) {
+              View: public action (request: UsageCharge) {
               }
             }
             """;
@@ -140,16 +140,16 @@ public class PolyWorkspaceProcessTests {
         const string authoring = """
             domain Authoring
 
-            public enum ActorKind { Human, Agent, Service }
+            ActorKind: public enum { Human, Agent, Service }
 
-            public entity ReferenceTransition key(Id) {
+            ReferenceTransition: public entity key(Id) {
               Id: Text
               actorKind: ActorKind default(Human)
               IsHuman: policy { actorKind is Human }
               Assign: action { assign actorKind to Agent }
             }
 
-            public entity Document key(Id) {
+            Document: public entity key(Id) {
               Id: Text
               revision: Number default(0)
               revisions: many Revision
@@ -158,7 +158,7 @@ public class PolyWorkspaceProcessTests {
               }
             }
 
-            public entity Revision {
+            Revision: public entity {
               Number: Number
               owner: Document
             }
@@ -185,14 +185,14 @@ public class PolyWorkspaceProcessTests {
     public async Task Build_DirectoryWorkspace_LowercaseOwnerDecimalTypes_BuildsCleanly() {
         const string billing = """
             domain billing
-            public value Money {
+            Money: public value {
               Amount: Decimal
               At: Date
               Ref: Uuid
             }
-            public entity Ledger key(Id) {
+            Ledger: public entity key(Id) {
               Id: Text
-              public action Charge (request: Money) { }
+              Charge: public action (request: Money) { }
             }
             """;
         const string mcp = """

@@ -1159,7 +1159,7 @@ public class AnalysisGateParityTests {
         Acct: entity {
           N: Number
         }
-        function IsNone(m: Money): Boolean = m == null
+        IsNone: function (m: Money) -> Boolean = m == null
         """, false),
     ];
 

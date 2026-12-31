@@ -443,11 +443,11 @@ public static class PackOracleDomains {
           Qty: Number range(1, 100)
         }
 
-        public entity Order {
+        Order: public entity {
           Code: Text unique length(3, 8)
           Total: Number default(0)
           lines: many OrderLine
-          public action AddLine (qty: Number) { create in lines { Qty: qty } }
+          AddLine: public action (qty: Number) { create in lines { Qty: qty } }
         }
         """,
         "/api/orders");
@@ -466,10 +466,10 @@ public static class PackOracleDomains {
           order: Order via lines
         }
 
-        public entity Order {
+        Order: public entity {
           Code: Text unique length(3, 8)
           lines: many owned OrderLine
-          public action AddLine (qty: Number) { create in lines { Qty: qty } }
+          AddLine: public action (qty: Number) { create in lines { Qty: qty } }
         }
         """,
         "/api/orders");
@@ -486,10 +486,10 @@ public static class PackOracleDomains {
           Note: Text
         }
 
-        public entity Order {
+        Order: public entity {
           Code: Text unique length(3, 8)
           receipt: one Receipt optional
-          public action Issue (note: Text) { create in receipt { Note: note } }
+          Issue: public action (note: Text) { create in receipt { Note: note } }
         }
         """,
         "/api/orders");
@@ -509,7 +509,7 @@ public static class PackOracleDomains {
           AddLine: action (qty: Number) { create in lines { Qty: qty } }
         }
 
-        public entity Line {
+        Line: public entity {
           Qty: Number range(1, 100)
           order: Order via lines
         }
@@ -530,10 +530,10 @@ public static class PackOracleDomains {
           order: Order via receipt
         }
 
-        public entity Order {
+        Order: public entity {
           Code: Text unique length(3, 8)
           receipt: one owned Receipt optional
-          public action Issue (note: Text) { create in receipt { Note: note } }
+          Issue: public action (note: Text) { create in receipt { Note: note } }
         }
         """,
         "/api/orders");
@@ -551,10 +551,10 @@ public static class PackOracleDomains {
           order: Order via receipt
         }
 
-        public entity Order {
+        Order: public entity {
           Code: Text unique length(3, 8)
           receipt: one Receipt optional
-          public action Issue (note: Text) { create in receipt { Note: note } }
+          Issue: public action (note: Text) { create in receipt { Note: note } }
         }
         """,
         "/api/orders");
@@ -567,15 +567,15 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        public entity OrderLine {
+        OrderLine: public entity {
           Qty: Number range(1, 100)
         }
 
-        public entity Order {
+        Order: public entity {
           Code: Text unique length(3, 8)
           Total: Number default(0)
           lines: many OrderLine
-          public action Reset { assign Total to 0 }
+          Reset: public action { assign Total to 0 }
         }
         """,
         "/api/orders");
@@ -592,21 +592,21 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        public entity Tag {
+        Tag: public entity {
           Label: Text length(1, 8)
         }
 
-        public entity OrderLine {
+        OrderLine: public entity {
           Qty: Number range(1, 100)
           order: Order via lines
         }
 
-        public entity Order {
+        Order: public entity {
           Code: Text unique length(3, 8)
           lines: many owned OrderLine
           tag: one Tag optional
-          public action AddLine (qty: Number) { create in lines { Qty: qty } }
-          public action TagIt (label: Text) { create in tag { Label: label } }
+          AddLine: public action (qty: Number) { create in lines { Qty: qty } }
+          TagIt: public action (label: Text) { create in tag { Label: label } }
         }
         """,
         "/api/orders");

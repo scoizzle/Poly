@@ -107,10 +107,10 @@ public sealed class HttpHostPortAndDtoIntegrationTests {
             domain Ledger
             uses sqlite
 
-            public entity Account key(Id) {
+            Account: public entity key(Id) {
               Id: Text
               Total: Number default(0)
-              public action Add { assign Total to Total + 1 }
+              Add: public action { assign Total to Total + 1 }
             }
             """;
         const string billing = """
@@ -118,10 +118,10 @@ public sealed class HttpHostPortAndDtoIntegrationTests {
             uses sqlite
             uses ledger
 
-            public entity Entitlement key(Id) {
+            Entitlement: public entity key(Id) {
               Id: Text
               account: Account optional
-              public action Bump { invoke account.Add }
+              Bump: public action { invoke account.Add }
             }
             """;
         const string mcp = """

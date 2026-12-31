@@ -50,13 +50,13 @@ public class PolyDefineEditTests {
     private const string MarkedDoc = """
         domain Shop
 
-        public value Money {
+        Money: public value {
           Amount: Number
         }
 
-        public entity Order {
+        Order: public entity {
           Total: Number
-          public action Pay {
+          Pay: public action {
           }
         }
         """;
@@ -128,13 +128,13 @@ public class PolyDefineEditTests {
         var surface = Surface();
         var workspace = Defined(surface, EntityThenEnumDoc);
 
-        var response = surface.Define(workspace, edit: Edit(Add("", "public entity Beta {\n  Qty: Number\n}")));
+        var response = surface.Define(workspace, edit: Edit(Add("", "Beta: public entity {\n  Qty: Number\n}")));
 
         await Assert.That(response.Ok).IsTrue();
         await Assert.That(State(workspace).SourceText)
             .IsEqualTo(EntityThenEnumDoc.Replace(
                 "}\n\nSize: enum",
-                "}\n\npublic entity Beta {\n  Qty: Number\n}\n\nSize: enum"));
+                "}\n\nBeta: public entity {\n  Qty: Number\n}\n\nSize: enum"));
     }
 
     [Test]
@@ -142,13 +142,13 @@ public class PolyDefineEditTests {
         var surface = Surface();
         var workspace = Defined(surface, MarkedDoc);
 
-        var response = surface.Define(workspace, edit: Edit(Add("", "public value Fee {\n  Amount: Number\n}")));
+        var response = surface.Define(workspace, edit: Edit(Add("", "Fee: public value {\n  Amount: Number\n}")));
 
         await Assert.That(response.Ok).IsTrue();
         await Assert.That(State(workspace).SourceText)
             .IsEqualTo(MarkedDoc.Replace(
-                "}\n\npublic entity Order",
-                "}\n\npublic value Fee {\n  Amount: Number\n}\n\npublic entity Order"));
+                "}\n\nOrder: public entity",
+                "}\n\nFee: public value {\n  Amount: Number\n}\n\nOrder: public entity"));
     }
 
     [Test]
@@ -156,7 +156,7 @@ public class PolyDefineEditTests {
         var surface = Surface();
         var workspace = Defined(surface, MarkedDoc);
 
-        var response = surface.Define(workspace, edit: Edit(Add("", "public entity Order {\n  Extra: Text\n}")));
+        var response = surface.Define(workspace, edit: Edit(Add("", "Order: public entity {\n  Extra: Text\n}")));
 
         await Assert.That(response.Ok).IsFalse();
         await Assert.That(response.ErrorCode).IsEqualTo("EDIT_NAME_COLLISION");
@@ -169,7 +169,7 @@ public class PolyDefineEditTests {
         var surface = Surface();
         var workspace = Defined(surface, MarkedDoc);
 
-        var response = surface.Define(workspace, edit: Edit(Add("", "public value Money {\n  Amount: Number\n}")));
+        var response = surface.Define(workspace, edit: Edit(Add("", "Money: public value {\n  Amount: Number\n}")));
 
         await Assert.That(response.Ok).IsFalse();
         await Assert.That(response.ErrorCode).IsEqualTo("EDIT_NAME_COLLISION");
@@ -179,7 +179,7 @@ public class PolyDefineEditTests {
 
     [Test]
     public async Task Apply_MarkedTopLevelAdd_ReportsDeclaredNameAsPath() {
-        var outcome = PolyEdit.Apply(MarkedDoc, Edit(Add("", "public entity Customer {\n  Name: Text\n}")));
+        var outcome = PolyEdit.Apply(MarkedDoc, Edit(Add("", "Customer: public entity {\n  Name: Text\n}")));
 
         await Assert.That(outcome.Ok).IsTrue();
         await Assert.That(outcome.Applied[0].Path).IsEqualTo("Customer");
@@ -190,13 +190,13 @@ public class PolyDefineEditTests {
         var surface = Surface();
         var workspace = Defined(surface, MarkedDoc);
 
-        var response = surface.Define(workspace, edit: Edit(Add("", "public entity Customer {\n  Name: Text\n}")));
+        var response = surface.Define(workspace, edit: Edit(Add("", "Customer: public entity {\n  Name: Text\n}")));
 
         await Assert.That(response.Ok).IsTrue();
         await Assert.That(State(workspace).SourceText)
-            .IsEqualTo(MarkedDoc + "\n\npublic entity Customer {\n  Name: Text\n}");
+            .IsEqualTo(MarkedDoc + "\n\nCustomer: public entity {\n  Name: Text\n}");
 
-        var handWritten = Defined(surface, MarkedDoc + "\n\npublic entity Customer {\n  Name: Text\n}");
+        var handWritten = Defined(surface, MarkedDoc + "\n\nCustomer: public entity {\n  Name: Text\n}");
 
         static string Exported(string workspace) =>
             McpTestTools.Surface.Export(workspace, "dsl").Content;
@@ -373,12 +373,12 @@ public class PolyDefineEditTests {
         var workspace = Defined(surface, MarkedDoc);
 
         // Marked action: add, replace, remove inside the marked entity.
-        var actionAdded = surface.Define(workspace, edit: Edit(Add("Order", "public action Refund {\n}")));
+        var actionAdded = surface.Define(workspace, edit: Edit(Add("Order", "Refund: public action {\n}")));
         await Assert.That(actionAdded.Ok).IsTrue();
-        await Assert.That(State(workspace).SourceText).Contains("public action Refund {");
+        await Assert.That(State(workspace).SourceText).Contains("Refund: public action {");
 
         var actionReplaced = surface.Define(workspace,
-            edit: Edit(Replace("Order.Refund", "public action Refund {\n    // reversed\n  }")));
+            edit: Edit(Replace("Order.Refund", "Refund: public action {\n    // reversed\n  }")));
         await Assert.That(actionReplaced.Ok).IsTrue();
         await Assert.That(State(workspace).SourceText).Contains("// reversed");
 
@@ -387,28 +387,28 @@ public class PolyDefineEditTests {
         await Assert.That(State(workspace).SourceText).DoesNotContain("Refund");
 
         // Marked value type: add, replace, remove at top level.
-        var valueAdded = surface.Define(workspace, edit: Edit(Add("", "public value Fee {\n  Amount: Number\n}")));
+        var valueAdded = surface.Define(workspace, edit: Edit(Add("", "Fee: public value {\n  Amount: Number\n}")));
         await Assert.That(valueAdded.Ok).IsTrue();
-        await Assert.That(State(workspace).SourceText).Contains("public value Fee {");
+        await Assert.That(State(workspace).SourceText).Contains("Fee: public value {");
 
         var valueReplaced = surface.Define(workspace,
-            edit: Edit(Replace("Fee", "public value Fee {\n  Amount: Decimal\n}")));
+            edit: Edit(Replace("Fee", "Fee: public value {\n  Amount: Decimal\n}")));
         await Assert.That(valueReplaced.Ok).IsTrue();
-        await Assert.That(State(workspace).SourceText).Contains("public value Fee {\n  Amount: Decimal");
+        await Assert.That(State(workspace).SourceText).Contains("Fee: public value {\n  Amount: Decimal");
 
         var valueRemoved = surface.Define(workspace, edit: Edit(Remove("Fee")));
         await Assert.That(valueRemoved.Ok).IsTrue();
         await Assert.That(State(workspace).SourceText).DoesNotContain("Fee");
 
         // Marked entity: add, replace, remove at top level.
-        var entityAdded = surface.Define(workspace, edit: Edit(Add("", "public entity Customer {\n  Name: Text\n}")));
+        var entityAdded = surface.Define(workspace, edit: Edit(Add("", "Customer: public entity {\n  Name: Text\n}")));
         await Assert.That(entityAdded.Ok).IsTrue();
-        await Assert.That(State(workspace).SourceText).Contains("public entity Customer {");
+        await Assert.That(State(workspace).SourceText).Contains("Customer: public entity {");
 
         var entityReplaced = surface.Define(workspace,
-            edit: Edit(Replace("Customer", "public entity Client {\n  Name: Text\n}")));
+            edit: Edit(Replace("Customer", "Client: public entity {\n  Name: Text\n}")));
         await Assert.That(entityReplaced.Ok).IsTrue();
-        await Assert.That(State(workspace).SourceText).Contains("public entity Client {");
+        await Assert.That(State(workspace).SourceText).Contains("Client: public entity {");
 
         var entityRemoved = surface.Define(workspace, edit: Edit(Remove("Client")));
         await Assert.That(entityRemoved.Ok).IsTrue();
@@ -441,7 +441,7 @@ public class PolyDefineEditTests {
         const string doc = """
             domain Shop
 
-            function Fee(amount: Number, rate: Number): Number = amount * rate
+            Fee: function (amount: Number, rate: Number) -> Number = amount * rate
 
             Order: entity {
               Total: Number

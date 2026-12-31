@@ -14,20 +14,20 @@ public sealed class CrossDomainDirectCallRuntimeTests {
     private const string Billing = """
         domain Billing
 
-        public value UsageCharge {
+        UsageCharge: public value {
           Quantity: Number
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Title: Text
           Limit: Number default(0)
           Positive: policy { Limit > 0 }
-          public action View (request: UsageCharge) require Positive { }
-          public action SetLimit (amount: Number) { assign Limit to amount }
-          public action Touch { assign Limit to Limit + 1 }
-          public action Boost (amount: Number) { assign Limit to Limit + amount }
-          public action Guarded require Positive { assign Limit to Limit + 1 }
+          View: public action (request: UsageCharge) require Positive { }
+          SetLimit: public action (amount: Number) { assign Limit to amount }
+          Touch: public action { assign Limit to Limit + 1 }
+          Boost: public action (amount: Number) { assign Limit to Limit + amount }
+          Guarded: public action require Positive { assign Limit to Limit + 1 }
           Hidden: action { assign Limit to Limit + 1 }
         }
         """;
@@ -251,11 +251,11 @@ public sealed class CrossDomainDirectCallRuntimeTests {
             domain Middle
             uses billing
 
-            public entity Gate key(Id) {
+            Gate: public entity key(Id) {
               Id: Text
               entitlement: Entitlement optional
               Touches: Number default(0)
-              public action Fanout {
+              Fanout: public action {
                 assign Touches to Touches + 1
                 invoke entitlement.Touch
               }

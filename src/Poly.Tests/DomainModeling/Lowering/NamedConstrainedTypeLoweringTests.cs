@@ -26,7 +26,7 @@ public sealed class NamedConstrainedTypeLoweringTests {
         uses http
 
         ProjectName: Text length(1, 256)
-        public PublicCode: Text length(2, 12)
+        PublicCode: public Text length(2, 12)
 
         Project: entity key(Id) {
           Id: Text unique
@@ -364,7 +364,7 @@ public sealed class NamedConstrainedTypeLoweringTests {
 
         var pattern = compiler.Compile("""
             domain Lab
-            public Unused: Text pattern("[")
+            Unused: public Text pattern("[")
             Item: entity { Name: Text }
             """, "BadPattern.poly");
         await Assert.That(pattern.Succeeded).IsFalse();

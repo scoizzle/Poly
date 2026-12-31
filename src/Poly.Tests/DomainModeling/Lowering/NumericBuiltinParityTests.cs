@@ -134,7 +134,7 @@ public class NumericBuiltinParityTests {
     /// <summary>A declared function of the same name wins, as a contract endpoint does.</summary>
     [Test]
     public async Task Call_WhenADeclaredFunctionNamesRound_DeclaredBodyRuns() {
-        var declarations = "function Round(a: Decimal, b: Number): Decimal = a";
+        var declarations = "Round: function (a: Decimal, b: Number) -> Decimal = a";
         var outcomes = await ParityScenario.FromDsl(
                 Dsl("Round(Bal, 2)", declarations: declarations), "ParityNumericBuiltinDeclared")
             .AssertAgree(side => Apply(side));

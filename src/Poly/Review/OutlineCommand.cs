@@ -317,7 +317,7 @@ internal static class OutlineCommand {
             switch (type) {
                 case Entity entity: {
                         Add(file, "entity", entity.Name,
-                            $"{(entity.Visibility == Visibility.Public ? "public " : "")}entity {entity.Name}", domain.Name);
+                            $"{entity.Name}{(entity.Visibility == Visibility.Public ? ": public entity" : ": entity")}", domain.Name);
                         foreach (var property in entity.Properties)
                             Add(file, "property", property.Name, PropertySignature(property), entity.Name);
                         foreach (var navigation in entity.Navigations)
@@ -352,7 +352,7 @@ internal static class OutlineCommand {
                     }
                 case Poly.DomainModeling.Ontology.ValueType value: {
                         Add(file, "value", value.Name,
-                            $"{(value.Visibility == Visibility.Public ? "public " : "")}value {value.Name}", domain.Name);
+                            $"{value.Name}{(value.Visibility == Visibility.Public ? ": public value" : ": value")}", domain.Name);
                         foreach (var property in value.Properties)
                             Add(file, "property", property.Name, PropertySignature(property), value.Name);
                         break;
@@ -368,7 +368,7 @@ internal static class OutlineCommand {
         foreach (var function in domain.Functions) {
             var parameters = string.Join(", ", function.Parameters.Select(property => $"{property.Name}: {property.Type.TypeName}"));
             Add(file, "function", function.Name,
-                $"function {function.Name}({parameters}) -> {function.ReturnType.TypeName}", domain.Name);
+                $"{function.Name}: function ({parameters}) -> {function.ReturnType.TypeName}", domain.Name);
         }
         if (guardPlan is not null && analysis is not null) {
             AddSqlGuards(items, file, guardPlan, analysis);

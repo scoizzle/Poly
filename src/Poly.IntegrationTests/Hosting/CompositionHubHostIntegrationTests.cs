@@ -14,11 +14,11 @@ public sealed class CompositionHubHostIntegrationTests {
         uses sqlite
         uses http
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           Title: Text
           Revision: Number default(1)
-          public action Rename (title: Text) { assign Title to title }
+          Rename: public action (title: Text) { assign Title to title }
         }
         """;
 
@@ -26,12 +26,12 @@ public sealed class CompositionHubHostIntegrationTests {
         domain Zeta
         uses sqlite
 
-        public entity Counter key(Id) {
+        Counter: public entity key(Id) {
           Id: Text
           Total: Number default(0)
           Empty: policy { Total < 1 }
-          public action Bump { assign Total to Total + 1 }
-          public action Blocked require Empty { assign Total to Total + 1 }
+          Bump: public action { assign Total to Total + 1 }
+          Blocked: public action require Empty { assign Total to Total + 1 }
         }
         """;
 
@@ -41,11 +41,11 @@ public sealed class CompositionHubHostIntegrationTests {
         uses zeta
         uses http
 
-        public value SaveRequest {
+        SaveRequest: public value {
           text: Document.Title
         }
 
-        public DraftView: view (documentId: Document.Id) {
+        DraftView: public view (documentId: Document.Id) {
           route GET "/api/documents/{documentId}/draft"
           document: Document where Id == documentId
           id: document.Id
@@ -53,7 +53,7 @@ public sealed class CompositionHubHostIntegrationTests {
           title: document.Title
         }
 
-        public DocumentHub: hub "/hubs/documents" {
+        DocumentHub: public hub "/hubs/documents" {
           group document(documentId: Text)
           subscribe Subscribe(documentId: Text) on document(documentId)
           unsubscribe Unsubscribe(documentId: Text) on document(documentId)

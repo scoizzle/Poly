@@ -325,10 +325,10 @@ public sealed class ResolverBaselineTests {
         // TopLevel
         yield return ("TopLevel.marked.error", "mis-number", "R", Doc("public 5"));
         yield return ("TopLevel.marked.error", "str", "R", Doc("public \"value\" V { }"));
-        yield return ("TopLevel.marked.error", "mis-keyword", "R", Doc("public enum S { }"));
+        yield return ("TopLevel.marked.error", "mis-keyword", "R", Doc("S: public enum { }"));
         yield return ("TopLevel.marked.error", "mis-eof", "R", "domain A\npublic");
-        yield return ("TopLevel.marked.error", "ok-entity", "R", Doc("public entity E { N: Text }"));
-        yield return ("TopLevel.marked.error", "ok-value", "R", Doc("public value V { N: Text }"));
+        yield return ("TopLevel.marked.error", "ok-entity", "R", Doc("E: public entity { N: Text }"));
+        yield return ("TopLevel.marked.error", "ok-value", "R", Doc("V: public value { N: Text }"));
         yield return ("TopLevel.rejection.name", "mis-number", "R", Doc("X: 5"));
         yield return ("TopLevel.rejection.name", "mis-string", "R", Doc("X: \"entity\""));
         yield return ("TopLevel.rejection.unsupported", "ok", "R", Doc("X: actor"));
@@ -368,7 +368,7 @@ public sealed class ResolverBaselineTests {
         yield return ("TopLevel.enum.reserved.letter", "mis-punct", "R", Doc("S: enum { A -> }"));
         yield return ("TopLevel.enum.reserved.letter", "mis-colon", "R", Doc("S: enum { A: B }"));
         yield return ("TopLevel.enum.reserved.length", "mis-eof", "R", "domain A\nS: enum { A");
-        yield return ("TopLevel.function.start", "ok", "R", Doc("function Twice(a: Number): Number = a * 2"));
+        yield return ("TopLevel.function.start", "ok", "R", Doc("Twice: function (a: Number) -> Number = a * 2"));
         yield return ("TopLevel.function.start", "name-form", "R", Doc("function: entity { N: Text }"));
         yield return ("TopLevel.function.start", "case", "R", Doc("Function Twice(a: Number): Number = a"));
         yield return ("TopLevel.function.start", "str", "R", Doc("\"function\" Twice(a: Number): Number = a"));
@@ -377,13 +377,13 @@ public sealed class ResolverBaselineTests {
         yield return ("TopLevel.function.name-error", "mis-punct", "R", Doc("function (a: Number): Number = a"));
         yield return ("TopLevel.function.name-error", "mis-eof", "R", "domain A\nfunction");
         yield return ("TopLevel.function.name", "unicode", "R", Doc("function Gr\u00F6\u00DFe(): Text = \"a\\\"b\""));
-        yield return ("TopLevel.function.name", "trailing-comma", "R", Doc("function F(a: Number,): Number = a"));
-        yield return ("TopLevel.function.name", "mis-keyword", "R", Doc("function Text(a: Number): Number = a"));
-        yield return ("TopLevel.function.separator", "mis-ident", "R", Doc("function F(a: Number b: Number): Number = a"));
-        yield return ("TopLevel.function.separator", "mis-number", "R", Doc("function F(a: Number 5): Number = a"));
-        yield return ("TopLevel.function.equals", "mis-number", "R", Doc("function F(a: Number): Number 5"));
-        yield return ("TopLevel.function.equals", "mis-string", "R", Doc("function F(): Text \"x\""));
-        yield return ("TopLevel.function.equals", "mis-eof", "R", "domain A\nfunction F(): Number");
+        yield return ("TopLevel.function.name", "trailing-comma", "R", Doc("F: function (a: Number,) -> Number = a"));
+        yield return ("TopLevel.function.name", "mis-keyword", "R", Doc("Text: function (a: Number) -> Number = a"));
+        yield return ("TopLevel.function.separator", "mis-ident", "R", Doc("F: function (a: Number b: Number) -> Number = a"));
+        yield return ("TopLevel.function.separator", "mis-number", "R", Doc("F: function (a: Number 5) -> Number = a"));
+        yield return ("TopLevel.function.equals", "mis-number", "R", Doc("F: function (a: Number) -> Number 5"));
+        yield return ("TopLevel.function.equals", "mis-string", "R", Doc("F: function () -> Text \"x\""));
+        yield return ("TopLevel.function.equals", "mis-eof", "R", "domain A\nF: function () -> Number");
         yield return ("TopLevel.value.primitive", "ok", "R", Doc("V: value { A: Text B: Number C: Boolean D: Int }"));
         yield return ("TopLevel.value.primitive", "optional", "R", Doc("V: value { A: Text optional }"));
         yield return ("TopLevel.value.primitive", "str", "R", Doc("V: value { A: \"Text\" }"));
@@ -417,11 +417,11 @@ public sealed class ResolverBaselineTests {
         yield return ("TopLevel.word.error", "attempt", "R", Doc("V: value"));
 
         // Types
-        yield return ("Types.expected", "mis-number", "R", Doc("function F(a: 5): Number = a"));
-        yield return ("Types.expected", "mis-string", "R", Doc("function F(a: \"Text\"): Number = a"));
-        yield return ("Types.expected", "mis-keyword", "R", Doc("function F(a: Number): entity = a"));
-        yield return ("Types.expected", "mis-eof", "R", "domain A\nfunction F(a:");
-        yield return ("Types.expected", "ok", "R", Doc("function F(a: Text, b: Date2): Boolean = true"));
+        yield return ("Types.expected", "mis-number", "R", Doc("F: function (a: 5) -> Number = a"));
+        yield return ("Types.expected", "mis-string", "R", Doc("F: function (a: \"Text\") -> Number = a"));
+        yield return ("Types.expected", "mis-keyword", "R", Doc("F: function (a: Number) -> entity = a"));
+        yield return ("Types.expected", "mis-eof", "R", "domain A\nF: function (a:");
+        yield return ("Types.expected", "ok", "R", Doc("F: function (a: Text, b: Date2) -> Boolean = true"));
 
         // Expression parser, fragment, folds
         yield return ("Fragment.trailing", "mis-punct", "F", "a )");
@@ -482,12 +482,12 @@ public sealed class ResolverBaselineTests {
         yield return ("Outline.domain", "str", "O", "domain \"A\\\"b\"\nX: entity { }\n");
         yield return ("Outline.domain", "mis-number", "O", "domain 5\n");
         yield return ("Outline.domain", "mis-eof", "O", "domain");
-        yield return ("Outline.public-value", "ok", "O", Doc("public value V { A: Text }"));
-        yield return ("Outline.public-value", "entity", "O", Doc("public entity E { A: Text }"));
+        yield return ("Outline.public-value", "ok", "O", Doc("V: public value { A: Text }"));
+        yield return ("Outline.public-value", "entity", "O", Doc("E: public entity { A: Text }"));
         yield return ("Outline.public-value", "str", "O", Doc("public \"value\" V { A: Text }"));
         yield return ("Outline.public-value", "case", "O", Doc("public Value V { A: Text }"));
         yield return ("Outline.public-value", "mis-eof", "O", "domain A\npublic value");
-        yield return ("Outline.function", "ok", "O", Doc("function F(a: Number): Number = a\nX: entity { }"));
+        yield return ("Outline.function", "ok", "O", Doc("F: function (a: Number) -> Number = a\nX: entity { }"));
         yield return ("Outline.function", "name-form", "O", Doc("function: entity { }"));
         yield return ("Outline.function", "case", "O", Doc("Function F(a: Number): Number = a"));
         yield return ("Outline.function", "str", "O", Doc("\"function\" F(): Number = 1"));
@@ -499,14 +499,14 @@ public sealed class ResolverBaselineTests {
         yield return ("Outline.top.kind", "mis-number", "O", Doc("X: 5"));
         yield return ("Outline.top.kind", "mis-eof", "O", "domain A\nX:");
         yield return ("Outline.top.kind", "case", "O", Doc("X: Enum { A }"));
-        yield return ("Outline.marked.kind", "ok", "O", Doc("public entity E { N: Text }"));
-        yield return ("Outline.marked.kind", "value", "O", Doc("public value V { N: Text }"));
+        yield return ("Outline.marked.kind", "ok", "O", Doc("E: public entity { N: Text }"));
+        yield return ("Outline.marked.kind", "value", "O", Doc("V: public value { N: Text }"));
         yield return ("Outline.marked.name", "str", "O", Doc("public \"value\" \"V\" { N: Text }"));
         yield return ("Outline.marked.name", "mis-number", "O", Doc("public value 5 { }"));
         yield return ("Outline.marked.name", "mis-punct", "O", Doc("public entity -> { }"));
         yield return ("Outline.member.unnamed", "ok", "O", Doc("X: entity {\n  Kids: many Kid\n  when Kids Done { }\n  Done: stage {\n    entry { }\n    exit { }\n  }\n  Go: action require P { }\n}"));
         yield return ("Outline.member.unnamed", "str", "O", Ent("\"when\" Kids Done { }"));
-        yield return ("Outline.member.public-action", "ok", "O", Ent("public action Go { }"));
+        yield return ("Outline.member.public-action", "ok", "O", Ent("Go: public action { }"));
         yield return ("Outline.member.public-action", "str", "O", Ent("public action \"Go\" { }"));
         yield return ("Outline.member.public-action", "mis-number", "O", Ent("public action 5 { }"));
         yield return ("Outline.member.public-action", "mis-eof", "O", "domain A\nX: entity {\n  public action");
@@ -518,10 +518,10 @@ public sealed class ResolverBaselineTests {
         yield return ("Outline.member.legacy-action", "str", "O", Ent("\"Go\"(n: Number): action { }"));
 
         // Edit
-        yield return ("Edit.marked-name", "entity", "E", AddTop("public entity E { N: Text }"));
-        yield return ("Edit.marked-name", "value", "E", AddTop("public value V { N: Text }"));
-        yield return ("Edit.marked-name", "action", "E", AddMember("public action Go { }"));
-        yield return ("Edit.marked-name", "keyword-name", "E", AddMember("public action Text { }"));
+        yield return ("Edit.marked-name", "entity", "E", AddTop("E: public entity { N: Text }"));
+        yield return ("Edit.marked-name", "value", "E", AddTop("V: public value { N: Text }"));
+        yield return ("Edit.marked-name", "action", "E", AddMember("Go: public action { }"));
+        yield return ("Edit.marked-name", "keyword-name", "E", AddMember("Text: public action { }"));
         yield return ("Edit.marked-name", "mis-string", "E", AddTop("public entity \"E\" { }"));
         yield return ("Edit.marked-name", "str-kind", "E", AddTop("public \"value\" V { }"));
         yield return ("Edit.name", "ok", "E", AddTop("Y: entity { N: Text }"));
@@ -552,7 +552,7 @@ public sealed class ResolverBaselineTests {
         ("entities", "domain A\nuses temporal\nS: enum { A iri(\"http://e.org/a\"), B }\nX: entity iri(\"http://e.org/x\") key(Code) {\n  Code: Text length(3, 5) pattern(\"^a\\\"b$\")\n  N: Number range(-5, 10) default(1.5)\n  Number: Text\n  St: S\n  Due: Date optional label(\"due\")\n  Kids: many Y via parent\n}\nY: entity {\n  parent: X\n}\n"),
         ("stages", "domain A\nX: entity initial(Draft) {\n  Kids: many Y\n  Draft: stage require P {\n    entry { assign N to 2 }\n    when any Kids Done { transition to Done }\n    Go: action { transition to Done }\n  }\n  Done: stage { }\n  N: Number\n  P: policy { N > 1 }\n}\nY: entity {\n  Done: stage { }\n}\n"),
         ("effects", "domain A\nX: entity {\n  N: Number\n  Kids: many Y\n  Go: action (n: Number) {\n    if (n > 1) { assign N to n } else { create in Kids { Q: 1 } }\n    for k in Kids where Q > 0 { link Kids to k }\n    for Kids as k where k Ok invoke k.Pay(q: 2)\n    create Y { Q: \"a\\\"b\" }\n    invoke Done\n  }\n  Done: action { }\n}\nY: entity {\n  Q: Number\n  Ok: policy { Q > 0 }\n  Pay: action (q: Number) { }\n}\n"),
-        ("toplevel", "domain A\nfunction Twice(a: Number): Number = a * 2\nV: value { A: Text B: Number }\npublic value W { C: Boolean }\nC: contract external \"src\" v1 {\n  P: value { A: Text }\n  E: inbound operation P\n  F: outbound operation Text\n}\npublic entity X {\n  Go: action (p: P) { }\n  public action Run { }\n}\n"),
+        ("toplevel", "domain A\nTwice: function (a: Number) -> Number = a * 2\nV: value { A: Text B: Number }\nW: public value { C: Boolean }\nC: contract external \"src\" v1 {\n  P: value { A: Text }\n  E: inbound operation P\n  F: outbound operation Text\n}\nX: public entity {\n  Go: action (p: P) { }\n  Run: public action { }\n}\n"),
         ("expressions", "domain A\nuses temporal\nX: entity {\n  Due: Date\n  Kids: many Y\n  Late: policy { Now - 3 Days > Due and count Kids > 2 }\n  Big: policy { sum Kids Q >= 10 or any Kids where Q > 1 }\n  M: policy { match { Kids exists -> true, else -> false } }\n}\nY: entity {\n  Q: Number\n}\n"),
     ];
 

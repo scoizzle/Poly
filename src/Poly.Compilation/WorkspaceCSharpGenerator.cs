@@ -744,14 +744,17 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine();
         sb.AppendLine($"{Escape(configureServicesName)}?.Invoke({Escape(builderName)}.Services);");
         sb.AppendLine($"var {Escape(appName)} = {Escape(builderName)}.Build();");
-        sb.AppendLine($"app.Use(async (context, next) =>");
+        sb.AppendLine($"{Escape(appName)}.Use(async (context, next) =>");
         sb.AppendLine("{");
         sb.AppendLine("    try");
         sb.AppendLine("    {");
         sb.AppendLine("        await next(context).ConfigureAwait(false);");
         sb.AppendLine("    }");
-        sb.AppendLine("    catch (global::System.Exception) when (!context.Response.HasStarted)");
+        sb.AppendLine("    catch (global::System.Exception exception) when (!context.Response.HasStarted && exception is not global::Microsoft.AspNetCore.Http.BadHttpRequestException && !(exception is global::System.OperationCanceledException && context.RequestAborted.IsCancellationRequested))");
         sb.AppendLine("    {");
+        sb.AppendLine("        var logger = context.RequestServices.GetService(typeof(global::Microsoft.Extensions.Logging.ILoggerFactory)) as global::Microsoft.Extensions.Logging.ILoggerFactory;");
+        sb.AppendLine("        if (logger is not null)");
+        sb.AppendLine("            global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(logger.CreateLogger(\"Poly.Generated.Host\"), exception, \"Unhandled error while handling a composition route.\");");
         sb.AppendLine("        await global::Poly.Generated.Host.ProblemDetailsTransport.Status(500, \"Internal Server Error\").ExecuteAsync(context).ConfigureAwait(false);");
         sb.AppendLine("    }");
         sb.AppendLine("});");
@@ -1359,15 +1362,16 @@ public static class WorkspaceCSharpGenerator {
                 global::System.Collections.Generic.IReadOnlyList<BodyMember> members,
                 global::System.Threading.CancellationToken ct)
             {
-                if (request.ContentLength == 0)
+                using var reader = new global::System.IO.StreamReader(request.Body, global::System.Text.Encoding.UTF8);
+                var text = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(text))
                 {
                     return new JsonBodyResult<T>(default!, global::Poly.Runtime.DomainFailure.Required(
                         "A request body is required.", parameter, null, domain + "." + parameter + ".Required"));
                 }
                 try
                 {
-                    using var document = await global::System.Text.Json.JsonDocument.ParseAsync(
-                        request.Body, cancellationToken: ct).ConfigureAwait(false);
+                    using var document = global::System.Text.Json.JsonDocument.Parse(text);
                     var root = document.RootElement;
                     if (root.ValueKind is global::System.Text.Json.JsonValueKind.Null or global::System.Text.Json.JsonValueKind.Undefined)
                     {
@@ -1387,7 +1391,11 @@ public static class WorkspaceCSharpGenerator {
                     }
                     try
                     {
-                        var value = global::System.Text.Json.JsonSerializer.Deserialize<T>(root, JsonOptions);
+                        var configured = request.HttpContext.RequestServices.GetService(
+                            typeof(global::Microsoft.Extensions.Options.IOptions<global::Microsoft.AspNetCore.Http.Json.JsonOptions>))
+                            as global::Microsoft.Extensions.Options.IOptions<global::Microsoft.AspNetCore.Http.Json.JsonOptions>;
+                        var options = configured?.Value.SerializerOptions ?? JsonOptions;
+                        var value = global::System.Text.Json.JsonSerializer.Deserialize<T>(root, options);
                         if (value is null)
                         {
                             return new JsonBodyResult<T>(default!, global::Poly.Runtime.DomainFailure.Required(
@@ -1420,7 +1428,8 @@ public static class WorkspaceCSharpGenerator {
             {
                 foreach (var property in root.EnumerateObject())
                 {
-                    if (string.Equals(property.Name, name, global::System.StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(property.Name, name, global::System.StringComparison.OrdinalIgnoreCase)
+                        && property.Value.ValueKind != global::System.Text.Json.JsonValueKind.Null)
                         return true;
                 }
                 return false;
@@ -1737,6 +1746,8 @@ public static class WorkspaceCSharpGenerator {
                     .ToString(System.Globalization.CultureInfo.InvariantCulture);
                 sb.AppendLine($"        var creator{seedIndex} = global::Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions.GetService<global::Microsoft.EntityFrameworkCore.Storage.IRelationalDatabaseCreator>(db{seedIndex}.Database);");
                 sb.AppendLine($"        var created{seedIndex} = !await creator{seedIndex}.ExistsAsync(cancellationToken).ConfigureAwait(false);");
+                if (checksSchemaId)
+                    sb.AppendLine($"        var complete{seedIndex} = true;");
                 sb.AppendLine($"        if (created{seedIndex})");
                 sb.AppendLine("        {");
                 sb.AppendLine($"            await creator{seedIndex}.CreateAsync(cancellationToken).ConfigureAwait(false);");
@@ -1746,10 +1757,18 @@ public static class WorkspaceCSharpGenerator {
                 sb.AppendLine("        {");
                 sb.AppendLine($"            var tables{seedIndex} = db{seedIndex}.Model.GetEntityTypes().Select(entityType => entityType.GetTableName()).Where(name => name != null).Select(name => name!).Distinct().ToList();");
                 sb.AppendLine($"            var existing{seedIndex} = await db{seedIndex}.Database.SqlQueryRaw<string>(\"SELECT name AS Value FROM sqlite_master WHERE type = 'table'\").ToListAsync(cancellationToken).ConfigureAwait(false);");
-                sb.AppendLine($"            if (tables{seedIndex}.Any(table => !existing{seedIndex}.Contains(table, StringComparer.OrdinalIgnoreCase)))");
+                sb.AppendLine($"            var missing{seedIndex} = tables{seedIndex}.Where(table => !existing{seedIndex}.Contains(table, StringComparer.OrdinalIgnoreCase)).ToList();");
+                sb.AppendLine($"            if (missing{seedIndex}.Count == tables{seedIndex}.Count)");
                 sb.AppendLine("            {");
                 sb.AppendLine($"                await creator{seedIndex}.CreateTablesAsync(cancellationToken).ConfigureAwait(false);");
                 sb.AppendLine($"                created{seedIndex} = true;");
+                sb.AppendLine("            }");
+                sb.AppendLine($"            else if (missing{seedIndex}.Count > 0)");
+                sb.AppendLine("            {");
+                if (checksSchemaId)
+                    sb.AppendLine($"                complete{seedIndex} = false;");
+                else
+                    sb.AppendLine($"                throw new InvalidOperationException(\"The database for domain '{EscapeViewString(domain.Name)}' is incomplete (missing tables: \" + string.Join(\", \", missing{seedIndex}) + \"); delete it or run from another directory.\");");
                 sb.AppendLine("            }");
                 sb.AppendLine("        }");
                 if (checksSchemaId) {
@@ -1764,11 +1783,17 @@ public static class WorkspaceCSharpGenerator {
                     sb.AppendLine($"                throw new InvalidOperationException(\"The database for seed domain '{EscapeViewString(domain.Name)}' has tables but no schema id; delete it or run from another directory.\");");
                     sb.AppendLine($"            if (found{seedIndex} != {schemaId})");
                     sb.AppendLine($"                throw new InvalidOperationException(\"The database for seed domain '{EscapeViewString(domain.Name)}' was created by a different version of the model (schema id \" + found{seedIndex} + \", expected {schemaId}).\");");
+                    sb.AppendLine($"            if (!complete{seedIndex})");
+                    sb.AppendLine($"                throw new InvalidOperationException(\"The database for seed domain '{EscapeViewString(domain.Name)}' is incomplete; delete it or run from another directory.\");");
                     sb.AppendLine("        }");
                 }
                 else {
                     sb.AppendLine($"        if (created{seedIndex})");
-                    sb.AppendLine($"            await db{seedIndex}.Database.ExecuteSqlRawAsync(\"PRAGMA user_version = {schemaId}\", cancellationToken).ConfigureAwait(false);");
+                    sb.AppendLine("        {");
+                    sb.AppendLine($"            var version{seedIndex} = (await db{seedIndex}.Database.SqlQueryRaw<int>(\"SELECT user_version AS Value FROM pragma_user_version\").ToListAsync(cancellationToken).ConfigureAwait(false)).Single();");
+                    sb.AppendLine($"            if (version{seedIndex} == 0)");
+                    sb.AppendLine($"                await db{seedIndex}.Database.ExecuteSqlRawAsync(\"PRAGMA user_version = {schemaId}\", cancellationToken).ConfigureAwait(false);");
+                    sb.AppendLine("        }");
                 }
             }
             else {
@@ -2407,8 +2432,7 @@ public static class WorkspaceCSharpGenerator {
                 $"View producer domain '{producer.Entry.Domain.Name}' uses both sqlite and sqlserver; choose one provider.");
         if (sqlite) {
             var connectionName = EscapeViewString(producer.Entry.Domain.Name);
-            var defaultFile = EscapeViewString(producer.Entry.Domain.Name.ToLowerInvariant() + ".db");
-            return $"{options}.UseSqlite({builder}.Configuration.GetConnectionString(\"{connectionName}\") ?? \"Data Source={defaultFile}\")";
+            return $"{options}.UseSqlite({builder}.Configuration.GetConnectionString(\"{connectionName}\") ?? \"Data Source=poly.db\")";
         }
         if (sqlServer) {
             var connectionName = EscapeViewString(producer.Entry.Domain.Name);

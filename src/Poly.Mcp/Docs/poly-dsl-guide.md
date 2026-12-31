@@ -3166,7 +3166,8 @@ earlier release is such a file. The id covers tables, columns and their types an
 entity with stages, keys, indexes, relationships and check constraints. A change to an action body, a policy, a comment,
 a route or a `key(...)` designation does not change it, unless the change decides whether a `range` is proven: a CHECK
 constraint is emitted only for a proven range, so adding or removing that CHECK changes the id. There are no migrations:
-delete the file, or run the app from another directory (the path is fixed in the generated host: `<domain>.db`,
+delete the file, or run the app from another directory (the path is fixed in the generated host: `<domain>.db` for a
+standalone host, or `poly.db` shared by a workspace composition Host unless `ConnectionStrings__<Domain>` overrides it,
 relative to the working directory). SQL Server and in-memory hosts have no startup check.
 
 What the id does not cover, and what that costs:

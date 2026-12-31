@@ -175,14 +175,14 @@ public sealed class ReadinessHostIntegrationTests {
           Qty: Number range(1, 100)
         }
 
-        public entity Order key(Reference) {
+        Order: public entity key(Reference) {
           Reference: Text length(1, 40)
           PlacedFlag: Boolean default(false)
           lines: many OrderLine
           HasLines: policy { count lines > 0 }
-          public action AddLine (qty: Number) { create in lines { Qty: qty } }
+          AddLine: public action (qty: Number) { create in lines { Qty: qty } }
           Draft: stage {
-            public action Place require HasLines {
+            Place: public action require HasLines {
               transition to Placed
               assign PlacedFlag to true
             }
@@ -196,7 +196,7 @@ public sealed class ReadinessHostIntegrationTests {
         uses sqlite
         uses orders
 
-        public entity Reservation key(Id) {
+        Reservation: public entity key(Id) {
           Id: Text length(1, 40)
           order: Order
           Confirmed: Boolean default(false)
@@ -210,7 +210,7 @@ public sealed class ReadinessHostIntegrationTests {
         uses inventory
         uses http
 
-        public OrderView: view (orderReference: Order.Reference) {
+        OrderView: public view (orderReference: Order.Reference) {
           route GET "/api/orders/{orderReference}"
           order: Order where Reference == orderReference
           ref: order.Reference
@@ -316,7 +316,7 @@ public sealed class ReadinessHostIntegrationTests {
         domain Authoring
         uses sqlite
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text length(1, 20)
           Title: Text length(1, 80)
         }
@@ -327,7 +327,7 @@ public sealed class ReadinessHostIntegrationTests {
         uses authoring
         uses http
 
-        public DocumentView: view (documentId: Document.Id) {
+        DocumentView: public view (documentId: Document.Id) {
           route GET "/api/documents/{documentId}"
           document: Document where Id == documentId
           id: document.Id
@@ -410,14 +410,14 @@ public sealed class ReadinessHostIntegrationTests {
         domain Catalog
         uses sqlite
 
-        public value PriceChange {
+        PriceChange: public value {
           Price: Decimal range(0, 100000)
         }
 
-        public entity Product key(Sku) {
+        Product: public entity key(Sku) {
           Sku: Text length(1, 40)
           Price: Decimal range(0, 100000)
-          public action SetPrice (change: PriceChange) { assign Price to change.Price }
+          SetPrice: public action (change: PriceChange) { assign Price to change.Price }
         }
 
         seed Catalog {
@@ -433,7 +433,7 @@ public sealed class ReadinessHostIntegrationTests {
         uses catalog
         uses http
 
-        public ProductView: view (productSku: Product.Sku) {
+        ProductView: public view (productSku: Product.Sku) {
           route GET "/api/products/{productSku}"
           product: Product where Sku == productSku
           sku: product.Sku
@@ -540,4 +540,119 @@ public sealed class ReadinessHostIntegrationTests {
             """;
         await RunHarnessAsync(directory, hostDll, program);
     }
+
+    private const string SharedSeedAuthoring = """
+        domain Authoring
+        uses sqlite
+
+        Tenant: public entity key(Alias) {
+          Alias: Text unique length(1, 40)
+          Name: Text
+        }
+
+        seed Startup {
+          Tenant natural Alias {
+            Alias: "t1"
+            Name: "Tenant One"
+          }
+        }
+        """;
+
+    private const string SharedSeedBilling = """
+        domain Billing
+        uses sqlite
+
+        Invoice: public entity key(Id) {
+          Id: Text length(1, 40)
+          Total: Number default(0)
+        }
+        """;
+
+    private const string SharedSeedBff = """
+        domain Bff
+        uses authoring
+        uses billing
+        uses http
+
+        TenantView: public view (tenantAlias: Tenant.Alias) {
+          route GET "/api/tenants/{tenantAlias}"
+          tenant: Tenant where Alias == tenantAlias
+          alias: tenant.Alias
+          name: tenant.Name
+        }
+
+        InvoiceView: public view (invoiceId: Invoice.Id) {
+          route GET "/api/invoices/{invoiceId}"
+          invoice: Invoice where Id == invoiceId
+          id: invoice.Id
+          total: invoice.Total
+        }
+        """;
+
+    [Test]
+    [Timeout(600_000)]
+    public async Task BuiltWorkspace_SharedSqliteWithSeedAndNonSeedDomain_RestartsCleanly(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var directory = HostingTestSupport.TempDir();
+        var output = Path.Combine(directory, "out");
+        var hostDll = await BuildWorkspaceAsync(directory, output,
+            ("authoring.poly", SharedSeedAuthoring),
+            ("billing.poly", SharedSeedBilling),
+            ("bff.poly", SharedSeedBff));
+
+        const string program = HarnessUsings + "using Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Extensions.Logging;\nusing Poly.Generated.Host;\n" + HarnessCommon + """
+            internal static class Program {
+                private static async Task Main(string[] args) {
+                    _ = args;
+                    var directory = Path.Combine(Path.GetTempPath(), "polyws_shared_restart_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(directory);
+                    try {
+                        var connectionString = "Data Source=" + Path.Combine(directory, "shared.sqlite");
+                        Environment.SetEnvironmentVariable("ConnectionStrings__Authoring", connectionString);
+                        Environment.SetEnvironmentVariable("ConnectionStrings__Billing", connectionString);
+
+                        async Task RunHostAsync() {
+                            var baseUrl = "http://127.0.0.1:" + HarnessSupport.FreePort();
+                            var app = CompositionHost.Build(
+                                ["--urls", baseUrl],
+                                services => services.AddLogging(logging => logging.ClearProviders()));
+                            try {
+                                await app.StartAsync();
+                                using var client = new HttpClient {
+                                    BaseAddress = new Uri(baseUrl),
+                                    Timeout = TimeSpan.FromSeconds(10),
+                                };
+                                using (var tenant = await client.GetAsync("/api/tenants/t1")) {
+                                    var body = await tenant.Content.ReadAsStringAsync();
+                                    HarnessSupport.Check(tenant.StatusCode == HttpStatusCode.OK,
+                                        $"GET seeded tenant returned {(int)tenant.StatusCode}: {body}");
+                                    using var json = JsonDocument.Parse(body);
+                                    HarnessSupport.Check(HarnessSupport.JsonString(json.RootElement, "alias") == "t1", body);
+                                }
+                                using (var invoice = await client.GetAsync("/api/invoices/i1")) {
+                                    var body = await invoice.Content.ReadAsStringAsync();
+                                    HarnessSupport.Check(invoice.StatusCode == HttpStatusCode.NotFound,
+                                        $"GET missing invoice returned {(int)invoice.StatusCode}: {body}");
+                                }
+                                await app.StopAsync();
+                            }
+                            finally {
+                                await app.DisposeAsync();
+                            }
+                        }
+
+                        await RunHostAsync();
+                        await RunHostAsync();
+                        Console.WriteLine("ok");
+                    }
+                    finally {
+                        try { Directory.Delete(directory, recursive: true); }
+                        catch (IOException) { }
+                    }
+                }
+            }
+            """;
+        await RunHarnessAsync(directory, hostDll, program);
+    }
+
 }

@@ -186,6 +186,10 @@ public sealed partial class DomainResolver : DslCursor {
                     ParsePublicPort(changes);
                     continue;
                 }
+                if (Peek(1).Kind == TokenKind.Identifier && Peek(1).TextEquals("seed") && Peek(2).Kind == TokenKind.Identifier) {
+                    ParsePublicSeed(changes);
+                    continue;
+                }
                 if (Peek(1).Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.Colon) {
                     if (Peek(3).Kind == TokenKind.Identifier && Peek(3).TextEquals("view")) {
                         Advance(); // 'public'
@@ -202,11 +206,21 @@ public sealed partial class DomainResolver : DslCursor {
                         ParsePort(changes, Visibility.Public);
                         continue;
                     }
+                    if (Peek(3).Kind == TokenKind.Identifier && Peek(3).TextEquals("seed")) {
+                        Advance(); // 'public'
+                        ParseSeed(changes);
+                        continue;
+                    }
                     Advance(); // 'public'
                     ParseNamedConstrainedType(changes, Visibility.Public);
                     continue;
                 }
                 FoldMarkedTop(changes);
+                continue;
+            }
+            if (Current.Kind == TokenKind.Identifier && Current.TextEquals("seed")
+                && Peek(1).Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.LBrace) {
+                ParseSeedKeywordForm(changes);
                 continue;
             }
             if (IsFunctionDeclarationStart()) {
@@ -316,7 +330,7 @@ public sealed partial class DomainResolver : DslCursor {
                 && second.Kind == TokenKind.Identifier
                 && third.Kind == TokenKind.Colon) {
                 if (!(i + 3 < tokens.Count && tokens[i + 3].Kind == TokenKind.Identifier
-                    && (tokens[i + 3].TextEquals("view") || tokens[i + 3].TextEquals("hub") || tokens[i + 3].TextEquals("port")))) {
+                    && (tokens[i + 3].TextEquals("view") || tokens[i + 3].TextEquals("hub") || tokens[i + 3].TextEquals("port") || tokens[i + 3].TextEquals("seed")))) {
                     _namedTypeNames.Add(second.Name());
                     _valueTypeNames.Add(second.Name());
                 }
@@ -343,7 +357,7 @@ public sealed partial class DomainResolver : DslCursor {
                         && !third.TextEquals("value") && !third.TextEquals("contract")
                         && !third.TextEquals("bind") && !third.TextEquals("event")
                         && !third.TextEquals("function") && !third.TextEquals("view")
-                        && !third.TextEquals("hub") && !third.TextEquals("port"))) {
+                        && !third.TextEquals("hub") && !third.TextEquals("port") && !third.TextEquals("seed"))) {
                     _namedTypeNames.Add(head.Name());
                     _valueTypeNames.Add(head.Name());
                 }

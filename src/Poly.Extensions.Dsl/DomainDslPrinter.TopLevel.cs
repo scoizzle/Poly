@@ -112,6 +112,63 @@ public sealed partial class DomainDslPrinter {
         _sb.AppendLine("}");
     }
 
+    private void PrintSeed(DomainSeed seed) {
+        _sb.Append(seed.Name);
+        _sb.AppendLine(": seed {");
+        foreach (var record in seed.Records) {
+            _sb.Append("  ");
+            _sb.Append(record.Entity);
+            _sb.Append(" natural ");
+            _sb.Append(string.Join(", ", record.NaturalKey));
+            _sb.AppendLine(" {");
+            foreach (var field in record.Fields) {
+                _sb.Append("    ");
+                _sb.Append(field.Name);
+                _sb.Append(": ");
+                PrintSeedValue(field.Value);
+                _sb.AppendLine();
+            }
+            _sb.AppendLine("  }");
+        }
+        _sb.AppendLine("}");
+    }
+
+    private void PrintSeedValue(SeedValue value) {
+        if (value.Kind == SeedValueKind.Reference) {
+            _sb.Append(value.ReferenceEntity);
+            _sb.Append('(');
+            var keys = value.ReferenceKey ?? [];
+            for (var i = 0; i < keys.Count; i++) {
+                if (i > 0) _sb.Append(", ");
+                PrintSeedLiteral(keys[i]);
+            }
+            _sb.Append(')');
+            return;
+        }
+        PrintSeedLiteral(value.Literal);
+    }
+
+    private void PrintSeedLiteral(object? value) {
+        switch (value) {
+            case string text:
+                _sb.Append('"');
+                _sb.Append(EscapeStringLiteral(text));
+                _sb.Append('"');
+                break;
+            case bool flag:
+                _sb.Append(flag ? "true" : "false");
+                break;
+            case null:
+                throw new InvalidOperationException("A seed literal cannot be null.");
+            default:
+                if (DslNumberText.IsNumber(value))
+                    _sb.Append(DslNumberText.Format(value));
+                else
+                    _sb.Append(value);
+                break;
+        }
+    }
+
     private void PrintPort(DomainPort port) {
         if (port.Visibility == Visibility.Public)
             _sb.Append("public ");

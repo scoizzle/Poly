@@ -222,6 +222,20 @@ internal static class DomainModelDiagnosticCodes {
     /// <summary>A port request body field uses a constraint the modeled port validator cannot check faithfully.</summary>
     public const string PortUnsupportedConstraint = "DMPORT004";
 
+    // Modeled idempotent seeds (#1826 / #1868).
+
+    /// <summary>A seed declaration is malformed, duplicated, non-persistent, or has an invalid natural key/name.</summary>
+    public const string SeedInvalid = "DMSEED001";
+
+    /// <summary>A seed record/field names an unknown entity, non-create field, or duplicate field.</summary>
+    public const string SeedUnknownEntityOrField = "DMSEED002";
+
+    /// <summary>A seed value or natural key does not match its create slot type, or a required slot is missing.</summary>
+    public const string SeedValueMismatch = "DMSEED003";
+
+    /// <summary>Seed records have a duplicate natural key, a broken reference, or a reference cycle.</summary>
+    public const string SeedDependency = "DMSEED004";
+
     public const string SemanticTypeCompatibility = "DMSEM003";
     public const string SemanticConstraintMismatch = "DMSEM004";
     public const string SemanticReferenceResolution = "DMSEM005";

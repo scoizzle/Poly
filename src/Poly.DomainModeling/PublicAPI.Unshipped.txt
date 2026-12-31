@@ -6931,3 +6931,98 @@ static Poly.DomainModeling.Evolution.RemovePortChange.operator ==(Poly.DomainMod
 Poly.DomainModeling.Evolution.EvolutionBuilder.AddPort(Poly.DomainModeling.Ontology.DomainPort! port) -> Poly.DomainModeling.Evolution.EvolutionBuilder!
 Poly.DomainModeling.Evolution.EvolutionBuilder.RemovePort(string! name) -> Poly.DomainModeling.Evolution.EvolutionBuilder!
 static Poly.DomainModeling.Lowering.ConstraintRules.DomainPattern(string! pattern) -> string!
+Poly.DomainModeling.Evolution.AddSeedChange
+Poly.DomainModeling.Evolution.AddSeedChange.AddSeedChange(Poly.DomainModeling.Ontology.DomainSeed! Seed) -> void
+Poly.DomainModeling.Evolution.AddSeedChange.Deconstruct(out Poly.DomainModeling.Ontology.DomainSeed! Seed) -> void
+Poly.DomainModeling.Evolution.AddSeedChange.Equals(Poly.DomainModeling.Evolution.AddSeedChange? other) -> bool
+Poly.DomainModeling.Evolution.AddSeedChange.Seed.get -> Poly.DomainModeling.Ontology.DomainSeed!
+Poly.DomainModeling.Evolution.AddSeedChange.Seed.init -> void
+Poly.DomainModeling.Evolution.EvolutionBuilder.AddSeed(Poly.DomainModeling.Ontology.DomainSeed! seed) -> Poly.DomainModeling.Evolution.EvolutionBuilder!
+Poly.DomainModeling.Evolution.EvolutionBuilder.RemoveSeed(string! name) -> Poly.DomainModeling.Evolution.EvolutionBuilder!
+Poly.DomainModeling.Evolution.RemoveSeedChange
+Poly.DomainModeling.Evolution.RemoveSeedChange.Deconstruct(out string! Name) -> void
+Poly.DomainModeling.Evolution.RemoveSeedChange.Equals(Poly.DomainModeling.Evolution.RemoveSeedChange? other) -> bool
+Poly.DomainModeling.Evolution.RemoveSeedChange.Name.get -> string!
+Poly.DomainModeling.Evolution.RemoveSeedChange.Name.init -> void
+Poly.DomainModeling.Evolution.RemoveSeedChange.RemoveSeedChange(string! Name) -> void
+Poly.DomainModeling.Ontology.Domain.Seeds.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainSeed!>!
+Poly.DomainModeling.Ontology.Domain.Seeds.init -> void
+Poly.DomainModeling.Ontology.DomainSeed
+Poly.DomainModeling.Ontology.DomainSeed.<Clone>$() -> Poly.DomainModeling.Ontology.DomainSeed!
+Poly.DomainModeling.Ontology.DomainSeed.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.SeedRecord!>! Records) -> void
+Poly.DomainModeling.Ontology.DomainSeed.Equals(Poly.DomainModeling.Ontology.DomainSeed? other) -> bool
+Poly.DomainModeling.Ontology.DomainSeed.Name.get -> string!
+Poly.DomainModeling.Ontology.DomainSeed.Name.init -> void
+Poly.DomainModeling.Ontology.DomainSeed.Records.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.SeedRecord!>!
+Poly.DomainModeling.Ontology.DomainSeed.Records.init -> void
+Poly.DomainModeling.Ontology.SeedField
+Poly.DomainModeling.Ontology.SeedField.<Clone>$() -> Poly.DomainModeling.Ontology.SeedField!
+Poly.DomainModeling.Ontology.SeedField.Deconstruct(out string! Name, out Poly.DomainModeling.Ontology.SeedValue! Value) -> void
+Poly.DomainModeling.Ontology.SeedField.Equals(Poly.DomainModeling.Ontology.SeedField? other) -> bool
+Poly.DomainModeling.Ontology.SeedField.Name.get -> string!
+Poly.DomainModeling.Ontology.SeedField.Name.init -> void
+Poly.DomainModeling.Ontology.SeedField.SeedField(string! Name, Poly.DomainModeling.Ontology.SeedValue! Value) -> void
+Poly.DomainModeling.Ontology.SeedField.Value.get -> Poly.DomainModeling.Ontology.SeedValue!
+Poly.DomainModeling.Ontology.SeedField.Value.init -> void
+Poly.DomainModeling.Ontology.SeedRecord
+Poly.DomainModeling.Ontology.SeedRecord.<Clone>$() -> Poly.DomainModeling.Ontology.SeedRecord!
+Poly.DomainModeling.Ontology.SeedRecord.Deconstruct(out string! Entity, out System.Collections.Generic.IReadOnlyList<string!>! NaturalKey, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.SeedField!>! Fields) -> void
+Poly.DomainModeling.Ontology.SeedRecord.Entity.get -> string!
+Poly.DomainModeling.Ontology.SeedRecord.Entity.init -> void
+Poly.DomainModeling.Ontology.SeedRecord.Equals(Poly.DomainModeling.Ontology.SeedRecord? other) -> bool
+Poly.DomainModeling.Ontology.SeedRecord.Fields.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.SeedField!>!
+Poly.DomainModeling.Ontology.SeedRecord.Fields.init -> void
+Poly.DomainModeling.Ontology.SeedRecord.NaturalKey.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Ontology.SeedRecord.NaturalKey.init -> void
+Poly.DomainModeling.Ontology.SeedRecord.SeedRecord(string! Entity, System.Collections.Generic.IReadOnlyList<string!>! NaturalKey, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.SeedField!>! Fields) -> void
+Poly.DomainModeling.Ontology.SeedValue
+Poly.DomainModeling.Ontology.SeedValue.<Clone>$() -> Poly.DomainModeling.Ontology.SeedValue!
+Poly.DomainModeling.Ontology.SeedValue.Deconstruct(out Poly.DomainModeling.Ontology.SeedValueKind Kind, out object? Literal, out string? ReferenceEntity, out System.Collections.Generic.IReadOnlyList<object!>? ReferenceKey) -> void
+Poly.DomainModeling.Ontology.SeedValue.Equals(Poly.DomainModeling.Ontology.SeedValue? other) -> bool
+Poly.DomainModeling.Ontology.SeedValue.Kind.get -> Poly.DomainModeling.Ontology.SeedValueKind
+Poly.DomainModeling.Ontology.SeedValue.Kind.init -> void
+Poly.DomainModeling.Ontology.SeedValue.Literal.get -> object?
+Poly.DomainModeling.Ontology.SeedValue.Literal.init -> void
+Poly.DomainModeling.Ontology.SeedValue.ReferenceEntity.get -> string?
+Poly.DomainModeling.Ontology.SeedValue.ReferenceEntity.init -> void
+Poly.DomainModeling.Ontology.SeedValue.ReferenceKey.get -> System.Collections.Generic.IReadOnlyList<object!>?
+Poly.DomainModeling.Ontology.SeedValue.ReferenceKey.init -> void
+Poly.DomainModeling.Ontology.SeedValue.SeedValue(Poly.DomainModeling.Ontology.SeedValueKind Kind, object? Literal = null, string? ReferenceEntity = null, System.Collections.Generic.IReadOnlyList<object!>? ReferenceKey = null) -> void
+Poly.DomainModeling.Ontology.SeedValueKind
+Poly.DomainModeling.Ontology.SeedValueKind.Literal = 0 -> Poly.DomainModeling.Ontology.SeedValueKind
+Poly.DomainModeling.Ontology.SeedValueKind.Reference = 1 -> Poly.DomainModeling.Ontology.SeedValueKind
+override Poly.DomainModeling.Evolution.AddSeedChange.<Clone>$() -> Poly.DomainModeling.Evolution.AddSeedChange!
+override Poly.DomainModeling.Evolution.AddSeedChange.Equals(object? obj) -> bool
+override Poly.DomainModeling.Evolution.AddSeedChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.AddSeedChange.ToString() -> string!
+override Poly.DomainModeling.Evolution.RemoveSeedChange.<Clone>$() -> Poly.DomainModeling.Evolution.RemoveSeedChange!
+override Poly.DomainModeling.Evolution.RemoveSeedChange.Equals(object? obj) -> bool
+override Poly.DomainModeling.Evolution.RemoveSeedChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.RemoveSeedChange.ToString() -> string!
+override Poly.DomainModeling.Ontology.DomainSeed.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.DomainSeed.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.DomainSeed.ToString() -> string!
+override Poly.DomainModeling.Ontology.SeedField.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.SeedField.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.SeedField.ToString() -> string!
+override Poly.DomainModeling.Ontology.SeedRecord.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.SeedRecord.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.SeedRecord.ToString() -> string!
+override Poly.DomainModeling.Ontology.SeedValue.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.SeedValue.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.SeedValue.ToString() -> string!
+override sealed Poly.DomainModeling.Evolution.AddSeedChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+override sealed Poly.DomainModeling.Evolution.RemoveSeedChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+static Poly.DomainModeling.Evolution.AddSeedChange.operator !=(Poly.DomainModeling.Evolution.AddSeedChange? left, Poly.DomainModeling.Evolution.AddSeedChange? right) -> bool
+static Poly.DomainModeling.Evolution.AddSeedChange.operator ==(Poly.DomainModeling.Evolution.AddSeedChange? left, Poly.DomainModeling.Evolution.AddSeedChange? right) -> bool
+static Poly.DomainModeling.Evolution.RemoveSeedChange.operator !=(Poly.DomainModeling.Evolution.RemoveSeedChange? left, Poly.DomainModeling.Evolution.RemoveSeedChange? right) -> bool
+static Poly.DomainModeling.Evolution.RemoveSeedChange.operator ==(Poly.DomainModeling.Evolution.RemoveSeedChange? left, Poly.DomainModeling.Evolution.RemoveSeedChange? right) -> bool
+static Poly.DomainModeling.Ontology.DomainSeed.operator !=(Poly.DomainModeling.Ontology.DomainSeed? left, Poly.DomainModeling.Ontology.DomainSeed? right) -> bool
+static Poly.DomainModeling.Ontology.DomainSeed.operator ==(Poly.DomainModeling.Ontology.DomainSeed? left, Poly.DomainModeling.Ontology.DomainSeed? right) -> bool
+static Poly.DomainModeling.Ontology.SeedField.operator !=(Poly.DomainModeling.Ontology.SeedField? left, Poly.DomainModeling.Ontology.SeedField? right) -> bool
+static Poly.DomainModeling.Ontology.SeedField.operator ==(Poly.DomainModeling.Ontology.SeedField? left, Poly.DomainModeling.Ontology.SeedField? right) -> bool
+static Poly.DomainModeling.Ontology.SeedRecord.operator !=(Poly.DomainModeling.Ontology.SeedRecord? left, Poly.DomainModeling.Ontology.SeedRecord? right) -> bool
+static Poly.DomainModeling.Ontology.SeedRecord.operator ==(Poly.DomainModeling.Ontology.SeedRecord? left, Poly.DomainModeling.Ontology.SeedRecord? right) -> bool
+static Poly.DomainModeling.Ontology.SeedValue.operator !=(Poly.DomainModeling.Ontology.SeedValue? left, Poly.DomainModeling.Ontology.SeedValue? right) -> bool
+static Poly.DomainModeling.Ontology.SeedValue.operator ==(Poly.DomainModeling.Ontology.SeedValue? left, Poly.DomainModeling.Ontology.SeedValue? right) -> bool
+Poly.DomainModeling.Ontology.DomainSeed.DomainSeed(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.SeedRecord!>! Records) -> void

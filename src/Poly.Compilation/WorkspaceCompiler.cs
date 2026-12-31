@@ -183,6 +183,7 @@ public sealed class WorkspaceCompiler {
 
         var completed = results.Select(result => result!).ToList();
         RejectDuplicateViewRoutes(completed, nodes);
+        RejectUnhostedSeeds(completed, nodes);
         var hooks = ComposeSubscriptionHooks(completed);
         var asyncByDomain = hooks
             .GroupBy(hook => hook.ProducerDomainName, StringComparer.Ordinal)
@@ -273,6 +274,46 @@ public sealed class WorkspaceCompiler {
         }
         WorkspaceCSharpGenerator.ReprintCrossDomainProducerHandlers(finalResults);
         return new WorkspaceCompileResult(finalResults);
+    }
+
+    /// <summary>
+    /// Refuses modeled seed blocks when no composition HTTP host in this workspace will run them, so
+    /// an accepted seed declaration is never silently dropped by the generated output.
+    /// </summary>
+    private static void RejectUnhostedSeeds(List<CompileResult> completed, IReadOnlyList<Node> nodes) {
+        if (completed.Any(IsCompositionHttpHost))
+            return;
+        for (var index = 0; index < completed.Count; index++) {
+            var unit = completed[index];
+            if (!unit.Succeeded || unit.Domain is not { } domain || domain.Seeds.Count == 0)
+                continue;
+            var node = nodes[index];
+            var diagnostic = new DiagnosticBuilder(node.Source.File, node.Source.Text)
+                .Unplaced(Severities.Error, DiagnosticCodes.Refused,
+                    $"Domain '{domain.Name}' declares modeled seeds, but this workspace has no composition HTTP host to run them. Add a composition domain with views, routed actions, ports or hubs and 'uses http', or remove the seed block.");
+            completed[index] = unit with {
+                Diagnostics = [.. unit.Diagnostics, diagnostic],
+                Files = [],
+            };
+        }
+    }
+
+    private static bool IsCompositionHttpHost(CompileResult unit) {
+        if (!unit.Succeeded || unit.Domain is not { } domain)
+            return false;
+        if (domain.Extensions.Any(id => id is "storage" or "persistence" or "sqlite" or "sqlserver" or "mysql"))
+            return false;
+        if (!domain.Extensions.Contains("http", StringComparer.Ordinal))
+            return false;
+        if (domain.Views.Count > 0 || domain.Hubs.Count > 0 || domain.Ports.Count > 0)
+            return true;
+        foreach (var entity in domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>()) {
+            foreach (var action in entity.Actions.Concat(entity.InitialStage?.Actions ?? [])) {
+                if (action.Route is not null)
+                    return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>

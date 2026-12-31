@@ -80,9 +80,10 @@ public sealed class CompositionViewHostIntegrationTests {
         await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), ProgramSource);
 
         var run = await PolyProcess.RunAsync(new ChildSpec("run",
-            ["--project", Path.Combine(harness, "Harness.csproj"), "-nodeReuse:false",
-                "--property:UseSharedCompilation=false", "--", hostDll!, PackOracle.LauncherPath()]) {
-            Env = PolyProcess.Children.Env(null),
+            ["--project", Path.Combine(harness, "Harness.csproj"), "--", hostDll!]) {
+            Env = PolyProcess.Children.Env(new Dictionary<string, string?> {
+                ["HARNESS_DOTNET"] = PackOracle.LauncherPath(),
+            }),
             Timeout = TimeSpan.FromMinutes(4),
         });
         await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stdout + run.Stderr);
@@ -147,7 +148,7 @@ public sealed class CompositionViewHostIntegrationTests {
 
             private static async Task Main(string[] args) {
                 var hostDll = args[0];
-                var dotnet = args.Length > 1 ? args[1] : "dotnet";
+                var dotnet = Environment.GetEnvironmentVariable("HARNESS_DOTNET") ?? "dotnet";
                 var directory = Path.Combine(Path.GetTempPath(), "polyws_view_" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(directory);
                 Process? host = null;

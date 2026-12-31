@@ -94,7 +94,7 @@ public sealed class CompositionViewGenerationTests {
     }
 
     private static string StatementAround(string source, int index) {
-        var start = source.LastIndexOfAny([';', '{', '}'], index - 1) + 1;
+        var start = source.LastIndexOf(';', index - 1) + 1;
         var end = source.IndexOf(';', index);
         return end < 0 ? source[start..] : source[start..(end + 1)];
     }

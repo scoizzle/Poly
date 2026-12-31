@@ -263,7 +263,7 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
                     ContractValueShape.ClrTypeName(parameter.Type.TypeName)))
                 .ToList(),
             null,
-            resolved.View.Name,
+            resolved.View.NotFoundNullCode is null ? resolved.View.Name : resolved.View.Name + "?",
             200,
             resolved.View.NotFoundNullCode,
             [])).ToList();

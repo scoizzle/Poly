@@ -677,13 +677,26 @@ internal sealed class GuardSqlTranslator {
             && !text.Utf16StringLengthSql)
             return false;
         // Length lowers over `(value ?? "")`, so an absent optional string is empty in C#.
+        // SQL Server '=' and '<>' pad trailing spaces, so '' would also match whitespace-only
+        // values; DataLength is zero exactly for an empty string on a Unicode column.
+        Node isEmpty;
+        Node isNotEmpty;
+        if (dialect.StringEqualityPushdown == StorageStringEqualityPushdown.BinaryCollationWithLengthGuard) {
+            var dataLength = SqlDataLength(text.Node);
+            isEmpty = new Equal(dataLength, new Constant(0));
+            isNotEmpty = new SN.GreaterThan(dataLength, new Constant(0));
+        }
+        else {
+            isEmpty = new Equal(text.Node, new Constant(""));
+            isNotEmpty = new NotEqual(text.Node, new Constant(""));
+        }
         Node node = empty.Value
             ? (text.Nullable
-                ? (Node)new SN.Or(new Equal(text.Node, new Constant(null!)), new Equal(text.Node, new Constant("")))
-                : new Equal(text.Node, new Constant("")))
+                ? new SN.Or(new Equal(text.Node, new Constant(null!)), isEmpty)
+                : isEmpty)
             : (text.Nullable
-                ? (Node)new SN.And(new NotEqual(text.Node, new Constant(null!)), new NotEqual(text.Node, new Constant("")))
-                : new NotEqual(text.Node, new Constant("")));
+                ? new SN.And(new NotEqual(text.Node, new Constant(null!)), isNotEmpty)
+                : isNotEmpty);
         result = new SqlGuardValue(node, SqlGuardValueKind.Boolean, false);
         return true;
     }

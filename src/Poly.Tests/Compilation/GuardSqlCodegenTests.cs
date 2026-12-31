@@ -494,6 +494,7 @@ public sealed class GuardSqlCodegenTests {
         Entry: internal entity key(Id) {
           Id: Text unique length(1, 128) prefixed("ent_")
           code: Text default("")__COLUMN__
+          note: Text optional
           ledger: Ledger
         }
 
@@ -509,6 +510,26 @@ public sealed class GuardSqlCodegenTests {
 
           AddLong: internal action ()
             require none entries where Length(code) > 3
+          {
+          }
+
+          AddNonEmpty: internal action ()
+            require none entries where Length(code) > 0
+          {
+          }
+
+          AddEmpty: internal action ()
+            require none entries where Length(code) == 0
+          {
+          }
+
+          AddNoteNonEmpty: internal action ()
+            require none entries where Length(note) > 0
+          {
+          }
+
+          AddNoteEmpty: internal action ()
+            require none entries where Length(note) == 0
           {
           }
         }
@@ -543,6 +564,41 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(varcharLong).DoesNotContain("EF.Functions.DataLength");
         await Assert.That(varcharLong).Contains(".Include(x => x.Entries)");
         await Assert.That(varcharLong).Contains("entity.AddLong()");
+    }
+
+    [Test]
+    public async Task SqlServerLengthEmptinessGuard_UsesDataLength_SoWhitespaceIsNotEmpty() {
+        var nvarchar = FileSource(GuardStringColumnFixture.Replace("__COLUMN__", "", StringComparison.Ordinal),
+            "GuardStringColumnHandlers.cs", DbmsPack.SqlServer);
+
+        var nonEmpty = MethodSource(nvarchar, "AddNonEmptyAsync(string id", "\n    }\n");
+        await Assert.That(nonEmpty).Contains("AddNonEmptyLoad");
+        await Assert.That(nonEmpty).Contains("EF.Functions.DataLength(item0.Code) > 0");
+        await Assert.That(nonEmpty).DoesNotContain("item0.Code != \"\"");
+
+        var empty = MethodSource(nvarchar, "AddEmptyAsync(string id", "\n    }\n");
+        await Assert.That(empty).Contains("AddEmptyLoad");
+        await Assert.That(empty).Contains("EF.Functions.DataLength(item0.Code) == 0");
+        await Assert.That(empty).DoesNotContain("item0.Code == \"\"");
+
+        var noteNonEmpty = MethodSource(nvarchar, "AddNoteNonEmptyAsync(string id", "\n    }\n");
+        await Assert.That(noteNonEmpty).Contains("AddNoteNonEmptyLoad");
+        await Assert.That(noteNonEmpty).Contains("item0.Note != null");
+        await Assert.That(noteNonEmpty).Contains("EF.Functions.DataLength(item0.Note) > 0");
+        await Assert.That(noteNonEmpty).DoesNotContain("item0.Note != \"\"");
+
+        var noteEmpty = MethodSource(nvarchar, "AddNoteEmptyAsync(string id", "\n    }\n");
+        await Assert.That(noteEmpty).Contains("AddNoteEmptyLoad");
+        await Assert.That(noteEmpty).Contains("item0.Note == null");
+        await Assert.That(noteEmpty).Contains("EF.Functions.DataLength(item0.Note) == 0");
+        await Assert.That(noteEmpty).DoesNotContain("item0.Note == \"\"");
+
+        var varchar = FileSource(
+            GuardStringColumnFixture.Replace("__COLUMN__", " column(\"CODE\", \"varchar(20)\")", StringComparison.Ordinal),
+            "GuardStringColumnHandlers.cs", DbmsPack.SqlServer);
+        var varcharNonEmpty = MethodSource(varchar, "AddNonEmptyAsync(string id", "\n    }\n");
+        await Assert.That(varcharNonEmpty).DoesNotContain("EF.Functions.DataLength");
+        await Assert.That(varcharNonEmpty).Contains("entity.AddNonEmpty()");
     }
 
     [Test]

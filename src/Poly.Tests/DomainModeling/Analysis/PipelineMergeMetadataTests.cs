@@ -5,6 +5,7 @@ using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Queries;
 using Poly.Extensions.Storage;
+using TUnit.Assertions.Enums;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 
@@ -411,10 +412,13 @@ public class PipelineMergeMetadataTests {
 
         var analysis = TestCatalogs.Analyze(domain);
 
-        // Telemetry — all passes must have run (count matches UseDomainModelAnalysisPipeline)
-        // 20 passes registered (includes RequiredPropertiesPass + EffectFactsPass)
-        await Assert.That(analysis.Telemetry.Passes.Count).IsGreaterThanOrEqualTo(20);
-        await Assert.That(analysis.Telemetry.Passes.All(p => p.Elapsed > TimeSpan.Zero)).IsTrue();
+        // Telemetry — every registered pass must have run, exactly once and in registration order.
+        // Assert pass identity, not Elapsed > TimeSpan.Zero: a pass that finishes inside one
+        // TimeSpan tick (100ns) legitimately records zero (#1846).
+        var expectedPasses = RuntimeAnalysisCache.Session(domain).Analyzers.Select(a => a.PassName).ToList();
+        var recordedPasses = analysis.Telemetry.Passes.Select(p => p.PassName).ToList();
+        await Assert.That(recordedPasses).IsEquivalentTo(expectedPasses, CollectionOrdering.Matching);
+        await Assert.That(recordedPasses.Count).IsGreaterThanOrEqualTo(20);
 
         // ── Metadata produced by each pass ──
 
@@ -489,5 +493,24 @@ public class PipelineMergeMetadataTests {
 
         // Entity/program Syntax projection is export-time only (DomainProgramProjection /
         // DomainModuleLowering) — analyze alone must not require mid-pipeline IR bags.
+    }
+
+    [Test]
+    public async Task Analyzer_NoWorkPass_StillRecordedInTelemetry() {
+        // #1846: a pass whose Analyze does nothing can finish inside one TimeSpan tick
+        // and record Elapsed == TimeSpan.Zero. Telemetry proves it ran by PassName, not
+        // by a positive duration.
+        var analysis = new AnalyzerBuilder()
+            .AddAnalyzer(new NoWorkPass())
+            .Build()
+            .Analyze(new Constant(0), settings: CSharpAnalysisSettings.Settings);
+        await Assert.That(analysis.Telemetry.Passes.Select(p => p.PassName).ToList())
+            .IsEquivalentTo([NoWorkPass.Id], CollectionOrdering.Matching);
+    }
+
+    private sealed class NoWorkPass : INodeAnalyzer {
+        public const string Id = "NoWork";
+        public string PassName => Id;
+        public void Analyze(AnalysisContext context, Node node) { }
     }
 }

@@ -125,7 +125,7 @@ public sealed partial class DomainResolver {
 
         while (Current.Kind != TokenKind.RBrace) {
             if (Current.Kind == TokenKind.Public)
-                throw LeadingPublicError();
+                throw LeadingPublicMemberError();
             if (Current.Kind == TokenKind.Relationship) {
                 throw N2RelationshipNotSupported();
             }

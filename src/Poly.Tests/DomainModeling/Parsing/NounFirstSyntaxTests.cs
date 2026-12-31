@@ -59,6 +59,16 @@ public sealed class NounFirstSyntaxTests {
     }
 
     [Test]
+    public async Task LeadingPublicOnAPropertyMember_IsRejectedWithoutANamedTypeFixIt() {
+        const string poly = "domain A\nOrder: entity {\n  public Name: Text\n}";
+        var error = Assert.Throws<GrammarException>(() => new PolyDslParser(poly).Parse())!;
+
+        await Assert.That(error.Line).IsEqualTo(3);
+        await Assert.That(error.Column).IsEqualTo(3);
+        await Assert.That(error.Detail).DoesNotContain("Name: public Text");
+    }
+
+    [Test]
     [MethodDataSource(nameof(RetiredForms))]
     public async Task RetiredForm_IsRejectedWithPositionedFixIt((string Name, string Poly, string Suggestion) item) {
         var error = Assert.Throws<GrammarException>(() => new PolyDslParser(item.Poly).Parse())!;

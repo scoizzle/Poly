@@ -264,9 +264,9 @@ public sealed class Matcher<TToken, TTokenKind>
                     match = null!;
                     return false;
             }
-            if (!TryMatchElement(element, pos, ref captures, out var piece)) {
+            if (!TryMatchElement(element, pos, offset, ref captures, out var piece)) {
                 if (cut)
-                    Commit.Add(ref committed, CommitAt(new Frame(ruleName, pattern, index, captures), element, pos, TokensBetween(offset, pos)));
+                    Commit.Add(ref committed, CommitAt(new Frame(ruleName, pattern, index, captures), element, pos, offset));
                 if (tracking)
                     _scopes!.RemoveAt(_scopes.Count - 1);
                 match = null!;
@@ -313,19 +313,11 @@ public sealed class Matcher<TToken, TTokenKind>
         captures[name] = tokens;
     }
 
-    private IReadOnlyList<TToken> TokensBetween(int from, int to) {
-        if (to <= from)
-            return NoTokens;
-        var list = new List<TToken>(to - from);
-        for (var k = from; k < to; k++)
-            list.Add(_reader.Peek(k));
-        return list;
-    }
-
-    /// <summary>Matches one element at absolute reader offset <paramref name="offset"/>.</summary>
+    /// <summary>Matches one element at absolute reader offset <paramref name="offset"/>; <paramref name="patternStart"/> is the row's start for a Run's previous token.</summary>
     private bool TryMatchElement(
         IPatternElement<TToken, TTokenKind> element,
         int offset,
+        int patternStart,
         ref Dictionary<string, IReadOnlyList<TToken>>? captures,
         out Piece piece) {
         switch (element) {
@@ -367,7 +359,7 @@ public sealed class Matcher<TToken, TTokenKind>
                 return true;
 
             case Optional<TToken, TTokenKind> o:
-                if (TryMatchElement(o.Inner, offset, ref captures, out piece))
+                if (TryMatchElement(o.Inner, offset, patternStart, ref captures, out piece))
                     return true;
                 piece = Piece.Empty;
                 return true;
@@ -431,7 +423,7 @@ public sealed class Matcher<TToken, TTokenKind>
                 return true;
 
             case Run<TToken, TTokenKind> run:
-                if (!TryRun(run, offset, out var runTokens)) {
+                if (!TryRun(run, offset, patternStart, out var runTokens)) {
                     Fail(run, offset, null);
                     piece = default;
                     return false;
@@ -455,10 +447,10 @@ public sealed class Matcher<TToken, TTokenKind>
         return EqualityComparer<TTokenKind>.Default.Equals(token.Kind, kind);
     }
 
-    /// <summary>Takes tokens while each continues the one before it; the first's previous token is the last one matched.</summary>
-    private bool TryRun(Run<TToken, TTokenKind> run, int offset, out List<TToken>? consumed) {
+    /// <summary>Takes tokens while each continues the one before it; the first's previous token is the last one this pattern matched.</summary>
+    private bool TryRun(Run<TToken, TTokenKind> run, int offset, int patternStart, out List<TToken>? consumed) {
         consumed = null;
-        if (offset == 0)
+        if (offset == patternStart)
             return false;
         var previous = _reader.Peek(offset - 1);
         List<TToken>? tokens = null;
@@ -597,7 +589,7 @@ public sealed class Matcher<TToken, TTokenKind>
     /// re-collected by matching it once more with a fresh accumulator (and, for an element that reaches other rules, a
     /// fresh memo, since a memo hit records nothing). A token element is just itself at <paramref name="pos"/>.
     /// </summary>
-    private Commit CommitAt(Frame frame, IPatternElement<TToken, TTokenKind> element, int pos, IReadOnlyList<TToken> matched) {
+    private Commit CommitAt(Frame frame, IPatternElement<TToken, TTokenKind> element, int pos, int patternStart) {
         var outer = _tracker;
         var outerMemo = _memo;
         var outerFrame = _frame;
@@ -608,7 +600,7 @@ public sealed class Matcher<TToken, TTokenKind>
         if (element is Ref<TToken, TTokenKind> or Repeat<TToken, TTokenKind> or LeftAssoc<TToken, TTokenKind>)
             _memo = new Dictionary<(int RuleId, int Offset), MatchResult<TToken, TTokenKind>?>();
         try {
-            _ = TryMatchElement(element, pos, ref captures, out _);
+            _ = TryMatchElement(element, pos, patternStart, ref captures, out _);
         }
         finally {
             _tracker = outer;

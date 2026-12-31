@@ -47,7 +47,7 @@ public sealed partial class DomainResolver {
 
         while (Current.Kind != TokenKind.RBrace) {
             if (Current.Kind == TokenKind.Public)
-                throw LeadingPublicError();
+                throw LeadingPublicMemberError();
             var match = MatchRule("stage-body");
             if (match is not null) {
                 switch (match.PatternName) {

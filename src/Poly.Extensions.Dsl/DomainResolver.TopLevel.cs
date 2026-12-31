@@ -83,6 +83,18 @@ public sealed partial class DomainResolver {
         }
     }
 
+    /// <summary>A retired leading-<c>public</c> member; properties take no visibility, actions do.</summary>
+    private Exception LeadingPublicMemberError() {
+        if (Peek(1).Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.Colon) {
+            var at = Current;
+            return GrammarError.Error(
+                "Leading 'public' is not valid on a member declaration. Properties and navigations take no visibility; " +
+                "an action's visibility follows the colon, as in 'Pay: public action (…) { … }'.",
+                at.Line, at.Col);
+        }
+        return LeadingPublicError();
+    }
+
     /// <summary>A retired leading-<c>public</c> declaration, positioned with the new noun-first spelling as a fix-it.</summary>
     private Exception LeadingPublicError() {
         var at = Current;

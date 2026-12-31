@@ -117,7 +117,7 @@ public class ReviewCommandTests {
 
         var text = Run(["outline", file]);
         await Assert.That(text.Exit).IsEqualTo(0);
-        await Assert.That(text.Out).Contains("entity  entity Owner");
+        await Assert.That(text.Out).Contains("entity  Owner: entity");
         await Assert.That(text.Out).Contains("stage  stage Ghost");
         await Assert.That(text.Out).DoesNotContain("primitive  primitive");
     }

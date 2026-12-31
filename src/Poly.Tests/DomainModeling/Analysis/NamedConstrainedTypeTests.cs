@@ -36,7 +36,7 @@ public sealed class NamedConstrainedTypeTests {
             domain Billing
 
             ProjectCode: Text length(1, 256)
-            public PublicCode: Text length(2, 12)
+            PublicCode: public Text length(2, 12)
 
             Project: entity {
               Code: ProjectCode
@@ -50,18 +50,18 @@ public sealed class NamedConstrainedTypeTests {
               Label: ProjectCode
             }
 
-            function Echo(c: ProjectCode): ProjectCode = c
+            Echo: function (c: ProjectCode) -> ProjectCode = c
             """;
         var domain = Parse(input);
         var printed = Print(domain);
         var reparsed = Parse(printed);
         await Assert.That(Print(reparsed)).IsEqualTo(printed);
         await Assert.That(printed).Contains("ProjectCode: Text length(1, 256)");
-        await Assert.That(printed).Contains("public PublicCode: Text length(2, 12)");
+        await Assert.That(printed).Contains("PublicCode: public Text length(2, 12)");
         await Assert.That(printed).Contains("Code: ProjectCode");
         await Assert.That(printed).Contains("Copy: Project.Name");
         await Assert.That(printed).Contains("Code: Project.Code");
-        await Assert.That(printed).Contains("function Echo(c: ProjectCode): ProjectCode");
+        await Assert.That(printed).Contains("Echo: function (c: ProjectCode) -> ProjectCode");
     }
 
     [Test]
@@ -255,14 +255,14 @@ public sealed class NamedConstrainedTypeTests {
 
     private static Domain Producer(
         string range = "range(0, 1000)",
-        string namedType = "public ProjectCode: Text length(2, 12) pattern(\"[A-Z]+\")") =>
+        string namedType = "ProjectCode: public Text length(2, 12) pattern(\"[A-Z]+\")") =>
         Parse($$"""
             domain billing
             {{namedType}}
-            public entity Ledger {
+            Ledger: public entity {
               Total: Number {{range}}
               Good: Boolean
-              public action Post (project: ProjectCode, amount: Number) { }
+              Post: public action (project: ProjectCode, amount: Number) { }
             }
             """);
 
@@ -352,7 +352,7 @@ public sealed class NamedConstrainedTypeTests {
     public async Task ContractFingerprint_ChangesWithEntityFieldFacetsAndNamedTypes() {
         var baseSurface = new InternalDomainProducer().Produce(Producer());
         var changedField = new InternalDomainProducer().Produce(Producer(range: "range(0, 10)"));
-        var changedNamed = new InternalDomainProducer().Produce(Producer(namedType: "public ProjectCode: Text length(2, 20) pattern(\"[A-Z]+\")"));
+        var changedNamed = new InternalDomainProducer().Produce(Producer(namedType: "ProjectCode: public Text length(2, 20) pattern(\"[A-Z]+\")"));
         await Assert.That(changedField.Fingerprint).IsNotEqualTo(baseSurface.Fingerprint);
         await Assert.That(changedNamed.Fingerprint).IsNotEqualTo(baseSurface.Fingerprint);
     }

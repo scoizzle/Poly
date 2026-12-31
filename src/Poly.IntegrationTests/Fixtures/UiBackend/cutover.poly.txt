@@ -47,7 +47,7 @@ CutoverProblemKind: enum {
   NoScript
 }
 
-public entity CutoverPlan key(Id) {
+CutoverPlan: public entity key(Id) {
   Id: Text unique prefixed("cutover_")
   documentRevision: Text default("")
   parityLinked: Boolean default(false)
@@ -78,7 +78,7 @@ public entity CutoverPlan key(Id) {
     assign containerVerified to true
   }
 
-  public action CheckReady (sliceNameText: Text)
+  CheckReady: public action (sliceNameText: Text)
     require parityLinked
     require containerVerified
     require Length(sliceNameText) > 0

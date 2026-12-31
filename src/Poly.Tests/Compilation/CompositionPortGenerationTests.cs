@@ -15,17 +15,17 @@ public sealed class CompositionPortGenerationTests {
         domain Bff
         uses http
 
-        public value CheckRequest {
+        CheckRequest: public value {
           text: Text length(1, 20)
           count: Number range(0, 5)
         }
 
-        public value CheckResult {
+        CheckResult: public value {
           ok: Boolean
           domainName: Text
         }
 
-        public PolyEngine: port {
+        PolyEngine: public port {
           Check: POST "/api/engine/check" (request: CheckRequest) -> CheckResult
           GetCheck: POST "/api/projects/{projectId}/check" (projectId: Text, request: CheckRequest) -> CheckResult
         }

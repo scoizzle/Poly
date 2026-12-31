@@ -57,7 +57,7 @@ public class PatternDefinitionTests {
     public async Task InvalidRegexPattern_TwiceOnValueMember_ReportsOnce() {
         var r = Parse($$"""
             domain Test
-            public value Money {
+            Money: public value {
               Code: Text pattern("{{Invalid}}") pattern("{{Invalid}}")
             }
             """);
@@ -157,7 +157,7 @@ public class PatternDefinitionTests {
     public async Task InvalidRegexPattern_OnPublicValueMember_IsDmsem004Error() {
         var r = Parse($$"""
             domain Test
-            public value Money {
+            Money: public value {
               Code: Text pattern("{{Invalid}}")
             }
 

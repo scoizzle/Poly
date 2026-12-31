@@ -21,27 +21,27 @@ public sealed class CrossDomainV12Tests {
     private const string BillingEnums = """
         domain Billing
 
-        public enum Meter { Documents, AnalysisSeconds, Actions, Agents, Writes }
+        Meter: public enum { Documents, AnalysisSeconds, Actions, Agents, Writes }
 
-        public enum QuotaDenyReason { None, InvalidInput, TenantMismatch, UnknownMeter, NotEntitled, QuotaExceeded }
+        QuotaDenyReason: public enum { None, InvalidInput, TenantMismatch, UnknownMeter, NotEntitled, QuotaExceeded }
 
-        public value UsageCharge {
+        UsageCharge: public value {
           Meter: Meter
           Quantity: Number
         }
 
-        public value EntitlementView {
+        EntitlementView: public value {
           Meter: Meter
           Limit: Number
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Meter: Meter
           Limit: Number
-          public action View (request: UsageCharge) {
+          View: public action (request: UsageCharge) {
           }
-          public action Update (request: UsageCharge) {
+          Update: public action (request: UsageCharge) {
             assign Limit to Limit
           }
         }
@@ -107,8 +107,8 @@ public sealed class CrossDomainV12Tests {
             PublicReached: enum { A, B }
             Unreached: enum { C, D }
 
-            public entity Ledger {
-              public action Paint (kind: PublicReached) { }
+            Ledger: public entity {
+              Paint: public action (kind: PublicReached) { }
             }
             """);
 
@@ -119,11 +119,11 @@ public sealed class CrossDomainV12Tests {
     public async Task Fingerprint_ChangesWhenPublicEnumMembersChange() {
         const string One = """
             domain Billing
-            public enum Meter { Documents, Writes }
+            Meter: public enum { Documents, Writes }
             """;
         const string Two = """
             domain Billing
-            public enum Meter { Documents, Writes, Agents }
+            Meter: public enum { Documents, Writes, Agents }
             """;
         const string LocalOnly = """
             domain Billing
@@ -142,14 +142,14 @@ public sealed class CrossDomainV12Tests {
     public async Task Fingerprint_ChangesWhenPublicEntityKeyChanges() {
         const string Keyed = """
             domain Billing
-            public entity Ledger key(Id) {
+            Ledger: public entity key(Id) {
               Id: Text
               Code: Text
             }
             """;
         const string Rekeyed = """
             domain Billing
-            public entity Ledger key(Code) {
+            Ledger: public entity key(Code) {
               Id: Text
               Code: Text
             }
@@ -165,7 +165,7 @@ public sealed class CrossDomainV12Tests {
 
     [Test]
     public async Task PublicEnum_PrintsAndRoundTrips() {
-        const string source = "domain Billing\npublic enum Meter { Documents, Writes }\n";
+        const string source = "domain Billing\nMeter: public enum { Documents, Writes }\n";
         var session = DomainSession.ForSource(DslFrontEnd.Instance, source,
             ProductCatalog.AuthoringSeed, ProductCatalog.Catalog);
         var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
@@ -173,7 +173,7 @@ public sealed class CrossDomainV12Tests {
         var domain = outcome.Root!;
         var printed = new DomainDslPrinter(session).Print(domain);
 
-        await Assert.That(printed).Contains("public enum Meter");
+        await Assert.That(printed).Contains("Meter: public enum");
         await Assert.That(printed).DoesNotContain("Meter: enum");
         var reparsed = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .ApplyAndAnalyze(new PolyDslParser(printed, session).Parse(), session: session).Root!;
@@ -213,18 +213,18 @@ public sealed class CrossDomainV12Tests {
         const string billing = """
             domain Billing
 
-            public enum Meter { Documents, Writes }
-            public enum QuotaDenyReason { None, Exceeded }
+            Meter: public enum { Documents, Writes }
+            QuotaDenyReason: public enum { None, Exceeded }
 
-            public value UsageCharge {
+            UsageCharge: public value {
               Meter: Meter
               Quantity: Number
             }
 
-            public entity Ledger key(Id) {
+            Ledger: public entity key(Id) {
               Id: Text
               Total: Number
-              public action Record (request: UsageCharge) {
+              Record: public action (request: UsageCharge) {
               }
             }
             """;
@@ -277,7 +277,7 @@ public sealed class CrossDomainV12Tests {
     public async Task Consumer_LocalEnumClashWithImportedPublicEnum_IsDmcon001() {
         const string billing = """
             domain Billing
-            public enum Meter { Documents, Writes }
+            Meter: public enum { Documents, Writes }
             """;
         const string mcp = """
             domain Mcp
@@ -300,11 +300,11 @@ public sealed class CrossDomainV12Tests {
     public async Task Consumer_TwoSiblingContractsExportingSameEnum_IsDmcon001() {
         const string parity = """
             domain Parity
-            public enum ParityVerdict { Match, Diverge }
+            ParityVerdict: public enum { Match, Diverge }
             """;
         const string cutoverContract = """
             domain CutoverContract
-            public enum ParityVerdict { Match, Diverge }
+            ParityVerdict: public enum { Match, Diverge }
             """;
         const string consumer = """
             domain Cutover
@@ -327,14 +327,14 @@ public sealed class CrossDomainV12Tests {
     public async Task Consumer_ImportedPublicEnumInPayloadAndActionParameter_CompilesAndEmits() {
         const string billing = """
             domain Billing
-            public enum ParityVerdict { Match, Diverge, Unmapped }
-            public value VerdictReport {
+            ParityVerdict: public enum { Match, Diverge, Unmapped }
+            VerdictReport: public value {
               Verdict: ParityVerdict
             }
-            public entity Report key(Id) {
+            Report: public entity key(Id) {
               Id: Text
               Count: Number
-              public action Record (request: VerdictReport) {
+              Record: public action (request: VerdictReport) {
               }
             }
             """;
@@ -364,13 +364,13 @@ public sealed class CrossDomainV12Tests {
     public async Task Consumer_StoredContractValueType_StillFailsClosed() {
         const string billing = """
             domain Billing
-            public enum Meter { Documents, Writes }
-            public value UsageCharge {
+            Meter: public enum { Documents, Writes }
+            UsageCharge: public value {
               Meter: Meter
               Quantity: Number
             }
-            public entity Ledger {
-              public action Charge (request: UsageCharge) { }
+            Ledger: public entity {
+              Charge: public action (request: UsageCharge) { }
             }
             """;
         const string mcp = """
@@ -394,10 +394,10 @@ public sealed class CrossDomainV12Tests {
         const string authoring = """
             domain Authoring
 
-            public entity Document key(Id) {
+            Document: public entity key(Id) {
               Id: Text
               Title: Text
-              public action Status (request: Text) {
+              Status: public action (request: Text) {
               }
             }
             """;
@@ -437,7 +437,7 @@ public sealed class CrossDomainV12Tests {
     public async Task Consumer_ImportedEntityStoredRefValueFieldCollectionAndOwned_AreRejected() {
         const string authoring = """
             domain Authoring
-            public entity Document key(Id) {
+            Document: public entity key(Id) {
               Id: Text
               Title: Text
             }
@@ -493,7 +493,7 @@ public sealed class CrossDomainV12Tests {
     public async Task Consumer_SingularImportedEntityNavigation_DerivesStoredKey() {
         const string authoring = """
             domain Authoring
-            public entity Document key(Id) {
+            Document: public entity key(Id) {
               Id: Text
               Title: Text
             }
@@ -542,7 +542,7 @@ public sealed class CrossDomainV12Tests {
     public async Task Consumer_ImportedEnum_LowersAndSimulatesInModuleExecutor() {
         const string billing = """
             domain Billing
-            public enum Meter { Documents, Writes }
+            Meter: public enum { Documents, Writes }
             """;
         const string mcp = """
             domain Mcp
@@ -592,10 +592,10 @@ public sealed class CrossDomainV12Tests {
     public async Task Consumer_ImportedReferencePayload_CompilesThroughChecksAndBuildFiles() {
         const string billing = """
             domain Billing
-            public entity Meter key(Id) {
+            Meter: public entity key(Id) {
               Id: Text
               Name: Text
-              public action View (request: Text) { }
+              View: public action (request: Text) { }
             }
             """;
         const string mcp = """
@@ -625,13 +625,13 @@ public sealed class CrossDomainV12Tests {
     public async Task Seams_DecompositionOracleFactKind_ProjectionImportsWithoutCopying() {
         const string decomposition = """
             domain Decomposition
-            public enum OracleFactKind { Document, Revision, Actor, Operation }
-            public entity OracleFact key(Id) {
+            OracleFactKind: public enum { Document, Revision, Actor, Operation }
+            OracleFact: public entity key(Id) {
               Id: Text
               Kind: OracleFactKind
-              public action View (request: OracleFactQuery) { }
+              View: public action (request: OracleFactQuery) { }
             }
-            public value OracleFactQuery {
+            OracleFactQuery: public value {
               FactKey: Text
               Kind: OracleFactKind
             }
@@ -670,7 +670,7 @@ public sealed class CrossDomainV12Tests {
     public async Task KeylessPublicEntity_StaysNameOnlyAndHasNoReferencePayloadType() {
         const string authoring = """
             domain Authoring
-            public entity Note {
+            Note: public entity {
               Title: Text
             }
             """;
@@ -707,7 +707,7 @@ public sealed class CrossDomainV12Tests {
     public async Task Consumer_LocalEntityClashingWithImportedEntity_IsDmcon001() {
         const string authoring = """
             domain Authoring
-            public entity Document key(Id) {
+            Document: public entity key(Id) {
               Id: Text
             }
             """;
@@ -730,16 +730,16 @@ public sealed class CrossDomainV12Tests {
     public async Task Consumer_BindingProducerOperation_IsOperationBindRemoved() {
         const string billing = """
             domain Billing
-            public value UsageCharge {
+            UsageCharge: public value {
               Quantity: Number
             }
-            public entity Ledger key(Id) {
+            Ledger: public entity key(Id) {
               Id: Text
               Total: Number
-              public action Record (request: UsageCharge) {
+              Record: public action (request: UsageCharge) {
                 assign Total to Total
               }
-              public action Read (request: UsageCharge) {
+              Read: public action (request: UsageCharge) {
               }
             }
             """;
@@ -771,24 +771,24 @@ public sealed class CrossDomainV12Tests {
     public async Task Consumer_ReadOnlyClassification_HandlesConditionalAndLoopBodies() {
         const string billing = """
             domain Billing
-            public value UsageCharge {
+            UsageCharge: public value {
               Quantity: Number
             }
-            public entity Ledger key(Id) {
+            Ledger: public entity key(Id) {
               Id: Text
               Total: Number
               Kids: many Kid
-              public action ConditionalMutation (request: UsageCharge) {
+              ConditionalMutation: public action (request: UsageCharge) {
                 if (Total > 0) { assign Total to Total }
               }
-              public action LoopMutation (request: UsageCharge) {
+              LoopMutation: public action (request: UsageCharge) {
                 for k in Kids { assign Total to Total }
               }
-              public action ConditionalRead (request: UsageCharge) {
+              ConditionalRead: public action (request: UsageCharge) {
                 if (Total > 0) { }
               }
             }
-            public entity Kid { N: Number }
+            Kid: public entity { N: Number }
             """;
 
         var contract = SurfaceOf(billing);
@@ -801,9 +801,9 @@ public sealed class CrossDomainV12Tests {
     public async Task Consumer_LinkedDataExport_UsesOwnersIriAndOnlyReferencedImportedTypes() {
         const string billing = """
             domain Billing
-            public enum Meter { Documents, Writes }
-            public enum UnusedMeter { A, B }
-            public entity Ledger key(Id) {
+            Meter: public enum { Documents, Writes }
+            UnusedMeter: public enum { A, B }
+            Ledger: public entity key(Id) {
               Id: Text
               Meter: Meter
             }
@@ -831,11 +831,11 @@ public sealed class CrossDomainV12Tests {
     public async Task Consumer_PublicEnumBodyChange_InvalidatesFingerprintPin() {
         const string billing = """
             domain Billing
-            public enum Meter { Documents, Writes }
+            Meter: public enum { Documents, Writes }
             """;
         const string changed = """
             domain Billing
-            public enum Meter { Documents, Writes, Agents }
+            Meter: public enum { Documents, Writes, Agents }
             """;
         var fingerprint = FingerprintOf(billing);
         var pinnedConsumer = $$"""

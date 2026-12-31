@@ -16,7 +16,7 @@ public sealed class CompositionViewRegressionTests {
         domain Authoring
         uses sqlite
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           Title: Text
           Revision: Number
@@ -26,7 +26,7 @@ public sealed class CompositionViewRegressionTests {
     private const string AuthoringNoVendor = """
         domain Authoring
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           Title: Text
         }
@@ -37,7 +37,7 @@ public sealed class CompositionViewRegressionTests {
         uses authoring
         uses http
 
-        public DocumentView: view (documentId: Document.Id) {
+        DocumentView: public view (documentId: Document.Id) {
           route GET "/api/documents/{documentId}"
           document: Document where Id == documentId
           id: document.Id
@@ -143,7 +143,7 @@ public sealed class CompositionViewRegressionTests {
             uses authoring
             uses http
 
-            public DocumentView: view (documentId: Document.Id) {
+            DocumentView: public view (documentId: Document.Id) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -209,7 +209,7 @@ public sealed class CompositionViewRegressionTests {
               Id: Text
             }
 
-            public DocumentView: view (documentId: Document.Id) {
+            DocumentView: public view (documentId: Document.Id) {
               route GET "/api/documents/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -241,9 +241,9 @@ public sealed class CompositionViewRegressionTests {
             domain Authoring
             uses sqlite
 
-            public enum DocStatus { Draft, Published }
+            DocStatus: public enum { Draft, Published }
 
-            public entity Document key(Id) {
+            Document: public entity key(Id) {
               Id: Text
               Status: DocStatus
             }
@@ -253,7 +253,7 @@ public sealed class CompositionViewRegressionTests {
             uses authoring
             uses http
 
-            public DocumentStatusView: view (documentId: Document.Id) {
+            DocumentStatusView: public view (documentId: Document.Id) {
               route GET "/api/document-status/{documentId}"
               document: Document where Id == documentId
               id: document.Id
@@ -293,7 +293,7 @@ public sealed class CompositionViewRegressionTests {
             domain Bff
             uses http
 
-            public Ping: view () {
+            Ping: public view () {
               route GET "/api/ping"
             }
             """;
@@ -343,7 +343,7 @@ public sealed class CompositionViewRegressionTests {
             uses authoring
             uses http
 
-            public DocumentView: view (documentId: Document.Id) {
+            DocumentView: public view (documentId: Document.Id) {
               route GET "/api/documents/{documentId}"
               notFoundNull "bff.draft_not_found"
               document: Document where Id == documentId

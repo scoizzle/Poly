@@ -13,7 +13,7 @@ public class AuthoringLoopTests {
     private const string Lending = """
         domain Lending
 
-        function Fee(amount: Number): Number = amount * 2
+        Fee: function (amount: Number) -> Number = amount * 2
 
         Borrower: entity {
           Name: Text

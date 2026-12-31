@@ -16,15 +16,15 @@ public sealed class PortDslTests {
         domain Bff
         uses http
 
-        public value CheckRequest {
+        CheckRequest: public value {
           text: Text length(1, 20)
         }
 
-        public value CheckResult {
+        CheckResult: public value {
           ok: Boolean
         }
 
-        public PolyEngine: port {
+        PolyEngine: public port {
           Check: POST "/api/engine/check" (request: CheckRequest) -> CheckResult
           GetCheck: POST "/api/projects/{projectId}/check" (projectId: Text, request: CheckRequest) -> CheckResult
         }
@@ -59,7 +59,7 @@ public sealed class PortDslTests {
         await Assert.That(port.Operations[1].ResultType.TypeName).IsEqualTo("CheckResult");
 
         var printed = new DomainDslPrinter().Print(domain);
-        await Assert.That(printed).Contains("public PolyEngine: port {");
+        await Assert.That(printed).Contains("PolyEngine: public port {");
         await Assert.That(printed).Contains("  Check: POST \"/api/engine/check\" (request: CheckRequest) -> CheckResult");
         await Assert.That(printed).Contains(
             "  GetCheck: POST \"/api/projects/{projectId}/check\" (projectId: Text, request: CheckRequest) -> CheckResult");
@@ -76,9 +76,9 @@ public sealed class PortDslTests {
             domain Bff
             uses sqlite
             uses http
-            public value Request { text: Text }
-            public value Result { ok: Boolean }
-            public Engine: port {
+            Request: public value { text: Text }
+            Result: public value { ok: Boolean }
+            Engine: public port {
               Check: POST "/api/check" (request: Request) -> Result
             }
             """;
@@ -87,9 +87,9 @@ public sealed class PortDslTests {
 
         const string noHttp = """
             domain Bff
-            public value Request { text: Text }
-            public value Result { ok: Boolean }
-            public Engine: port {
+            Request: public value { text: Text }
+            Result: public value { ok: Boolean }
+            Engine: public port {
               Check: POST "/api/check" (request: Request) -> Result
             }
             """;
@@ -99,9 +99,9 @@ public sealed class PortDslTests {
         const string badShape = """
             domain Bff
             uses http
-            public value Request { text: Text }
-            public value Result { ok: Boolean }
-            public Engine: port {
+            Request: public value { text: Text }
+            Result: public value { ok: Boolean }
+            Engine: public port {
               Check: POST "/api/check/{missing}" (projectId: Text, request: Request, other: Result) -> Request
             }
             """;
@@ -116,18 +116,18 @@ public sealed class PortDslTests {
         const string alpha = """
             domain Alpha
             uses http
-            public value Request { text: Text }
-            public value Result { ok: Boolean }
-            public Engine: port {
+            Request: public value { text: Text }
+            Result: public value { ok: Boolean }
+            Engine: public port {
               Check: POST "/api/engine/check" (request: Request) -> Result
             }
             """;
         const string beta = """
             domain Beta
             uses http
-            public value Request { text: Text }
-            public value Result { ok: Boolean }
-            public Engine2: port {
+            Request: public value { text: Text }
+            Result: public value { ok: Boolean }
+            Engine2: public port {
               Check: POST "/api/engine/check" (request: Request) -> Result
             }
             """;
@@ -162,18 +162,18 @@ public sealed class PortDslTests {
         const string alpha = """
             domain Alpha
             uses http
-            public value Request { text: Text }
-            public value Result { ok: Boolean }
-            public Engine: port {
+            Request: public value { text: Text }
+            Result: public value { ok: Boolean }
+            Engine: public port {
               Check: POST "/api/alpha/check" (request: Request) -> Result
             }
             """;
         const string beta = """
             domain Beta
             uses http
-            public value Request { text: Text }
-            public value Result { ok: Boolean }
-            public Engine: port {
+            Request: public value { text: Text }
+            Result: public value { ok: Boolean }
+            Engine: public port {
               Check: POST "/api/beta/check" (request: Request) -> Result
             }
             """;
@@ -184,11 +184,11 @@ public sealed class PortDslTests {
         const string unsupported = """
             domain Bff
             uses http
-            public value Request {
+            Request: public value {
               code: Text equals("A")
             }
-            public value Result { ok: Boolean }
-            public Engine: port {
+            Result: public value { ok: Boolean }
+            Engine: public port {
               Check: POST "/api/check" (request: Request) -> Result
             }
             """;
@@ -201,14 +201,14 @@ public sealed class PortDslTests {
         const string Bff = """
             domain Bff
             uses http
-            public value Request {
+            Request: public value {
               text: Text pattern("^[A-Z]+")
             }
-            public value Result { ok: Boolean }
-            public Engine: port {
+            Result: public value { ok: Boolean }
+            Engine: public port {
               Check: POST "/api/check" (request: Request) -> Result
             }
-            public port: Text
+            port: public Text
             """;
         var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
             .Compile([new WorkspaceDocument("bff.poly", Bff)]);

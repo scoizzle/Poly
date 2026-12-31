@@ -765,7 +765,7 @@ public class PolySurfaceV2Tests {
         await Assert.That(surface.Define(workspace, poly: """
             domain Probe
             F: entity { N: Number default(0) }
-            function Within(x: Number, lo: Number, hi: Number): Boolean = x >= lo and x <= hi
+            Within: function (x: Number, lo: Number, hi: Number) -> Boolean = x >= lo and x <= hi
             """).Ok).IsTrue();
 
         var proven = surface.Check(workspace, expression: "Within(5, 1, 10)");

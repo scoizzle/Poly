@@ -9,28 +9,22 @@ namespace Poly.Extensions.Dsl;
 // DomainResolver (Seeds) — modeled idempotent seed blocks over local entities and natural keys.
 
 public sealed partial class DomainResolver {
-    /// <summary><c>public seed Name { … }</c>, the keyword form of a public seed block.</summary>
-    private void ParsePublicSeed(List<DomainChange> changes) {
-        Advance(); // 'public'
-        ExpectWord("seed");
-        var name = ExpectIdentifier(TokenKind.Identifier, "seed name");
-        ParseSeedAfterKind(changes, name);
-    }
-
+    /// <summary><c>Name: [public] seed { … }</c>.</summary>
     private void ParseSeed(List<DomainChange> changes) {
         var name = ExpectIdentifier(TokenKind.Identifier, "seed name");
         Expect(TokenKind.Colon);
+        var visibility = ParseOptionalVisibility();
         ExpectWord("seed");
-        ParseSeedAfterKind(changes, name);
+        ParseSeedAfterKind(changes, name, visibility);
     }
 
     private void ParseSeedKeywordForm(List<DomainChange> changes) {
         Advance();
         var name = ExpectIdentifier(TokenKind.Identifier, "seed name");
-        ParseSeedAfterKind(changes, name);
+        ParseSeedAfterKind(changes, name, Visibility.Internal);
     }
 
-    private void ParseSeedAfterKind(List<DomainChange> changes, string name) {
+    private void ParseSeedAfterKind(List<DomainChange> changes, string name, Visibility visibility) {
         var records = new List<SeedRecord>();
         Expect(TokenKind.LBrace);
         while (Current.Kind != TokenKind.RBrace && Current.Kind != TokenKind.EndOfFile) {
@@ -55,7 +49,7 @@ public sealed partial class DomainResolver {
             records.Add(new SeedRecord(entity, naturalKey, fields));
         }
         Expect(TokenKind.RBrace);
-        changes.Add(new AddSeedChange(new DomainSeed(name, records)));
+        changes.Add(new AddSeedChange(new DomainSeed(name, records, visibility)));
     }
 
     private SeedValue ParseSeedValue() {

@@ -17,10 +17,10 @@ public sealed class CrossDomainDirectCallIntegrationTests {
         domain Ledger
         uses sqlite
 
-        public entity Account key(Id) {
+        Account: public entity key(Id) {
           Id: Text
           Total: Number default(0)
-          public action Add { assign Total to Total + 1 }
+          Add: public action { assign Total to Total + 1 }
         }
         """;
 
@@ -29,38 +29,38 @@ public sealed class CrossDomainDirectCallIntegrationTests {
         uses sqlite
         uses ledger
 
-        public value UsageCharge {
+        UsageCharge: public value {
           Quantity: Number
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Title: Text
           Limit: Number
           account: Account optional
           Positive: policy { Limit > 0 }
-          public action View (request: UsageCharge) require Positive { }
-          public action Bump { assign Limit to Limit + 1 }
-          public action Guarded require Positive { assign Limit to Limit + 1 }
-          public action BumpAccount {
+          View: public action (request: UsageCharge) require Positive { }
+          Bump: public action { assign Limit to Limit + 1 }
+          Guarded: public action require Positive { assign Limit to Limit + 1 }
+          BumpAccount: public action {
             assign Limit to Limit + 1
             invoke account.Add
           }
           Draft: stage {
-            public action StageBump { }
+            StageBump: public action { }
             EnterLive: action { transition to Live }
           }
           Live: stage {
-            public action StageBump { assign Limit to Limit + 1 }
+            StageBump: public action { assign Limit to Limit + 1 }
           }
         }
 
-        public entity Seat key(Org, Num) {
+        Seat: public entity key(Org, Num) {
           Org: Text
           Num: Text
           Used: Number default(0)
           Available: policy { Used < 5 }
-          public action Use { assign Used to Used + 1 }
+          Use: public action { assign Used to Used + 1 }
         }
         """;
 
@@ -216,7 +216,7 @@ public sealed class CrossDomainDirectCallIntegrationTests {
         // Rejection at compile: non-public action target and missing relationship.
         const string hiddenBilling = """
             domain Billing
-            public entity Entitlement key(Id) {
+            Entitlement: public entity key(Id) {
               Id: Text
               Hidden: action { }
             }
@@ -239,9 +239,9 @@ public sealed class CrossDomainDirectCallIntegrationTests {
 
         const string touchBilling = """
             domain Billing
-            public entity Entitlement key(Id) {
+            Entitlement: public entity key(Id) {
               Id: Text
-              public action Touch { }
+              Touch: public action { }
             }
             """;
         const string missingMcp = """

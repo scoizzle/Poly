@@ -247,14 +247,14 @@ public sealed class ContractBoundaryConstraintTests {
     private const string ProducerDslWithOneRequire = """
         domain billing
 
-        public value ChargeRequest {
+        ChargeRequest: public value {
           Amount: Number
         }
 
-        public entity Ledger {
+        Ledger: public entity {
           Amount: Number
           Positive: policy { Amount > 0 }
-          public action Charge (line: ChargeRequest)
+          Charge: public action (line: ChargeRequest)
             require Positive
           {
           }
@@ -264,15 +264,15 @@ public sealed class ContractBoundaryConstraintTests {
     private const string ProducerDslWithTwoRequires = """
         domain billing
 
-        public value ChargeRequest {
+        ChargeRequest: public value {
           Amount: Number
         }
 
-        public entity Ledger {
+        Ledger: public entity {
           Amount: Number
           Positive: policy { Amount > 0 }
           UnderHundred: policy { Amount < 100 }
-          public action Charge (line: ChargeRequest)
+          Charge: public action (line: ChargeRequest)
             require Positive, UnderHundred
           {
           }
@@ -282,13 +282,13 @@ public sealed class ContractBoundaryConstraintTests {
     private const string ProducerDslWithoutRequires = """
         domain billing
 
-        public value ChargeRequest {
+        ChargeRequest: public value {
           Amount: Number
         }
 
-        public entity Ledger {
+        Ledger: public entity {
           Amount: Number
-          public action Charge (line: ChargeRequest) {
+          Charge: public action (line: ChargeRequest) {
           }
         }
         """;

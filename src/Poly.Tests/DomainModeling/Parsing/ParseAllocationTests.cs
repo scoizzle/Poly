@@ -21,9 +21,12 @@ public sealed class ParseAllocationTests {
     /// there (1,088 bytes less). The ceiling is the higher, filtered, measure plus 1,024 bytes of run-to-run noise headroom
     /// (G-13a saw 56), not a budget. The matcher allocation slices lowered it again: lazy row state, no empty failed-kind
     /// list, per-matcher memo reuse, and indexed pattern/operator loops measured 966,240 bytes in Debug on 2026-12-24, so
-    /// the ceiling is that measure plus the same 1,024 bytes of headroom.
+    /// the ceiling is that measure plus the same 1,024 bytes of headroom. #1909's post-colon visibility slot makes the
+    /// marked-action row share `Identifier Colon` with every property and action; the matcher now keeps single-token
+    /// pieces inline and materializes a row's token list only on success, measuring 628,496 bytes in Debug on 2026-12-31,
+    /// so the ceiling is that measure plus the same 1,024 bytes of headroom.
     /// </summary>
-    private const long HotelParseBytesCeiling = 967_264;
+    private const long HotelParseBytesCeiling = 629_520;
 
     internal static long MeasureHotelParse() {
         var text = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/hotel.poly"));

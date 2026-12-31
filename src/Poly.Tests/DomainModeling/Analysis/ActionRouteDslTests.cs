@@ -13,10 +13,10 @@ public sealed class ActionRouteDslTests {
     private const string Authoring = """
         domain Authoring
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           Title: Text length(1, 80)
-          public action Rename (title: Text) { assign Title to title }
+          Rename: public action (title: Text) { assign Title to title }
         }
         """;
 
@@ -26,14 +26,14 @@ public sealed class ActionRouteDslTests {
         uses authoring
         uses http
 
-        public DraftView: view (docId: Document.Id) {
+        DraftView: public view (docId: Document.Id) {
           route GET "/api/documents/{docId}/draft"
           document: Document where Id == docId
           id: document.Id
           title: document.Title
         }
 
-        public value SaveRequest {
+        SaveRequest: public value {
           text: Document.Title
         }
 
@@ -67,14 +67,14 @@ public sealed class ActionRouteDslTests {
         uses authoring
         uses http
 
-        public DraftView: view (docId: Document.Id) {
+        DraftView: public view (docId: Document.Id) {
           route GET "/api/documents/{docId}"
           document: Document where Id == docId
           id: document.Id
           title: document.Title
         }
 
-        public value SaveRequest {
+        SaveRequest: public value {
           text: Document.Title
         }
 
@@ -188,7 +188,7 @@ public sealed class ActionRouteDslTests {
             uses authoring
             uses http
 
-            public value SaveRequest {
+            SaveRequest: public value {
               text: Document.Title
             }
 

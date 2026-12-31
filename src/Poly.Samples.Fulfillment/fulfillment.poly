@@ -9,7 +9,7 @@ uses temporal
 
 ServiceLevel: enum { Standard, Express, Overnight }
 
-public entity Customer key(Code) {
+Customer: public entity key(Code) {
   Code: Text length(1, 20)
   CreditLimit: Decimal range(0, 1000000)
   Owed: Decimal default(0)
@@ -22,7 +22,7 @@ public entity Customer key(Code) {
   }
 }
 
-public entity StockItem key(Sku) {
+StockItem: public entity key(Sku) {
   Sku: Text length(3, 20) pattern("^[A-Z0-9-]+$")
   UnitPrice: Decimal range(0, 100000)
   Available: Number
@@ -46,7 +46,7 @@ public entity StockItem key(Sku) {
   }
 }
 
-public entity Order key(Reference) {
+Order: public entity key(Reference) {
   Reference: Text length(1, 20)
   Level: ServiceLevel default(Standard)
   Subtotal: Decimal
@@ -72,7 +72,7 @@ public entity Order key(Reference) {
       assign Shipping to 0
       assign Total to 0
     }
-    public action AddLine (item: StockItem, quantity: Number) {
+    AddLine: public action (item: StockItem, quantity: Number) {
       create in lines { item: item Quantity: quantity UnitPrice: item UnitPrice }
       invoke Reprice
     }
@@ -91,7 +91,7 @@ public entity Order key(Reference) {
       }
       assign Total to Subtotal - Discount + Shipping
     }
-    public action Submit
+    Submit: public action
       require HasLines, WithinCredit
     {
       invoke customer.Charge(amount: Total)
@@ -100,12 +100,12 @@ public entity Order key(Reference) {
     }
   }
   Allocated: stage {
-    public action Ship (tracking: Text) {
+    Ship: public action (tracking: Text) {
       assign Tracking to tracking
       for line in lines { invoke line.Withdraw }
       transition to Shipped
     }
-    public action Cancel {
+    Cancel: public action {
       invoke customer.Refund(amount: Total)
       for line in lines { invoke line.Release }
       transition to Cancelled
@@ -115,7 +115,7 @@ public entity Order key(Reference) {
   Cancelled: stage { }
 }
 
-public entity OrderLine {
+OrderLine: public entity {
   Quantity: Number
   UnitPrice: Decimal
   Amount: Decimal

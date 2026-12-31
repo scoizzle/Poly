@@ -21,10 +21,10 @@ public sealed class DerivedStoredKeyGenerationTests {
         domain Producer
         uses sqlite
 
-        public entity Run key(Id) {
+        Run: public entity key(Id) {
           Id: Text unique prefixed("run_")
           Draft: stage {
-            public action Fire (note: Text) { transition to Fired }
+            Fire: public action (note: Text) { transition to Fired }
           }
           Fired: stage { }
         }
@@ -182,7 +182,7 @@ public sealed class DerivedStoredKeyGenerationTests {
             domain Producer
             uses sqlserver
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text unique length(1, 64) prefixed("run_")
             }
             """;
@@ -232,7 +232,7 @@ public sealed class DerivedStoredKeyGenerationTests {
             domain Producer
             uses sqlserver
 
-            public entity Run key(Id) {
+            Run: public entity key(Id) {
               Id: Text unique length(1, 64) prefixed("run_")
             }
             """;

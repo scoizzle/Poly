@@ -151,12 +151,12 @@ guide fence Color: enum { = ok
 guide fence ShortCode: Text length(2, 12) pattern("[A-Z]+") = ok
 guide fence Money: value { = DMSTR006
 guide fence Billing: contract internal billing v1 { = DMEFF001
-guide fence public DocumentView: view (documentId: Document.Id) { = skip (illustration)
-guide fence public value SaveDraftRequest { = skip (illustration)
+guide fence DocumentView: public view (documentId: Document.Id) { = skip (illustration)
+guide fence SaveDraftRequest: public value { = skip (illustration)
 guide fence domain Shop = ok
 guide fence Color: enum { Red, Green, Blue } = ok
-guide fence public DocumentHub: hub "/hubs/documents" { = skip (illustration)
-guide fence public value CheckRequest { = skip (illustration)
+guide fence DocumentHub: public hub "/hubs/documents" { = skip (illustration)
+guide fence CheckRequest: public value { = skip (illustration)
 guide fence domain SeedAuthoring = ok
 guide fence Token: entity { = ok
 guide fence Item: entity table("INVENTORY") { = ok
@@ -188,7 +188,7 @@ guide fence HasPriorityOrder: policy { any orders where Priority > 5 } = ok
 guide fence Renew: action { = DMSEM003
 guide fence domain Tasks = ok
 guide fence domain Board = DMEFF020
-guide fence function Add(a: Number, b: Number): Number = a + b = ok
+guide fence Add: function (a: Number, b: Number) -> Number = a + b = ok
 guide fence Cart: entity { = ok
 guide fence SetName: action (newName: Text) { = ok
 guide fence domain Orders (2) = ok

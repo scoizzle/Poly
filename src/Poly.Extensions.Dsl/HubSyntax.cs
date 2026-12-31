@@ -9,17 +9,11 @@ namespace Poly.Extensions.Dsl;
 // DomainResolver (Hubs) — realtime SignalR hub declarations: groups, subscriptions, notices and presence.
 
 public sealed partial class DomainResolver {
-    /// <summary><c>public hub Name "/path" { … }</c>, the keyword form of a public hub.</summary>
-    private void ParsePublicHub(List<DomainChange> changes) {
-        Advance(); // 'public'
-        ExpectWord("hub");
-        var name = ExpectIdentifier(TokenKind.Identifier, "hub name");
-        ParseHubAfterKind(changes, name, Visibility.Public);
-    }
-
-    private void ParseHub(List<DomainChange> changes, Visibility visibility) {
+    /// <summary><c>Name: [public] hub "/path" { … }</c>.</summary>
+    private void ParseHub(List<DomainChange> changes) {
         var name = ExpectIdentifier(TokenKind.Identifier, "hub name");
         Expect(TokenKind.Colon);
+        var visibility = ParseOptionalVisibility();
         ExpectWord("hub");
         ParseHubAfterKind(changes, name, visibility);
     }

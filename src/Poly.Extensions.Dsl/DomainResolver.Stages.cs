@@ -46,6 +46,8 @@ public sealed partial class DomainResolver {
         bool parsedExit = false;
 
         while (Current.Kind != TokenKind.RBrace) {
+            if (Current.Kind == TokenKind.Public)
+                throw LeadingPublicError();
             var match = MatchRule("stage-body");
             if (match is not null) {
                 switch (match.PatternName) {
@@ -81,9 +83,10 @@ public sealed partial class DomainResolver {
                         continue;
 
                     case "marked-stage-action":
+                        var markedName = ExpectIdentifier(TokenKind.Identifier, "action name");
+                        Expect(TokenKind.Colon);
                         Expect(TokenKind.Public);
                         Expect(TokenKind.Action);
-                        var markedName = ExpectIdentifier(TokenKind.Identifier, "action name");
                         ParseActionBody(markedName, changes, name, preParsedParams: null, Visibility.Public);
                         continue;
                 }

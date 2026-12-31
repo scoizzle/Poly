@@ -377,51 +377,42 @@ public static class PolyEdit {
         return DslSyntaxTree.TryReadUse(tokens, 0, out var id, out _, out _) ? "uses:" + id : null;
     }
 
-    /// <summary>
-    /// The name an <c>add</c>/<c>replace</c> dsl declares: <c>Name: kind</c>, or the marked
-    /// <c>public entity Name</c> / <c>public value Name</c> / <c>public action Name</c> form, where
-    /// the name follows the kind.
-    /// </summary>
+    /// <summary>The name an <c>add</c>/<c>replace</c> dsl declares: the identifier before the colon.</summary>
     private static string? DeclaredName(string dsl) {
         if (DslTokenReader.TryReadAll(dsl) is not TokenList { Tokens: var tokens })
             return null;
         DslToken At(int index) => index < tokens.Count ? tokens[index] : tokens[^1];
-        var marked = At(0).Kind == DslTokenKind.Public;
-        var first = At(marked ? 1 : 0);
-        var second = At(marked ? 2 : 1);
-        if (marked)
-            return IsKindWord(first) && IsNameToken(second) ? second.Name() : null;
-        return second.Kind == DslTokenKind.Colon && IsNameToken(first)
-            ? first.Name()
+        return At(1).Kind == DslTokenKind.Colon && IsNameToken(At(0))
+            ? At(0).Name()
             : null;
     }
 
-    /// <summary>A token shaped like a declared name (the same kinds the unmarked form accepts).</summary>
+    /// <summary>A token shaped like a declared name (the same kinds the declaration form accepts).</summary>
     private static bool IsNameToken(DslToken token) =>
         token.Kind is DslTokenKind.Identifier or DslTokenKind.Text or DslTokenKind.NumberType or DslTokenKind.BooleanType;
-
-    /// <summary>The kind word a leading <c>public</c> modifier may introduce.</summary>
-    private static bool IsKindWord(DslToken token) =>
-        token.Kind is DslTokenKind.Entity or DslTokenKind.Action || DslGrammar.IsValueWord(token);
 
     private static string TopLevelKind(string dsl) {
         if (DslTokenReader.TryReadAll(dsl) is TokenList { Tokens: var tokens }) {
             DslToken At(int index) => index < tokens.Count ? tokens[index] : tokens[^1];
-            var marked = At(0).Kind == DslTokenKind.Public;
-            var first = At(marked ? 1 : 0);
+            var first = At(0);
             if (first.Kind == DslTokenKind.Uses)
                 return "uses";
-            if (marked)
-                return DslGrammar.IsValueWord(first) ? "value" : "entity";
-            if (At(1).Kind == DslTokenKind.Colon)
+            if (At(1).Kind == DslTokenKind.Colon) {
+                var kindIndex = At(2).Kind == DslTokenKind.Public ? 3 : 2;
 #pragma warning disable POLYTOK002 // reviewed unchecked-kind read (G-13c)
-                return DslTokenText.Word(At(2)) switch {
+                return DslTokenText.Word(At(kindIndex)) switch {
 #pragma warning restore POLYTOK002
                     "enum" => "enum",
                     "value" => "value",
                     "contract" => "contract",
+                    "view" => "view",
+                    "hub" => "hub",
+                    "port" => "port",
+                    "seed" => "seed",
+                    "function" => "function",
                     _ => "entity",
                 };
+            }
         }
         return "entity";
     }

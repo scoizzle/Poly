@@ -21,7 +21,8 @@ public sealed class GrammarWordTests {
             .Pattern("key").Word("key").Kind(DslTokenKind.LParen).Value(DslTokenKind.Identifier).Kind(DslTokenKind.RParen).Commit()
         .Define("action-header")
             .Pattern("public")
-                .Kind(DslTokenKind.Public).Kind(DslTokenKind.Action).Value(DslTokenKind.Identifier, "name")
+                .Value(DslTokenKind.Identifier, "name").Kind(DslTokenKind.Colon)
+                .Kind(DslTokenKind.Public).Kind(DslTokenKind.Action)
                 .Kind(DslTokenKind.LParen).Value(DslTokenKind.Identifier).Kind(DslTokenKind.RParen)
                 .Kind(DslTokenKind.Arrow).Value(DslTokenKind.Identifier, "result").Commit()
         .Build();
@@ -102,6 +103,6 @@ public sealed class GrammarWordTests {
             ctx.Emit("U");
         }, Fills.Of(("name", "Place"), ("result", "R")));
 
-        await Assert.That(text).IsEqualTo("public action Place (p: T, q: U) -> R");
+        await Assert.That(text).IsEqualTo("Place: public action (p: T, q: U) -> R");
     }
 }

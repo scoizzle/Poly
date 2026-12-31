@@ -124,16 +124,16 @@ public sealed class WorkspaceCodegenWave7BTests {
         const string source = """
             domain EnumOrder
 
-            public enum Meter { Documents, Writes }
+            Meter: public enum { Documents, Writes }
 
-            public value UsageCharge {
+            UsageCharge: public value {
               meter: Meter
               quantity: Number
             }
 
-            public entity Entitlement key(Id) {
+            Entitlement: public entity key(Id) {
               Id: Text
-              public action View (request: UsageCharge) { }
+              View: public action (request: UsageCharge) { }
             }
             """;
         var compiled = Compile(("enumorder.poly", source));

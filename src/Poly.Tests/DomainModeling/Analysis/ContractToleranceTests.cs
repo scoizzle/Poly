@@ -30,8 +30,8 @@ public sealed class ContractToleranceTests {
           Amount: Number
         }
 
-        public entity Order {
-          public action Pay (bill: Money, tip: Money) {
+        Order: public entity {
+          Pay: public action (bill: Money, tip: Money) {
           }
         }
         """;
@@ -247,7 +247,7 @@ public sealed class ContractToleranceTests {
             domain Shop
 
             Order: entity {
-              public action Pay {
+              Pay: public action {
               }
             }
             """;

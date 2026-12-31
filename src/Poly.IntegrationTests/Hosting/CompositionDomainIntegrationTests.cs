@@ -13,12 +13,12 @@ public sealed class CompositionDomainIntegrationTests {
         domain Authoring
         uses sqlite
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           Count: Number default(0)
           Empty: policy { Count < 1 }
-          public action First { assign Count to Count + 1 }
-          public action Second require Empty { assign Count to Count + 1 }
+          First: public action { assign Count to Count + 1 }
+          Second: public action require Empty { assign Count to Count + 1 }
         }
         """;
 

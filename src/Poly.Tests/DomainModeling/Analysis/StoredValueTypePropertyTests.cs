@@ -74,8 +74,8 @@ public sealed class StoredValueTypePropertyTests {
     [Test]
     [Arguments(Money + OrderTypedAsMoney, DomainModelDiagnosticCodes.StoredValueTypeProperty)]
     [Arguments(OrderTypedAsMoney + Money, DomainModelDiagnosticCodes.StoredValueTypeProperty)]
-    [Arguments("public value Money { Amount: Number }\n" + OrderTypedAsMoney, DomainModelDiagnosticCodes.StoredValueTypeProperty)]
-    [Arguments(OrderTypedAsMoney + "public value Money { Amount: Number }\n", DomainModelDiagnosticCodes.StoredValueTypeProperty)]
+    [Arguments("Money: public value { Amount: Number }\n" + OrderTypedAsMoney, DomainModelDiagnosticCodes.StoredValueTypeProperty)]
+    [Arguments(OrderTypedAsMoney + "Money: public value { Amount: Number }\n", DomainModelDiagnosticCodes.StoredValueTypeProperty)]
     [Arguments(Gateway + OrderTypedAsMoney, DomainModelDiagnosticCodes.ContractIntegration)]
     [Arguments(OrderTypedAsMoney + Gateway, DomainModelDiagnosticCodes.ContractIntegration)]
     public async Task ValueTypeProperty_DeclaredAnywhere_IsTheSameDiagnosticAtTheSamePlace(string declarations, string code) {

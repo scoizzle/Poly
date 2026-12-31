@@ -10,21 +10,12 @@ namespace Poly.Extensions.Dsl;
 
 public sealed partial class DomainResolver {
     /// <summary>
-    /// <c>Name: view (param: Type, …) { statements }</c>. A public <c>Name: view</c> reaches here
-    /// after its <c>public</c> prefix; <c>public view Name</c> reaches <see cref="ParseViewAfterKind"/>.
+    /// <c>Name: [public] view (param: Type, …) { statements }</c>.
     /// </summary>
-
-    /// <summary><c>public view Name (…) { … }</c>, the keyword form of a public view.</summary>
-    private void ParsePublicView(List<DomainChange> changes) {
-        Advance(); // 'public'
-        ExpectWord("view");
-        var name = ExpectIdentifier(TokenKind.Identifier, "view name");
-        ParseViewAfterKind(changes, name, Visibility.Public);
-    }
-
-    private void ParseView(List<DomainChange> changes, Visibility visibility) {
+    private void ParseView(List<DomainChange> changes) {
         var name = ExpectIdentifier(TokenKind.Identifier, "view name");
         Expect(TokenKind.Colon);
+        var visibility = ParseOptionalVisibility();
         ExpectWord("view");
         ParseViewAfterKind(changes, name, visibility);
     }

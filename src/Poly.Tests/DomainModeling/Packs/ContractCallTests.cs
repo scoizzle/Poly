@@ -237,7 +237,7 @@ public sealed class ContractCallTests {
     [Test]
     public async Task FunctionBody_CallToEndpoint_ReportsDmfun005() {
         var (_, analysis) = AnalyzeBilling(
-            Dsl(extra: "function Notify(r: SmallRequest): Boolean = Charge(r)"),
+            Dsl(extra: "Notify: function (r: SmallRequest) -> Boolean = Charge(r)"),
             [new RangeConstraint(0, 100)]);
 
         var finding = WithCode(analysis, "DMFUN005").Single();
@@ -305,7 +305,7 @@ public sealed class ContractCallTests {
               Total: Number optional
             }
 
-            function Notify(r: SmallRequest): Boolean = Charge(r)
+            Notify: function (r: SmallRequest) -> Boolean = Charge(r)
             """, [new RangeConstraint(0, 100)]);
 
         var codes = string.Join(",", analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Code).Distinct().Order(StringComparer.Ordinal));
@@ -380,7 +380,7 @@ public sealed class ContractCallTests {
     public async Task Call_ToDeclaredFunctionSharingAnEndpointName_FunctionWins() {
         var (domain, analysis) = AnalyzeBilling(Dsl(
             call: "Charge(Total)",
-            extra: "function Charge(a: Number): Number = a"));
+            extra: "Charge: function (a: Number) -> Number = a"));
 
         await Assert.That(WithCode(analysis, "DMFUN001")).IsEmpty();
         await Assert.That(WithCode(analysis, "DMCON001")

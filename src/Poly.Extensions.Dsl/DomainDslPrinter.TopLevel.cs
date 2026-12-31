@@ -5,6 +5,20 @@ namespace Poly.Extensions.Dsl;
 
 // DomainDslPrinter partial: domain-level printers with no concern partial (function, contract, binding, policy, subscription; G-00b mechanical split).
 public sealed partial class DomainDslPrinter {
+    private void PrintFailureContractEntry(FailureContractEntry failure, string indent) {
+        _sb.Append(indent);
+        _sb.Append("failure ");
+        _sb.Append(failure.Code);
+        if (failure.Status is { } status)
+            _sb.Append(" status ").Append(status);
+        if (failure.Alias is { } alias) {
+            _sb.Append(" alias \"");
+            _sb.Append(EscapeStringLiteral(alias));
+            _sb.Append('"');
+        }
+        _sb.AppendLine();
+    }
+
     private void PrintFunction(DomainFunction function) {
         _sb.Append("function ");
         _sb.Append(function.Name);
@@ -42,8 +56,16 @@ public sealed partial class DomainDslPrinter {
         _sb.Append("  route GET \"");
         _sb.Append(EscapeStringLiteral(view.RoutePath));
         _sb.AppendLine("\"");
-        if (view.NotFoundNullCode is { } notFound)
-            _sb.AppendLine($"  notFoundNull \"{EscapeStringLiteral(notFound)}\"");
+        if (view.NotFoundNull) {
+            if (view.NotFoundNullAlias is { } notFoundAlias)
+                _sb.AppendLine($"  notFoundNull \"{EscapeStringLiteral(notFoundAlias)}\"");
+            else
+                _sb.AppendLine("  notFoundNull");
+        }
+        if (view.Failures is not null) {
+            foreach (var failure in view.Failures)
+                PrintFailureContractEntry(failure, "  ");
+        }
         foreach (var source in view.Sources) {
             _sb.AppendLine($"  {source.Name}: {source.Entity} where {source.KeyField} == {source.ParameterName}");
         }

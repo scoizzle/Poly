@@ -49,6 +49,7 @@ public sealed partial class DomainResolver {
         var hasRoute = false;
         string? notFoundNull = null;
         var hasNotFoundNull = false;
+        var failures = new List<FailureContractEntry>();
 
         while (Current.Kind != TokenKind.RBrace && Current.Kind != TokenKind.EndOfFile) {
             if (Current.Kind != TokenKind.Identifier)
@@ -83,13 +84,18 @@ public sealed partial class DomainResolver {
 
             if (statement == "notFoundNull") {
                 Advance();
-                if (Current.Kind != TokenKind.StringLiteral)
-                    throw Error($"Expected a quoted not-found code after 'notFoundNull', got '{Shown(Current)}'");
                 if (hasNotFoundNull)
                     throw Error($"View '{name}' declares more than one notFoundNull code.");
-                notFoundNull = Current.Unescape();
-                Advance();
+                if (Current.Kind == TokenKind.StringLiteral) {
+                    notFoundNull = Current.Unescape();
+                    Advance();
+                }
                 hasNotFoundNull = true;
+                continue;
+            }
+
+            if (statement == "failure" && Peek(1).Kind != TokenKind.Colon) {
+                failures.Add(ParseFailureContractEntry());
                 continue;
             }
 
@@ -137,6 +143,8 @@ public sealed partial class DomainResolver {
             fields,
             routePath,
             notFoundNull,
-            visibility)));
+            visibility,
+            hasNotFoundNull,
+            failures.Count == 0 ? null : failures)));
     }
 }

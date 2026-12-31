@@ -265,4 +265,72 @@ public sealed class ActionRouteDslTests {
         await Assert.That(ErrorCodes(result)).Contains(DomainModelDiagnosticCodes.ActionRouteInvalidRoute)
             .Because(Diagnostics(result));
     }
+
+    [Test]
+    public async Task ParseThenPrint_ModeledFailureMappings_RoundTrip() {
+        var consumer = Consumer("""
+            Save: action (request: SaveRequest) -> DraftView {
+              route PUT "/api/documents/{docId}/draft"
+              failure Authoring.Document.Title.Required status 422 alias "bff.missing_title"
+              failure MissingTarget status 404 alias "bff.not_found"
+              invoke doc.Rename(title: "x")
+            }
+            """);
+        var result = Compile(("authoring.poly", Authoring), ("bff.poly", consumer));
+        await Assert.That(File(result, "bff.poly").Succeeded).IsTrue().Because(Diagnostics(result));
+        var action = File(result, "bff.poly").Domain!.Types.OfType<Entity>().Single()
+            .Actions.Single(candidate => candidate.Name == "Save");
+        await Assert.That(action.Route!.Failures).IsEquivalentTo(new[] {
+            new FailureContractEntry("Authoring.Document.Title.Required", 422, "bff.missing_title"),
+            new FailureContractEntry("MissingTarget", 404, "bff.not_found"),
+        });
+        var printed = new DomainDslPrinter().Print(File(result, "bff.poly").Domain!);
+        await Assert.That(printed).Contains("  failure Authoring.Document.Title.Required status 422 alias \"bff.missing_title\"");
+        await Assert.That(printed).Contains("  failure MissingTarget status 404 alias \"bff.not_found\"");
+        var reprinted = Compile(("authoring.poly", Authoring), ("bff.poly", printed));
+        await Assert.That(File(reprinted, "bff.poly").Succeeded).IsTrue().Because(Diagnostics(reprinted));
+        await Assert.That(new DomainDslPrinter().Print(File(reprinted, "bff.poly").Domain!)).IsEqualTo(printed);
+    }
+
+    [Test]
+    public async Task Analyze_InvalidFailureMappings_ReportDmact007() {
+        var badStatus = Consumer("""
+            Save: action (request: SaveRequest) -> DraftView {
+              route PUT "/api/documents/{docId}/draft"
+              failure MissingTarget status 200 alias "bff.not_found"
+              invoke doc.Rename(title: "x")
+            }
+            """);
+        var badStatusResult = Compile(("authoring.poly", Authoring), ("bff.poly", badStatus));
+        await Assert.That(File(badStatusResult, "bff.poly").Succeeded).IsFalse();
+        await Assert.That(ErrorCodes(badStatusResult)).Contains("DSL0001").Because(Diagnostics(badStatusResult));
+        var badCode = Consumer("""
+            Save: action (request: SaveRequest) -> DraftView {
+              route PUT "/api/documents/{docId}/draft"
+              failure NotAKind status 404 alias "bff.not_found"
+              invoke doc.Rename(title: "x")
+            }
+            """);
+        var duplicate = Consumer("""
+            Save: action (request: SaveRequest) -> DraftView {
+              route PUT "/api/documents/{docId}/draft"
+              failure MissingTarget status 404 alias "bff.first"
+              failure MissingTarget status 404 alias "bff.second"
+              invoke doc.Rename(title: "x")
+            }
+            """);
+        var unknownCode = Consumer("""
+            Save: action (request: SaveRequest) -> DraftView {
+              route PUT "/api/documents/{docId}/draft"
+              failure Bff.Ops.Save.Typo status 409 alias "bff.typo"
+              invoke doc.Rename(title: "x")
+            }
+            """);
+        foreach (var document in new[] { badCode, duplicate, unknownCode }) {
+            var result = Compile(("authoring.poly", Authoring), ("bff.poly", document));
+            await Assert.That(ErrorCodes(result)).Contains(DomainModelDiagnosticCodes.ActionRouteInvalidFailure)
+                .Because(Diagnostics(result));
+        }
+    }
+
 }

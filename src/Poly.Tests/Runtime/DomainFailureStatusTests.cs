@@ -38,7 +38,10 @@ public class DomainFailureStatusTests {
 
     private static object? InvokeHttp(Type statusType, Type kindType, object kind) {
         try {
-            return statusType.GetMethod("Http", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!
+            return statusType.GetMethod(
+                    "Http",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static,
+                    [kind.GetType()])!
                 .Invoke(null, [kind]);
         }
         catch (System.Reflection.TargetInvocationException exception) when (exception.InnerException is { } inner) {

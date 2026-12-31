@@ -1,5 +1,6 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
@@ -245,6 +246,7 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
                 DomainModelDiagnosticCodes.ActionRouteRequestUnsupported);
         }
 
+        DomainView? resultView = null;
         if (action.Result.Members.Count > 0) {
             var resultType = action.Result.Members[0].Type.TypeName;
             var view = domain.Views.FirstOrDefault(candidate =>
@@ -255,9 +257,29 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
                     DomainModelDiagnosticCodes.ActionRouteUnsupportedShape);
             }
             else {
+                resultView = view;
                 ValidateViewResponse(context, domain, entity, action, owner, view, bindings, placeholders);
             }
         }
+
+        var knownFailureCodes = ActionFailureCodeFacts.Collect(domain, entity, action, resultView);
+        var operationAliases = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (resultView is { NotFoundNull: true } notFoundView) {
+            var viewNotFoundCode = FailureCodes.ViewNotFound(domain.Name, notFoundView.Name);
+            var viewAlias = notFoundView.NotFoundNullAlias;
+            if (notFoundView.Failures is not null) {
+                foreach (var entry in notFoundView.Failures) {
+                    if (string.Equals(entry.Code, viewNotFoundCode, StringComparison.Ordinal))
+                        viewAlias = entry.Alias ?? viewAlias;
+                }
+            }
+            if (viewAlias is { } alias)
+                operationAliases[alias] = viewNotFoundCode;
+        }
+        FailureContractValidation.Validate(
+            context, action, route.Failures, $"Action '{owner}'", DomainModelDiagnosticCodes.ActionRouteInvalidFailure,
+            isKnownCode: code => FailureContractValidation.IsKindCode(code) || knownFailureCodes.Contains(code),
+            operationAliases: operationAliases);
 
         var key = (route.Method, NormalizePath(route.Path));
         if (domainRoutes.TryGetValue(key, out var existing)) {

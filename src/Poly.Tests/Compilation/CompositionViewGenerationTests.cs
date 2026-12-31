@@ -122,7 +122,7 @@ public sealed class CompositionViewGenerationTests {
         WorkspaceCSharpPlan plan,
         string route,
         string responseType,
-        string? notFoundNull,
+        string? notFoundNullAlias,
         IReadOnlyList<string> propertyNames) {
         var operationsFile = plan.Files.SingleOrDefault(file => file.RelativePath == "ApiContract/operations.json");
         await Assert.That(operationsFile).IsNotNull().Because("operations.json must be emitted for the view route");
@@ -139,8 +139,13 @@ public sealed class CompositionViewGenerationTests {
         var response = operation.GetProperty("response").GetString();
         await Assert.That(response is not null && (response == responseType || response == responseType + "?"))
             .IsTrue().Because($"view response should be {responseType}, got '{response}'");
-        if (notFoundNull is not null) {
-            await Assert.That(operation.GetProperty("notFoundNull").GetString()).IsEqualTo(notFoundNull);
+        var canonicalNotFound = notFoundNullAlias is null ? null : $"Bff.{responseType}.NotFound";
+        if (notFoundNullAlias is not null) {
+            await Assert.That(operation.GetProperty("notFoundNull").GetString()).IsEqualTo(canonicalNotFound);
+            var failure = operation.GetProperty("failures").EnumerateArray()
+                .Single(entry => entry.GetProperty("code").GetString() == canonicalNotFound);
+            await Assert.That(failure.GetProperty("status").GetInt32()).IsEqualTo(404);
+            await Assert.That(failure.GetProperty("alias").GetString()).IsEqualTo(notFoundNullAlias);
         }
         var manifestTypes = operations.RootElement.GetProperty("types").EnumerateArray()
             .Where(type => type.GetProperty("name").GetString() == responseType)
@@ -161,8 +166,12 @@ public sealed class CompositionViewGenerationTests {
         await Assert.That(paths.TryGetProperty(route, out var pathItem)).IsTrue().Because($"openapi missing {route}");
         await Assert.That(pathItem.TryGetProperty("get", out var get)).IsTrue();
         await Assert.That(get.GetProperty("operationId").GetString()).IsEqualTo(operationId);
-        if (notFoundNull is not null) {
-            await Assert.That(get.GetProperty("x-poly-notFoundNull").GetString()).IsEqualTo(notFoundNull);
+        if (notFoundNullAlias is not null) {
+            await Assert.That(get.GetProperty("x-poly-notFoundNull").GetString()).IsEqualTo(canonicalNotFound);
+            var failure = get.GetProperty("x-poly-failures").EnumerateArray()
+                .Single(entry => entry.GetProperty("code").GetString() == canonicalNotFound);
+            await Assert.That(failure.GetProperty("status").GetInt32()).IsEqualTo(404);
+            await Assert.That(failure.GetProperty("alias").GetString()).IsEqualTo(notFoundNullAlias);
         }
         var successSchema = get.GetProperty("responses").GetProperty("200")
             .GetProperty("content").GetProperty("application/json").GetProperty("schema");
@@ -187,8 +196,8 @@ public sealed class CompositionViewGenerationTests {
             .ToList();
         foreach (var parameter in parameters)
             await Assert.That(client).Contains(parameter);
-        if (notFoundNull is not null)
-            await Assert.That(client).Contains(notFoundNull);
+        if (notFoundNullAlias is not null)
+            await Assert.That(client).Contains(canonicalNotFound!);
     }
 
     [Test]
@@ -245,6 +254,7 @@ public sealed class CompositionViewGenerationTests {
             @"new\s+(?:global::)?Bff\.DocumentView\s*\(\s*\w+\.Id\s*,\s*\w+\.Title\s*\)"))
             .IsTrue().Because(terminalStatement);
 
+        await Assert.That(program).Contains("Bff.DocumentView.NotFound");
         await Assert.That(program).Contains("bff.draft_not_found");
         await Assert.That(program).Contains("Results.Problem");
         await Assert.That(Regex.IsMatch(program, @"\b404\b")).IsTrue();

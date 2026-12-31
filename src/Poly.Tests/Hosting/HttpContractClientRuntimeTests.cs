@@ -60,12 +60,27 @@ public sealed class HttpContractClientRuntimeTests {
 
     private sealed record EmittedClient(Assembly Assembly, Type ClientType);
 
+    private const string Bff = """
+        domain Bff
+        uses billing
+        uses http
+
+        public EntitlementView: view (entitlementId: Entitlement.Id) {
+          route GET "/api/entitlements/{entitlementId}"
+          notFoundNull "bff.entitlement_not_found"
+          entitlement: Entitlement where Id == entitlementId
+          entitlementKey: entitlement.Id
+          limit: entitlement.Limit
+        }
+        """;
+
     private static readonly Lazy<EmittedClient> Client = new(CompileEmittedClient);
 
     private static EmittedClient CompileEmittedClient() {
         var dir = HostingTestSupport.TempDir();
         File.WriteAllText(Path.Combine(dir, "billing.poly"), Billing);
         File.WriteAllText(Path.Combine(dir, "orders.poly"), Orders);
+        File.WriteAllText(Path.Combine(dir, "bff.poly"), Bff);
         var outDir = Path.Combine(dir, "out");
         var stdout = new StringWriter();
         var stderr = new StringWriter();
@@ -307,4 +322,31 @@ public sealed class HttpContractClientRuntimeTests {
         var problem = harness.Property(exception, "Problem");
         await Assert.That(harness.Property(problem, "Code")).IsEqualTo("orders.order_not_found");
     }
+
+    [Test]
+    public async Task CompositionView404_WithCanonicalCode_ReturnsNullAndCarriesAlias() {
+        var harness = new Harness((_, _) => Task.FromResult(Json(HttpStatusCode.NotFound,
+            """{"title":"Not Found","status":404,"code":"Bff.EntitlementView.NotFound","alias":"bff.entitlement_not_found"}""",
+            "application/problem+json")));
+
+        var result = await harness.CallAsync("BffGetEntitlementViewAsync", "missing", CancellationToken.None);
+
+        await Assert.That(result).IsNull();
+    }
+
+    [Test]
+    public async Task CompositionView404_WithAliasInCodeInsteadOfCanonical_ThrowsWithAlias() {
+        var harness = new Harness((_, _) => Task.FromResult(Json(HttpStatusCode.NotFound,
+            """{"title":"Not Found","status":404,"code":"bff.entitlement_not_found","alias":"bff.entitlement_not_found"}""",
+            "application/problem+json")));
+
+        var exception = await CaptureAsync(() => harness.CallAsync("BffGetEntitlementViewAsync", "missing", CancellationToken.None));
+
+        await Assert.That(exception.GetType().Name).IsEqualTo("PolyApiException");
+        await Assert.That(harness.Property(exception, "StatusCode")).IsEqualTo(404);
+        var problem = harness.Property(exception, "Problem");
+        await Assert.That(harness.Property(problem, "Code")).IsEqualTo("bff.entitlement_not_found");
+        await Assert.That(harness.Property(exception, "Alias")).IsEqualTo("bff.entitlement_not_found");
+    }
+
 }

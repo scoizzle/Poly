@@ -4,6 +4,7 @@ using System.Text.Json;
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 
@@ -261,6 +262,16 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
 
         var operations = new List<HttpContractOperation>();
         foreach (var resolved in views) {
+            var codes = new SortedSet<string>(StringComparer.Ordinal);
+            var failures = new List<HttpContractFailure>();
+            string? notFoundNull = null;
+            if (resolved.View.NotFoundNull) {
+                notFoundNull = ModeledFailureContract.ViewNotFoundCode(domain, resolved.View);
+                var (status, alias) = ModeledFailureContract.ViewNotFound(domain, resolved.View);
+                codes.Add(notFoundNull);
+                failures.Add(new HttpContractFailure(notFoundNull, status, alias));
+            }
+            AddFailureMappings(codes, failures, resolved.View.Failures);
             operations.Add(new HttpContractOperation(
                 $"{DomainStem(domain.Name)}Get{resolved.View.Name}Async",
                 "GET",
@@ -271,10 +282,12 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
                         ContractValueShape.ClrTypeName(parameter.Type.TypeName)))
                     .ToList(),
                 null,
-                resolved.View.NotFoundNullCode is null ? resolved.View.Name : resolved.View.Name + "?",
+                notFoundNull is null ? resolved.View.Name : resolved.View.Name + "?",
                 200,
-                resolved.View.NotFoundNullCode,
-                []));
+                notFoundNull,
+                [.. codes]) {
+                Failures = OrderedFailures(failures),
+            });
         }
 
         foreach (var routed in routedActions) {
@@ -325,12 +338,20 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
             }
             string? responseType = null;
             string? notFoundNull = null;
+            var actionCodes = new SortedSet<string>(StringComparer.Ordinal);
+            var actionFailures = new List<HttpContractFailure>();
             if (action.Result.Members.Count > 0) {
                 var view = domain.Views.First(candidate =>
                     string.Equals(candidate.Name, action.Result.Members[0].Type.TypeName, StringComparison.Ordinal));
-                notFoundNull = view.NotFoundNullCode;
+                if (view.NotFoundNull) {
+                    notFoundNull = ModeledFailureContract.ViewNotFoundCode(domain, view);
+                    var (status, alias) = ModeledFailureContract.ViewNotFound(domain, view, routed.Route.Failures);
+                    actionCodes.Add(notFoundNull);
+                    actionFailures.Add(new HttpContractFailure(notFoundNull, status, alias));
+                }
                 responseType = notFoundNull is null ? view.Name : view.Name + "?";
             }
+            AddFailureMappings(actionCodes, actionFailures, routed.Route.Failures);
             var operationId = $"{DomainStem(domain.Name)}{routed.Entity.Name}{DomainTypeMapping.ToPascalCase(action.Name)}Async";
             operations.Add(new HttpContractOperation(
                 operationId,
@@ -341,7 +362,9 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
                 responseType,
                 responseType is null ? 204 : 200,
                 notFoundNull,
-                []));
+                [.. actionCodes]) {
+                Failures = OrderedFailures(actionFailures),
+            });
         }
 
         // Walk view field and request payload types into manifest schema records/enums.
@@ -448,6 +471,33 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
             types,
             operations);
     }
+
+    private static void AddFailureMappings(
+        SortedSet<string> codes,
+        List<HttpContractFailure> failures,
+        IReadOnlyList<FailureContractEntry>? entries) {
+        if (entries is null)
+            return;
+        foreach (var entry in entries) {
+            codes.Add(entry.Code);
+            var index = failures.FindIndex(candidate =>
+                string.Equals(candidate.Code, entry.Code, StringComparison.Ordinal));
+            if (index < 0) {
+                failures.Add(new HttpContractFailure(entry.Code, entry.Status, entry.Alias));
+                continue;
+            }
+            var existing = failures[index];
+            failures[index] = existing with {
+                Status = entry.Status ?? existing.Status,
+                Alias = entry.Alias ?? existing.Alias,
+            };
+        }
+    }
+
+    private static IReadOnlyList<HttpContractFailure> OrderedFailures(List<HttpContractFailure> failures) =>
+        [.. failures
+            .OrderBy(failure => failure.Code, StringComparer.Ordinal)
+            .ThenBy(failure => failure.Alias ?? "", StringComparer.Ordinal)];
 
     private static IReadOnlyList<string> ExtractPlaceholders(string path) {
         var result = new List<string>();

@@ -89,6 +89,11 @@ public sealed class CompositionActionGenerationTests {
         await Assert.That(program).Contains("composition.SaveAsync(docId, counterId, request, ct)");
         await Assert.That(program).Contains("if (!result.IsSuccess)");
         await Assert.That(program).Contains("FailureProblem(result.Error!)");
+        await Assert.That(program).Contains("BeginTransactionAsync");
+        await Assert.That(program).Contains("WorkspaceTransactionScope.Enter");
+        await Assert.That(program).Contains("RequireAmbientTransaction");
+        await Assert.That(program).Contains("RollbackQuietlyAsync");
+        await Assert.That(program).Contains("CommitAsync");
         await Assert.That(program).Contains("AsNoTracking()");
         await Assert.That(program).Contains("AddDbContextFactory<global::Authoring.AuthoringDbContext>");
         await Assert.That(program).Contains("AddDbContextFactory<global::Zeta.ZetaDbContext>");
@@ -208,4 +213,100 @@ public sealed class CompositionActionGenerationTests {
         await Assert.That(PlanText(plan, "ApiClient/ApiContracts.g.cs")).Contains("public enum Mode");
         await Assert.That(PlanText(plan, "ApiClient/ApiClient.g.cs")).Contains("Mode mode");
     }
+
+    [Test]
+    public async Task Compile_ModeledFailureContract_EmitsManifestOpenApiClientAndHostMapping() {
+        const string bff = """
+            domain Bff
+            uses authoring
+            uses zeta
+            uses http
+
+            public DraftView: view (docId: Document.Id) {
+              route GET "/api/documents/{docId}/draft"
+              notFoundNull "bff.draft_not_found"
+              document: Document where Id == docId
+              id: document.Id
+              title: document.Title
+            }
+
+            public value SaveRequest {
+              text: Document.Title
+            }
+
+            Ops: entity {
+              doc: Document
+              counter: Counter
+              Save: action (request: SaveRequest) -> DraftView {
+                route PUT "/api/documents/{docId}/counters/{counterId}/save"
+                failure Zeta.Counter.Id.Required status 422 alias "bff.missing_id"
+                failure MissingTarget status 404 alias "bff.not_found"
+                invoke doc.Rename(title: request.text)
+                invoke counter.Bump
+              }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("authoring.poly", Authoring),
+                new WorkspaceDocument("zeta.poly", Zeta),
+                new WorkspaceDocument("bff.poly", bff),
+            ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
+
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        using var operations = JsonDocument.Parse(PlanText(plan, "ApiContract/operations.json"));
+        var put = operations.RootElement.GetProperty("operations").EnumerateArray()
+            .Single(operation => operation.GetProperty("method").GetString() == "PUT");
+        var failureCodes = put.GetProperty("failureCodes").EnumerateArray()
+            .Select(item => item.GetString()!).ToList();
+        await Assert.That(failureCodes).Contains("Zeta.Counter.Id.Required");
+        await Assert.That(failureCodes).Contains("MissingTarget");
+        await Assert.That(failureCodes).Contains("Bff.DraftView.NotFound");
+        var failures = put.GetProperty("failures").EnumerateArray().ToList();
+        var modeled = failures.Single(item => item.GetProperty("code").GetString() == "Zeta.Counter.Id.Required");
+        await Assert.That(modeled.GetProperty("status").GetInt32()).IsEqualTo(422);
+        await Assert.That(modeled.GetProperty("alias").GetString()).IsEqualTo("bff.missing_id");
+        var kindMapped = failures.Single(item => item.GetProperty("code").GetString() == "MissingTarget");
+        await Assert.That(kindMapped.GetProperty("status").GetInt32()).IsEqualTo(404);
+        await Assert.That(kindMapped.GetProperty("alias").GetString()).IsEqualTo("bff.not_found");
+        var notFound = failures.Single(item => item.GetProperty("code").GetString() == "Bff.DraftView.NotFound");
+        await Assert.That(notFound.GetProperty("status").GetInt32()).IsEqualTo(404);
+        await Assert.That(notFound.GetProperty("alias").GetString()).IsEqualTo("bff.draft_not_found");
+        await Assert.That(put.GetProperty("notFoundNull").GetString()).IsEqualTo("Bff.DraftView.NotFound");
+
+        using var openApi = JsonDocument.Parse(PlanText(plan, "ApiContract/openapi.json"));
+        var putOpenApi = openApi.RootElement.GetProperty("paths")
+            .GetProperty("/api/documents/{docId}/counters/{counterId}/save")
+            .GetProperty("put");
+        await Assert.That(putOpenApi.GetProperty("x-poly-notFoundNull").GetString()).IsEqualTo("Bff.DraftView.NotFound");
+        var openApiFailures = putOpenApi.GetProperty("x-poly-failures").EnumerateArray().ToList();
+        var openApiModeled = openApiFailures.Single(item => item.GetProperty("code").GetString() == "Zeta.Counter.Id.Required");
+        await Assert.That(openApiModeled.GetProperty("status").GetInt32()).IsEqualTo(422);
+        await Assert.That(openApiModeled.GetProperty("alias").GetString()).IsEqualTo("bff.missing_id");
+        var problemSchema = openApi.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("Problem");
+        await Assert.That(problemSchema.GetProperty("properties").TryGetProperty("alias", out _)).IsTrue();
+
+        var contracts = PlanText(plan, "ApiClient/ApiContracts.g.cs");
+        await Assert.That(contracts).Contains("public string? Alias { get; }");
+        await Assert.That(contracts).Contains("Alias = problem?.Alias;");
+        var client = PlanText(plan, "ApiClient/ApiClient.g.cs");
+        await Assert.That(client).Contains("Bff.DraftView.NotFound");
+        await Assert.That(client).Contains("problem?.Code == \"Bff.DraftView.NotFound\"");
+        await Assert.That(client).DoesNotContain("bff.draft_not_found");
+
+        var program = PlanText(plan, "Host/Program.cs");
+        await Assert.That(program).Contains("static IResult FailureProblem(global::Poly.Runtime.DomainFailure failure, int? statusOverride = null, string? alias = null)");
+        await Assert.That(program).Contains("var statusCode = global::Poly.Runtime.DomainFailureStatus.Http(failure.Kind, statusOverride);");
+        await Assert.That(program).Contains("case \"Zeta.Counter.Id.Required\":");
+        await Assert.That(program).Contains("return FailureProblem(failure, 422, \"bff.missing_id\");");
+        await Assert.That(program).Contains("case global::Poly.Runtime.DomainFailureKind.MissingTarget:");
+        await Assert.That(program).Contains("return FailureProblem(failure, 404, \"bff.not_found\");");
+        await Assert.That(program).DoesNotContain("failure.Message.Contains");
+        await Assert.That(program).DoesNotContain("failure.Guard ==");
+        await Assert.That(program).DoesNotContain("failure.Guard.Contains");
+        await Assert.That(PlanText(plan, "Poly.Runtime/Poly.Runtime.Http.cs"))
+            .Contains("public static int Http(DomainFailureKind kind, int? statusOverride)");
+    }
+
 }

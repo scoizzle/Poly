@@ -1903,6 +1903,26 @@ public class FailurePathAnalyzerTests {
     }
 
     [Test]
+    public async Task ManyBranchingCalls_KeepConditionSetsMinimal() {
+        var branches = string.Concat(
+            Enumerable.Range(1, 18).Select(index =>
+                $"        if (x > {index}) B(); else C();\n"));
+        var source = $$"""
+            class C {
+                static void B() { }
+                static void C() { }
+                static void M(int x) {
+                    if (x > 0) B();
+            {{branches}}        }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var callable = result.Callables.Single(static item => item.Member == "C.M");
+        await Assert.That(callable.ReturnsNormally).IsTrue();
+        await Assert.That(callable.AlwaysRaises).IsFalse();
+    }
+
+    [Test]
     public async Task TryCatchSentinelThenConditionalThrow_ReportsOnlyPathsThatDoNotThrow() {
         const string source = """
             using System;

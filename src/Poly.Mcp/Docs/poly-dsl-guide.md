@@ -730,7 +730,7 @@ On a named constrained type declaration only the value facets (`length`, `range`
 property cannot also be `optional`, carry `default(...)`, `pattern(...)` or `equals(...)`, be
 assigned by an action or initial-stage `entry`, or be supplied by `create` / `create in`. Its
 declared `length(...)` must admit `prefix` plus 32 hex characters. At create both the simulator
-and printed C# mint `prefix + Guid.NewGuid().ToString("N")` into the property and surface it on
+and printed C# mint `prefix + Guid.CreateVersion7().ToString("N")` into the property and surface it on
 the returned instance; the slot is excluded from `Create` parameters, create DTOs and required
 initializer coverage. A non-`Text` type is `DMSEM003`; conflicting constraints or an entry assign
 are `DMCS001`; an explicit initializer or action assign is `DMEFF001`.

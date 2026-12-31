@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.Ingestion;
@@ -905,6 +906,60 @@ public class RoslynCSharpFrontEndTests {
             options: ("SourceGenerators", typeof(RoslynCSharpFrontEndTests).Assembly.Location));
         await Assert.That(with.Coverage.Entries.Any(static entry => entry.Kind == CoverageEntryKind.DocumentHasErrors)).IsFalse();
         await Assert.That(with.Conversions.Any(static fact => fact.SourceType == "int" && fact.TargetType == "object")).IsFalse();
+    }
+
+    [Test]
+    public async Task SourceGenerator_MissingAdditionalInput_IsLedgered() {
+        using var package = new RoslynPackage(("A.cs", "class C { }"));
+        var missing = Path.Combine(package.Root, "missing.txt");
+        var result = package.Ingest(options: [
+            ("SourceGenerators", typeof(RoslynCSharpFrontEndTests).Assembly.Location),
+            (CompilationSettings.AdditionalFilesOption, missing),
+        ]);
+
+        var entry = result.Coverage.Entries.Single(static entry =>
+            entry.Construct == "additional-file" && entry.Code == "not-found");
+        await Assert.That(entry.Example).IsEqualTo(missing);
+    }
+
+    [Test]
+    public async Task SourceGenerator_TypeLoadFailure_IsLedgeredRegardlessOfAssemblyName() {
+        var temp = Directory.CreateTempSubdirectory("poly-generator-load-");
+        try {
+            var dependencyPath = Path.Combine(temp.FullName, "Dependency.dll");
+            var generatorPath = Path.Combine(temp.FullName, "Plugin.dll");
+            var dependency = CSharpCompilation.Create(
+                "Dependency",
+                [CSharpSyntaxTree.ParseText("namespace Dependency; public class Base { }")],
+                RoslynReferences.Platform,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var dependencyEmit = dependency.Emit(dependencyPath);
+            await Assert.That(dependencyEmit.Success).IsTrue().Because(string.Join("\n",
+                dependencyEmit.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)));
+            MetadataReference dependencyReference;
+#pragma warning disable RS0030 // The generated test fixture is a private temp file, not a reusable package reference.
+            dependencyReference = MetadataReference.CreateFromFile(dependencyPath);
+#pragma warning restore RS0030
+            var plugin = CSharpCompilation.Create(
+                "Plugin",
+                [CSharpSyntaxTree.ParseText("public class Part : Dependency.Base { }")],
+                [.. RoslynReferences.Platform, dependencyReference],
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var pluginEmit = plugin.Emit(generatorPath);
+            await Assert.That(pluginEmit.Success).IsTrue().Because(string.Join("\n",
+                pluginEmit.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)));
+            File.Delete(dependencyPath);
+
+            using var package = new RoslynPackage(("A.cs", "class C { }"));
+            var result = package.Ingest(options: ("SourceGenerators", generatorPath));
+
+            await Assert.That(result.Coverage.Entries.Any(static entry =>
+                entry.Construct == "source-generator" && entry.Code == "type-load-failed")).IsTrue()
+                .Because(string.Join("; ", result.Coverage.Entries.Select(static entry => $"{entry.Construct}:{entry.Code}")));
+        }
+        finally {
+            temp.Delete(recursive: true);
+        }
     }
 
     [Test]

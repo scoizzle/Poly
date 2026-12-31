@@ -213,6 +213,31 @@ public class AnalyzeToolTests {
     }
 
     [Test]
+    public async Task ExhaustedFindingsPage_DoesNotClaimAFindingRangePastTheTotal() {
+        var root = Tree(("a.cs", """
+            unsafe class C {
+                void M(byte b, int* p) { long x = *p; long y = *p; fixed (int* q = new int[b]) { } }
+                float F(long v) => v;
+            }
+            """));
+        var probe = await Answer(root, Request("a.cs"));
+        var total = (int)probe["page"]!["total"]!;
+        var entriesTotal = (int)probe["page"]!["entriesTotal"]!;
+        await Assert.That(total).IsGreaterThan(0);
+        await Assert.That(entriesTotal).IsGreaterThan(total);
+
+        var first = await Answer(root, Request("a.cs") with { Limit = total });
+        var cursor = (string?)first["page"]!["nextCursor"];
+        await Assert.That(cursor).IsNotNull();
+
+        var second = await new AnalyzeTool(_queries, new CodeRoot(root))
+            .AnswerAsync(Request("a.cs") with { Limit = total, Cursor = cursor }, default);
+
+        await Assert.That(second.Text).DoesNotContain($"findings {total + 1} to {total} of {total}");
+        await Assert.That(second.Text).DoesNotContain("findings ");
+    }
+
+    [Test]
     public async Task Page_TextOmitsTheLedger_AndEntriesRespectLimit() {
         var root = Demo();
         var tool = new AnalyzeTool(_queries, new CodeRoot(root));

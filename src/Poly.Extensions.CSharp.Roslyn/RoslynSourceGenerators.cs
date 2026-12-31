@@ -40,13 +40,11 @@ internal static class RoslynSourceGenerators {
                     continue;
                 }
                 var (types, typeLoadFailed) = TypesOf(assembly);
-                var foundGenerator = false;
                 foreach (var type in types) {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (type.IsAbstract || type.IsInterface || type.ContainsGenericParameters)
                         continue;
                     if (typeof(ISourceGenerator).IsAssignableFrom(type)) {
-                        foundGenerator = true;
                         try {
                             if (Activator.CreateInstance(type) is ISourceGenerator generator)
                                 generators.Add(generator);
@@ -56,7 +54,6 @@ internal static class RoslynSourceGenerators {
                         }
                     }
                     else if (typeof(IIncrementalGenerator).IsAssignableFrom(type)) {
-                        foundGenerator = true;
                         try {
                             if (Activator.CreateInstance(type) is IIncrementalGenerator generator)
                                 generators.Add(generator.AsSourceGenerator());
@@ -66,15 +63,21 @@ internal static class RoslynSourceGenerators {
                         }
                     }
                 }
-                if (typeLoadFailed && !foundGenerator && LooksLikeGenerator(Path.GetFileName(path)))
-                    ledger.Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "source-generator", "type-load-failed"));
+                if (typeLoadFailed)
+                    ledger.Add(new CoverageLedgerEntry(
+                        CoverageEntryKind.ConstructNotWalked, "source-generator", "type-load-failed",
+                        Example: Path.GetFileName(path)));
             }
             if (generators.Count == 0)
                 return new(compilation, ledger);
             var additionalTexts = ImmutableArray.CreateBuilder<AdditionalText>();
             foreach (var path in settings.AdditionalFiles) {
-                if (File.Exists(path))
-                    additionalTexts.Add(new FileAdditionalText(path));
+                if (!File.Exists(path)) {
+                    ledger.Add(new CoverageLedgerEntry(
+                        CoverageEntryKind.ConstructNotWalked, "additional-file", "not-found", Example: path));
+                    continue;
+                }
+                additionalTexts.Add(new FileAdditionalText(path));
             }
             var optionsProvider = new GeneratorOptionsProvider(settings);
             var driver = CSharpGeneratorDriver.Create(
@@ -104,10 +107,6 @@ internal static class RoslynSourceGenerators {
                 return ([], true);
             }
         }
-
-        static bool LooksLikeGenerator(string? name) =>
-            name is not null && (name.Contains("Generator", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("SourceGeneration", StringComparison.OrdinalIgnoreCase));
     }
 
     private sealed class GeneratorLoadContext(IReadOnlyList<string> probeDirectories)

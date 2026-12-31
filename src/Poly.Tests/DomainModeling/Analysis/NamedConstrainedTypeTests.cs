@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.ContractFill;
@@ -6,7 +7,7 @@ using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Contract;
 using Poly.Extensions.Dsl;
-using Poly.AbstractSyntax.Analysis;
+using Poly.Grammar;
 using Poly.Tests.TestHelpers;
 
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -100,6 +101,25 @@ public sealed class NamedConstrainedTypeTests {
         await Assert.That(note.Constraints.OfType<DefaultValueConstraint>().Count).IsEqualTo(0);
         var id = PropertyNamed(domain, "Project", "AliasId");
         await Assert.That(id.Constraints.OfType<PrefixedConstraint>().Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task PropertyReference_BoundCheck_IsIndependentOfDeclarationOrder() {
+        const string forward = """
+            domain Probe
+            Line: entity { Q: Order.Qty range(0, 2.5) }
+            Order: entity { Qty: Number }
+            """;
+        const string backward = """
+            domain Probe
+            Order: entity { Qty: Number }
+            Line: entity { Q: Order.Qty range(0, 2.5) }
+            """;
+        var forwardError = Assert.Throws<GrammarException>(() => new PolyDslParser(forward).Parse())!;
+        var backwardError = Assert.Throws<GrammarException>(() => new PolyDslParser(backward).Parse())!;
+
+        await Assert.That(forwardError.Detail).IsEqualTo("Fractional bound '2.5' is not legal on Number. Use Decimal.");
+        await Assert.That(forwardError.Detail).IsEqualTo(backwardError.Detail);
     }
 
     [Test]

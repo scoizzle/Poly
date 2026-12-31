@@ -1,11 +1,11 @@
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Bootstrap;
 using Poly.Grammar;
 
 using TokenKind = Poly.Extensions.Dsl.DslTokenKind;
-using Poly.DomainModeling.Compile;
-using Poly.DomainModeling.Meaning;
 
 namespace Poly.Extensions.Dsl;
 
@@ -168,6 +168,7 @@ public sealed partial class DomainResolver : DslCursor {
         EnsurePrimitivesOnce(changes);
 
         IndexDeclaredTypeNames(changes);
+        IndexDeclaredPropertyTypeHints();
 
         // ── Enum type definitions + entity definitions ─────────
         // Dispatch is matcher-driven over the "top" rule; unmodeled shapes get
@@ -311,6 +312,7 @@ public sealed partial class DomainResolver : DslCursor {
                         || marked.TextEquals("event") || marked.TextEquals("function")))) {
                     _namedTypeNames.Add(head.Name());
                     _valueTypeNames.Add(head.Name());
+                    IndexNamedTypeBaseName(head.Name(), tokens, i + 3);
                 }
                 continue;
             }
@@ -331,9 +333,143 @@ public sealed partial class DomainResolver : DslCursor {
                         && !third.TextEquals("hub") && !third.TextEquals("port") && !third.TextEquals("seed"))) {
                     _namedTypeNames.Add(head.Name());
                     _valueTypeNames.Add(head.Name());
+                    IndexNamedTypeBaseName(head.Name(), tokens, i + 2);
                 }
             }
         }
+    }
+
+    private void IndexNamedTypeBaseName(string name, IReadOnlyList<DslToken> tokens, int index) {
+        if (index >= tokens.Count || TypeTokenName(tokens[index]) is not { } baseName)
+            return;
+        if (tokens[index].Kind == TokenKind.Identifier && index + 2 < tokens.Count
+            && tokens[index + 1].Kind == TokenKind.Dot && TypeTokenName(tokens[index + 2]) is { } member)
+            baseName = $"{baseName}.{member}";
+        _namedTypeBaseNames.TryAdd(name, baseName);
+    }
+
+    private static string? TypeTokenName(DslToken token) => token.Kind switch {
+        TokenKind.Text => "Text",
+        TokenKind.NumberType => "Number",
+        TokenKind.BooleanType => "Boolean",
+        TokenKind.Identifier => token.Name(),
+        _ => null,
+    };
+
+    /// <summary>
+    /// Collects each entity property's declared type before bodies are parsed, so a property-reference
+    /// type hint resolves the same way whichever entity is declared first.
+    /// </summary>
+    private void IndexDeclaredPropertyTypeHints() {
+        if (!_hasPropertyReferences)
+            return;
+        var tokens = _tree.Tokens;
+        var raw = new Dictionary<(string Entity, string Property), string>();
+        var i = _tree.HeaderEnd;
+        while (i + 2 < tokens.Count) {
+            if (tokens[i].Kind != TokenKind.Identifier || tokens[i + 1].Kind != TokenKind.Colon
+                || !TryEntityHead(tokens, i + 2, out var bodyStart)) {
+                i++;
+                continue;
+            }
+            var entityName = tokens[i].Name();
+            var open = bodyStart;
+            while (open < tokens.Count && tokens[open].Kind is not (TokenKind.LBrace or TokenKind.EndOfFile))
+                open++;
+            if (open >= tokens.Count || tokens[open].Kind != TokenKind.LBrace) {
+                i = open;
+                continue;
+            }
+            var k = open + 1;
+            var depth = 1;
+            var paren = 0;
+            var bracket = 0;
+            var skipHeader = false;
+            while (k < tokens.Count && depth > 0) {
+                var token = tokens[k];
+                if (skipHeader) {
+                    if (token.Kind == TokenKind.LBrace) {
+                        skipHeader = false;
+                        depth++;
+                    }
+                    else if (token.Kind == TokenKind.RBrace) {
+                        depth--;
+                    }
+                    k++;
+                    continue;
+                }
+                switch (token.Kind) {
+                    case TokenKind.LBrace: depth++; k++; continue;
+                    case TokenKind.RBrace: depth--; k++; continue;
+                    case TokenKind.LParen: paren++; k++; continue;
+                    case TokenKind.RParen: if (paren > 0) paren--; k++; continue;
+                    case TokenKind.LBracket: bracket++; k++; continue;
+                    case TokenKind.RBracket: if (bracket > 0) bracket--; k++; continue;
+                }
+                if (depth == 1 && paren == 0 && bracket == 0) {
+                    if (token.Kind == TokenKind.Colon && k + 1 < tokens.Count
+                        && tokens[k + 1].Kind is TokenKind.Action or TokenKind.Policy or TokenKind.Stage) {
+                        skipHeader = true;
+                        k++;
+                        continue;
+                    }
+                    if ((token.Kind == TokenKind.Identifier || DslGrammar.IsPrimitiveTypeKind(token.Kind))
+                        && k + 2 < tokens.Count && tokens[k + 1].Kind == TokenKind.Colon
+                        && TypeTokenName(tokens[k + 2]) is { } hint) {
+                        var consumed = 1;
+                        if (tokens[k + 2].Kind == TokenKind.Identifier
+                            && k + 4 < tokens.Count && tokens[k + 3].Kind == TokenKind.Dot
+                            && TypeTokenName(tokens[k + 4]) is { } member) {
+                            hint = $"{hint}.{member}";
+                            consumed = 3;
+                        }
+                        raw[(entityName, token.Name())] = hint;
+                        k += 2 + consumed;
+                        continue;
+                    }
+                }
+                k++;
+            }
+            i = k;
+        }
+        foreach (var ((entity, property), rawHint) in raw) {
+            var resolved = ResolvePropertyHint(rawHint, raw);
+            if (IsStoredPropertyTypeHint(resolved))
+                _entityPropertyTypeHints[(entity, property)] = resolved;
+        }
+    }
+
+    private string ResolvePropertyHint(string hint, Dictionary<(string Entity, string Property), string> raw) {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var current = hint;
+        while (seen.Add(current)) {
+            var dot = current.IndexOf('.');
+            if (dot > 0 && dot < current.Length - 1) {
+                if (!raw.TryGetValue((current[..dot], current[(dot + 1)..]), out var next))
+                    break;
+                current = next;
+                continue;
+            }
+            if (_namedTypeBaseNames.TryGetValue(current, out var baseName) && baseName is not null) {
+                current = baseName;
+                continue;
+            }
+            break;
+        }
+        return current;
+    }
+
+    private static bool TryEntityHead(IReadOnlyList<DslToken> tokens, int index, out int bodyStart) {
+        var i = index;
+        if (i < tokens.Count && tokens[i].Kind is TokenKind.Public or TokenKind.Internal)
+            i++;
+        if (i < tokens.Count && (tokens[i].Kind == TokenKind.Entity
+            || (tokens[i].Kind == TokenKind.Identifier && tokens[i].TextEquals("actor")))) {
+            bodyStart = i + 1;
+            return true;
+        }
+        bodyStart = index;
+        return false;
     }
 
     /// <summary>

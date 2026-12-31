@@ -972,117 +972,104 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                 var currentStep = inputIndex++;
                 using var stepSpan = PolyTracing.Start("simulate.step");
                 stepSpan?.SetTag("index", currentStep);
-                if (step.ValueKind != JsonValueKind.Object) {
-                    stepSpan?.SetTag("op", "");
-                    stepSpan?.SetTag("ok", false);
-                    trace.Add(new { index = trace.Count, op = "", ok = false, summary = "Each step must be a JSON object.", data = (object?)null });
-                    failedAt ??= currentStep;
-                    if (stopOnError)
-                        break;
-                    continue;
-                }
-                var op = step.TryGetProperty("op", out var opValue) ? opValue.GetString() ?? "" : "";
-                stepSpan?.SetTag("op", op);
-                if (WorkspaceStepKeys.TryGetValue(op, out var validKeys)) {
-                    var unknownKeys = step.EnumerateObject()
-                        .Select(property => property.Name)
-                        .Where(name => !validKeys.Contains(name, StringComparer.Ordinal))
-                        .ToList();
-                    if (unknownKeys.Count > 0) {
-                        trace.Add(new {
-                            index = trace.Count, op, ok = false,
-                            summary = $"Unknown key(s) {string.Join(", ", unknownKeys.Select(name => $"'{name}'"))} for op '{op}'. Valid keys: {string.Join(", ", validKeys)}.",
-                            data = (object?)null,
-                        });
-                        failedAt ??= currentStep;
-                        if (stopOnError)
-                            break;
-                        continue;
-                    }
-                }
-                var domain = step.TryGetProperty("domain", out var domainValue) && domainValue.ValueKind == JsonValueKind.String
-                    && !string.IsNullOrWhiteSpace(domainValue.GetString())
-                    ? domainValue.GetString()!
-                    : primary;
-                stepSpan?.SetTag("domain", domain);
-                var alias = step.TryGetProperty("as", out var asValue) && asValue.GetString() is { Length: > 0 } named ? named : null;
+                var op = "";
                 WorkspaceSimStep? stepOutcome = null;
-                string message;
+                var message = "";
                 string? returnedId = null;
                 object? data = null;
                 var deliveries = new List<WorkspaceSubscriptionDelivery>();
                 var ok = false;
                 try {
+                    if (step.ValueKind != JsonValueKind.Object)
+                        throw new InvalidOperationException("Each step must be a JSON object.");
+                    op = step.TryGetProperty("op", out var opValue) ? opValue.GetString() ?? "" : "";
+                    stepSpan?.SetTag("op", op);
+                    if (WorkspaceStepKeys.TryGetValue(op, out var validKeys)) {
+                        var unknownKeys = step.EnumerateObject()
+                            .Select(property => property.Name)
+                            .Where(name => !validKeys.Contains(name, StringComparer.Ordinal))
+                            .ToList();
+                        if (unknownKeys.Count > 0)
+                            throw new InvalidOperationException(
+                                $"Unknown key(s) {string.Join(", ", unknownKeys.Select(name => $"'{name}'"))} for op '{op}'. "
+                                + $"Valid keys: {string.Join(", ", validKeys)}.");
+                    }
+                    var domain = step.TryGetProperty("domain", out var domainValue) && domainValue.ValueKind == JsonValueKind.String
+                        && !string.IsNullOrWhiteSpace(domainValue.GetString())
+                        ? domainValue.GetString()!
+                        : primary;
+                    stepSpan?.SetTag("domain", domain);
+                    var alias = step.TryGetProperty("as", out var asValue) && asValue.GetString() is { Length: > 0 } named ? named : null;
                     switch (op) {
                         case "create": {
-                            var entity = Required(step, "entity");
-                            var properties = WorkspaceProperties(step, "properties");
-                            var created = simulator.Create(domain, entity, properties, principal);
-                            stepOutcome = created;
-                            ok = created.Succeeded && !created.HasSubscriptionDeliveryFailure;
-                            returnedId = created.InstanceId;
-                            message = created.HasSubscriptionDeliveryFailure ? $"{created.Message} Subscription delivery failed." : created.Message ?? "";
-                            if (ok && alias is not null && returnedId is not null)
-                                aliases[alias] = (domain, returnedId);
-                            data = WorkspaceStepData(created);
-                            deliveries.AddRange(created.SubscriptionDeliveries);
-                            break;
-                        }
+                                var entity = Required(step, "entity");
+                                var properties = WorkspaceProperties(step, "properties");
+                                var created = simulator.Create(domain, entity, properties, principal);
+                                stepOutcome = created;
+                                ok = created.Succeeded && !created.HasSubscriptionDeliveryFailure;
+                                returnedId = created.InstanceId;
+                                message = created.HasSubscriptionDeliveryFailure ? $"{created.Message} Subscription delivery failed." : created.Message ?? "";
+                                if (ok && alias is not null && returnedId is not null)
+                                    aliases[alias] = (domain, returnedId);
+                                data = WorkspaceStepData(created);
+                                deliveries.AddRange(created.SubscriptionDeliveries);
+                                break;
+                            }
                         case "invoke": {
-                            var (resolvedDomain, instanceId) = ResolveWorkspaceInstance(step, "instanceId", domain, aliases);
-                            var action = Required(step, "action");
-                            var args = WorkspaceProperties(step, "args");
-                            var invoked = simulator.Invoke(resolvedDomain, instanceId, action, args, principal);
-                            stepOutcome = invoked;
-                            ok = invoked.Succeeded && !invoked.HasSubscriptionDeliveryFailure;
-                            returnedId = invoked.InstanceId;
-                            message = invoked.HasSubscriptionDeliveryFailure ? $"{invoked.Message} Subscription delivery failed." : invoked.Message ?? "";
-                            if (ok && alias is not null && returnedId is not null)
-                                aliases[alias] = (resolvedDomain, returnedId);
-                            data = WorkspaceStepData(invoked);
-                            deliveries.AddRange(invoked.SubscriptionDeliveries);
-                            break;
-                        }
+                                var (resolvedDomain, instanceId) = ResolveWorkspaceInstance(step, "instanceId", domain, aliases);
+                                var action = Required(step, "action");
+                                var args = WorkspaceProperties(step, "args");
+                                var invoked = simulator.Invoke(resolvedDomain, instanceId, action, args, principal);
+                                stepOutcome = invoked;
+                                ok = invoked.Succeeded && !invoked.HasSubscriptionDeliveryFailure;
+                                returnedId = invoked.InstanceId;
+                                message = invoked.HasSubscriptionDeliveryFailure ? $"{invoked.Message} Subscription delivery failed." : invoked.Message ?? "";
+                                if (ok && alias is not null && returnedId is not null)
+                                    aliases[alias] = (resolvedDomain, returnedId);
+                                data = WorkspaceStepData(invoked);
+                                deliveries.AddRange(invoked.SubscriptionDeliveries);
+                                break;
+                            }
                         case "drain": {
-                            deliveries.AddRange(simulator.Drain());
-                            var failed = deliveries.Count(delivery => !delivery.Succeeded);
-                            ok = true;
-                            message = deliveries.Count == 0
-                                ? "No pending external relay subscription facts."
-                                : $"Delivered {deliveries.Count - failed} receiver(s); {failed} failed.";
-                            data = new { deliveries, failed };
-                            break;
-                        }
-                        case "get": {
-                            var (resolvedDomain, instanceId) = ResolveWorkspaceInstance(step, "instanceId", domain, aliases);
-                            var snapshot = simulator.FindInstance(resolvedDomain, instanceId);
-                            if (snapshot is null) {
-                                message = $"Instance '{instanceId}' not found in domain '{resolvedDomain}'.";
-                            }
-                            else {
+                                deliveries.AddRange(simulator.Drain());
+                                var failed = deliveries.Count(delivery => !delivery.Succeeded);
                                 ok = true;
-                                message = $"Instance '{instanceId}' of '{snapshot.EntityName}', stage: '{snapshot.Stage ?? "(none)"}'.";
-                                data = snapshot;
+                                message = deliveries.Count == 0
+                                    ? "No pending external relay subscription facts."
+                                    : $"Delivered {deliveries.Count - failed} receiver(s); {failed} failed.";
+                                data = new { deliveries, failed };
+                                break;
                             }
-                            break;
-                        }
+                        case "get": {
+                                var (resolvedDomain, instanceId) = ResolveWorkspaceInstance(step, "instanceId", domain, aliases);
+                                var snapshot = simulator.FindInstance(resolvedDomain, instanceId);
+                                if (snapshot is null) {
+                                    message = $"Instance '{instanceId}' not found in domain '{resolvedDomain}'.";
+                                }
+                                else {
+                                    ok = true;
+                                    message = $"Instance '{instanceId}' of '{snapshot.EntityName}', stage: '{snapshot.Stage ?? "(none)"}'.";
+                                    data = snapshot;
+                                }
+                                break;
+                            }
                         case "list": {
-                            var entity = step.TryGetProperty("entity", out var entityValue) ? entityValue.GetString() : null;
-                            var instances = simulator.Instances(domain)
-                                .Where(instance => entity is null || string.Equals(instance.EntityName, entity, StringComparison.Ordinal))
-                                .ToList();
-                            ok = true;
-                            message = $"{instances.Count} instance(s) in domain '{domain}'.";
-                            data = new { instances };
-                            break;
-                        }
+                                var entity = step.TryGetProperty("entity", out var entityValue) ? entityValue.GetString() : null;
+                                var instances = simulator.Instances(domain)
+                                    .Where(instance => entity is null || string.Equals(instance.EntityName, entity, StringComparison.Ordinal))
+                                    .ToList();
+                                ok = true;
+                                message = $"{instances.Count} instance(s) in domain '{domain}'.";
+                                data = new { instances };
+                                break;
+                            }
                         case "reset": {
-                            simulator.Reset();
-                            aliases.Clear();
-                            ok = true;
-                            message = "Workspace simulation state cleared.";
-                            break;
-                        }
+                                simulator.Reset();
+                                aliases.Clear();
+                                ok = true;
+                                message = "Workspace simulation state cleared.";
+                                break;
+                            }
                         default:
                             message = $"Unknown or unsupported workspace step op '{op}'. Use create, invoke, drain, get, list, or reset.";
                             break;

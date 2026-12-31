@@ -8,6 +8,13 @@ F-24's four recommendations as binding for F-24, R-09, F-25 and F-26. This file 
 adds no decision of its own. Slice F-24, theme F ([#690](https://github.com/scoizzle/Poly/issues/690)),
 epic [#677](https://github.com/scoizzle/Poly/issues/677).
 
+**Amended 2026-12-31** — owner decisions on native actor v1
+([#1504](https://github.com/scoizzle/Poly/issues/1504)): the old D3 evaluator contract and old D4
+`policy external` / `uses auth` are deferred out of v1; old D1 (host-supplied principal) and old D2
+(`ActorMetadata`) remain as amended by the D1–D8 and Identity decisions in the 2026-12-31 amendment
+below. The shipped surface changes nothing yet: the amendment is a plan and the slices that implement
+it are listed in #1504.
+
 ## Context
 
 #408 defers four decisions to an ADR: the principal contract, `ActorMetadata` contents, the evaluator
@@ -185,6 +192,147 @@ not an endpoint bind; cost is contract payload and exposure rules leaking into p
 - No changes to `docs/CORE.md`, `AGENTS.md`, `Poly.Mcp/Docs/poly-dsl-guide.md`, `NodeFacts`, corpus or
   golden output.
 - No design of F-25/F-26 internals beyond the shapes named above.
+
+## Amendment 2026-12-31: Native actor v1 and ASP.NET Core Identity (#1504)
+
+Owner decisions recorded from
+[#1504 decisions](https://github.com/scoizzle/Poly/issues/1504#issuecomment-8262741534),
+[Identity direction](https://github.com/scoizzle/Poly/issues/1504#issuecomment-8262874034), and
+[Identity decisions](https://github.com/scoizzle/Poly/issues/1504#issuecomment-8262977758). This
+amendment records the decided native-actor v1 model; **none of it is implemented yet**. The slices in
+the #1504 body implement it in order, starting with the DSL declaration in Slice 1.
+
+### What stays, what is deferred
+
+- **Old D1 stands as amended.** The principal is host-supplied and typed in `Poly.Runtime` with `Id`,
+  `Roles` and `Claims`. `Poly.Runtime` is not a project or package (see
+  [`2026-12-17-module-split.md`](2026-12-17-module-split.md)): `Principal` is generated into each app's
+  `<app>/Poly.Runtime.cs` from `RuntimeSupport` as BCL-only source, analyzed in both the VM and the
+  printed C# host. Host entry points (`Create`/`Invoke`/`EvaluatePolicy`, MCP and simulator) accept an
+  optional `Principal?`; existing calls stay unchanged when it is omitted.
+- **Old D2 stands as amended.** An actor is an ordinary entity with `Entity.Actor : ActorMetadata?`
+  (`PrincipalKeyProperty`, `ClaimProperties`), metadata over existing members, no `NodeFacts` row and
+  no lowering arm. No roles list is stored in metadata: roles and claims are host principal state. An
+  actor may have stages or none; there is no inheritance.
+- **Old D3 and old D4 are deferred out of native-actor v1.** `IPolicyEvaluator`, `PolicyRequest`, the
+  evaluator call-site contract, `policy external`, the `Policy` body union / `ExternalBody`, `uses auth`,
+  evaluator registration and any external auth-engine evaluation (including parameterised external
+  policies) are not part of v1. `Policy` stays `Policy(string Name, DomainExpression Expression)` and
+  inline only. Mailbox, supervision, message ordering, actor scheduling/concurrency and
+  actor-to-actor messaging remain outside this workstream.
+
+### D1–D8 (final)
+
+- **D1 = C (final) — actor declaration syntax and metadata; exact spelling proposed.** The declared
+  head is noun-first (`Employee: actor { ... }`) and the metadata is body statements (`key` and
+  `claim` facts inside the actor body), with no header `key(...)`, `claims(...)` or `principal(...)`
+  clause. The proposed spelling, still pending owner confirmation on #1504, puts one property per line
+  with the modifier on the property statement: `Email: Text key` and `Department: Text claim`.
+  `key` and `claim` are property modifiers inside the actor body. Exactly one own required, non-optional, non-prefixed `Text`
+  property carries `key` (`PrincipalKeyProperty`); zero or more own properties carry `claim`
+  (`ClaimProperties`), distinct, not the key, non-prefixed. No `roles(...)` clause and no visibility
+  marker (`public`/`internal` on an actor is a positioned error under D2). Any number of actor types
+  is allowed. An actor declaring only key and claim properties is a **principal-only** actor; an actor
+  declaring profile fields is a **stored/profile** actor (see the storage rule below). `actor` is a
+  reserved expression root and cannot name a property, member or action parameter.
+- **D2 = B — actors are always host-internal (final).** Actors are never exported or exposed over
+  HTTP/OpenAPI/SignalR/client. They leave `ContractEntitySurface` and `ContractSurfaceFingerprint`;
+  contract projections carry no actor rows. A visibility marker on an actor declaration is a positioned
+  error. Qualified actor references in public actions are exempt from visibility closure because the
+  policy stays server-side; no actor HTTP CRUD, OpenAPI operation, client type or hub metadata is
+  generated. Domain inspect and the DSL printer still show actor metadata in the domain itself.
+- **D3 = A — multiple actor types and principal-to-actor resolution (final).** Any number of actor
+  entity types is allowed. The type of `actor` is inferred from context (qualified policy target,
+  typed comparison or navigation assignment, or the unique actor declaring a referenced member);
+  ambiguous context is a positioned analysis error. Principal-only actors take identity from
+  `ClaimsPrincipal` with no row lookup. Stored/profile and entity-referenced actors resolve through
+  generated Identity-linked storage: the default lookup compares the actor's `PrincipalKeyProperty`
+  to `Principal.Id` ordinally, zero or more than one match fails closed (never first-match), and a
+  host-overridable resolver replaces the default. Claim reads fall back to `Principal.Claims`;
+  cross-domain calls and hubs use the same resolver. Missing principal or unresolved actor fails
+  closed before any effect mutates.
+- **D4 = A — `actor` expression semantics (final).** `actor` is always the resolved actor entity
+  reference, with identity compared by actor key (never object reference); ordering on actor
+  references is an analysis error. `actor.Id` is `Principal.Id` (`Text`, independent of any entity
+  property named `Id`) and stays readable, but is not the stamping idiom. `actor.<Member>` reads a
+  member listed in `claim` from `ClaimsPrincipal` first and falls back to the stored actor row
+  property; other members read the actor record property. `actor has role "X"` reads roles from
+  `ClaimsPrincipal`. `actor.Id` and claim reads may evaluate from the principal alone; bare `actor`
+  and entity-property reads require a resolved/stored actor.
+- **D5 = A — policies, guards, effects and navigation stamping.** v1 covers entity/action/stage
+  policies, action/stage `require` guards, action effects and `evaluate_policy`/simulator, including
+  scalar audit stamps (`assign ReviewedById to actor.Id`) and navigation stamping
+  `assign Reviewer to actor` for a to-one non-collection navigation whose target is an actor entity
+  (inverse maintained, rollback on failure, EF persists the foreign key). Owned or
+  collection targets and non-actor right-hand sides are rejected. Create initializers, entry/exit
+  effects and subscription handlers are deferred to Slice 7 and are a positioned diagnostic until
+  then. Navigation stamping is Slice 4 and folds into #407 `link` if that lands first, never two
+  spellings.
+- **D6 = A — generated hosts use ASP.NET Core authorization (final).** Named DSL actor policies lower
+  to real ASP.NET Core authorization policies:
+  - principal-only policies (roles, claims, `actor.Id`) become `AddAuthorization(o => o.AddPolicy(...))`
+    plus `.RequireAuthorization("Domain.Policy")` on routes and hubs that `require` them;
+  - policies reading entity state become resource-based `AuthorizationHandler<TRequirement, TEntity>`
+    checks run through `IAuthorizationService` after load, inside the transaction;
+  - there is one policy definition: domain-side enforcement (hubs, cross-domain calls, simulator)
+    calls the same `IAuthorizationService`;
+  - challenge and forbid produce 401/403, and a custom `IAuthorizationMiddlewareResultHandler` emits
+    the D7 ProblemDetails codes; hosts can override or extend generated policies.
+
+  Token acquisition for principal-only services is generated JwtBearer driven by deploy config
+  (`authority`, `audience`, `issuer`) with an overridable `ClaimsPrincipal` → `Principal` mapper; OIDC
+  is also approved. No secrets or IdP configuration are stored in the model. Stored actors derive from
+  `IdentityUser<TKey>`; sign-in is always external (see Identity decisions below).
+- **D7 = A — 401 `Unauthenticated` and 403 `Forbidden`, deny when actor is used.** Add distinct auth
+  failure kinds/rows with model-derived codes: no principal where an actor policy is required → 401
+  `Unauthenticated` with the guard/policy-derived code; an authenticated principal denied by an actor
+  policy or qualified actor `require` → 403 `Forbidden` with the named policy code. Ordinary non-actor
+  domain policies stay 422 `Policy`. Codes propagate through `DomainFailure.Code`, Problem
+  `code`/`alias`, manifest/OpenAPI `failureCodes`/`x-poly-failure-codes` and `PolyApiException.Code`,
+  never by matching message or guard text. Routes and hubs that reference `actor` require
+  authentication; public routes/hubs with no actor reference remain anonymous-allowed. There is no
+  explicit `anonymous` syntax in v1.
+- **D8 = A — test principals and in-process test authentication.** Tests construct
+  `Poly.Runtime.Principal` directly with deterministic in-memory actors seeded through generated
+  factories/seeds; VM simulator and printed C# parity tests pass the same `Principal` and resolved
+  actors on both hosts. Generated HTTP/hub integration tests inject a test-only in-process
+  authentication handler (header/claims → `ClaimsPrincipal`) through
+  `CompositionHost.Build(..., configureServices)`; no real tokens, IdP or local token signer.
+
+### Identity decisions (a)–(d) (final)
+
+- **(a) Stored actor identity.** A stored actor entity **derives from `IdentityUser<TKey>`**, not from
+  a linked `ApplicationUser` plus actor row.
+- **(b) Services that own users.** Generate actor profiles only. Sign-in is always external: **no
+  `MapIdentityApi` and no password sign-in**. Users are created or linked from external logins
+  (`AspNetUserLogins`); profile rows and principal-snapshot rows are upserted from the external
+  principal.
+- **(c) Approved packages for generated hosts.** `Microsoft.AspNetCore.Identity.EntityFrameworkCore`,
+  `Microsoft.AspNetCore.Authentication.JwtBearer` and `Microsoft.AspNetCore.Authentication.OpenIdConnect`.
+  ASP.NET Core Authorization and core Identity remain in the shared framework. These are the only
+  approved package additions; no other new package or runtime package is approved.
+- **(d) Principal-only services.** Use generated JwtBearer driven by deploy config (authority,
+  audience, issuer) with an overridable `ClaimsPrincipal` → `Principal` mapper.
+
+### Entity-reference preference and storage rule
+
+Poly strongly prefers entity references over scalar operations. The idiomatic audit stamp is
+`assign Reviewer to actor`, a navigation to the actor entity. Scalar `actor.Id` stamps remain
+supported but are discouraged: they emit a warning-level diagnostic with a fix-it suggesting the
+navigation form.
+
+An actor gets a generated stored row when the model declares **profile fields** or **references the
+actor as an entity** (navigation stamp, entity comparison, or relationship property). A reference-only
+actor with no profile gets an auto-generated minimal principal row (user id plus key and claim
+snapshot), upserted inside the action transaction the first time that principal acts, so audit
+navigations are real foreign keys. Principal-only actors never referenced as entities store nothing.
+
+### Open question
+
+- **Multiple stored actor types in one model (TPH vs error) — OPEN.** For more than one stored actor
+  type, the proposed default is one Identity user table with TPH discriminators per actor type. Scot
+  may prefer a positioned analysis error instead. This choice is **not decided** and must be settled
+  before the stored-actor host slice; it does not block the docs (Slice 0) or DSL/ontology slices.
 
 ## Related links
 

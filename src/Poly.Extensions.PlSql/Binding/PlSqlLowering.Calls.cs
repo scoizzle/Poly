@@ -210,8 +210,11 @@ internal sealed partial class PlSqlLowering {
         _members.Add((node, routine));
         for (var i = 0; i < arguments.Length; i++)
             Convert(arguments[i], routine.Signature[i].ParameterTypeDefinition, name is "LIKE" ? OperandSite(arguments[i]) : site, arguments[i].Node);
+        var isNullHandled = name is "NVL" or "COALESCE" or "DECODE";
         return Add(new(node, SessionSpelling(routine.MemberTypeDefinition), scope, range) {
             IsNeverNull = OracleRoutineRules.IsNeverNull(name, [.. arguments.Select((argument, i) => OracleRoutineRules.KeepsEmptyLob(name, i) ? argument.IsNeverNull : HoldsText(argument))]), Depth = DepthOver(arguments),
+            Nullability = isNullHandled ? ValueNullability.Unknown : null,
+            NullabilityOrigin = isNullHandled ? ValueNullabilityOrigin.NullHandled : ValueNullabilityOrigin.Value,
         });
     }
 

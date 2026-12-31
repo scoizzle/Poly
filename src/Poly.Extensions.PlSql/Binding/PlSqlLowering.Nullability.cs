@@ -48,7 +48,7 @@ internal sealed partial class PlSqlLowering {
                 return memo[node.Id] = new(ValueNullability.Nullable, ValueNullabilityOrigin.Value);
             if (node is Invoke invoke && memberByNode.TryGetValue(invoke.Id, out var member)
                 && member is OracleRoutine { Name: "NVL" or "COALESCE" or "DECODE" })
-                return memo[node.Id] = new(ValueNullability.NotNull, ValueNullabilityOrigin.NullHandled);
+                return memo[node.Id] = new(ValueNullability.Unknown, ValueNullabilityOrigin.NullHandled);
 
             // A conditional's condition does not decide the result's nullability; only its arms do.
             var children = node is Conditional conditional
@@ -102,10 +102,7 @@ internal sealed partial class PlSqlLowering {
     }
 
     private static void TransferNullability(PlSqlOperand target, PlSqlOperand value) {
-        if (target.Symbol is not { } symbol)
-            return;
-        var nullability = NullabilityOfOperand(value);
-        if (nullability == ValueNullability.Unknown && value.Nullability is null)
+        if (target.Symbol is not { } symbol || value.Nullability is not { } nullability)
             return;
         symbol.Nullability = nullability;
         symbol.NullabilityOrigin = value.NullabilityOrigin is ValueNullabilityOrigin.Column or ValueNullabilityOrigin.ColumnVariable

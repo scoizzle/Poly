@@ -278,4 +278,125 @@ public sealed class PlSqlNullTrapTests {
         await Assert.That(unknown.Count).IsEqualTo(4);
         await Assert.That(unknown.All(static entry => entry.Kind == CoverageEntryKind.ConstructNotWalked && entry.Member == "P")).IsTrue();
     }
+
+    [Test]
+    public async Task OuterJoinOnClause_NotNullColumns_AreNotFlagged() {
+        var result = Read("""
+            CREATE PROCEDURE p IS
+              n NUMBER;
+            BEGIN
+              SELECT COUNT(*) INTO n FROM accounts a LEFT JOIN transfers t ON t.transfer_id = a.acct_id;
+              SELECT COUNT(*) INTO n FROM accounts a RIGHT JOIN transfers t ON a.acct_id = t.transfer_id;
+              SELECT COUNT(*) INTO n FROM accounts a, transfers t WHERE a.acct_id = t.transfer_id(+);
+            END;
+            /
+            """);
+        await Assert.That(result.Failures.Where(static failure => failure.Category == "plsql.null-trap")).IsEmpty();
+    }
+
+    [Test]
+    public async Task GuardOnDifferentColumn_DoesNotHideSameColumnGuard() {
+        var result = Read("""
+            CREATE PROCEDURE p IS
+              n NUMBER;
+            BEGIN
+              SELECT COUNT(*) INTO n FROM accounts WHERE (status = 'A' OR status IS NULL) AND label IS NOT NULL;
+            END;
+            /
+            """);
+        await Assert.That(result.Failures.Where(static failure => failure.Category == "plsql.null-trap")).IsEmpty();
+
+        var wrongGuard = Read("""
+            CREATE PROCEDURE p IS
+              n NUMBER;
+            BEGIN
+              SELECT COUNT(*) INTO n FROM accounts WHERE label IS NOT NULL AND status <> 'A';
+            END;
+            /
+            """);
+        var fact = Traps(wrongGuard).Single(static failure => failure.Kind == FailurePathKind.NullableColumnComparison);
+        await Assert.That(fact.Code).IsEqualTo("FLP0008");
+    }
+
+    [Test]
+    public async Task VariableComparison_NvlAssignmentClearsAndBranchAssignmentDoesNot() {
+        var cleared = Read("""
+            CREATE PROCEDURE p IS
+              v accounts.status%TYPE;
+            BEGIN
+              SELECT status INTO v FROM accounts WHERE acct_id = 1;
+              v := NVL(v, 'X');
+              IF v <> 'A' THEN NULL; END IF;
+            END;
+            /
+            """);
+        await Assert.That(Traps(cleared)).IsEmpty();
+
+        var branched = Read("""
+            CREATE PROCEDURE p IS
+              v accounts.status%TYPE;
+              flag BOOLEAN;
+            BEGIN
+              SELECT status INTO v FROM accounts WHERE acct_id = 1;
+              IF flag THEN v := 'B'; END IF;
+              IF v <> 'A' THEN NULL; END IF;
+            END;
+            /
+            """);
+        var fact = Traps(branched).Single(static failure => failure.Kind == FailurePathKind.NullableVariableComparison);
+        await Assert.That(fact.Code).IsEqualTo("FLP0010");
+    }
+
+    [Test]
+    public async Task NotInSubquery_UnknownSelection_DoesNotBorrowOuterOperandAndLedgers() {
+        var result = Read("""
+            CREATE PROCEDURE p IS
+              n NUMBER;
+            BEGIN
+              DELETE FROM accounts WHERE status NOT IN (SELECT * FROM missing_tbl);
+            END;
+            /
+            """);
+        await Assert.That(Traps(result)).IsEmpty();
+        await Assert.That(result.Coverage.Entries.Any(static entry => entry.Code == "nullability-unknown"
+            && entry.Construct == "sql-nullability")).IsTrue();
+    }
+
+    [Test]
+    public async Task NegatedComparison_AndExistsNullLiteral_EdgeCases() {
+        var result = Read("""
+            CREATE PROCEDURE p IS
+              n NUMBER;
+              v accounts.status%TYPE;
+            BEGIN
+              DELETE FROM accounts WHERE NOT (status <> 'X');
+              IF NOT (v <> 'X') THEN NULL; END IF;
+              SELECT COUNT(*) INTO n FROM accounts a
+                WHERE EXISTS (SELECT 1 FROM transfers t WHERE t.tag = NULL);
+            END;
+            /
+            """);
+        var facts = Traps(result);
+        await Assert.That(facts.Any(static fact => fact.Kind == FailurePathKind.NullableColumnComparison
+            && fact.Code == "FLP0008")).IsTrue();
+        await Assert.That(facts.Any(static fact => fact.Kind == FailurePathKind.NullLiteralComparison
+            && fact.Code == "FLP0009")).IsTrue();
+        await Assert.That(facts.Any(static fact => fact.Kind == FailurePathKind.NullableVariableComparison)).IsFalse();
+    }
+
+    [Test]
+    public async Task MultiColumnNotInSubquery_IsLedgeredNotReported() {
+        var result = Read("""
+            CREATE PROCEDURE p IS
+              n NUMBER;
+            BEGIN
+              DELETE FROM accounts
+                WHERE (status, label) NOT IN (SELECT tag, note FROM transfers);
+            END;
+            /
+            """);
+        await Assert.That(Traps(result)).IsEmpty();
+        await Assert.That(result.Coverage.Entries.Any(static entry => entry.Code == "nullability-unknown"
+            && entry.Construct == "sql-nullability")).IsTrue();
+    }
 }

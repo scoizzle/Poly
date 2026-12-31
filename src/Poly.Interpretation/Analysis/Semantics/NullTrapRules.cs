@@ -63,8 +63,16 @@ internal static class NullTrapRules {
         PatternMatchContext context, Node site, PatternBindings bindings) {
         if (bindings.Get("membership") is not MembershipTestNode membership || !membership.IsSubquery)
             return null;
-        if (membership.Operands.Count != 1 || membership.Items.Count != 1)
+        if (membership.Items.Count == 0) {
+            context.AddUnknown(site, NullabilityConstruct);
             return null;
+        }
+        if (membership.Operands.Count != 1 || membership.Items.Count != 1) {
+            // A well-formed multi-column NOT IN is also outside the single-column rule; arity errors are already ledgered by lowering.
+            if (membership.Operands.Count == membership.Items.Count)
+                context.AddUnknown(site, NullabilityConstruct);
+            return null;
+        }
         var selected = membership.Items[0];
         if (membership.Filter is not null && FilterExcludesNull(membership.Filter, selected, context))
             return null;
@@ -130,7 +138,7 @@ internal static class NullTrapRules {
         PatternMatchContext context, Node site, PatternBindings bindings) {
         if (context.PredicateKind != PredicateContextKind.SqlFilter || context.InsideMembership)
             return null;
-        if (context.Parent is Not)
+        if (context.Parent is Not && site is Equal)
             return null;
         var left = bindings.Require("left");
         var right = bindings.Require("right");
@@ -160,12 +168,13 @@ internal static class NullTrapRules {
         if (!found)
             return null;
         return new(FailurePathSeverity.Information,
-            $"Comparison on nullable column '{Describe(nullableOperand(left, right, context))}' does not match NULL rows; add IS NULL handling or compare a NULL-handled expression.");
+            $"Comparison on nullable column '{Describe(NullableOperand(left, right, context))}' does not match NULL rows; add IS NULL handling or compare a NULL-handled expression.");
     }
 
     private static NullTrapVerdict? EvaluateNullLiteralComparison(
         PatternMatchContext context, Node site, PatternBindings bindings) {
-        if (context.PredicateKind != PredicateContextKind.SqlFilter || context.InsideMembership)
+        if (context.PredicateKind is not (PredicateContextKind.SqlFilter or PredicateContextKind.SqlExistence)
+            || context.InsideMembership)
             return null;
         var left = bindings.Require("left");
         var right = bindings.Require("right");
@@ -178,6 +187,8 @@ internal static class NullTrapRules {
     private static NullTrapVerdict? EvaluateNullableVariableComparison(
         PatternMatchContext context, Node site, PatternBindings bindings) {
         if (context.PredicateKind != PredicateContextKind.Branch || context.InsideMembership)
+            return null;
+        if (context.Parent is Not && site is NotEqual)
             return null;
         var left = bindings.Require("left");
         var right = bindings.Require("right");
@@ -205,10 +216,10 @@ internal static class NullTrapRules {
         if (!found)
             return null;
         return new(FailurePathSeverity.Hint,
-            $"Comparing variable '{Describe(nullableOperand(left, right, context))}' from a nullable column does not take the ELSE branch for NULL; test IS NULL or use NVL/COALESCE explicitly.");
+            $"Comparing variable '{Describe(NullableOperand(left, right, context))}' from a nullable column skips the THEN branch when it is NULL and falls into ELSE; test IS NULL or use NVL/COALESCE explicitly.");
     }
 
-    private static Node nullableOperand(Node left, Node right, PatternMatchContext context) {
+    private static Node NullableOperand(Node left, Node right, PatternMatchContext context) {
         foreach (var operand in new[] { left, right }) {
             if (context.NullabilityOf(operand) is { Nullability: ValueNullability.Nullable } metadata
                 && metadata.Origin is ValueNullabilityOrigin.Column or ValueNullabilityOrigin.ColumnVariable)
@@ -235,10 +246,12 @@ internal static class NullTrapRules {
 
     private static bool HandlesNull(Node root, Node operand, PatternMatchContext context) {
         foreach (var node in AstPatterns.Descendants(root)) {
-            if (node is Not { Value: Invoke { Delegate: Member { MemberName: "IS NULL" }, Arguments: [var negatedOperand] } })
-                return SameExpression(negatedOperand, operand, context);
-            if (node is Invoke { Delegate: Member { MemberName: "IS NULL" }, Arguments: [var guardedOperand] })
-                return SameExpression(guardedOperand, operand, context);
+            if (node is Not { Value: Invoke { Delegate: Member { MemberName: "IS NULL" }, Arguments: [var negatedOperand] } }
+                && SameExpression(negatedOperand, operand, context))
+                return true;
+            if (node is Invoke { Delegate: Member { MemberName: "IS NULL" }, Arguments: [var guardedOperand] }
+                && SameExpression(guardedOperand, operand, context))
+                return true;
         }
         return false;
     }

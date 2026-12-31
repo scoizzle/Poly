@@ -1132,8 +1132,8 @@ Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.extension(P
 Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetFailurePathMetadata(Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Analysis.Semantics.FailurePathMetadata?
 Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetFailurePaths() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.FailurePathMetadata!>!
 Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
-Poly.Interpretation.Analysis.Semantics.FailurePathSeverity.Hint = 2 -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
-Poly.Interpretation.Analysis.Semantics.FailurePathSeverity.Warning = 1 -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
+Poly.Interpretation.Analysis.Semantics.FailurePathSeverity.Hint = 1 -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
+Poly.Interpretation.Analysis.Semantics.FailurePathSeverity.Warning = 0 -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
 Poly.Interpretation.Analysis.Semantics.FailurePathTraits
 Poly.Interpretation.Analysis.Semantics.FailurePathTraits.Boundary = 4 -> Poly.Interpretation.Analysis.Semantics.FailurePathTraits
 Poly.Interpretation.Analysis.Semantics.FailurePathTraits.Conditional = 8 -> Poly.Interpretation.Analysis.Semantics.FailurePathTraits
@@ -1634,7 +1634,7 @@ Poly.Interpretation.Analysis.Semantics.FailurePathKind.NullNotInList = 7 -> Poly
 Poly.Interpretation.Analysis.Semantics.FailurePathKind.NullNotInSubquery = 6 -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
 Poly.Interpretation.Analysis.Semantics.FailurePathKind.NullableColumnComparison = 8 -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
 Poly.Interpretation.Analysis.Semantics.FailurePathKind.NullableVariableComparison = 10 -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
-Poly.Interpretation.Analysis.Semantics.FailurePathSeverity.Information = 0 -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
+Poly.Interpretation.Analysis.Semantics.FailurePathSeverity.Information = 2 -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
 Poly.Interpretation.Analysis.Semantics.MembershipTestNode
 Poly.Interpretation.Analysis.Semantics.MembershipTestNode.Body.get -> Poly.AbstractSyntax.Node!
 Poly.Interpretation.Analysis.Semantics.MembershipTestNode.Equals(Poly.Interpretation.Analysis.Semantics.MembershipTestNode? other) -> bool
@@ -1713,3 +1713,4 @@ static Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata.operator 
 static Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata? left, Poly.Interpretation.Analysis.Semantics.PredicateContextMetadata? right) -> bool
 static Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata? left, Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata? right) -> bool
 static Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata? left, Poly.Interpretation.Analysis.Semantics.ValueNullabilityMetadata? right) -> bool
+Poly.Interpretation.Analysis.Semantics.PredicateContextKind.SqlExistence = 2 -> Poly.Interpretation.Analysis.Semantics.PredicateContextKind

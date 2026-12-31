@@ -40,9 +40,9 @@ public enum FailurePropagation {
 
 /// <summary>The severity a failure-path finding is reported at.</summary>
 public enum FailurePathSeverity {
-    Information,
     Warning,
     Hint,
+    Information,
 }
 
 /// <summary>What is known about a failure-path finding.</summary>

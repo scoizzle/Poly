@@ -40,11 +40,22 @@ internal sealed partial class PlSqlLowering {
             PlSqlSubquery subquery => LowerSubquery(subquery, scope),
             PlSqlExists exists => LowerExists(exists, scope),
             PlSqlQueryComparison comparison => LowerQueryComparison(comparison, scope),
-            PlSqlOuterJoinOperand outer => Lower(outer.Operand, scope),
+            PlSqlOuterJoinOperand outer => LowerOuterJoinOperand(outer, scope),
             // The column's own default is of the column's type.
             PlSqlDefaultValue => Add(new(new Constant(null), null, scope, expression.Range) { IsNull = true }),
             PlSqlUnreadExpression => Unresolved(scope, expression.Range, new Constant(null)),
         };
+    }
+
+    private PlSqlOperand LowerOuterJoinOperand(PlSqlOuterJoinOperand outer, PlSqlScope scope) {
+        var saved = _inOuterJoinOperand;
+        _inOuterJoinOperand = true;
+        try {
+            return Lower(outer.Operand, scope);
+        }
+        finally {
+            _inOuterJoinOperand = saved;
+        }
     }
 
     private PlSqlOperand LowerNumber(string text, bool isNegative, PlSqlScope scope, TokenRange range) {

@@ -73,6 +73,8 @@ internal sealed partial class PlSqlLowering {
     private HashSet<string> _unresolvedTables = [];
     /// <summary>What RETURN converts to; null where no value can be returned.</summary>
     private ITypeDefinition? _returned;
+    /// <summary>Inside an old-style outer-join operand <c>col(+)</c>, whose column holds its stored value in the condition.</summary>
+    private bool _inOuterJoinOperand;
 
     private PlSqlLowering(PlSqlSourceSet set, SchemaCatalog schema, OracleLengthSemantics session) => (_set, _schema, _session) = (set, schema, session);
 

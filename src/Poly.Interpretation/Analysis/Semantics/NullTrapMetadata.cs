@@ -28,6 +28,7 @@ public sealed record ValueNullabilityMetadata(ValueNullability Nullability, Valu
 public enum PredicateContextKind {
     Branch,
     SqlFilter,
+    SqlExistence,
 }
 
 /// <summary>Marks the root of a lowered condition with the predicate context its subexpressions inherit.</summary>
@@ -44,14 +45,11 @@ public sealed record MembershipTestNode : ExtensionNode {
     public MembershipTestNode(
         IReadOnlyList<Node> operands, IReadOnlyList<Node> items, Node body, bool isSubquery, Node? filter = null) {
         ArgumentNullException.ThrowIfNull(operands);
-        ArgumentNullException.ThrowIfNull(items);
         Body = body ?? throw new ArgumentNullException(nameof(body));
         if (operands.Count == 0)
             throw new ArgumentException("A membership test has at least one operand.", nameof(operands));
-        if (items.Count == 0)
-            throw new ArgumentException("A membership test has at least one item.", nameof(items));
         Operands = Copy(operands);
-        Items = Copy(items);
+        Items = items is null ? throw new ArgumentNullException(nameof(items)) : Copy(items);
         IsSubquery = isSubquery;
         Filter = filter;
     }

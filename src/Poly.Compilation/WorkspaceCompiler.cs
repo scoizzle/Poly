@@ -182,6 +182,7 @@ public sealed class WorkspaceCompiler {
         }
 
         var completed = results.Select(result => result!).ToList();
+        RejectDuplicateViewRoutes(completed, nodes);
         var hooks = ComposeSubscriptionHooks(completed);
         var asyncByDomain = hooks
             .GroupBy(hook => hook.ProducerDomainName, StringComparer.Ordinal)
@@ -272,6 +273,58 @@ public sealed class WorkspaceCompiler {
         }
         WorkspaceCSharpGenerator.ReprintCrossDomainProducerHandlers(finalResults);
         return new WorkspaceCompileResult(finalResults);
+    }
+
+    /// <summary>
+    /// Refuses one GET route path mapped by views in more than one domain (case-insensitive, as
+    /// ASP.NET route matching is). Both documents get a <c>DSL0004</c> refusal so no host is
+    /// generated with an ambiguous route map.
+    /// </summary>
+    private static void RejectDuplicateViewRoutes(List<CompileResult> completed, IReadOnlyList<Node> nodes) {
+        var byRoute = new Dictionary<string, List<(int Index, string Domain, string View)>>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < completed.Count; index++) {
+            var unit = completed[index];
+            if (unit.Domain is not { } domain || !unit.Succeeded)
+                continue;
+            foreach (var view in domain.Views) {
+                if (string.IsNullOrEmpty(view.RoutePath))
+                    continue;
+                if (!byRoute.TryGetValue(view.RoutePath, out var list))
+                    byRoute[view.RoutePath] = list = [];
+                list.Add((index, domain.Name, view.Name));
+            }
+        }
+
+        var errors = new Dictionary<int, List<CompileDiagnostic>>();
+        foreach (var (route, entries) in byRoute) {
+            var domains = entries.Select(entry => entry.Domain).Distinct(StringComparer.Ordinal).ToList();
+            if (domains.Count < 2)
+                continue;
+            foreach (var entry in entries) {
+                var others = entries
+                    .Where(candidate => candidate.Index != entry.Index)
+                    .Select(candidate => $"'{candidate.Domain}.{candidate.View}'")
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(name => name, StringComparer.Ordinal);
+                var message =
+                    $"View '{entry.Domain}.{entry.View}' maps GET route '{route}', which is also mapped by "
+                    + $"{string.Join(", ", others)}. A workspace cannot map one GET route in more than one view domain.";
+                var node = nodes[entry.Index];
+                var diagnostic = new DiagnosticBuilder(node.Source.File, node.Source.Text)
+                    .Unplaced(Severities.Error, DiagnosticCodes.Refused, message);
+                if (!errors.TryGetValue(entry.Index, out var list))
+                    errors[entry.Index] = list = [];
+                list.Add(diagnostic);
+            }
+        }
+
+        foreach (var (index, diagnostics) in errors) {
+            var unit = completed[index];
+            completed[index] = unit with {
+                Diagnostics = [.. unit.Diagnostics, .. diagnostics],
+                Files = [],
+            };
+        }
     }
 
     private static IReadOnlyList<SubscriptionHook> ComposeSubscriptionHooks(IReadOnlyList<CompileResult> units) {

@@ -741,7 +741,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             Summary: $"Wrote {files.Count} file(s) to {output.Directory}{stale}. "
                 + (output.HasHost
                     ? $"Run it: {output.Command}"
-                    : $"It is a library with no host, because the document does not list uses http. Build it: {output.Command}"),
+                    : $"It is a library with no runnable host. Build it: {output.Command}"),
             Findings: [],
             Data: new { format = "project", directory = output.Directory, hasHost = output.HasHost, command = output.Command, files, removed },
             Next: Next(workspace, "poly_define", "poly_simulate"),

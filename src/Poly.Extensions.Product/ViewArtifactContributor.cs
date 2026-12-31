@@ -42,6 +42,15 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
         if (domain.Views.Count == 0)
             return ArtifactContribution.From([]);
 
+        if (analysis.GetMetadata<StorageMappingMetadata>(domain) is not null) {
+            var firstView = domain.Views[0];
+            return ArtifactContribution.Refused(new ArtifactRefusal(
+                $"Domain '{domain.Name}' declares view '{firstView.Name}' alongside storage metadata; "
+                + "view domains must not declare persistence or a storage provider.",
+                $"{domain.Name}/{firstView.Name}",
+                domain.Location));
+        }
+
         var resolvedViews = domain.Views.Select(view => ResolveView(domain, view)).ToList();
         var artifacts = new List<Artifact> {
             ContributedFile.Create(
@@ -198,7 +207,7 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
                 []));
         }
 
-        AddType(ProblemContractType());
+        AddType(MinimalApiGenerator.ProblemContractType());
 
         var pending = new Queue<ResolvedField>();
         var queued = new HashSet<(string Contract, string TypeName)>();
@@ -278,20 +287,6 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
     private static string HttpFieldType(ResolvedField field) {
         var type = ContractValueShape.ClrTypeName(field.TypeName);
         return field.IsOptional ? type + "?" : type;
-    }
-
-    private static HttpContractType ProblemContractType() {
-        IReadOnlyList<HttpContractProperty> properties = [
-            new("type", "string?", null),
-            new("title", "string?", null),
-            new("status", "int", null),
-            new("detail", "string?", null),
-            new("instance", "string?", null),
-            new("code", "string?", null),
-            new("elementPath", "string?", null),
-            new("guard", "string?", null),
-        ];
-        return new HttpContractType("", "Problem", HttpContractTypeKind.Record, properties, []);
     }
 
     private static string DomainStem(string name) {

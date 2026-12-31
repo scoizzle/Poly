@@ -162,6 +162,9 @@ internal static class DomainModelDiagnosticCodes {
     /// <summary>A view source names a parameter the view does not declare.</summary>
     public const string ViewUnknownParameter = "DMVIEW011";
 
+    /// <summary>A view is declared in a domain that loads storage or a storage vendor; views cannot persist.</summary>
+    public const string ViewStorageUnsupported = "DMVIEW012";
+
     public const string SemanticTypeCompatibility = "DMSEM003";
     public const string SemanticConstraintMismatch = "DMSEM004";
     public const string SemanticReferenceResolution = "DMSEM005";

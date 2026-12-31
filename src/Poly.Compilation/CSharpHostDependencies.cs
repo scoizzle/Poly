@@ -19,9 +19,16 @@ public static class CSharpHostDependencies {
     public static bool HasHost(DomainSession session) => Host(session) is not null;
 
     /// <summary>What a project needs to compile the C# <paramref name="session"/> emits, as a noun phrase.</summary>
-    public static string Requirement(DomainSession session) {
-        var packages = Packages(session, HasHost(session));
-        return $"a {TargetFramework} {(HasHost(session) ? "web project" : "project")}"
+    public static string Requirement(DomainSession session) => Requirement(session, HasHost(session));
+
+    /// <summary>
+    /// What a project needs to compile the C# <paramref name="session"/> emits, as a noun phrase, for a
+    /// caller that knows whether the planned output is a host (<paramref name="asHost"/>) or a library.
+    /// </summary>
+    public static string Requirement(DomainSession session, bool asHost) {
+        ArgumentNullException.ThrowIfNull(session);
+        var packages = Packages(session, asHost);
+        return $"a {TargetFramework} {(asHost ? "web project" : "project")}"
             + (packages.Count == 0 ? "" : $" (+ {string.Join(" and ", packages.Select(package => package.Id))})");
     }
 

@@ -1,5 +1,6 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 
@@ -23,22 +24,64 @@ internal sealed class ViewAnalyzer : INodeAnalyzer {
             ValidateDomain(context, domain);
     }
 
+    private static readonly HashSet<string> StorageExtensions = new(StringComparer.OrdinalIgnoreCase) {
+        "sqlite", "sqlserver", "mysql", "storage", "persistence",
+    };
+
+    private static readonly HashSet<string> RecordSynthesizedMembers = new(StringComparer.Ordinal) {
+        "ToString", "GetHashCode", "Equals", "Deconstruct", "EqualityContract",
+    };
+
     private static void ValidateDomain(AnalysisContext context, Domain domain) {
         var domainNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var type in domain.Types)
             domainNames.Add(type.Name);
         foreach (var function in domain.Functions)
             domainNames.Add(function.Name);
-        foreach (var contract in domain.ImportedContracts)
+        foreach (var contract in domain.ImportedContracts) {
             domainNames.Add(contract.Name);
+            foreach (var enumType in contract.Enums)
+                domainNames.Add(enumType.Name);
+            foreach (var valueType in contract.Types)
+                domainNames.Add(valueType.Name);
+            foreach (var namedType in contract.NamedTypes)
+                domainNames.Add(namedType.Name);
+            foreach (var entity in contract.Entities)
+                domainNames.Add(entity);
+            foreach (var surface in contract.EntitySurfaces)
+                domainNames.Add(surface.Entity);
+            foreach (var key in contract.EntityKeys) {
+                domainNames.Add(key.Entity);
+                domainNames.Add(key.ReferenceTypeName);
+            }
+        }
 
         var viewNames = new HashSet<string>(domainNames, StringComparer.Ordinal);
+        var routes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var storageExtension = domain.Extensions.FirstOrDefault(StorageExtensions.Contains);
         foreach (var view in domain.Views) {
             if (!viewNames.Add(view.Name)) {
                 context.ReportError(
                     domain,
                     $"View name '{view.Name}' duplicates another view or a domain declaration.",
                     DomainModelDiagnosticCodes.ViewDuplicateName);
+            }
+            if (storageExtension is not null) {
+                context.ReportError(
+                    domain,
+                    $"View '{view.Name}' cannot be declared in a domain that loads storage extension '{storageExtension}'; a view domain must not declare persistence or a storage provider.",
+                    DomainModelDiagnosticCodes.ViewStorageUnsupported);
+            }
+            if (!string.IsNullOrEmpty(view.RoutePath)) {
+                if (routes.TryGetValue(view.RoutePath, out var existingView)) {
+                    context.ReportError(
+                        domain,
+                        $"View '{view.Name}' repeats GET route '{view.RoutePath}' already mapped by view '{existingView}'.",
+                        DomainModelDiagnosticCodes.ViewInvalidRoute);
+                }
+                else {
+                    routes[view.RoutePath] = view.Name;
+                }
             }
             ValidateView(context, domain, view);
         }
@@ -81,13 +124,15 @@ internal sealed class ViewAnalyzer : INodeAnalyzer {
         }
 
         var fieldNames = new HashSet<string>(StringComparer.Ordinal);
+        var fieldPropertyNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var field in view.Fields) {
             if (string.IsNullOrWhiteSpace(field.Name) || !IsIdentifier(field.Name)) {
                 Report(context, domain,
                     $"View '{view.Name}' has an invalid field name '{field.Name}'.",
                     DomainModelDiagnosticCodes.ViewDuplicateMember);
+                continue;
             }
-            else if (!fieldNames.Add(field.Name))
+            if (!fieldNames.Add(field.Name))
                 Report(context, domain,
                     $"View '{view.Name}' declares field '{field.Name}' more than once.",
                     DomainModelDiagnosticCodes.ViewDuplicateMember);
@@ -98,6 +143,19 @@ internal sealed class ViewAnalyzer : INodeAnalyzer {
             else if (sourceNames.Contains(field.Name))
                 Report(context, domain,
                     $"View '{view.Name}' field '{field.Name}' collides with a source of the same name.",
+                    DomainModelDiagnosticCodes.ViewDuplicateMember);
+            else if (!fieldPropertyNames.Add(DomainTypeMapping.ToPascalCase(field.Name)))
+                Report(context, domain,
+                    $"View '{view.Name}' field '{field.Name}' generates property '{DomainTypeMapping.ToPascalCase(field.Name)}', which collides with another field's generated property.",
+                    DomainModelDiagnosticCodes.ViewDuplicateMember);
+            var propertyName = DomainTypeMapping.ToPascalCase(field.Name);
+            if (string.Equals(propertyName, view.Name, StringComparison.Ordinal))
+                Report(context, domain,
+                    $"View '{view.Name}' field '{field.Name}' generates property '{propertyName}', which matches the enclosing record name.",
+                    DomainModelDiagnosticCodes.ViewDuplicateMember);
+            else if (RecordSynthesizedMembers.Contains(propertyName))
+                Report(context, domain,
+                    $"View '{view.Name}' field '{field.Name}' generates property '{propertyName}', which collides with a record-synthesized member.",
                     DomainModelDiagnosticCodes.ViewDuplicateMember);
         }
 
@@ -124,11 +182,24 @@ internal sealed class ViewAnalyzer : INodeAnalyzer {
             return;
         }
 
+        var parametersByCase = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in parameters.Keys) {
+            if (!parametersByCase.TryAdd(parameter, parameter))
+                Report(context, domain,
+                    $"View '{view.Name}' parameters '{parametersByCase[parameter]}' and '{parameter}' conflict case-insensitively in the route.",
+                    DomainModelDiagnosticCodes.ViewInvalidRoute);
+        }
+
         var placeholders = new HashSet<string>(StringComparer.Ordinal);
+        var placeholdersByCase = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var i = 0;
         while (i < path.Length) {
             var ch = path[i];
             if (ch == '{') {
+                if (i > 0 && path[i - 1] == '}')
+                    Report(context, domain,
+                        $"View '{view.Name}' route path has adjacent placeholders with no literal between them.",
+                        DomainModelDiagnosticCodes.ViewInvalidRoute);
                 var close = path.IndexOf('}', i + 1);
                 if (close < 0) {
                     Report(context, domain,
@@ -143,6 +214,10 @@ internal sealed class ViewAnalyzer : INodeAnalyzer {
                         DomainModelDiagnosticCodes.ViewInvalidRoute);
                     return;
                 }
+                if (!placeholdersByCase.TryAdd(name, name))
+                    Report(context, domain,
+                        $"View '{view.Name}' route path repeats placeholder '{{{name}}}' (route names are case-insensitive).",
+                        DomainModelDiagnosticCodes.ViewInvalidRoute);
                 placeholders.Add(name);
                 i = close + 1;
                 continue;
@@ -157,10 +232,16 @@ internal sealed class ViewAnalyzer : INodeAnalyzer {
         }
 
         foreach (var placeholder in placeholders) {
-            if (!parameters.ContainsKey(placeholder))
-                Report(context, domain,
-                    $"View '{view.Name}' route placeholder '{{{placeholder}}}' names no declared parameter.",
-                    DomainModelDiagnosticCodes.ViewInvalidRoute);
+            if (!parameters.ContainsKey(placeholder)) {
+                if (parametersByCase.TryGetValue(placeholder, out var parameter))
+                    Report(context, domain,
+                        $"View '{view.Name}' route placeholder '{{{placeholder}}}' conflicts case-insensitively with parameter '{parameter}'.",
+                        DomainModelDiagnosticCodes.ViewInvalidRoute);
+                else
+                    Report(context, domain,
+                        $"View '{view.Name}' route placeholder '{{{placeholder}}}' names no declared parameter.",
+                        DomainModelDiagnosticCodes.ViewInvalidRoute);
+            }
         }
         foreach (var parameter in parameters.Keys) {
             if (!placeholders.Contains(parameter))

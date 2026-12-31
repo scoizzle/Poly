@@ -213,7 +213,7 @@ public sealed partial class MinimalApiGenerator {
         return new HttpContractType(_domainName, entity.Name, HttpContractTypeKind.Record, properties, []);
     }
 
-    private static HttpContractType ProblemContractType() {
+    internal static HttpContractType ProblemContractType() {
         IReadOnlyList<HttpContractProperty> properties = [
             new("type", "string?", null),
             new("title", "string?", null),

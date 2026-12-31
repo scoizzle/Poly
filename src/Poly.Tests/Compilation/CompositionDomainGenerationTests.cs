@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 using Poly.Compilation;
 using Poly.DomainModeling.Lowering;
 using Poly.Extensions.Product;
@@ -78,6 +80,124 @@ public sealed class CompositionDomainGenerationTests {
           RenameDoc: action (doc: DocumentRef) {
             invoke doc.First
             invoke doc.Second
+          }
+        }
+        """;
+
+    private const string LedgerForOptional = """
+        domain Ledger
+        uses sqlite
+
+        public entity Account key(Id) {
+          Id: Text
+          public action Add { }
+        }
+        """;
+
+    private const string BillingWithOptionalAccount = """
+        domain Billing
+        uses sqlite
+        uses ledger
+
+        public entity Entitlement key(Id) {
+          Id: Text
+          Limit: Number default(0)
+          account: Account optional
+          public action BumpAccount {
+            assign Limit to Limit + 2
+            invoke account.Add
+          }
+        }
+        """;
+
+    private const string BffOptionalDependency = """
+        domain Bff
+        uses billing
+
+        Ops: entity {
+          Go: action (e: EntitlementRef) {
+            invoke e.BumpAccount
+          }
+        }
+        """;
+
+    private const string AlphaForCoordinator = """
+        domain Alpha
+        uses sqlite
+
+        public entity Item key(Id) {
+          Id: Text
+          Active: Boolean default(true)
+          Ok: policy { Active }
+        }
+        """;
+
+    private const string ZetaForCoordinator = """
+        domain Zeta
+        uses sqlite
+
+        public entity Document key(Id) {
+          Id: Text
+          Count: Number default(0)
+          public action First { assign Count to Count + 1 }
+        }
+        """;
+
+    private const string BffCoordinator = """
+        domain Bff
+        uses alpha
+        uses zeta
+
+        Ops: entity {
+          Go: action (i: ItemRef, d: DocumentRef) require i.Ok {
+            invoke d.First
+          }
+        }
+        """;
+
+    private const string BffRequiredCreate = """
+        domain Bff
+        uses authoring
+
+        Ops: entity {
+          doc: Document
+          Touch: action {
+            invoke doc.First
+          }
+        }
+
+        Named: entity {
+          Label: Text
+          Go: action (d: DocumentRef) {
+            invoke d.First
+          }
+        }
+        """;
+
+    private const string BffStageOnlyAction = """
+        domain Bff
+        uses authoring
+
+        Ops: entity {
+          Entry: action (d: DocumentRef) {
+            invoke d.First
+          }
+          Draft: stage { }
+          Live: stage {
+            Go: action (d: DocumentRef) {
+              invoke d.First
+            }
+          }
+        }
+        """;
+
+    private const string WorkspaceNamedBff = """
+        domain Workspace
+        uses authoring
+
+        Ops: entity {
+          Go: action (d: DocumentRef) {
+            invoke d.First
           }
         }
         """;
@@ -241,6 +361,125 @@ public sealed class CompositionDomainGenerationTests {
 
         var errors = CompileWorkspace(compiled, "CompositionDomainReadOnlyWorkspace");
         await Assert.That(errors).IsEmpty().Because(string.Join("\n", errors.Select(error => error.ToString())));
+    }
+
+    [Test]
+    public async Task CompositionDomain_OptionalDependency_IsWiredIntoAdapter() {
+        var compiled = Compile(
+            ("ledger.poly", LedgerForOptional),
+            ("billing.poly", BillingWithOptionalAccount),
+            ("bff.poly", BffOptionalDependency));
+        await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
+
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var compositionFile = plan.Files.SingleOrDefault(file => file.RelativePath == "Host/WorkspaceComposition.cs");
+        await Assert.That(compositionFile).IsNotNull();
+        var composition = compositionFile!.Text;
+        var constructorIndex = composition.IndexOf("public BffComposition(", StringComparison.Ordinal);
+        await Assert.That(constructorIndex).IsGreaterThan(-1);
+        var classEnd = composition.IndexOf("\n}", constructorIndex, StringComparison.Ordinal);
+        await Assert.That(classEnd).IsGreaterThan(constructorIndex);
+        await Assert.That(composition[constructorIndex..classEnd]).Contains("ILedgerAccountAccess");
+
+        var errors = CompileWorkspace(compiled, "CompositionDomainOptionalDependencyWorkspace");
+        await Assert.That(errors).IsEmpty().Because(string.Join("\n", errors.Select(error => error.ToString())));
+    }
+
+    [Test]
+    public async Task CompositionDomain_Coordinator_UsesMutatingProducerStore() {
+        var compiled = Compile(
+            ("alpha.poly", AlphaForCoordinator),
+            ("zeta.poly", ZetaForCoordinator),
+            ("bff.poly", BffCoordinator));
+        await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
+
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var compositionFile = plan.Files.SingleOrDefault(file => file.RelativePath == "Host/WorkspaceComposition.cs");
+        await Assert.That(compositionFile).IsNotNull();
+        var composition = compositionFile!.Text;
+        var method = MethodBlock(composition, "Go");
+        await Assert.That(method).Contains("_zetaDbContextFactory()");
+        await Assert.That(method).DoesNotContain("_alphaDbContextFactory()");
+
+        var errors = CompileWorkspace(compiled, "CompositionDomainCoordinatorWorkspace");
+        await Assert.That(errors).IsEmpty().Because(string.Join("\n", errors.Select(error => error.ToString())));
+    }
+
+    [Test]
+    public async Task CompositionDomain_RequiredCreateArguments_FlowIntoTouchAndGoMethods() {
+        var compiled = Compile(
+            ("authoring.poly", AuthoringMutations),
+            ("bff.poly", BffRequiredCreate));
+        await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
+
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var compositionFile = plan.Files.SingleOrDefault(file => file.RelativePath == "Host/WorkspaceComposition.cs");
+        await Assert.That(compositionFile).IsNotNull();
+        var composition = compositionFile!.Text;
+        await Assert.That(composition).DoesNotContain(".Create(default!");
+
+        var touch = MethodBlock(composition, "Touch");
+        await Assert.That(touch).Contains("TouchAsync(string docId");
+        var touchCreateIndex = touch.IndexOf("Ops.Create(", StringComparison.Ordinal);
+        await Assert.That(touchCreateIndex).IsGreaterThan(-1);
+        var touchCreateEnd = touch.IndexOf(')', touchCreateIndex);
+        await Assert.That(touch[touchCreateIndex..touchCreateEnd]).Contains("docId");
+
+        var go = MethodBlock(composition, "Go");
+        await Assert.That(go).Contains("GoAsync(string label");
+        var goCreateIndex = go.IndexOf("Named.Create(", StringComparison.Ordinal);
+        await Assert.That(goCreateIndex).IsGreaterThan(-1);
+        var goCreateEnd = go.IndexOf(')', goCreateIndex);
+        await Assert.That(go[goCreateIndex..goCreateEnd]).Contains("label");
+
+        var errors = CompileWorkspace(compiled, "CompositionDomainRequiredCreateWorkspace");
+        await Assert.That(errors).IsEmpty().Because(string.Join("\n", errors.Select(error => error.ToString())));
+    }
+
+    [Test]
+    public async Task CompositionDomain_StageOnlyAction_IsNotExposedOnComposition() {
+        var compiled = Compile(
+            ("authoring.poly", AuthoringMutations),
+            ("bff.poly", BffStageOnlyAction));
+        await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
+
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var compositionFile = plan.Files.SingleOrDefault(file => file.RelativePath == "Host/WorkspaceComposition.cs");
+        await Assert.That(compositionFile).IsNotNull();
+        var composition = compositionFile!.Text;
+        await Assert.That(composition).DoesNotContain("GoAsync");
+        await Assert.That(composition).Contains("EntryAsync");
+
+        var errors = CompileWorkspace(compiled, "CompositionDomainStageOnlyWorkspace");
+        await Assert.That(errors).IsEmpty().Because(string.Join("\n", errors.Select(error => error.ToString())));
+    }
+
+    [Test]
+    public async Task CompositionDomain_NamedWorkspace_DoesNotCollideWithHostStaticClass() {
+        var compiled = Compile(
+            ("authoring.poly", AuthoringMutations),
+            ("workspace.poly", WorkspaceNamedBff));
+        await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
+
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var compositionFile = plan.Files.SingleOrDefault(file => file.RelativePath == "Host/WorkspaceComposition.cs");
+        await Assert.That(compositionFile).IsNotNull();
+        var match = Regex.Match(compositionFile!.Text, @"public sealed class ([A-Za-z_][A-Za-z0-9_]*)");
+        await Assert.That(match.Success).IsTrue();
+        await Assert.That(match.Groups[1].Value).IsNotEqualTo("WorkspaceComposition");
+
+        var errors = CompileWorkspace(compiled, "CompositionDomainNamedWorkspace");
+        await Assert.That(errors.Any(error => error.Id == "CS0101")).IsFalse();
+        await Assert.That(errors).IsEmpty().Because(string.Join("\n", errors.Select(error => error.ToString())));
+    }
+
+    [Test]
+    public async Task WorkspaceWithoutCompositionDomain_DoesNotPlanCompositionFile() {
+        var compiled = Compile(("authoring.poly", AuthoringMutations));
+        await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
+
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        await Assert.That(plan.Files.Any(file => file.RelativePath == "Host/WorkspaceComposition.cs")).IsFalse();
     }
 
     [Test]

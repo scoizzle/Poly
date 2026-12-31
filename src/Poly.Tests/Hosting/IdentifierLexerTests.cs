@@ -22,7 +22,7 @@ public class IdentifierLexerTests {
             }
             """"";
 
-        var names = new RoslynCSharpIdentifierLexer().LexIdentifiers(text);
+        var names = new RoslynCSharpIdentifierLexer().LexIdentifiers(text, out _);
 
         await Assert.That(names).Contains("class");
         await Assert.That(names).Contains("Lib");
@@ -42,7 +42,7 @@ public class IdentifierLexerTests {
     public async Task RoslynLexer_ReadsAliasAndNameofReferences() {
         var text = "using X = Lib.Target; class C { void M() { var y = nameof(X); _ = X.Value; } }";
 
-        var names = new RoslynCSharpIdentifierLexer().LexIdentifiers(text);
+        var names = new RoslynCSharpIdentifierLexer().LexIdentifiers(text, out _);
 
         await Assert.That(names).Contains("X");
         await Assert.That(names).Contains("Target");
@@ -51,10 +51,22 @@ public class IdentifierLexerTests {
     }
 
     [Test]
+    public async Task RoslynLexer_DeepNestingFallsBackToCompleteFalseAndStillFindsIdentifiers() {
+        var expression = new string('(', 5000) + "Target.Value()" + new string(')', 5000);
+        var text = "class C { string M() => $\"{" + expression + "}\"; }";
+
+        var names = new RoslynCSharpIdentifierLexer().LexIdentifiers(text, out var complete);
+
+        await Assert.That(complete).IsFalse();
+        await Assert.That(names).Contains("Target");
+        await Assert.That(names).Contains("Value");
+    }
+
+    [Test]
     public async Task PolyLexer_StripsAtAndReadsPlainInterpolationHoles() {
         var text = """public class @class { void M() { var value = $"{Lib.Api.Target()}"; } }""";
 
-        var names = new PolyCSharpIdentifierLexer().LexIdentifiers(text);
+        var names = new PolyCSharpIdentifierLexer().LexIdentifiers(text, out _);
 
         await Assert.That(names).Contains("class");
         await Assert.That(names).Contains("Lib");

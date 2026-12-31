@@ -11,7 +11,7 @@ internal static class Program {
             return Measure(args[1], args[2]);
         if (args.Length >= 3 && args[0] == "--set") {
             ICSharpIdentifierLexer lexer = args[1] == "A" ? new RoslynCSharpIdentifierLexer() : new PolyCSharpIdentifierLexer();
-            var set = lexer.LexIdentifiers(File.ReadAllText(args[2])).Order(StringComparer.Ordinal);
+            var set = lexer.LexIdentifiers(File.ReadAllText(args[2]), out _).Order(StringComparer.Ordinal);
             Console.WriteLine(string.Join(",", set));
             return 0;
         }
@@ -31,7 +31,7 @@ internal static class Program {
             var text = File.ReadAllText(file);
             HashSet<string> setA;
             try {
-                setA = [.. a.LexIdentifiers(text)];
+                setA = [.. a.LexIdentifiers(text, out _)];
             }
             catch (Exception ex) {
                 errorsA++;
@@ -40,7 +40,7 @@ internal static class Program {
             }
             HashSet<string> setB;
             try {
-                setB = [.. b.LexIdentifiers(text)];
+                setB = [.. b.LexIdentifiers(text, out _)];
             }
             catch (Exception ex) {
                 errorsB++;
@@ -83,7 +83,7 @@ internal static class Program {
         foreach (var file in files) {
             try {
                 var text = File.ReadAllText(file);
-                totalIdentifiers += lexer.LexIdentifiers(text).Count;
+                totalIdentifiers += lexer.LexIdentifiers(text, out _).Count;
             }
             catch (Exception) {
                 errors++;

@@ -2,8 +2,9 @@ namespace Poly.Extensions.CSharp;
 
 /// <summary>Identifier lexer backed by Poly's own C# tokenizer.</summary>
 public sealed class PolyCSharpIdentifierLexer : ICSharpIdentifierLexer {
-    public IReadOnlySet<string> LexIdentifiers(string text, CancellationToken cancellationToken = default) {
+    public IReadOnlySet<string> LexIdentifiers(string text, out bool complete, CancellationToken cancellationToken = default) {
         ArgumentNullException.ThrowIfNull(text);
+        complete = true;
         var names = new HashSet<string>(StringComparer.Ordinal);
         AddIdentifiers(text, names, cancellationToken);
         return names;

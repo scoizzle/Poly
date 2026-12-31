@@ -71,9 +71,9 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         internal string ContentHash => _contentHash ??= Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Text)));
     }
 
-    private sealed record DocumentIdentifierIndex(string ContentHash, IReadOnlySet<string> Names);
+    private sealed record DocumentIdentifierIndex(string ContentHash, IReadOnlySet<string> Names, bool Complete);
 
-    private sealed record SkippedDocument(RawDocument Document, SyntaxTree Tree, CoverageLedgerEntry Entry);
+    private sealed record SkippedDocument(RawDocument Document, SyntaxTree? Tree, CoverageLedgerEntry Entry);
 
     private sealed class ProjectState(
         CSharpWorkspaceProject project, CompilationSettings settings,
@@ -198,6 +198,10 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     private bool ParseDocument(ProjectState state, RawDocument document, CancellationToken cancellationToken, bool invalidate = true) {
         if (state.TreeByFile.ContainsKey(document.File))
             return false;
+        if (RoslynNesting.ExceedsLimit(document.Text)) {
+            MarkTooComplex(state, document);
+            return false;
+        }
         var tree = CSharpSyntaxTree.ParseText(SourceText.From(document.Text), state.Settings.Parse, document.File,
             cancellationToken: cancellationToken);
         if (RoslynSyntaxDepth.ExceedsLimit(tree.GetRoot(cancellationToken), cancellationToken)) {
@@ -650,14 +654,21 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                     cancellationToken.ThrowIfCancellationRequested();
                     var state = _states[project.Name];
                     foreach (var skipped in state.Skipped)
-                        AddSyntaxDisplays(skipped.Tree);
+                        if (skipped.Tree is not null)
+                            AddSyntaxDisplays(skipped.Tree);
                     foreach (var document in state.Documents) {
                         cancellationToken.ThrowIfCancellationRequested();
-                        var tree = state.TreeByFile.TryGetValue(document.File, out var parsed) && parsed is not null
-                            ? parsed
-                            : TextMayHoldCandidate(IdentifiersOf(state, document, cancellationToken), lastName)
+                        SyntaxTree? tree;
+                        if (state.TreeByFile.TryGetValue(document.File, out var parsed)) {
+                            tree = parsed;
+                        }
+                        else {
+                            var identifiers = IdentifiersOf(state, document, cancellationToken);
+                            tree = !RoslynNesting.ExceedsLimit(document.Text)
+                                && TextMayHoldCandidate(identifiers, lastName)
                                 ? CSharpSyntaxTree.ParseText(SourceText.From(document.Text), state.Settings.Parse, document.File, cancellationToken: cancellationToken)
                                 : null;
+                        }
                         if (tree is not null)
                             AddSyntaxDisplays(tree);
                     }
@@ -1049,7 +1060,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             foreach (var skipped in state.Skipped) {
                 var identifiers = IdentifiersOf(state, skipped.Document, cancellationToken);
                 if (DocumentMayDeclare(identifiers, skipped.Document.Text, query, tokens)
-                    && HasCandidateDeclaration(skipped.Tree, query, cancellationToken)) {
+                    && (skipped.Tree is null || HasCandidateDeclaration(skipped.Tree, query, cancellationToken))) {
                     entries.Add(skipped.Entry);
                     continue;
                 }
@@ -1113,14 +1124,29 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             var hash = document.ContentHash;
             if (state.Identifiers.TryGetValue(document.File, out var cached) && cached.ContentHash == hash)
                 return cached.Names;
-            var names = IdentifierLexer.LexIdentifiers(document.Text, cancellationToken);
+            var names = IdentifierLexer.LexIdentifiers(document.Text, out var complete, cancellationToken);
             var interned = new HashSet<string>(names.Count, StringComparer.Ordinal);
             foreach (var name in names)
                 interned.Add(_identifierStrings.GetOrAdd(name, name));
-            var entry = new DocumentIdentifierIndex(hash, interned);
+            var entry = new DocumentIdentifierIndex(hash, interned, complete);
             state.Identifiers[document.File] = entry;
+            if (!complete)
+                MarkTooComplexCore(state, document);
             return entry.Names;
         }
+    }
+
+    private void MarkTooComplex(ProjectState state, RawDocument document) {
+        lock (state.IdentifierGate)
+            MarkTooComplexCore(state, document);
+    }
+
+    private static void MarkTooComplexCore(ProjectState state, RawDocument document) {
+        if (state.TreeByFile.ContainsKey(document.File))
+            return;
+        state.TreeByFile[document.File] = null;
+        state.Skipped.Add(new SkippedDocument(document, null,
+            new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "document", "too-complex", document.File)));
     }
 
     private static bool ContainsAnyIdentifier(IReadOnlySet<string> identifiers, IReadOnlyList<string> names, int startIndex = 0) {

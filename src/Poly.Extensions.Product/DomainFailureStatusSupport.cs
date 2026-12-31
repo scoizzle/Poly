@@ -37,6 +37,8 @@ public static class DomainFailureStatusSupport {
         (FailureKind.Constraint, 400),
         (FailureKind.MissingHandler, 500),
         (FailureKind.MissingTarget, 500),
+        (FailureKind.Unauthenticated, 401),
+        (FailureKind.Forbidden, 403),
     ];
 
     /// <summary>The one HTTP status mapping for a domain failure kind; throws for an unknown kind.</summary>

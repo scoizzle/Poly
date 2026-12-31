@@ -444,6 +444,23 @@ public sealed partial class ModuleInstanceExecutor {
                     || body is null)
                     throw new InvalidOperationException(
                         $"Policy body '{policyName}' is missing on entity '{instance.EntityName}'.");
+                if (TryActorPolicyMethod(instance.EntityName, policyName, out var actorMethod)) {
+                    var seamArgs = BindSeamArguments(actorMethod.Parameters ?? []);
+                    var actorRun = RequireRan(
+                        TryRun(instance.EntityName, actorMethod, instance.Bag, seamArgs),
+                        $"Policy '{policyName}' has an invoke chain too deep for the simulator to compile or run.");
+                    if (actorRun.Value is not IDictionary<string, object?> actorResultBag)
+                        throw new InvalidOperationException(
+                            $"Policy '{policyName}' on '{instance.EntityName}' did not return a DomainResult.");
+                    if (ReadResultFailure(actorResultBag) is { } actorFailure)
+                        return new PolicyRefused(actorFailure.Message) {
+                            Kind = actorFailure.Kind,
+                            Code = actorFailure.Code,
+                            ElementPath = actorFailure.ElementPath,
+                            Guard = actorFailure.Guard,
+                        };
+                    return new PolicyEvaluated(ReadResultValue(actorResultBag) is true);
+                }
                 var outcome = TryCompile(instance.EntityName, $"policy:{policyName}", body, []);
                 return outcome switch {
                     CompiledBody compiled => EvaluateCompiled(instance, policyName, compiled),
@@ -455,6 +472,41 @@ public sealed partial class ModuleInstanceExecutor {
                 };
             });
         }
+    }
+
+    private bool TryActorPolicyMethod(string entityName, string policyName, out MethodDefinitionNode method) {
+        method = null!;
+        var candidate = FindMethod(entityName, DomainModuleLowering.PolicyResultMethodName(policyName), isStatic: false);
+        if (candidate?.Parameters is not { Count: > 0 } parameters)
+            return false;
+        var usesActor = parameters.Any(static parameter =>
+            string.Equals(parameter.Name, ActorRuntimeNames.PrincipalParameter, StringComparison.Ordinal)
+            || ActorRuntimeNames.TryActorEntity(parameter.Name, out _));
+        if (!usesActor)
+            return false;
+        method = candidate;
+        return true;
+    }
+
+    private object?[] BindSeamArguments(IReadOnlyList<Parameter> parameters) {
+        var args = new object?[parameters.Count];
+        for (var i = 0; i < parameters.Count; i++) {
+            var parameter = parameters[i];
+            if (RuntimeSupport.IsStoragePort(parameter.TypeReference)) {
+                args[i] = _port;
+                continue;
+            }
+            if (RuntimeSupport.IsPrincipal(parameter.TypeReference)) {
+                args[i] = PrincipalArgument();
+                continue;
+            }
+            if (ActorRuntimeNames.TryActorEntity(parameter.Name, out var actorEntity)) {
+                args[i] = ResolveActor(actorEntity).Instance?.Bag;
+                continue;
+            }
+            args[i] = null;
+        }
+        return args;
     }
 
     private PolicyEvaluationResult EvaluateCompiled(
@@ -1202,5 +1254,17 @@ public union PolicyEvaluationResult(PolicyEvaluated, PolicyRefused);
 /// <summary>The policy body ran and produced <paramref name="Value"/>.</summary>
 public sealed record PolicyEvaluated(bool Value);
 
-/// <summary>The policy body raised a <see cref="ConstraintFailureException"/>; <paramref name="Message"/> is its text.</summary>
-public sealed record PolicyRefused(string Message);
+/// <summary>The policy body refused: <paramref name="Kind"/> and <paramref name="Code"/> carry the typed failure (for example an actor <see cref="FailureKind.Unauthenticated"/> or <see cref="FailureKind.Forbidden"/>), with the policy's element path and guard when it has them.</summary>
+public sealed record PolicyRefused(string Message) {
+    /// <summary>The typed failure kind of the refusal; actor auth refusals carry their D7 kind.</summary>
+    public FailureKind Kind { get; init; } = FailureKind.Constraint;
+
+    /// <summary>The model-derived failure code when the refusal carries one.</summary>
+    public string? Code { get; init; }
+
+    /// <summary>The element path when the refusal names one.</summary>
+    public string? ElementPath { get; init; }
+
+    /// <summary>The guard or policy name when the refusal names one.</summary>
+    public string? Guard { get; init; }
+}

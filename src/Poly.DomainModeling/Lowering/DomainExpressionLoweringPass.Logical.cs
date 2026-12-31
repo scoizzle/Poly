@@ -27,7 +27,33 @@ public sealed partial class DomainExpressionLoweringPass {
         var right = EnumTargetOf(c.Left) is { } rightTarget
             ? AdaptTo(c.Right, rightTarget, _currentSubject)
             : Route(c.Right);
+        if (_analysis.GetMetadata<ActorIdentityComparisonMetadata>(c) is { } actorComparison) {
+            if (actorComparison.LeftKeyProperty is { } leftKey)
+                left = WrapActorKey(c.Left, left, leftKey);
+            if (actorComparison.RightKeyProperty is { } rightKey)
+                right = WrapActorKey(c.Right, right, rightKey);
+        }
         return LowerComparisonOperands(c, c.Left, left, c.Right, right);
+    }
+
+    /// <summary>
+    /// Wraps an actor-typed comparison operand in a null-safe read of its actor key (#1504 D4):
+    /// the bare <c>actor</c> root is already resolved and non-null; any other actor entity
+    /// reference (for example an optional navigation) reads the key only when present, so a
+    /// missing navigation compares unequal instead of dereferencing null and <c>null == null</c>
+    /// stays true.
+    /// </summary>
+    private LoweredExpression WrapActorKey(DomainExpression operand, LoweredExpression lowered, string keyProperty) {
+        if (operand is ActorReference)
+            return lowered with { Value = new Member(lowered.Value, keyProperty) };
+        var reference = _names.Next("actorRef");
+        var statements = new List<Node>(lowered.Statements) { new Assignment(reference, lowered.Value) };
+        var variables = new List<Variable>(lowered.Variables) { reference };
+        var value = new Conditional(
+            new Equal(reference, new Constant(null)),
+            new Constant(null),
+            new Member(reference, keyProperty));
+        return new LoweredExpression(statements, variables, value);
     }
 
     /// <summary>

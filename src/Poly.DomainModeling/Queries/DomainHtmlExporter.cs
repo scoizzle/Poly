@@ -86,6 +86,10 @@ public static class DomainHtmlExporter {
         sb.AppendLine($"<section id=\"entity-{E(entity.Name)}\">");
         sb.AppendLine($"<h2>{E(entity.Name)}</h2>");
         AppendTerm(sb, entity.Facets);
+        if (entity.Actor is { } actor) {
+            var claims = actor.ClaimProperties.Count == 0 ? "—" : string.Join(", ", actor.ClaimProperties);
+            sb.AppendLine($"<p class=\"actor\">Actor — key: <code>{E(actor.PrincipalKeyProperty)}</code>, claims: {E(claims)}</p>");
+        }
 
         var effectiveProperties = DirectRelationshipFacts.GetProperties(domain, entity);
         if (effectiveProperties.Count > 0) {

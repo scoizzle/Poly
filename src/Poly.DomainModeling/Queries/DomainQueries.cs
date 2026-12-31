@@ -32,6 +32,16 @@ public sealed record EntityDetail(
     IReadOnlyList<ActionDetail> Actions,
     IReadOnlyList<PolicyDetail> Policies,
     IReadOnlyList<NavigationDetail> Navigations
+) {
+    /// <summary>Actor metadata and storage classification when the entity is an actor (#1504).</summary>
+    public ActorDetail? Actor { get; init; }
+}
+
+/// <summary>Actor metadata projected for inspection: principal key, claim properties and storage mode.</summary>
+public sealed record ActorDetail(
+    string PrincipalKeyProperty,
+    IReadOnlyList<string> ClaimProperties,
+    ActorStorageMode? Mode
 );
 
 /// <summary>
@@ -215,6 +225,13 @@ public static class DomainQueries {
             ? metadata.GetAllRelationships(domain)
             : domain.Types.OfType<Entity>().SelectMany(e => e.Navigations);
 
+        var actor = entity.Actor is { } metadataActor
+            ? new ActorDetail(
+                metadataActor.PrincipalKeyProperty,
+                metadataActor.ClaimProperties,
+                metadata?.GetMetadata<EntityStructureMetadata>(entity)?.ActorStorage)
+            : null;
+
         return new EntityDetail(
             Name: entity.Name,
             Properties: properties,
@@ -233,7 +250,7 @@ public static class DomainQueries {
                     r.Cardinality.ToString(),
                     r.SourceOwnsTarget))
                 .ToList()
-        );
+        ) { Actor = actor };
     }
 
     /// <summary>

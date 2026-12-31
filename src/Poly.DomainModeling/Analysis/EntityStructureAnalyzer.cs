@@ -117,13 +117,16 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
             }
         }
 
+        var actorStorage = entity.Actor?.ClassifyStorage(entity, ActorMetadata.IsReferencedAsEntity(entity, domain));
+
         return new EntityStructureMetadata(
             isRoot, hasNaturalKey, keyPropName,
             hasStages, stageEnumTypeName, stageByName, createSlots,
             requiredPropertyNames, enumPropertyNames, entryAssignedPropertyNames,
             lifecyclePropertyName, lifecycleEnumTypeName, assignOnlyPropertyNames,
             GuardClosedProperties.Compute(entity, domain, context).Closed,
-            entity.KeyProperties ?? []
+            entity.KeyProperties ?? [],
+            actorStorage
         );
     }
 

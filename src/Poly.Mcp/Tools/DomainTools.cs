@@ -63,7 +63,8 @@ internal sealed record EntityDetailData(
     [property: JsonPropertyName("actions")] IReadOnlyList<ActionData> Actions,
     [property: JsonPropertyName("policies")] IReadOnlyList<string> Policies,
     [property: JsonPropertyName("navigations")] IReadOnlyList<NavigationData>? Navigations = null,
-    [property: JsonPropertyName("visibility")] string? Visibility = null
+    [property: JsonPropertyName("visibility")] string? Visibility = null,
+    [property: JsonPropertyName("actor")] ActorData? Actor = null
 ) {
     [JsonPropertyName("commitGroups"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<CommitGroupFact>? CommitGroups { get; init; }
@@ -74,6 +75,12 @@ internal sealed record EntityDetailData(
     [JsonPropertyName("sqlGuardRefusals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<SqlGuardRefusalFact>? SqlGuardRefusals { get; init; }
 }
+
+internal sealed record ActorData(
+    [property: JsonPropertyName("principalKey")] string PrincipalKeyProperty,
+    [property: JsonPropertyName("claims")] IReadOnlyList<string> ClaimProperties,
+    [property: JsonPropertyName("storageMode")] string? StorageMode
+);
 
 internal sealed record PropertyData(
     [property: JsonPropertyName("name")] string Name,
@@ -493,7 +500,10 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
             detail.Policies.Select(p => p.Name).ToList(),
             detail.Navigations.Select(n => new NavigationData(
                 n.RelationshipName, n.RelatedEntityName, n.Role, n.Cardinality, n.SourceOwnsTarget)).ToList(),
-            entityNode is null ? null : InspectService.VisibilityName(entityNode.Visibility)
+            entityNode is null ? null : InspectService.VisibilityName(entityNode.Visibility),
+            detail.Actor is { } actor
+                ? new ActorData(actor.PrincipalKeyProperty, actor.ClaimProperties, actor.Mode?.ToString())
+                : null
         ) {
             CommitGroups = entityGroups.Count > 0 ? entityGroups : null,
             ActionWrites = entityWrites.Count > 0 ? entityWrites : null,

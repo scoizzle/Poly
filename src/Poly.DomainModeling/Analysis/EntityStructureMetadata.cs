@@ -94,7 +94,13 @@ public sealed record EntityStructureMetadata(
     /// The entity's declared key designation (<see cref="Entity.KeyProperties"/>, #405); empty when the
     /// entity is unkeyed. A fact over existing members: no synthetic member exists for it.
     /// </summary>
-    IReadOnlyList<string>? KeyProperties = null
+    IReadOnlyList<string>? KeyProperties = null,
+
+    /// <summary>
+    /// Storage classification for an actor entity (#1504), or null for a non-actor. Derived from
+    /// the actor's declared profile fields and whether any entity references it as an entity.
+    /// </summary>
+    ActorStorageMode? ActorStorage = null
 ) : IAnalysisMetadata {
     /// <summary>
     /// <c>Id</c> is an alias of the key designation: the single key property, or the tuple of them in

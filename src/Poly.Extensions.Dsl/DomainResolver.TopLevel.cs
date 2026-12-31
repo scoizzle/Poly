@@ -252,6 +252,12 @@ public sealed partial class DomainResolver {
         var kindIndex = isPublic ? 3 : 2;
         var kindTok = Peek(kindIndex);
         var afterKind = Peek(kindIndex + 1);
+        if (kindTok.Kind == TokenKind.Identifier && kindTok.TextEquals("actor")) {
+            if (isPublic)
+                ActorSyntax.VisibilityNotAllowed(Peek(2), Current.Name());
+            ParseActor(changes);
+            return true;
+        }
         if (afterKind.Kind == TokenKind.Entity
             || (afterKind.Kind == TokenKind.LBrace
                 && !(kindTok.Kind == TokenKind.Identifier

@@ -64,6 +64,13 @@ public sealed record Entity(
     public string? InitialStageName { get; internal init; }
 
     /// <summary>
+    /// Actor metadata when this entity is declared as an actor (#1504): its principal key and
+    /// claim properties. Metadata over ordinary entity members: no syntax node fact and no
+    /// lowering arm. Null for a non-actor entity.
+    /// </summary>
+    public ActorMetadata? Actor { get; init; }
+
+    /// <summary>
     /// The one answer to "which stage does a new instance start in": the stage <see cref="InitialStageName"/>
     /// designates, else the first declared stage, never null when <see cref="Stages"/> is non-empty, and null when
     /// the entity declares no stages. When the designation names no stage, this falls back to the first declared
@@ -104,5 +111,7 @@ public sealed record Entity(
     internal IReadOnlyList<EntityMemberRef> MemberOrder { get; init; } = [];
 
     public sealed override IEnumerable<Node> Children =>
-        [.. Properties, .. Constraints, .. Facets, .. Actions, .. Policies, .. Stages, .. Subscriptions, .. Navigations];
+        Actor is null
+            ? [.. Properties, .. Constraints, .. Facets, .. Actions, .. Policies, .. Stages, .. Subscriptions, .. Navigations]
+            : [Actor, .. Properties, .. Constraints, .. Facets, .. Actions, .. Policies, .. Stages, .. Subscriptions, .. Navigations];
 }

@@ -141,6 +141,27 @@ public partial class MinimalApiGeneratorTests {
             .IsLessThan(handlers.IndexOf("Section.Create(", StringComparison.Ordinal));
     }
 
+    [Test]
+    public async Task CreateRoute_UnreferencedLinkTargetNavigations_GenerateNoInclude() {
+        const string poly = """
+            domain ChainNarrow
+            Region: entity { Code: Text unique  courses: many Course }
+            Note: entity { Text: Text }
+            Course: entity {
+              Code: Text unique
+              Count: Number default(0)
+              region: Region
+              notes: many Note
+              CountNotes: action { assign Count to count notes }
+            }
+            Section: entity { Code: Text unique  course: Course }
+            """;
+        var handlers = HostGenerator(CompileForHost(poly)).RenderHandlers("Ctx");
+        await Assert.That(handlers).Contains(
+            "var course = await _db.Courses.SingleOrDefaultAsync(x => x.Code == courseId, ct).ConfigureAwait(false);");
+        await Assert.That(handlers).DoesNotContain(".Include(");
+    }
+
     /// <summary>#592: the '/' guard reads a create DTO member, and an optional unique key is not one. Emitting
     /// <c>dto.Tag</c> for it would not compile.</summary>
     [Test]

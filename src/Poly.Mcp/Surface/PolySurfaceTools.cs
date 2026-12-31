@@ -834,7 +834,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         // Workspace simulation owns its multi-domain simulator and is serialized under the
         // session's lock; reset applies inside that lock.
         if (state.WorkspaceSimulator is { } workspaceSimulator)
-            return SimulateWorkspace(id, state, workspaceSimulator, document.RootElement, reset, stopOnError, autoDeliver, simulateSpan);
+            return SimulateWorkspace(id, state, workspaceSimulator, document.RootElement, reset, stopOnError, autoDeliver, simulateSpan, principal);
 
         // Only mutate after the scenario is known to be well-formed; a rejected call
         // must not clear instances or bump the revision.
@@ -949,7 +949,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         bool reset,
         bool stopOnError,
         bool autoDeliver,
-        Activity? simulateSpan) {
+        Activity? simulateSpan,
+        Principal? principal = null) {
         lock (state) {
             if (reset)
                 simulator.Reset();
@@ -1016,7 +1017,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                         case "create": {
                             var entity = Required(step, "entity");
                             var properties = WorkspaceProperties(step, "properties");
-                            var created = simulator.Create(domain, entity, properties);
+                            var created = simulator.Create(domain, entity, properties, principal);
                             stepOutcome = created;
                             ok = created.Succeeded && !created.HasSubscriptionDeliveryFailure;
                             returnedId = created.InstanceId;
@@ -1031,7 +1032,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                             var (resolvedDomain, instanceId) = ResolveWorkspaceInstance(step, "instanceId", domain, aliases);
                             var action = Required(step, "action");
                             var args = WorkspaceProperties(step, "args");
-                            var invoked = simulator.Invoke(resolvedDomain, instanceId, action, args);
+                            var invoked = simulator.Invoke(resolvedDomain, instanceId, action, args, principal);
                             stepOutcome = invoked;
                             ok = invoked.Succeeded && !invoked.HasSubscriptionDeliveryFailure;
                             returnedId = invoked.InstanceId;

@@ -126,8 +126,11 @@ public sealed class StorageAnalyzer {
         var storageEntities = new List<StorageEntity>();
         var foreignKeyProofs = BuildProvenForeignKeys();
 
-        foreach (var entity in _entities)
+        foreach (var entity in _entities) {
+            if (ActorStorageModeOf(entity) == ActorStorageMode.PrincipalOnly)
+                continue;
             storageEntities.Add(BuildStorageEntity(entity, aggLookup, topology, foreignKeyProofs));
+        }
 
         var scopedUniqueIndexes = DeriveScopedUniqueIndexes(storageEntities);
 
@@ -137,6 +140,13 @@ public sealed class StorageAnalyzer {
             ScopedUniqueIndexes = scopedUniqueIndexes,
             ActorStorage = BuildActorStorageContracts(storageEntities),
         };
+    }
+
+    private ActorStorageMode? ActorStorageModeOf(Entity entity) {
+        if (entity.Actor is not { } actor)
+            return null;
+        return StructureOf(entity)?.ActorStorage
+            ?? actor.ClassifyStorage(entity, ActorMetadata.IsReferencedAsEntity(entity, _domain));
     }
 
     private IReadOnlyList<ActorStorageContract> BuildActorStorageContracts(

@@ -42,7 +42,7 @@ internal static class PrincipalSupport {
     }
 
     private static Node ReadOnlyDictionaryType() =>
-        new NamedTypeReference("IReadOnlyDictionary", TypeArguments: [StrType, StrType]);
+        Clr("System.Collections.Generic.IReadOnlyDictionary", StrType, StrType);
 
     private static MethodDefinitionNode CopyRoles() {
         var roles = Param("roles", Optional(IReadOnlyListOf(StrType)));

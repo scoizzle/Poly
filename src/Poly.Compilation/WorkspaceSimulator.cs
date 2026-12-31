@@ -130,6 +130,7 @@ public sealed class WorkspaceSimulator {
     private const int SubscriptionCycleLimit = 1000;
 
     private WorkspaceDeliveryMode _deliveryMode = WorkspaceDeliveryMode.Synchronous;
+    private Principal? _principal;
 
     /// <summary>
     /// Owned-domain delivery mode. <see cref="WorkspaceDeliveryMode.Synchronous"/> (default)
@@ -187,6 +188,17 @@ public sealed class WorkspaceSimulator {
         _byId = _domains.ToDictionary(state => state.Id, state => state, StringComparer.Ordinal);
     }
 
+    private T WithPrincipal<T>(Principal? principal, Func<T> run) {
+        var previous = _principal;
+        _principal = principal;
+        try {
+            return run();
+        }
+        finally {
+            _principal = previous;
+        }
+    }
+
     private static IReadOnlyList<CompileResult> RequireDocuments(WorkspaceCompileResult compiled) {
         ArgumentNullException.ThrowIfNull(compiled);
         if (!compiled.Succeeded)
@@ -204,7 +216,13 @@ public sealed class WorkspaceSimulator {
         TryDomain(domain, out var state) ? state.ExecutorIfCreated : null;
 
     /// <summary>Creates an instance in one domain. Returns the created stable host instance id.</summary>
-    public WorkspaceSimStep Create(string domain, string entityName, IReadOnlyDictionary<string, object?>? properties = null) {
+    public WorkspaceSimStep Create(
+        string domain, string entityName, IReadOnlyDictionary<string, object?>? properties = null,
+        Principal? principal = null) =>
+        WithPrincipal(principal, () => CreateCore(domain, entityName, properties));
+
+    private WorkspaceSimStep CreateCore(
+        string domain, string entityName, IReadOnlyDictionary<string, object?>? properties) {
         if (!TryDomain(domain, out var state))
             return StepFailure("create", domain, null,
                 new ModuleFailure(FailureKind.Argument, $"Domain '{domain}' is not in the workspace.", null, null),
@@ -215,7 +233,7 @@ public sealed class WorkspaceSimulator {
         try {
             ModuleOutcome outcome;
             try {
-                outcome = state.Executor.Create(entityName, properties ?? new Dictionary<string, object?>());
+                outcome = state.Executor.Create(entityName, properties ?? new Dictionary<string, object?>(), _principal);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) {
                 return StepFailure("create", state.Id, null,
@@ -270,7 +288,12 @@ public sealed class WorkspaceSimulator {
     /// synchronous mode; explicit deferred external-relay mode holds them for <see cref="Drain"/>.
     /// </summary>
     public WorkspaceSimStep Invoke(
-        string domain, string instanceId, string actionName, IReadOnlyDictionary<string, object?>? args = null) {
+        string domain, string instanceId, string actionName, IReadOnlyDictionary<string, object?>? args = null,
+        Principal? principal = null) =>
+        WithPrincipal(principal, () => InvokeEntry(domain, instanceId, actionName, args));
+
+    private WorkspaceSimStep InvokeEntry(
+        string domain, string instanceId, string actionName, IReadOnlyDictionary<string, object?>? args) {
         if (!TryDomain(domain, out var state))
             return StepFailure("invoke", domain, instanceId,
                 new ModuleFailure(FailureKind.Argument, $"Domain '{domain}' is not in the workspace.", null, null),
@@ -784,7 +807,7 @@ public sealed class WorkspaceSimulator {
         DomainState state, ModuleInstance target, string actionName, IReadOnlyDictionary<string, object?> args) {
         try {
             var callArgs = WithCrossDomainPorts(state, target.EntityName, actionName, args);
-            return state.Executor.Invoke(target, actionName, callArgs);
+            return state.Executor.Invoke(target, actionName, callArgs, _principal);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) {
             return new ModuleOutcome(false,
@@ -967,7 +990,7 @@ public sealed class WorkspaceSimulator {
         if (ResolveCrossDomainInstance(producer, surface, keyFields, args) is not { } instance)
             return CrossDomainFailure(FailureKind.MissingTarget, $"{surface.Entity} not found.",
                 CrossDomainMissingTargetPath(contract, surface), null);
-        return producer.Executor.TryEvaluatePolicy(instance, policy) switch {
+        return producer.Executor.TryEvaluatePolicy(instance, policy, _principal) switch {
             PolicyEvaluated evaluated => CrossDomainSuccess(evaluated.Value),
             PolicyRefused refused => CrossDomainFailure(FailureKind.Constraint, refused.Message,
                 CrossDomainMissingTargetPath(contract, surface), null),
@@ -1519,7 +1542,7 @@ public sealed class WorkspaceSimulator {
             var crossFactBefore = _pendingCrossDomainFacts.Count;
             ModuleOutcome outcome;
             try {
-                outcome = consumer.Executor.InvokeModuleMethod(receiver, applyMethodName, applyArgs);
+                outcome = consumer.Executor.InvokeModuleMethod(receiver, applyMethodName, applyArgs, _principal);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) {
                 outcome = new ModuleOutcome(false,

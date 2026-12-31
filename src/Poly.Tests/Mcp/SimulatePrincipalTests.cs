@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using Poly.DomainModeling.Runtime;
 using Poly.Mcp.Surface;
 using Poly.Tests.TestHelpers;
@@ -25,6 +27,17 @@ public sealed class SimulatePrincipalTests {
         var required = tool.ProtocolTool.InputSchema.TryGetProperty("required", out var requiredNames)
             && requiredNames.EnumerateArray().Any(name => name.GetString() == "principal");
         await Assert.That(required).IsFalse();
+    }
+
+    [Test]
+    public async Task Principal_Json_BindsIdRolesAndClaims() {
+        const string json = """{"id":"alice@example.com","roles":["reviewer"],"claims":{"Department":"ops"}}""";
+        var principal = JsonSerializer.Deserialize<Principal>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        await Assert.That(principal).IsNotNull();
+        await Assert.That(principal!.Id).IsEqualTo("alice@example.com");
+        await Assert.That(principal.Roles).IsEquivalentTo(new[] { "reviewer" });
+        await Assert.That(principal.Claims["Department"]).IsEqualTo("ops");
     }
 
     [Test]

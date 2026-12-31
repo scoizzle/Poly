@@ -67,6 +67,9 @@ public sealed class ActorStorageContractTests {
         await Assert.That(snapshot.SharedKeyLink).IsTrue();
 
         await Assert.That(storage.ActorStorage.Any(row => row.ActorType == "Ticket")).IsFalse();
+        await Assert.That(storage.Entities.Any(entity => entity.Name == "Auditor")).IsFalse();
+        await Assert.That(storage.Entities.Any(entity => entity.Name == "ProfileActor")).IsTrue();
+        await Assert.That(storage.Entities.Any(entity => entity.Name == "SnapshotActor")).IsTrue();
     }
 
     [Test]

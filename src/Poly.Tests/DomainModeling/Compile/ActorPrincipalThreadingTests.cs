@@ -60,8 +60,8 @@ public sealed class ActorPrincipalThreadingTests {
         var need = host.Methods!.Single(m => m.Name == "Need");
         var caller = host.Methods!.Single(m => m.Name == "Caller");
 
-        await Assert.That(need.Parameters!.Select(p => p.Name)).IsEquivalentTo(new[] { "note", "principal", "suffix" });
-        await Assert.That(caller.Parameters!.Select(p => p.Name)).IsEquivalentTo(new[] { "principal" });
+        await Assert.That(need.Parameters!.Select(p => p.Name).ToArray()).IsEqualTo(new[] { "note", "principal", "suffix" });
+        await Assert.That(caller.Parameters!.Select(p => p.Name).ToArray()).IsEqualTo(new[] { "principal" });
         var callArgs = (Invoke)((Return)caller.Body!).Value!;
         await Assert.That(callArgs.Arguments.Length).IsEqualTo(3);
         await Assert.That(callArgs.Arguments[0]).IsTypeOf<Constant>();

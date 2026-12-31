@@ -5245,8 +5245,6 @@ static Poly.DomainModeling.Lowering.ValuePayloadGuardWriter.Guards(Poly.DomainMo
 Poly.DomainModeling.Lowering.StatelessActionFacts
 static Poly.DomainModeling.Lowering.StatelessActionFacts.EntityMethodName(string! actionName) -> string!
 static Poly.DomainModeling.Lowering.StatelessActionFacts.IsStateless(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action) -> bool
-Poly.DomainModeling.Runtime.ModuleInstanceExecutor.InvokeStateless(string! entityName, string! actionName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
-Poly.DomainModeling.Runtime.ModuleInstanceExecutor.InvokeModuleMethod(Poly.DomainModeling.Runtime.ModuleInstance! target, string! methodName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
 Poly.DomainModeling.Analysis.DirectRelationshipFacts
 static Poly.DomainModeling.Analysis.DirectRelationshipFacts.IsCrossDomain(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Relationship! relationship) -> bool
 static Poly.DomainModeling.Analysis.DirectRelationshipFacts.TryResolveTarget(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Relationship! relationship, out Poly.DomainModeling.Ontology.Contract.ImportedContract! contract, out Poly.DomainModeling.Ontology.Contract.ContractEntityKey! key) -> bool
@@ -7167,9 +7165,7 @@ Poly.DomainModeling.Runtime.ModuleInstanceExecutor.ModuleInstanceExecutor(Poly.D
 static Poly.DomainModeling.Runtime.OrdinalKeyActorResolver.Instance.get -> Poly.DomainModeling.Runtime.OrdinalKeyActorResolver!
 static Poly.DomainModeling.Ontology.ActorMetadata.IsReferencedAsEntity(Poly.DomainModeling.Ontology.Entity! actor, Poly.DomainModeling.Ontology.Domain! domain) -> bool
 Poly.DomainModeling.Runtime.ActorResolutionRequest.ClaimProperties.init -> void
-*REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.InvokeStateless(string! entityName, string! actionName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
 *REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.Create(string! entityName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>! values) -> Poly.DomainModeling.Runtime.ModuleOutcome!
-*REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.InvokeModuleMethod(Poly.DomainModeling.Runtime.ModuleInstance! target, string! methodName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
 *REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.EvaluatePolicy(Poly.DomainModeling.Runtime.ModuleInstance! instance, string! policyName) -> bool
 *REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.Invoke(Poly.DomainModeling.Runtime.ModuleInstance! target, string! actionName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
 *REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.TryEvaluatePolicy(Poly.DomainModeling.Runtime.ModuleInstance! instance, string! policyName) -> Poly.DomainModeling.Runtime.PolicyEvaluationResult

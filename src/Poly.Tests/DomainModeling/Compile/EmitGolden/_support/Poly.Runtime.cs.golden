@@ -250,7 +250,7 @@ public static class KeyCodec
 
 public sealed class Principal
 {
-    public Principal(string id, IReadOnlyList<string>? roles = null, IReadOnlyDictionary<string, string>? claims = null)
+    public Principal(string id, IReadOnlyList<string>? roles = null, System.Collections.Generic.IReadOnlyDictionary<string, string>? claims = null)
     {
         if (string.IsNullOrWhiteSpace(id))
         {
@@ -262,7 +262,7 @@ public sealed class Principal
     }
     public string Id { get; }
     public IReadOnlyList<string> Roles { get; }
-    public IReadOnlyDictionary<string, string> Claims { get; }
+    public System.Collections.Generic.IReadOnlyDictionary<string, string> Claims { get; }
     private static IReadOnlyList<string> CopyRoles(IReadOnlyList<string>? roles)
     {
         System.Collections.Generic.List<string> copy = new System.Collections.Generic.List<string>();
@@ -279,7 +279,7 @@ public sealed class Principal
         }
         return copy;
     }
-    private static IReadOnlyDictionary<string, string> CopyClaims(IReadOnlyDictionary<string, string>? claims)
+    private static System.Collections.Generic.IReadOnlyDictionary<string, string> CopyClaims(System.Collections.Generic.IReadOnlyDictionary<string, string>? claims)
     {
         System.Collections.Generic.Dictionary<string, string> copy = new System.Collections.Generic.Dictionary<string, string>();
         if (claims != null)

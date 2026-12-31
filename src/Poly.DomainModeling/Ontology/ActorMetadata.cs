@@ -57,6 +57,8 @@ public sealed record ActorMetadata(
 
     /// <summary>True when another entity references <paramref name="actor"/> as an entity (navigation or property type).</summary>
     public static bool IsReferencedAsEntity(Entity actor, Domain domain) {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(domain);
         foreach (var entity in domain.Types.OfType<Entity>()) {
             if (entity.Navigations.Any(n => string.Equals(n.Target.TypeName, actor.Name, StringComparison.Ordinal)))
                 return true;

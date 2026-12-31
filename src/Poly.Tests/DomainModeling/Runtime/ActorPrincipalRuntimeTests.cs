@@ -17,6 +17,7 @@ public sealed class ActorPrincipalRuntimeTests {
         Employee: actor {
           Email: Text key
           Department: Text claim
+          DisplayName: Text optional
         }
         Order: entity {
           Title: Text
@@ -77,6 +78,33 @@ public sealed class ActorPrincipalRuntimeTests {
 
         await Assert.That(resolution.Status).IsEqualTo(ActorResolutionStatus.Ambiguous);
         await Assert.That(resolution.Instance).IsNull();
+    }
+
+
+    [Test]
+    public async Task ResolveActor_PrincipalOnlyActor_IsNeverResolvedFromARow() {
+        const string principalOnly = """
+            domain PrincipalOnlyActors
+            Auditor: actor {
+              Subject: Text key
+              Region: Text claim
+            }
+            """;
+        var executor = ExecutorFor(principalOnly);
+        var created = executor.Create("Auditor", new Dictionary<string, object?> {
+            ["Subject"] = "alice@example.com",
+            ["Region"] = "ops",
+        });
+        if (created.Succeeded) {
+            var resolution = executor.ResolveActor("Auditor", new Principal("alice@example.com"));
+            await Assert.That(resolution.Status).IsEqualTo(ActorResolutionStatus.Missing);
+            await Assert.That(resolution.Instance).IsNull();
+        }
+        else {
+            // A principal-only actor is reference-less and need not be creatable in the simulator.
+            await Assert.That(executor.ResolveActor("Auditor", new Principal("alice@example.com")).Status)
+                .IsEqualTo(ActorResolutionStatus.Missing);
+        }
     }
 
     [Test]

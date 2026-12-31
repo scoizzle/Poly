@@ -284,6 +284,12 @@ public sealed partial class ModuleInstanceExecutor {
             var effective = principal ?? _principal;
             if (effective is null)
                 return ActorResolution.NoPrincipal;
+            // Principal-only actors have no stored row: identity comes from the principal itself,
+            // never from scanning registered instances (#1504 D3).
+            var mode = _analysis.GetMetadata<EntityStructureMetadata>(entity)?.ActorStorage
+                ?? actor.ClassifyStorage(entity, ActorMetadata.IsReferencedAsEntity(entity, _domain));
+            if (mode == ActorStorageMode.PrincipalOnly)
+                return ActorResolution.Missing;
             var candidates = _order
                 .Where(instance => string.Equals(instance.EntityName, entity.Name, StringComparison.Ordinal))
                 .ToList();

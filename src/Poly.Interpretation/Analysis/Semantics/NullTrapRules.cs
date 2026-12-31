@@ -61,8 +61,7 @@ internal static class NullTrapRules {
 
     private static NullTrapVerdict? EvaluateNotInSubquery(
         PatternMatchContext context, Node site, PatternBindings bindings) {
-        if (context.PredicateKind is not (PredicateContextKind.SqlFilter or PredicateContextKind.SqlExistence)
-            || context.InsideMembership)
+        if (context.PredicateKind is not (PredicateContextKind.SqlFilter or PredicateContextKind.SqlExistence))
             return null;
         if (bindings.Get("membership") is not MembershipTestNode membership || !membership.IsSubquery)
             return null;

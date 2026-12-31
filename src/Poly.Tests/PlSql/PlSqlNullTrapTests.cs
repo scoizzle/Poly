@@ -406,11 +406,30 @@ public sealed class PlSqlNullTrapTests {
               x VARCHAR2(10);
             BEGIN
               IF v NOT IN ('A', x) THEN NULL; END IF;
+              IF v NOT IN ('A', NULL) THEN NULL; END IF;
               IF v NOT IN (SELECT status FROM accounts) THEN NULL; END IF;
             END;
             /
             """);
         await Assert.That(Traps(result)).IsEmpty();
         await Assert.That(result.Coverage.Entries.Any(static entry => entry.Code == "nullability-unknown")).IsFalse();
+    }
+
+    [Test]
+    public async Task NotInSubquery_NestedInsideAnotherMembership_StillReports() {
+        var result = Read("""
+            CREATE PROCEDURE p IS
+              n NUMBER;
+            BEGIN
+              DELETE FROM accounts WHERE code NOT IN
+                (SELECT code FROM accounts WHERE acct_id NOT IN (SELECT acct_id FROM transfers));
+              DELETE FROM accounts WHERE code IN
+                (SELECT code FROM accounts WHERE acct_id NOT IN (SELECT acct_id FROM transfers));
+            END;
+            /
+            """);
+        var facts = Traps(result).Where(static fact => fact.Kind == FailurePathKind.NullNotInSubquery).ToList();
+        await Assert.That(facts.Count).IsEqualTo(2);
+        await Assert.That(facts.All(static fact => fact.Code == "FLP0006")).IsTrue();
     }
 }

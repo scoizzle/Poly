@@ -289,4 +289,53 @@ public class ProjectOutputTests {
         File.Delete(Manifest(dir));
         await Assert.That(Build(dir, Shop).Exit).IsEqualTo(0);
     }
+
+    [Test]
+    [Arguments("new ChargeRequest()")]
+    [Arguments("new ChargeRequest { Amount = 1 }")]
+    public async Task ContractAlias_UsedOnlyInObjectCreation_IsIncludedInGlobalUsings(string usage) {
+        var dir = HostingTestSupport.TempDir();
+        var unit = Poly.Compilation.HostCompilation.CreateCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds).Compile(Shop, "shop.poly");
+        var plan = ProjectOutput.Plan(
+            unit,
+            dir,
+            [new OutputFile("file", "Use.cs", $"public static class Use {{ public static object Make() => {usage}; }}")],
+            workspace: new WorkspaceDomainProjection(
+                [],
+                new HashSet<string>(StringComparer.Ordinal) { "ChargeRequest" },
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["ChargeRequest"] = "global::Poly.Generated.Other.ChargeRequest" }));
+        var output = plan switch {
+            ProjectOutput planned => planned,
+            ProjectOutputRefusal refusal => throw new InvalidOperationException(refusal.Message),
+            _ => throw new InvalidOperationException("Unexpected plan type."),
+        };
+
+        await Assert.That(output.WrittenFiles.Any(path => Path.GetFileName(path) == "GlobalUsings.cs")).IsTrue();
+        output.Write();
+        var aliases = File.ReadAllText(Path.Combine(output.Directory, "GlobalUsings.cs"));
+        await Assert.That(aliases).Contains("ChargeRequest = global::Poly.Generated.Other.ChargeRequest");
+    }
+
+    [Test]
+    [Arguments("ChargeRequest()")]
+    [Arguments("new Holder().ChargeRequest")]
+    public async Task ContractAlias_UsedOnlyAsMethodOrPropertyName_IsNotIncludedInGlobalUsings(string usage) {
+        var dir = HostingTestSupport.TempDir();
+        var unit = Poly.Compilation.HostCompilation.CreateCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds).Compile(Shop, "shop.poly");
+        var plan = ProjectOutput.Plan(
+            unit,
+            dir,
+            [new OutputFile("file", "Use.cs", $"public static class Use {{ public static object Make() => {usage}; }}")],
+            workspace: new WorkspaceDomainProjection(
+                [],
+                new HashSet<string>(StringComparer.Ordinal) { "ChargeRequest" },
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["ChargeRequest"] = "global::Poly.Generated.Other.ChargeRequest" }));
+        var output = plan switch {
+            ProjectOutput planned => planned,
+            ProjectOutputRefusal refusal => throw new InvalidOperationException(refusal.Message),
+            _ => throw new InvalidOperationException("Unexpected plan type."),
+        };
+
+        await Assert.That(output.WrittenFiles.Any(path => Path.GetFileName(path) == "GlobalUsings.cs")).IsFalse();
+    }
 }

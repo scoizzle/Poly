@@ -173,7 +173,8 @@ public sealed partial class DomainResolver : DslCursor {
         // Dispatch is matcher-driven over the "top" rule; unmodeled shapes get
         // the same targeted diagnostics ParseEntity would produce.
         while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.Public || Current.Kind == TokenKind.Internal) {
-            if (Current.Kind == TokenKind.Public || Current.Kind == TokenKind.Internal) {
+            if (Current.Kind == TokenKind.Public
+                || (IsInternalWord(Current) && !PeekIs(TokenKind.Colon))) {
                 if (Peek(1).Kind == TokenKind.Identifier && Peek(1).TextEquals("actor"))
                     ActorSyntax.VisibilityNotAllowed(Current,
                         Peek(2).Kind == TokenKind.Identifier ? Peek(2).Name() : "");

@@ -48,14 +48,16 @@ public sealed record DslSyntaxTree(string Name, IReadOnlyList<string> Uses, IRea
     }
 
     /// <summary>Reads a header from tokens the caller already scanned once.</summary>
-    internal static ParseResult TryParseTokens(IReadOnlyList<DslToken> tokens) =>
-        TryReadHeader(tokens) switch {
+    internal static ParseResult TryParseTokens(IReadOnlyList<DslToken> tokens) {
+        tokens = DslNameTokens.Normalize(tokens);
+        return TryReadHeader(tokens) switch {
             HeaderFailure failure => new ParseFailure(failure.Error),
             HeaderRead header => (ParseResult)new DslSyntaxTree(header.Name, header.Uses, tokens) {
                 UsesVersions = header.Versions,
                 HeaderEnd = header.HeaderEnd,
             },
         };
+    }
 
     /// <summary>
     /// Tolerant header read for a duplicate <c>uses</c> id over already-scanned tokens: the compiler
@@ -63,6 +65,7 @@ public sealed record DslSyntaxTree(string Name, IReadOnlyList<string> Uses, IRea
     /// null when the tokens do not carry a duplicate <c>uses</c> id (the original failure stands).
     /// </summary>
     internal static DslSyntaxTree? TryReadDuplicateHeader(IReadOnlyList<DslToken> tokens) {
+        tokens = DslNameTokens.Normalize(tokens);
         if (tokens.Count < 2 || tokens[0].Kind != DslTokenKind.Domain || tokens[1].Kind != DslTokenKind.Identifier)
             return null;
         var uses = new List<string>();

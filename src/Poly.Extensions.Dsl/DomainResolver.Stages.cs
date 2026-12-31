@@ -48,13 +48,9 @@ public sealed partial class DomainResolver {
         while (Current.Kind != TokenKind.RBrace) {
             if (Current.Kind == TokenKind.Public)
                 throw LeadingPublicMemberError();
-            if (Current.Kind == TokenKind.Internal) {
-                if (PeekIs(TokenKind.Colon) || PeekIs(TokenKind.LParen)) {
-                    ParseInternalNamedStageAction(name, changes);
-                    continue;
-                }
+            if (Current.Kind == TokenKind.Identifier && Current.TextEquals("internal")
+                && !PeekIs(TokenKind.Colon) && !PeekIs(TokenKind.LParen))
                 throw LeadingPublicMemberError();
-            }
             var match = MatchRule("stage-body");
             if (match is not null) {
                 switch (match.PatternName) {
@@ -116,22 +112,6 @@ public sealed partial class DomainResolver {
         }
 
         Expect(TokenKind.RBrace);
-    }
-
-    /// <summary>A stage action named <c>internal</c>: <c>internal: action { … }</c> or <c>internal(p: Text): action { … }</c>.</summary>
-    private void ParseInternalNamedStageAction(string stageName, List<DomainChange> changes) {
-        var actionName = Current.Name();
-        Advance(); // consume 'internal'
-        List<Property>? actionParams = null;
-        if (Current.Kind == TokenKind.LParen)
-            actionParams = ParseActionParameterList();
-        Expect(TokenKind.Colon);
-        var visibility = Visibility.Private;
-        if (IsVisibilityModifier(Current)) {
-            visibility = ParseOptionalVisibility();
-            Expect(TokenKind.Action);
-        }
-        ParseActionBody(actionName, changes, stageName, actionParams, visibility);
     }
 
     private void ParseSubscription(string stageName, List<DomainChange> changes) {

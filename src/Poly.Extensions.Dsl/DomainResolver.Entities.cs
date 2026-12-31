@@ -129,17 +129,9 @@ public sealed partial class DomainResolver {
         while (Current.Kind != TokenKind.RBrace) {
             if (Current.Kind == TokenKind.Public)
                 throw LeadingPublicMemberError();
-            if (Current.Kind == TokenKind.Internal) {
-                if (PeekIs(TokenKind.Colon)) {
-                    ParseInternalNamedMember(changes);
-                    continue;
-                }
-                if (PeekIs(TokenKind.LParen)) {
-                    ParseInternalLegacyAction(changes);
-                    continue;
-                }
+            if (Current.Kind == TokenKind.Identifier && Current.TextEquals("internal")
+                && !PeekIs(TokenKind.Colon) && !PeekIs(TokenKind.LParen))
                 throw LeadingPublicMemberError();
-            }
             if (Current.Kind == TokenKind.Relationship) {
                 throw N2RelationshipNotSupported();
             }
@@ -249,30 +241,6 @@ public sealed partial class DomainResolver {
 
         // ── Resolve pending requires (now all policies for this entity are known) ──
         ResolvePendingRequires(changes);
-    }
-
-    /// <summary>
-    /// A member whose name is the <c>internal</c> keyword (<c>internal: Text</c>). The colon
-    /// makes it a member name, not a retired leading visibility modifier.
-    /// </summary>
-    private void ParseInternalNamedMember(List<DomainChange> changes) {
-        var name = Current.Name();
-        Advance(); // consume 'internal'
-        Expect(TokenKind.Colon);
-        ParseEntityMemberAfterColon(name, changes);
-    }
-
-    /// <summary>A legacy parameterized action named <c>internal</c>: <c>internal(x: Text): action { … }</c>.</summary>
-    private void ParseInternalLegacyAction(List<DomainChange> changes) {
-        var name = Current.Name();
-        Advance(); // consume 'internal'
-        var actionParams = ParseActionParameterList();
-        Expect(TokenKind.Colon);
-        if (Current.Kind is not (TokenKind.Action or TokenKind.LBrace or TokenKind.When or TokenKind.Require)) {
-            throw Error($"Expected action after '{name}(...)', got '{Shown(Current)}'");
-        }
-        NoteMember(EntityMemberKind.Action, name);
-        ParseActionBody(name, changes, stageName: null, actionParams);
     }
 
     /// <summary>Parses an entity member after its <c>Name:</c> head has been consumed.</summary>

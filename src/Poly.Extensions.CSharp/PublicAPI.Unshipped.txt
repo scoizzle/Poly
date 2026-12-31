@@ -210,3 +210,29 @@ Poly.Extensions.CSharp.CSharpTokenKind.KwRequired = 119 -> Poly.Extensions.CShar
 static Poly.Extensions.CSharp.DomainSessionEmitExtensions.EmitToCatalog(this Poly.DomainModeling.Compile.DomainSession! session, Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis, System.Collections.Generic.IReadOnlySet<string!>! asyncSubscriptionInterfaces, System.Collections.Generic.IReadOnlySet<string!>? neededCompositePolicyMethods = null, bool includeRuntimeSource = true) -> Poly.Extensions.CSharp.EmitResult!
 static Poly.Extensions.CSharp.DomainSessionEmitExtensions.PrintScaffoldingWithout(this Poly.DomainModeling.Compile.DomainSession! session, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog, System.Collections.Generic.IReadOnlySet<string!>! excludedTypeNames, System.Collections.Generic.IReadOnlySet<string!>! asyncSubscriptionInterfaces) -> string!
 Poly.Extensions.CSharp.CSharpTokenKind.QuestionLBracket = 120 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.ICSharpIdentifierLexer
+Poly.Extensions.CSharp.ICSharpIdentifierLexer.LexIdentifiers(string! text, out bool complete, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IReadOnlySet<string!>!
+Poly.Extensions.CSharp.PolyCSharpIdentifierLexer
+Poly.Extensions.CSharp.PolyCSharpIdentifierLexer.LexIdentifiers(string! text, out bool complete, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IReadOnlySet<string!>!
+Poly.Extensions.CSharp.PolyCSharpIdentifierLexer.PolyCSharpIdentifierLexer() -> void
+Poly.Extensions.CSharp.CSharpTokenKind.KwAbstract = 121 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwChecked = 122 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwDelegate = 123 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwEvent = 124 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwExplicit = 125 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwExtern = 126 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwFixed = 127 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwImplicit = 128 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwLock = 129 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwOperator = 130 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwParams = 131 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwRef = 132 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwSizeof = 133 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwStackalloc = 134 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwUnchecked = 135 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwUnsafe = 136 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwVirtual = 137 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.VerbatimInterpolatedStringLiteral = 138 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.RawInterpolatedStringLiteral = 139 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpToken.AtPrefixed.get -> bool
+Poly.Extensions.CSharp.CSharpToken.AtPrefixed.init -> void

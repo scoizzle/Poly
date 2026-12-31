@@ -424,8 +424,10 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     private static void AnalyzeCatchClause(
         AnalysisContext context, CatchClause clause, IFailurePathRules rules, FailureHandler handler,
         FailurePathFlow flow, FailurePathWalk walk, TryCatchFinally tryCatch) {
-        // A handler that only continues transfers control back to the loop rather than returning to the caller.
-        var canCompleteNormally = flow.Fallthrough || flow.ReturnVoid || flow.ReturnValue || flow.Break;
+        // In C#, a handler that only continues transfers control back to the loop rather than returning to the
+        // caller. Other languages keep their existing continue classification.
+        var canCompleteNormally = flow.Fallthrough || flow.ReturnVoid || flow.ReturnValue || flow.Break
+            || (rules.Language != "csharp" && flow.Continue);
         if (!canCompleteNormally)
             return;
         if (rules.Language == "csharp" && HandlesCSharpFailure(context, clause))

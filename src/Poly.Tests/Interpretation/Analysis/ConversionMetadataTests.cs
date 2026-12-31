@@ -422,74 +422,6 @@ public class ConversionMetadataTests {
 
 
     [Test]
-    public async Task SwitchExpression_TargetTypedConstantArms_AreConstantNotLossy() {
-        const string source = """
-            public class P {
-                public P() { }
-                public short M(bool b) => b switch { true => 0, false => 1 };
-            }
-            """;
-        var (unit, analysis) = Analyze(source);
-        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
-        var method = Method(unit, "M");
-        var switchExpression = Walk(method).OfType<SwitchExpression>().Single();
-        var armMetas = switchExpression.Arms
-            .Select(arm => analysis.GetConversionMetadata(arm.Value))
-            .ToArray();
-        await Assert.That(armMetas.All(static meta => meta is not null)).IsTrue();
-        foreach (var meta in armMetas) {
-            await Assert.That(meta!.IsImplicit).IsTrue();
-            await Assert.That(meta.Kind).IsEqualTo(ConversionKind.Numeric);
-            await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int32");
-            await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Int16");
-            await Assert.That(meta.Category).IsEqualTo("csharp.numeric.constant");
-            await Assert.That(meta.Traits).IsEqualTo(ConversionTraits.None);
-        }
-        await Assert.That(analysis.GetConversions().Any(static c => c.Traits.HasFlag(ConversionTraits.Lossy))).IsFalse();
-    }
-
-    [Test]
-    public async Task CompoundAssignment_InRangeSmallIntegralBitwise_IsRangePreserving() {
-        const string source = """
-            public class P {
-                public P() { }
-                public byte N(byte a, byte b) { a ^= b; return a; }
-            }
-            """;
-        var (unit, analysis) = Analyze(source);
-        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
-        var method = Method(unit, "N");
-        var assignment = Walk(method).OfType<Assignment>().Single(static a => a.IsCompound);
-        var meta = analysis.GetConversionMetadata(assignment);
-        await Assert.That(meta).IsNotNull();
-        await Assert.That(meta!.IsImplicit).IsTrue();
-        await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int32");
-        await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Byte");
-        await Assert.That(meta.Category).IsEqualTo("csharp.numeric.explicit");
-        await Assert.That(meta.Traits).IsEqualTo(ConversionTraits.None);
-        await Assert.That(meta.RangePreserving).IsTrue();
-    }
-
-    [Test]
-    public async Task CompoundAssignment_TrulyLossyResult_StaysLossy() {
-        const string source = """
-            public class P {
-                public P() { }
-                public byte N(byte a) { a += 1; return a; }
-            }
-            """;
-        var (unit, analysis) = Analyze(source);
-        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
-        var method = Method(unit, "N");
-        var assignment = Walk(method).OfType<Assignment>().Single(static a => a.IsCompound);
-        var meta = analysis.GetConversionMetadata(assignment);
-        await Assert.That(meta).IsNotNull();
-        await Assert.That(meta!.Category).IsEqualTo("csharp.numeric.explicit");
-        await Assert.That(meta.Traits).IsEqualTo(ConversionTraits.Lossy);
-        await Assert.That(meta.RangePreserving).IsFalse();
-    }
-
-    [Test]
     [Arguments("public int M(decimal m) { var i = (int)m; return i; }", false, "op_Explicit")]
     [Arguments("public decimal M(int i) { decimal m = 0m; m = i; return m; }", true, "op_Implicit")]
     public async Task DeclaredConversion_RewrittenToInvoke_StillRecordsDeclared(string member, bool isImplicit, string method) {
@@ -684,4 +616,72 @@ public class ConversionMetadataTests {
         await Assert.That(facts[0].Kind).IsEqualTo(ConversionKind.NullableLifted);
     }
 
+
+    [Test]
+    public async Task SwitchExpression_TargetTypedConstantArms_AreConstantNotLossy() {
+        const string source = """
+            public class P {
+                public P() { }
+                public short M(bool b) => b switch { true => 0, false => 1 };
+            }
+            """;
+        var (unit, analysis) = Analyze(source);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var method = Method(unit, "M");
+        var switchExpression = Walk(method).OfType<SwitchExpression>().Single();
+        var armMetas = switchExpression.Arms
+            .Select(arm => analysis.GetConversionMetadata(arm.Value))
+            .ToArray();
+        await Assert.That(armMetas.All(static meta => meta is not null)).IsTrue();
+        foreach (var meta in armMetas) {
+            await Assert.That(meta!.IsImplicit).IsTrue();
+            await Assert.That(meta.Kind).IsEqualTo(ConversionKind.Numeric);
+            await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int32");
+            await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Int16");
+            await Assert.That(meta.Category).IsEqualTo("csharp.numeric.constant");
+            await Assert.That(meta.Traits).IsEqualTo(ConversionTraits.None);
+        }
+        await Assert.That(analysis.GetConversions().Any(static c => c.Traits.HasFlag(ConversionTraits.Lossy))).IsFalse();
+    }
+
+    [Test]
+    public async Task CompoundAssignment_InRangeSmallIntegralBitwise_IsRangePreserving() {
+        const string source = """
+            public class P {
+                public P() { }
+                public byte N(byte a, byte b) { a ^= b; return a; }
+            }
+            """;
+        var (unit, analysis) = Analyze(source);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var method = Method(unit, "N");
+        var assignment = Walk(method).OfType<Assignment>().Single(static a => a.IsCompound);
+        var meta = analysis.GetConversionMetadata(assignment);
+        await Assert.That(meta).IsNotNull();
+        await Assert.That(meta!.IsImplicit).IsTrue();
+        await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int32");
+        await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Byte");
+        await Assert.That(meta.Category).IsEqualTo("csharp.numeric.explicit");
+        await Assert.That(meta.Traits).IsEqualTo(ConversionTraits.None);
+        await Assert.That(meta.RangePreserving).IsTrue();
+    }
+
+    [Test]
+    public async Task CompoundAssignment_TrulyLossyResult_StaysLossy() {
+        const string source = """
+            public class P {
+                public P() { }
+                public byte N(byte a) { a += 1; return a; }
+            }
+            """;
+        var (unit, analysis) = Analyze(source);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var method = Method(unit, "N");
+        var assignment = Walk(method).OfType<Assignment>().Single(static a => a.IsCompound);
+        var meta = analysis.GetConversionMetadata(assignment);
+        await Assert.That(meta).IsNotNull();
+        await Assert.That(meta!.Category).IsEqualTo("csharp.numeric.explicit");
+        await Assert.That(meta.Traits).IsEqualTo(ConversionTraits.Lossy);
+        await Assert.That(meta.RangePreserving).IsFalse();
+    }
 }

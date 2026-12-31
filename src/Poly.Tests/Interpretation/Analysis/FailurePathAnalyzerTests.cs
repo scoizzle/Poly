@@ -1279,107 +1279,6 @@ public class FailurePathAnalyzerTests {
     }
 
     [Test]
-    public async Task ContinueHandlerInLoop_IsNotSwallowedFailure() {
-        const string source = """
-            class C {
-                void M() {
-                    while (true) {
-                        try { } catch { continue; }
-                    }
-                }
-            }
-            """;
-        var (result, analysis, _) = Analyze(source);
-        await Assert.That(result.Failures).IsEmpty();
-        await Assert.That(analysis.GetFailurePaths()).IsEmpty();
-        await Assert.That(analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates).IsEmpty();
-    }
-
-    [Test]
-    public async Task SharedSwitchSectionBody_ReportsOneDeterministicFinding() {
-        const string source = """
-            class C {
-                void M(int x) {
-                    switch (x) {
-                        case 1:
-                        case 2:
-                            try { } catch { }
-                            break;
-                    }
-                }
-            }
-            """;
-        var (result, analysis, _) = Analyze(source);
-        var failure = result.Failures.Single();
-        await Assert.That(failure.Kind).IsEqualTo(FailurePathKind.SwallowedFailure);
-        await Assert.That(failure.Site).IsEqualTo("csharp.catch.empty");
-        await Assert.That(result.Findings.Count(static finding => finding.Code == "FLP0001")).IsEqualTo(1);
-        await Assert.That(result.Findings.Select(static finding => finding.Id).Distinct().Count()).IsEqualTo(result.Findings.Count);
-        await Assert.That(analysis.GetFailurePaths().Count).IsEqualTo(1);
-        await Assert.That(analysis.Diagnostics.Count(static diagnostic => diagnostic.Code == "FLP0001")).IsEqualTo(1);
-        var again = Analyze(source);
-        await Assert.That(again.Result.Failures.Select(static fact => fact.Id).SequenceEqual(result.Failures.Select(static fact => fact.Id))).IsTrue();
-        await Assert.That(again.Result.Findings.Select(static finding => finding.Id).SequenceEqual(result.Findings.Select(static finding => finding.Id))).IsTrue();
-    }
-
-    [Test]
-    public async Task TryCatchFollowedByUnconditionalThrow_DoesNotReportSwallowedFailure() {
-        const string source = """
-            using System;
-            class C {
-                void AlwaysThrows() {
-                    try { } catch { }
-                    throw new InvalidOperationException();
-                }
-                void NestedAlwaysThrows(bool condition) {
-                    if (condition) {
-                        try { } catch { }
-                        throw new InvalidOperationException();
-                    }
-                }
-                void BranchesThrow(bool condition) {
-                    try { } catch { }
-                    if (condition) throw new InvalidOperationException();
-                    else throw new ArgumentException();
-                }
-                void ConditionalThrow(bool condition) {
-                    try { } catch { }
-                    if (condition) throw new InvalidOperationException();
-                }
-                void ContinuesNormally() {
-                    try { } catch { }
-                    Console.WriteLine("after");
-                }
-            }
-            """;
-        var (result, _, _) = Analyze(source);
-        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
-        await Assert.That(failures.Length).IsEqualTo(2);
-        await Assert.That(failures.Select(static fact => fact.Member ?? string.Empty).Order(StringComparer.Ordinal).ToArray())
-            .IsEquivalentTo(["C.ConditionalThrow(bool)", "C.ContinuesNormally()"]);
-    }
-
-    [Test]
-    public async Task TryCatchContinuation_DoesNotCrossCallableOrLoopBoundaries() {
-        const string source = """
-            using System;
-            class C {
-                static void Work() { }
-                void LoopReturns(int[] xs) {
-                    foreach (var x in xs) { if (x == 0) return; try { Work(); } catch { } }
-                    throw new InvalidOperationException();
-                }
-                Action LambdaThenThrow() { Action a = () => { try { Work(); } catch { } }; throw new InvalidOperationException(); }
-                void LocalThenThrow() { void Local() { try { Work(); } catch { } } throw new InvalidOperationException(); }
-            }
-            """;
-        var (result, _, _) = Analyze(source);
-        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
-        await Assert.That(failures.Select(static fact => fact.Member ?? string.Empty).Order(StringComparer.Ordinal).ToArray())
-            .IsEquivalentTo(["C.LambdaThenThrow()", "C.LocalThenThrow()", "C.LoopReturns(int[])"]);
-    }
-
-    [Test]
     public async Task CompoundBitwiseAssignments_AreAlwaysEvaluated_UnlikeShortCircuit() {
         const string source = """
             using System;
@@ -1910,5 +1809,106 @@ public class FailurePathAnalyzerTests {
         const string source = "class C { void M() { try { } catch (System.Exception) { Helper(); } } void Helper() { } }";
         var (result, _, _) = Analyze(source);
         await Assert.That(result.Failures.Single().Kind).IsEqualTo(FailurePathKind.SwallowedFailure);
+    }
+
+    [Test]
+    public async Task ContinueHandlerInLoop_IsNotSwallowedFailure() {
+        const string source = """
+            class C {
+                void M() {
+                    while (true) {
+                        try { } catch { continue; }
+                    }
+                }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(analysis.GetFailurePaths()).IsEmpty();
+        await Assert.That(analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates).IsEmpty();
+    }
+
+    [Test]
+    public async Task SharedSwitchSectionBody_ReportsOneDeterministicFinding() {
+        const string source = """
+            class C {
+                void M(int x) {
+                    switch (x) {
+                        case 1:
+                        case 2:
+                            try { } catch { }
+                            break;
+                    }
+                }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Kind).IsEqualTo(FailurePathKind.SwallowedFailure);
+        await Assert.That(failure.Site).IsEqualTo("csharp.catch.empty");
+        await Assert.That(result.Findings.Count(static finding => finding.Code == "FLP0001")).IsEqualTo(1);
+        await Assert.That(result.Findings.Select(static finding => finding.Id).Distinct().Count()).IsEqualTo(result.Findings.Count);
+        await Assert.That(analysis.GetFailurePaths().Count).IsEqualTo(1);
+        await Assert.That(analysis.Diagnostics.Count(static diagnostic => diagnostic.Code == "FLP0001")).IsEqualTo(1);
+        var again = Analyze(source);
+        await Assert.That(again.Result.Failures.Select(static fact => fact.Id).SequenceEqual(result.Failures.Select(static fact => fact.Id))).IsTrue();
+        await Assert.That(again.Result.Findings.Select(static finding => finding.Id).SequenceEqual(result.Findings.Select(static finding => finding.Id))).IsTrue();
+    }
+
+    [Test]
+    public async Task TryCatchFollowedByUnconditionalThrow_DoesNotReportSwallowedFailure() {
+        const string source = """
+            using System;
+            class C {
+                void AlwaysThrows() {
+                    try { } catch { }
+                    throw new InvalidOperationException();
+                }
+                void NestedAlwaysThrows(bool condition) {
+                    if (condition) {
+                        try { } catch { }
+                        throw new InvalidOperationException();
+                    }
+                }
+                void BranchesThrow(bool condition) {
+                    try { } catch { }
+                    if (condition) throw new InvalidOperationException();
+                    else throw new ArgumentException();
+                }
+                void ConditionalThrow(bool condition) {
+                    try { } catch { }
+                    if (condition) throw new InvalidOperationException();
+                }
+                void ContinuesNormally() {
+                    try { } catch { }
+                    Console.WriteLine("after");
+                }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
+        await Assert.That(failures.Length).IsEqualTo(2);
+        await Assert.That(failures.Select(static fact => fact.Member ?? string.Empty).Order(StringComparer.Ordinal).ToArray())
+            .IsEquivalentTo(["C.ConditionalThrow(bool)", "C.ContinuesNormally()"]);
+    }
+
+    [Test]
+    public async Task TryCatchContinuation_DoesNotCrossCallableOrLoopBoundaries() {
+        const string source = """
+            using System;
+            class C {
+                static void Work() { }
+                void LoopReturns(int[] xs) {
+                    foreach (var x in xs) { if (x == 0) return; try { Work(); } catch { } }
+                    throw new InvalidOperationException();
+                }
+                Action LambdaThenThrow() { Action a = () => { try { Work(); } catch { } }; throw new InvalidOperationException(); }
+                void LocalThenThrow() { void Local() { try { Work(); } catch { } } throw new InvalidOperationException(); }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
+        await Assert.That(failures.Select(static fact => fact.Member ?? string.Empty).Order(StringComparer.Ordinal).ToArray())
+            .IsEquivalentTo(["C.LambdaThenThrow()", "C.LocalThenThrow()", "C.LoopReturns(int[])"]);
     }
 }

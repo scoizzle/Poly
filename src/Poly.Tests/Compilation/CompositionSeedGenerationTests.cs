@@ -91,7 +91,8 @@ public sealed class CompositionSeedGenerationTests {
 
         var schema = PlanText(plan, "Host/CompositionSchema.cs");
         await Assert.That(schema).Contains("public sealed class CompositionSchemaService : IHostedService");
-        await Assert.That(schema).Contains("EnsureCreatedAsync(cancellationToken)");
+        await Assert.That(schema).Contains("IRelationalDatabaseCreator");
+        await Assert.That(schema).Contains("CreateTablesAsync(cancellationToken)");
         await Assert.That(schema).Contains("PRAGMA user_version =");
         await Assert.That(schema).Contains("pragma_user_version");
 

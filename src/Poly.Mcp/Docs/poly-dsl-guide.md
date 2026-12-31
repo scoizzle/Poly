@@ -746,6 +746,31 @@ Item: entity {
 }
 ```
 
+### Realtime hubs (SignalR)
+
+A non-persistent composition domain with `uses http` may declare a realtime transport hub as a noun:
+
+<!-- poly-verify: skip:illustration owner:M-02 -->
+```poly
+public DocumentHub: hub "/hubs/documents" {
+  group document(documentId: Text)
+
+  subscribe Subscribe(documentId: Text) on document(documentId)
+  unsubscribe Unsubscribe(documentId: Text) on document(documentId)
+
+  notice Changed(documentId: Text, revision: Number) on document(documentId) after Ops.Save
+
+  presence PresenceEntry(documentId: Text, actorName: Text, proposing: Boolean) on document(documentId)
+}
+```
+
+- `group name(keyField: ScalarType)` declares a topic group; `on group(keyField)` on a method, notice or presence must name that group's key field with the matching type. The generated wire group id is `<hub>:<group>:<value>` (invariant culture).
+- `subscribe`/`unsubscribe` declare client-invoked group membership methods; the generated hub adds/removes the current connection to/from the group. Membership is connection-local and has no server cursor, replay buffer or outbox; clients reload state through the typed HTTP client and re-invoke subscribe/join after reconnect.
+- `notice Name(field: Type, …) on group(keyField) after Entity.Action` declares a data-free push. The action must be a routed composition action; every notice field binds by name to an action parameter/required create slot or to the projected response-view field. The generated host sends the notice as positional SignalR arguments only after the shared transaction commits and the view is projected; a failed/rolled-back write sends nothing. Sends are fire-and-forget and observe/swallow transport faults so a failed push never fails or rolls back a committed write.
+- `presence RecordName(keyField: Type, actorName: Text, proposing: Boolean) on group(keyField)` declares an ephemeral per-group presence set. It generates `Join`, `SetProposing`, `Leave`, `GetPresence`, the `Presence` push, disconnect cleanup, and a positional `RecordName` DTO (declared fields plus `ConnectionId`).
+- Hubs require a non-persistent domain and `uses http`; validation reports `DMHUB001`–`DMHUB005`. No auth/scope metadata is emitted (native actor policies are gated on #1504/#408); the generated hub type/DI registration is the seam for that later slice.
+- **Generated output:** `Host/<HubName>.cs` holds the generated SignalR hub (and generated presence state when declared); `Host/Program.cs` calls `AddSignalR`, registers presence singletons and maps the hub path. Hub methods, push messages and DTOs are carried by the same `http-contract` IR into `ApiContract/operations.json` (`hubs`), OpenAPI (`x-poly-hubs`), `ApiClient/ApiContracts.g.cs` and the typed `ApiClient/ApiClient.g.cs` (`<HubName>Client` over `IPolyHubTransport` and message-name constants); no separate realtime manifest or SignalR client package is added.
+
 ### What makes a property optional at create
 
 Properties are **required at create by default**: every property without `optional`

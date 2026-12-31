@@ -73,7 +73,7 @@ public sealed partial class DomainResolver {
                     typeWord.Line, typeWord.Col);
             }
         }
-        return Error($"Expected 'entity', 'enum', 'value', 'contract', 'view', or 'function' definition, got '{Shown(Current)}'");
+        return Error($"Expected 'entity', 'enum', 'value', 'contract', 'view', 'hub', or 'function' definition, got '{Shown(Current)}'");
     }
 
     /// <summary>
@@ -105,6 +105,9 @@ public sealed partial class DomainResolver {
                 return true;
             case "view":
                 ParseView(changes, Visibility.Internal);
+                return true;
+            case "hub":
+                ParseHub(changes, Visibility.Internal);
                 return true;
             case "bind":
                 throw GrammarError.Error(

@@ -598,6 +598,14 @@ public sealed class EvolutionBuilder {
     public EvolutionBuilder RemoveView(string name) =>
         Apply(new RemoveViewChange(name));
 
+    /// <summary>Adds a realtime hub declaration.</summary>
+    public EvolutionBuilder AddHub(DomainHub hub) =>
+        Apply(new AddHubChange(hub));
+
+    /// <summary>Removes a realtime hub declaration by name.</summary>
+    public EvolutionBuilder RemoveHub(string name) =>
+        Apply(new RemoveHubChange(name));
+
     // --- Relationship stage/policy builder methods ---
 
     public EvolutionBuilder AddStageToRelationship(string sourceEntityName, string relationshipName, string stageName) {

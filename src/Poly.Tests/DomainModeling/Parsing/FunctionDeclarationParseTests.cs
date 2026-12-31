@@ -235,7 +235,7 @@ public sealed class FunctionDeclarationParseTests {
         var error = Assert.Throws<GrammarException>(() => new PolyDslParser(poly).Parse())!;
 
         await Assert.That(error.Detail).IsEqualTo(
-            "Expected 'entity', 'enum', 'value', 'contract', 'view', or 'function' definition, got 'Foo'");
+            "Expected 'entity', 'enum', 'value', 'contract', 'view', 'hub', or 'function' definition, got 'Foo'");
         await Assert.That(error.Detail).DoesNotContain("Unknown duration unit");
         await Assert.That(error.Line).IsEqualTo(line);
         await Assert.That(error.Column).IsEqualTo(column);

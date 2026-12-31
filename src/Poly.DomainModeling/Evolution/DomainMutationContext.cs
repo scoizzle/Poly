@@ -46,6 +46,8 @@ internal sealed class DomainMutationContext {
 
     public List<DomainView> Views { get; }
 
+    public List<DomainHub> Hubs { get; }
+
     /// <summary>The seed's not-understood ledger; metadata preserved across mutation.</summary>
     public NotUnderstoodLedger NotUnderstood { get; set; } = NotUnderstoodLedger.Empty;
 
@@ -93,6 +95,7 @@ internal sealed class DomainMutationContext {
         Extensions = new List<string>(source.Extensions);
         Functions = new List<DomainFunction>(source.Functions);
         Views = new List<DomainView>(source.Views);
+        Hubs = new List<DomainHub>(source.Hubs);
         NotUnderstood = source.NotUnderstood;
         _mutationIndex = mutationIndex;
     }
@@ -102,6 +105,7 @@ internal sealed class DomainMutationContext {
         Extensions = Extensions,
         Functions = Functions,
         Views = Views,
+        Hubs = Hubs,
         NotUnderstood = NotUnderstood,
     };
 

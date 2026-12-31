@@ -124,9 +124,57 @@ internal sealed class DomainTypeReferenceResolver {
             views.Add(normalized);
         }
 
+        var hubs = new List<DomainHub>(_domain.Hubs.Count);
+        foreach (var hub in _domain.Hubs) {
+            var normalized = NormalizeHub(hub);
+            changed |= !ReferenceEquals(normalized, hub);
+            hubs.Add(normalized);
+        }
+
         return changed
-            ? _domain with { Types = types, Functions = functions, Views = views }
+            ? _domain with { Types = types, Functions = functions, Views = views, Hubs = hubs }
             : _domain;
+    }
+
+    private DomainHub NormalizeHub(DomainHub hub) {
+        var changed = false;
+        var groups = new List<HubGroup>(hub.Groups.Count);
+        foreach (var group in hub.Groups) {
+            var type = NormalizeStandaloneReference(group.KeyType);
+            if (!ReferenceEquals(type, group.KeyType)) {
+                changed = true;
+                groups.Add(group with { KeyType = type });
+            }
+            else {
+                groups.Add(group);
+            }
+        }
+        IReadOnlyList<HubField> NormalizeFields(IReadOnlyList<HubField> fields) {
+            var result = new List<HubField>(fields.Count);
+            foreach (var field in fields) {
+                var type = NormalizeStandaloneReference(field.Type);
+                if (!ReferenceEquals(type, field.Type)) {
+                    changed = true;
+                    result.Add(field with { Type = type });
+                }
+                else {
+                    result.Add(field);
+                }
+            }
+            return result;
+        }
+        var subscriptions = new List<HubSubscription>(hub.Subscriptions.Count);
+        foreach (var subscription in hub.Subscriptions)
+            subscriptions.Add(subscription with { Parameters = NormalizeFields(subscription.Parameters) });
+        var notices = new List<HubNotice>(hub.Notices.Count);
+        foreach (var notice in hub.Notices)
+            notices.Add(notice with { Fields = NormalizeFields(notice.Fields) });
+        var presence = hub.Presence is { } existing
+            ? existing with { Fields = NormalizeFields(existing.Fields) }
+            : null;
+        return changed
+            ? hub with { Groups = groups, Subscriptions = subscriptions, Notices = notices, Presence = presence }
+            : hub;
     }
 
     private DomainView NormalizeView(DomainView view) {

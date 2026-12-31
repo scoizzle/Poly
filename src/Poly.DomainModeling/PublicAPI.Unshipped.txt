@@ -6705,3 +6705,147 @@ override Poly.DomainModeling.Ontology.FailureContractEntry.ToString() -> string!
 static Poly.DomainModeling.Ontology.FailureContractEntry.operator !=(Poly.DomainModeling.Ontology.FailureContractEntry? left, Poly.DomainModeling.Ontology.FailureContractEntry? right) -> bool
 static Poly.DomainModeling.Ontology.FailureContractEntry.operator ==(Poly.DomainModeling.Ontology.FailureContractEntry? left, Poly.DomainModeling.Ontology.FailureContractEntry? right) -> bool
 static Poly.DomainModeling.Lowering.FailureCodes.ViewNotFound(string? domainName, string! viewName) -> string!
+Poly.DomainModeling.Evolution.AddHubChange
+override Poly.DomainModeling.Evolution.AddHubChange.ToString() -> string!
+static Poly.DomainModeling.Evolution.AddHubChange.operator !=(Poly.DomainModeling.Evolution.AddHubChange? left, Poly.DomainModeling.Evolution.AddHubChange? right) -> bool
+static Poly.DomainModeling.Evolution.AddHubChange.operator ==(Poly.DomainModeling.Evolution.AddHubChange? left, Poly.DomainModeling.Evolution.AddHubChange? right) -> bool
+override Poly.DomainModeling.Evolution.AddHubChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.AddHubChange.Equals(object? obj) -> bool
+override sealed Poly.DomainModeling.Evolution.AddHubChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+Poly.DomainModeling.Evolution.AddHubChange.Equals(Poly.DomainModeling.Evolution.AddHubChange? other) -> bool
+override Poly.DomainModeling.Evolution.AddHubChange.<Clone>$() -> Poly.DomainModeling.Evolution.AddHubChange!
+Poly.DomainModeling.Evolution.AddHubChange.Deconstruct(out Poly.DomainModeling.Ontology.DomainHub! Hub) -> void
+Poly.DomainModeling.Evolution.AddHubChange.Hub.get -> Poly.DomainModeling.Ontology.DomainHub!
+Poly.DomainModeling.Evolution.AddHubChange.Hub.init -> void
+Poly.DomainModeling.Evolution.RemoveHubChange
+override Poly.DomainModeling.Evolution.RemoveHubChange.ToString() -> string!
+Poly.DomainModeling.Evolution.RemoveHubChange.Name.get -> string!
+static Poly.DomainModeling.Evolution.RemoveHubChange.operator !=(Poly.DomainModeling.Evolution.RemoveHubChange? left, Poly.DomainModeling.Evolution.RemoveHubChange? right) -> bool
+Poly.DomainModeling.Evolution.RemoveHubChange.Name.init -> void
+static Poly.DomainModeling.Evolution.RemoveHubChange.operator ==(Poly.DomainModeling.Evolution.RemoveHubChange? left, Poly.DomainModeling.Evolution.RemoveHubChange? right) -> bool
+override Poly.DomainModeling.Evolution.RemoveHubChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.RemoveHubChange.Equals(object? obj) -> bool
+override sealed Poly.DomainModeling.Evolution.RemoveHubChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+Poly.DomainModeling.Evolution.RemoveHubChange.Equals(Poly.DomainModeling.Evolution.RemoveHubChange? other) -> bool
+override Poly.DomainModeling.Evolution.RemoveHubChange.<Clone>$() -> Poly.DomainModeling.Evolution.RemoveHubChange!
+Poly.DomainModeling.Evolution.RemoveHubChange.Deconstruct(out string! Name) -> void
+Poly.DomainModeling.Ontology.HubSubscription.Name.get -> string!
+Poly.DomainModeling.Ontology.HubSubscription.Subscribe.get -> bool
+Poly.DomainModeling.Ontology.HubSubscription.Name.init -> void
+Poly.DomainModeling.Ontology.HubSubscription.Subscribe.init -> void
+Poly.DomainModeling.Ontology.HubSubscription.Parameters.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubField!>!
+Poly.DomainModeling.Ontology.HubSubscription.GroupName.get -> string!
+Poly.DomainModeling.Ontology.HubSubscription.KeyField.get -> string!
+Poly.DomainModeling.Ontology.HubSubscription.GroupName.init -> void
+Poly.DomainModeling.Ontology.HubSubscription.Parameters.init -> void
+Poly.DomainModeling.Ontology.HubField.Name.get -> string!
+Poly.DomainModeling.Ontology.HubSubscription.KeyField.init -> void
+Poly.DomainModeling.Ontology.HubField.Type.get -> Poly.DomainModeling.Ontology.DomainTypeReference!
+Poly.DomainModeling.Ontology.HubField.Name.init -> void
+Poly.DomainModeling.Ontology.HubField.Type.init -> void
+Poly.DomainModeling.Ontology.HubGroup.Name.get -> string!
+Poly.DomainModeling.Ontology.HubGroup.KeyField.get -> string!
+Poly.DomainModeling.Ontology.HubGroup.Name.init -> void
+Poly.DomainModeling.Ontology.HubGroup.KeyField.init -> void
+Poly.DomainModeling.Ontology.HubGroup.KeyType.get -> Poly.DomainModeling.Ontology.DomainTypeReference!
+Poly.DomainModeling.Ontology.HubGroup.KeyType.init -> void
+Poly.DomainModeling.Ontology.HubSubscription
+override Poly.DomainModeling.Ontology.HubSubscription.ToString() -> string!
+static Poly.DomainModeling.Ontology.HubSubscription.operator !=(Poly.DomainModeling.Ontology.HubSubscription? left, Poly.DomainModeling.Ontology.HubSubscription? right) -> bool
+static Poly.DomainModeling.Ontology.HubSubscription.operator ==(Poly.DomainModeling.Ontology.HubSubscription? left, Poly.DomainModeling.Ontology.HubSubscription? right) -> bool
+override Poly.DomainModeling.Ontology.HubSubscription.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.HubSubscription.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.HubGroup
+Poly.DomainModeling.Ontology.HubSubscription.Equals(Poly.DomainModeling.Ontology.HubSubscription? other) -> bool
+Poly.DomainModeling.Ontology.HubSubscription.<Clone>$() -> Poly.DomainModeling.Ontology.HubSubscription!
+override Poly.DomainModeling.Ontology.HubGroup.ToString() -> string!
+static Poly.DomainModeling.Ontology.HubGroup.operator !=(Poly.DomainModeling.Ontology.HubGroup? left, Poly.DomainModeling.Ontology.HubGroup? right) -> bool
+Poly.DomainModeling.Ontology.HubSubscription.Deconstruct(out string! Name, out bool Subscribe, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubField!>! Parameters, out string! GroupName, out string! KeyField) -> void
+static Poly.DomainModeling.Ontology.HubGroup.operator ==(Poly.DomainModeling.Ontology.HubGroup? left, Poly.DomainModeling.Ontology.HubGroup? right) -> bool
+override Poly.DomainModeling.Ontology.HubGroup.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.HubGroup.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.HubGroup.Equals(Poly.DomainModeling.Ontology.HubGroup? other) -> bool
+Poly.DomainModeling.Ontology.HubNotice.Fields.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubField!>!
+Poly.DomainModeling.Ontology.HubNotice.Name.get -> string!
+Poly.DomainModeling.Ontology.HubGroup.<Clone>$() -> Poly.DomainModeling.Ontology.HubGroup!
+Poly.DomainModeling.Ontology.HubField
+Poly.DomainModeling.Ontology.HubNotice.Fields.init -> void
+Poly.DomainModeling.Ontology.HubGroup.Deconstruct(out string! Name, out string! KeyField, out Poly.DomainModeling.Ontology.DomainTypeReference! KeyType) -> void
+Poly.DomainModeling.Ontology.HubNotice.Name.init -> void
+override Poly.DomainModeling.Ontology.HubField.ToString() -> string!
+Poly.DomainModeling.Ontology.HubNotice.KeyField.get -> string!
+Poly.DomainModeling.Ontology.HubNotice.GroupName.get -> string!
+Poly.DomainModeling.Ontology.HubNotice.AfterEntity.get -> string!
+static Poly.DomainModeling.Ontology.HubField.operator !=(Poly.DomainModeling.Ontology.HubField? left, Poly.DomainModeling.Ontology.HubField? right) -> bool
+Poly.DomainModeling.Ontology.HubNotice.KeyField.init -> void
+Poly.DomainModeling.Ontology.HubNotice.GroupName.init -> void
+Poly.DomainModeling.Ontology.HubNotice.AfterEntity.init -> void
+static Poly.DomainModeling.Ontology.HubField.operator ==(Poly.DomainModeling.Ontology.HubField? left, Poly.DomainModeling.Ontology.HubField? right) -> bool
+Poly.DomainModeling.Ontology.HubNotice.AfterAction.get -> string!
+override Poly.DomainModeling.Ontology.HubField.GetHashCode() -> int
+Poly.DomainModeling.Ontology.HubNotice.AfterAction.init -> void
+override Poly.DomainModeling.Ontology.HubField.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.HubNotice
+override Poly.DomainModeling.Ontology.HubNotice.ToString() -> string!
+Poly.DomainModeling.Ontology.HubField.Equals(Poly.DomainModeling.Ontology.HubField? other) -> bool
+static Poly.DomainModeling.Ontology.HubNotice.operator !=(Poly.DomainModeling.Ontology.HubNotice? left, Poly.DomainModeling.Ontology.HubNotice? right) -> bool
+Poly.DomainModeling.Ontology.HubField.<Clone>$() -> Poly.DomainModeling.Ontology.HubField!
+static Poly.DomainModeling.Ontology.HubNotice.operator ==(Poly.DomainModeling.Ontology.HubNotice? left, Poly.DomainModeling.Ontology.HubNotice? right) -> bool
+Poly.DomainModeling.Ontology.HubField.Deconstruct(out string! Name, out Poly.DomainModeling.Ontology.DomainTypeReference! Type) -> void
+override Poly.DomainModeling.Ontology.HubNotice.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.HubNotice.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.HubPresence.Name.get -> string!
+Poly.DomainModeling.Ontology.HubPresence.Fields.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubField!>!
+Poly.DomainModeling.Ontology.HubPresence.GroupName.get -> string!
+Poly.DomainModeling.Ontology.HubPresence.Name.init -> void
+Poly.DomainModeling.Ontology.HubNotice.Equals(Poly.DomainModeling.Ontology.HubNotice? other) -> bool
+Poly.DomainModeling.Ontology.HubPresence.Fields.init -> void
+Poly.DomainModeling.Ontology.HubPresence.GroupName.init -> void
+Poly.DomainModeling.Ontology.HubNotice.<Clone>$() -> Poly.DomainModeling.Ontology.HubNotice!
+Poly.DomainModeling.Ontology.HubPresence.KeyField.get -> string!
+Poly.DomainModeling.Ontology.HubPresence.KeyField.init -> void
+Poly.DomainModeling.Ontology.HubNotice.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubField!>! Fields, out string! GroupName, out string! KeyField, out string! AfterEntity, out string! AfterAction) -> void
+Poly.DomainModeling.Ontology.HubPresence
+override Poly.DomainModeling.Ontology.HubPresence.ToString() -> string!
+Poly.DomainModeling.Ontology.DomainHub.Name.get -> string!
+Poly.DomainModeling.Ontology.DomainHub.Path.get -> string!
+Poly.DomainModeling.Ontology.DomainHub.Groups.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubGroup!>!
+static Poly.DomainModeling.Ontology.HubPresence.operator !=(Poly.DomainModeling.Ontology.HubPresence? left, Poly.DomainModeling.Ontology.HubPresence? right) -> bool
+Poly.DomainModeling.Ontology.DomainHub.Name.init -> void
+Poly.DomainModeling.Ontology.DomainHub.Path.init -> void
+Poly.DomainModeling.Ontology.DomainHub.Groups.init -> void
+static Poly.DomainModeling.Ontology.HubPresence.operator ==(Poly.DomainModeling.Ontology.HubPresence? left, Poly.DomainModeling.Ontology.HubPresence? right) -> bool
+Poly.DomainModeling.Ontology.DomainHub.Notices.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubNotice!>!
+Poly.DomainModeling.Ontology.DomainHub.Subscriptions.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubSubscription!>!
+override Poly.DomainModeling.Ontology.HubPresence.GetHashCode() -> int
+Poly.DomainModeling.Ontology.DomainHub.Presence.get -> Poly.DomainModeling.Ontology.HubPresence?
+Poly.DomainModeling.Ontology.DomainHub.Notices.init -> void
+Poly.DomainModeling.Ontology.DomainHub.Subscriptions.init -> void
+override Poly.DomainModeling.Ontology.HubPresence.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.DomainHub.Presence.init -> void
+Poly.DomainModeling.Ontology.DomainHub.Visibility.get -> Poly.DomainModeling.Ontology.Visibility
+Poly.DomainModeling.Ontology.HubPresence.Equals(Poly.DomainModeling.Ontology.HubPresence? other) -> bool
+Poly.DomainModeling.Ontology.DomainHub.Visibility.init -> void
+Poly.DomainModeling.Ontology.HubPresence.<Clone>$() -> Poly.DomainModeling.Ontology.HubPresence!
+Poly.DomainModeling.Ontology.DomainHub
+Poly.DomainModeling.Ontology.HubPresence.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubField!>! Fields, out string! GroupName, out string! KeyField) -> void
+override Poly.DomainModeling.Ontology.DomainHub.ToString() -> string!
+static Poly.DomainModeling.Ontology.DomainHub.operator !=(Poly.DomainModeling.Ontology.DomainHub? left, Poly.DomainModeling.Ontology.DomainHub? right) -> bool
+static Poly.DomainModeling.Ontology.DomainHub.operator ==(Poly.DomainModeling.Ontology.DomainHub? left, Poly.DomainModeling.Ontology.DomainHub? right) -> bool
+override Poly.DomainModeling.Ontology.DomainHub.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.DomainHub.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.DomainHub.Equals(Poly.DomainModeling.Ontology.DomainHub? other) -> bool
+Poly.DomainModeling.Ontology.DomainHub.<Clone>$() -> Poly.DomainModeling.Ontology.DomainHub!
+Poly.DomainModeling.Ontology.DomainHub.Deconstruct(out string! Name, out string! Path, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubGroup!>! Groups, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubSubscription!>! Subscriptions, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubNotice!>! Notices, out Poly.DomainModeling.Ontology.HubPresence? Presence, out Poly.DomainModeling.Ontology.Visibility Visibility) -> void
+Poly.DomainModeling.Evolution.EvolutionBuilder.RemoveHub(string! name) -> Poly.DomainModeling.Evolution.EvolutionBuilder!
+Poly.DomainModeling.Evolution.EvolutionBuilder.AddHub(Poly.DomainModeling.Ontology.DomainHub! hub) -> Poly.DomainModeling.Evolution.EvolutionBuilder!
+Poly.DomainModeling.Evolution.RemoveHubChange.RemoveHubChange(string! Name) -> void
+Poly.DomainModeling.Evolution.AddHubChange.AddHubChange(Poly.DomainModeling.Ontology.DomainHub! Hub) -> void
+Poly.DomainModeling.Ontology.Domain.Hubs.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainHub!>!
+Poly.DomainModeling.Ontology.Domain.Hubs.init -> void
+Poly.DomainModeling.Ontology.HubGroup.HubGroup(string! Name, string! KeyField, Poly.DomainModeling.Ontology.DomainTypeReference! KeyType) -> void
+Poly.DomainModeling.Ontology.HubSubscription.HubSubscription(string! Name, bool Subscribe, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubField!>! Parameters, string! GroupName, string! KeyField) -> void
+Poly.DomainModeling.Ontology.HubNotice.HubNotice(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubField!>! Fields, string! GroupName, string! KeyField, string! AfterEntity, string! AfterAction) -> void
+Poly.DomainModeling.Ontology.HubField.HubField(string! Name, Poly.DomainModeling.Ontology.DomainTypeReference! Type) -> void
+Poly.DomainModeling.Ontology.HubPresence.HubPresence(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubField!>! Fields, string! GroupName, string! KeyField) -> void
+Poly.DomainModeling.Ontology.DomainHub.DomainHub(string! Name, string! Path, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubGroup!>! Groups, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubSubscription!>! Subscriptions, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.HubNotice!>! Notices, Poly.DomainModeling.Ontology.HubPresence? Presence = null, Poly.DomainModeling.Ontology.Visibility Visibility = Poly.DomainModeling.Ontology.Visibility.Internal) -> void

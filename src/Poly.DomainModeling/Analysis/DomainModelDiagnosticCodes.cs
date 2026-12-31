@@ -191,6 +191,23 @@ internal static class DomainModelDiagnosticCodes {
     /// <summary>An action route failure mapping has an invalid code, status, alias, or duplicate mapping.</summary>
     public const string ActionRouteInvalidFailure = "DMACT007";
 
+    // Realtime hubs (#1826 / #1867).
+
+    /// <summary>A hub declaration is malformed, duplicated, persistent, missing http, or names an invalid group/method.</summary>
+    public const string HubInvalid = "DMHUB001";
+
+    /// <summary>A hub statement names a group the hub does not declare.</summary>
+    public const string HubUnknownGroup = "DMHUB002";
+
+    /// <summary>A notice's <c>after</c> clause names no routed action on the composition domain.</summary>
+    public const string HubUnknownAction = "DMHUB003";
+
+    /// <summary>A hub field cannot bind to the notice action's inputs or response view, or its group key type disagrees.</summary>
+    public const string HubUnknownField = "DMHUB004";
+
+    /// <summary>A presence declaration does not have the key field plus Text actorName and Boolean proposing.</summary>
+    public const string HubPresenceShape = "DMHUB005";
+
     public const string SemanticTypeCompatibility = "DMSEM003";
     public const string SemanticConstraintMismatch = "DMSEM004";
     public const string SemanticReferenceResolution = "DMSEM005";

@@ -281,7 +281,7 @@ public sealed class WorkspaceCompiler {
     /// <c>DSL0004</c> refusal so no host is generated with an ambiguous route map.
     /// </summary>
     private static void RejectDuplicateViewRoutes(List<CompileResult> completed, IReadOnlyList<Node> nodes) {
-        var byRoute = new Dictionary<(string Method, string Path), List<(int Index, string Domain, string Owner)>>(
+        var byRoute = new Dictionary<(string Method, string Path), List<(int Index, string Domain, string Owner, bool IsHub)>>(
             RouteKeyComparer.Instance);
         for (var index = 0; index < completed.Count; index++) {
             var unit = completed[index];
@@ -293,7 +293,7 @@ public sealed class WorkspaceCompiler {
                 var key = ("GET", NormalizeRoutePath(view.RoutePath));
                 if (!byRoute.TryGetValue(key, out var list))
                     byRoute[key] = list = [];
-                list.Add((index, domain.Name, $"view '{domain.Name}.{view.Name}'"));
+                list.Add((index, domain.Name, $"view '{domain.Name}.{view.Name}'", false));
             }
             foreach (var entity in domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>()) {
                 var initialActions = entity.InitialStage?.Actions ?? [];
@@ -303,8 +303,16 @@ public sealed class WorkspaceCompiler {
                     var key = (route.Method.ToUpperInvariant(), NormalizeRoutePath(route.Path));
                     if (!byRoute.TryGetValue(key, out var list))
                         byRoute[key] = list = [];
-                    list.Add((index, domain.Name, $"action '{domain.Name}.{entity.Name}.{action.Name}'"));
+                    list.Add((index, domain.Name, $"action '{domain.Name}.{entity.Name}.{action.Name}'", false));
                 }
+            }
+            foreach (var hub in domain.Hubs) {
+                if (string.IsNullOrEmpty(hub.Path))
+                    continue;
+                var key = ("HUB", NormalizeRoutePath(hub.Path));
+                if (!byRoute.TryGetValue(key, out var list))
+                    byRoute[key] = list = [];
+                list.Add((index, domain.Name, $"hub '{domain.Name}.{hub.Name}'", true));
             }
         }
 
@@ -323,6 +331,30 @@ public sealed class WorkspaceCompiler {
                     $"{Capitalize(entry.Owner)} maps {method} route '{route}', which is also mapped by "
                     + $"{string.Join(", ", others)}. A workspace cannot map one route in more than one domain.";
                 var node = nodes[entry.Index];
+                var diagnostic = new DiagnosticBuilder(node.Source.File, node.Source.Text)
+                    .Unplaced(Severities.Error, DiagnosticCodes.Refused, message);
+                if (!errors.TryGetValue(entry.Index, out var list))
+                    errors[entry.Index] = list = [];
+                list.Add(diagnostic);
+            }
+        }
+
+        foreach (var pathGroup in byRoute
+                     .SelectMany(pair => pair.Value.Select(entry => (
+                         Path: pair.Key.Path, entry.Index, entry.Domain, entry.Owner, entry.IsHub)))
+                     .GroupBy(item => item.Path, StringComparer.OrdinalIgnoreCase)) {
+            if (!pathGroup.Any(item => item.IsHub) || !pathGroup.Any(item => !item.IsHub))
+                continue;
+            foreach (var entry in pathGroup) {
+                var node = nodes[entry.Index];
+                var others = pathGroup
+                    .Where(candidate => candidate.Index != entry.Index || candidate.Owner != entry.Owner)
+                    .Select(candidate => $"'{candidate.Owner}'")
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(name => name, StringComparer.Ordinal);
+                var message =
+                    $"{Capitalize(entry.Owner)} maps path '{entry.Path}', which is also mapped by "
+                    + $"{string.Join(", ", others)}. A workspace cannot map one path as both a hub and an HTTP route.";
                 var diagnostic = new DiagnosticBuilder(node.Source.File, node.Source.Text)
                     .Unplaced(Severities.Error, DiagnosticCodes.Refused, message);
                 if (!errors.TryGetValue(entry.Index, out var list))

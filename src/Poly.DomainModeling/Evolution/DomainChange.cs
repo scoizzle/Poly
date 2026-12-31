@@ -1155,6 +1155,27 @@ public sealed record RemoveViewChange(string Name) : DomainChange {
     internal override string GetDescription() => $"Remove view '{Name}'";
 }
 
+/// <summary>Adds a realtime hub declaration to the domain.</summary>
+public sealed record AddHubChange(DomainHub Hub) : DomainChange {
+    internal override void ApplyTo(DomainMutationContext context) {
+        ArgumentNullException.ThrowIfNull(Hub);
+        context.Hubs.Add(Hub);
+    }
+
+    internal override string GetDescription() => $"Add hub '{Hub.Name}'";
+}
+
+/// <summary>Removes a realtime hub declaration from the domain.</summary>
+public sealed record RemoveHubChange(string Name) : DomainChange {
+    internal override void ApplyTo(DomainMutationContext context) {
+        RemoveAllWithGuard(context, context.Hubs,
+            hub => string.Equals(hub.Name, Name, StringComparison.Ordinal),
+            $"Hub '{Name}' not found — nothing to remove");
+    }
+
+    internal override string GetDescription() => $"Remove hub '{Name}'";
+}
+
 public sealed record RemovePolicyFromRelationshipChange(
     string SourceEntityName,
     string RelationshipName,

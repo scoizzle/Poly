@@ -61,6 +61,7 @@ public class DomainChangeFailClosedTests {
     private static readonly HashSet<Type> Targetless = [
         typeof(AddEntityChange),
         typeof(AddViewChange),
+        typeof(AddHubChange),
         typeof(AddValueTypeChange),
         typeof(AddPrimitiveTypeChange),
         typeof(SetDomainNameChange),
@@ -110,6 +111,7 @@ public class DomainChangeFailClosedTests {
 
         return [
             ("RemoveViewChange", new RemoveViewChange(missing)),
+            ("RemoveHubChange", new RemoveHubChange(missing)),
             ("SetEntityKeyChange", new SetEntityKeyChange(missing, ["X"])),
             ("SetEntityInitialStageChange", new SetEntityInitialStageChange(missing, "Missing")),
             ("RemoveEntityChange", new RemoveEntityChange(missing)),

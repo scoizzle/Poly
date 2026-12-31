@@ -768,7 +768,7 @@ DocumentHub: public hub "/hubs/documents" {
 - `subscribe`/`unsubscribe` declare client-invoked group membership methods; the generated hub adds/removes the current connection to/from the group. Membership is connection-local and has no server cursor, replay buffer or outbox; clients reload state through the typed HTTP client and re-invoke subscribe/join after reconnect.
 - `notice Name(field: Type, …) on group(keyField) after Entity.Action` declares a data-free push. The action must be a routed composition action; every notice field binds by name to an action parameter/required create slot or to the projected response-view field. The generated host sends the notice as positional SignalR arguments only after the shared transaction commits and the view is projected; a failed/rolled-back write sends nothing. Sends are fire-and-forget and observe/swallow transport faults so a failed push never fails or rolls back a committed write.
 - `presence RecordName(keyField: Type, actorName: Text, proposing: Boolean) on group(keyField)` declares an ephemeral per-group presence set. It generates `Join`, `SetProposing`, `Leave`, `GetPresence`, the `Presence` push, disconnect cleanup, and a positional `RecordName` DTO (declared fields plus `ConnectionId`).
-- Hubs require a non-persistent domain and `uses http`; validation reports `DMHUB001`–`DMHUB005`. No auth/scope metadata is emitted (native actor policies are gated on #1504/#408); the generated hub type/DI registration is the seam for that later slice.
+- Hubs require a non-persistent domain and `uses http`; validation reports `DMHUB001`–`DMHUB005`. No auth/scope metadata is emitted today; planned actor v1 (#1504, not yet implemented) adds authenticated-connect and modeled actor-policy checks to hubs, with client-supplied `actorName` never trusted as identity. The generated hub type/DI registration is the seam for that later slice.
 - **Generated output:** `Host/<HubName>.cs` holds the generated SignalR hub (and generated presence state when declared); `Host/Program.cs` calls `AddSignalR`, registers presence singletons and maps the hub path. Hub methods, push messages and DTOs are carried by the same `http-contract` IR into `ApiContract/operations.json` (`hubs`), OpenAPI (`x-poly-hubs`), `ApiClient/ApiContracts.g.cs` and the typed `ApiClient/ApiClient.g.cs` (`<HubName>Client` over `IPolyHubTransport` and message-name constants); no separate realtime manifest or SignalR client package is added.
 
 ### In-process ports (modeled engine operations)
@@ -1905,7 +1905,29 @@ leaves it to the caller's scoped DbContext or transaction discard.
 
 ## 8. Policies
 
-Policies are named boolean guard expressions attached to an entity. The body is always inline: `P: policy { <expression> }`. `P: policy external` is not a form — a policy has no external provider — and the parser refuses it at `external` with `'policy external' is not supported. Write the policy body inline: P: policy { <expression> }.`
+Policies are named boolean guard expressions attached to an entity. The body is always inline: `P: policy { <expression> }`. `P: policy external` is not a form — a policy has no external provider — and the parser refuses it at `external` with `'policy external' is not supported. Write the policy body inline: P: policy { <expression> }.` Actor v1 keeps policies inline; `policy external`, `IPolicyEvaluator`, `PolicyRequest` and `uses auth` are deferred out of v1.
+
+### Actor declarations and policies (planned, #1504 — not yet implemented)
+
+The decided actor v1 surface is **planned and not yet implemented**: the parser still rejects `actor` with the unsupported-keyword error, no `ActorMetadata` exists, and no generated host emits authorization yet. The slices in issue #1504 implement it in order.
+
+Decided declaration head and metadata form: noun-first `Employee: actor { ... }` with `key` and `claim` facts as body statements (no header clauses). The exact spelling is **proposed pending owner confirmation on #1504**: one property per line with the modifier on the property statement, as `Email: Text key` and `Department: Text claim` inside the actor body (not semicolon-separated — DSL statements are newline-separated).
+
+- `key` and `claim` are property modifiers inside the actor body, one property per line; there is no header `key(...)`, `claims(...)` or `principal(...)` clause. Exactly one own required, non-optional, non-prefixed `Text` property carries `key` (`PrincipalKeyProperty`); zero or more distinct own properties carry `claim` (`ClaimProperties`), never the key and never `prefixed(...)`. There is no `roles(...)` clause: roles are host principal state.
+- An actor has no visibility marker and is always host-internal: `public` or `internal` on an actor is a positioned error. Actors are never exported onto contracts, HTTP, OpenAPI, SignalR or clients and get no automatic HTTP CRUD.
+- An actor may declare stages or none. Any number of actor types is allowed; declarations have no inheritance. An actor's key equals the authenticated user id (the host principal carries subject id, issuer, roles and claims). The actor model is platform-neutral: target names such as `IdentityUser`, `AuthorizationHandler` or `JwtBearer` never appear in the DSL, IR or contract surface; they live only in target lowering.
+- Storage modes are **principal-only** (key/claim only, stores nothing unless referenced as an entity), **profile** (declares profile fields, gets a stored row), and **principal-snapshot** (referenced as an entity without a profile, gets a minimal auto-generated row). Poly generates one `ApplicationUser : IdentityUser<TKey>` for identity only (user row, external logins, claims); each stored actor type is its own table whose primary key is also a one-to-one foreign key to `ApplicationUser` (one user can be several actor types with one login; domain entities carry no Identity columns; resolution is a primary-key join). Sign-in is always external (no `MapIdentityApi`, no password sign-in).
+- **Entity-reference preference and storage rule:** prefer navigation stamping `assign Reviewer to actor` (a to-one, non-collection navigation to an actor entity) over scalar `actor.Id` stamps. Scalar `actor.Id` stamps are supported but emit a warning-level diagnostic with a fix-it suggesting the navigation form. An actor gets a stored row when the model declares profile fields or references it as an entity (navigation stamp, entity comparison or relationship property); a reference-only actor with no profile gets a minimal principal row (user id plus key and claim snapshot) upserted inside the action transaction the first time that principal acts. Principal-only actors never referenced as entities store nothing.
+
+Planned `actor` expression and guard semantics:
+
+- `actor` is a reserved expression root (never a property, parameter or member name), available in entity/action/stage policies, action/stage `require` guards, action effects and `evaluate_policy`/simulator. It is always the resolved actor entity reference; identity comparison (`==`, `!=`) compares actor key, not object reference, and ordering on actors is an error.
+- `actor.Id` is `Principal.Id` (`Text`); `actor.<Member>` reads `claim` members from `ClaimsPrincipal` first and falls back to the stored actor row; `actor has role "X"` reads roles from `ClaimsPrincipal`. `actor.Id` and claim reads may evaluate from the principal alone; bare `actor` and entity-property reads need a resolved/stored actor. Missing principal, missing actor or ambiguous actor fails closed before any effect mutates.
+- Qualified inline actor policies are written `require Employee.Warehouse` (and `require not Employee.Warehouse`), where `Employee` is an actor entity and `Warehouse` is its entity-level inline policy. Unqualified `require` stays current-entity-only; there is no inheritance and no fallback to a local policy of the same name.
+- `assign Reviewer to actor` is the preferred stamping form; scalar `assign ReviewedById to actor.Id` works but warns. Create initializers, entry/exit effects and subscription handlers are not in v1 (Slice 7): using `actor` there is a positioned diagnostic until that slice.
+- Scalar `actor.Id` audit fields and navigation identity comparisons are planned for v1. Navigation stamping is planned for Slice 4 (narrow actor-only `assign`; folds into `#407` `link` if that lands first, never two spellings).
+
+Planned host and failure contract (not implemented yet): named actor policies are classified as principal-only (evaluable before load) or resource-based (evaluated after load, inside the transaction), and both the transport boundary and domain-side enforcement use the same policy definition. In the .NET target lowering, principal-only policies lower to ASP.NET Core `AddAuthorization`/`AddPolicy` plus `.RequireAuthorization("Domain.Policy")`, and policies reading entity state lower to resource-based `AuthorizationHandler<TRequirement, TEntity>` run through `IAuthorizationService` after load inside the transaction, with domain-side enforcement (hubs, cross-domain calls, simulator) calling the same `IAuthorizationService`. Missing principal where an actor policy is required returns **401 `Unauthenticated`** with a model-derived code; an authenticated principal denied by an actor policy or qualified actor `require` returns **403 `Forbidden`** with the named policy code; ordinary non-actor policies remain **422 `Policy`**. Routes and hubs that reference `actor` require authentication; no `anonymous` syntax is added. Approved generated-host packages are `Microsoft.AspNetCore.Identity.EntityFrameworkCore`, `Microsoft.AspNetCore.Authentication.JwtBearer` and `Microsoft.AspNetCore.Authentication.OpenIdConnect` (ASP.NET Core Authorization and core Identity are in the shared framework). Reference-only actor principal-snapshot rows use the same shared primary-key/foreign-key link to `ApplicationUser`.
 
 <!-- poly-verify: fragment:entity wrapper:policy-facts -->
 ```poly
@@ -2500,7 +2522,7 @@ Board: entity {
 
 | Construct | Why |
 |-----------|-----|
-| `actor` | Use `entity` instead |
+| `actor` | **Planned (#1504), not yet implemented** — the parser still rejects it; use `entity` for now. The planned head is `Employee: actor { ... }` with body `key`/`claim` statements on separate lines; the exact modifier spelling (`Email: Text key`, `Department: Text claim`) is proposed pending confirmation on #1504. The reserved identifier `actor` is planned as the actor expression root (§8, *Actor declarations and policies*) |
 | `schedule`, `parallel` | Not product constructs |
 | Action `when Stage` | Not a runtime or emit gate. Place the action inside the stage body; subscriptions stay `when Rel Stage { … }` |
 
@@ -2910,7 +2932,10 @@ exception text.
 
 A stage failure (an action the current stage does not offer) conflicts with the resource's state, so it is `409`. A
 policy failure (a `require` guard that does not hold) is `422`: the request is well-formed and a rule refused it. It
-is not authorisation, so it is not `403`.
+is not authorisation, so it is not `403`. The planned actor v1 authorization failures (#1504, not yet implemented)
+are the exception: an absent principal where an actor policy is required is **401 `Unauthenticated`**, and an
+authenticated principal denied by an actor policy or qualified actor `require` is **403 `Forbidden`**, each with its
+model-derived failure code; ordinary non-actor policies stay `422` `Policy`.
 
 **Concurrent actions.** An action route is a read-modify-write of one aggregate, so the host saves with optimistic
 concurrency: every stored row carries an integer version the host bumps before a modifying save (a shadow column, not

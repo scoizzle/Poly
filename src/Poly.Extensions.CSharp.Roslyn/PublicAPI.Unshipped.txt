@@ -9,6 +9,11 @@ const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.NullableOption = "Nulla
 const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.GlobalUsingsOption = "GlobalUsings" -> string!
 const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.IncludeExplicitOption = "IncludeExplicit" -> string!
 const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.OutputKindOption = "OutputKind" -> string!
+const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.NoWarnOption = "NoWarn" -> string!
+const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.TreatWarningsAsErrorsOption = "TreatWarningsAsErrors" -> string!
+const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.WarningsAsErrorsOption = "WarningsAsErrors" -> string!
+const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.WarningsNotAsErrorsOption = "WarningsNotAsErrors" -> string!
+const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.WarnAsErrorOption = "WarnAsError" -> string!
 Poly.Extensions.CSharp.Roslyn.CSharpOutlineItem
 Poly.Extensions.CSharp.Roslyn.CSharpOutlineItem.<Clone>$() -> Poly.Extensions.CSharp.Roslyn.CSharpOutlineItem!
 Poly.Extensions.CSharp.Roslyn.CSharpOutlineItem.CSharpOutlineItem(string! File, int Line, int Column, int EndLine, int EndColumn, string! Kind, string! Name, string! Signature, string? Container) -> void

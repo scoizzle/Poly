@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Poly.Diagnostics;
+using Poly.Extensions.CSharp.Roslyn;
 
 namespace Poly.Hosting.Conversions;
 
@@ -43,6 +44,11 @@ internal sealed record ProjectEvaluation(
             "-getProperty:LangVersion", "-getProperty:DefineConstants", "-getProperty:Nullable", "-getProperty:OutputType",
             "-getProperty:GeneratedGlobalUsingsFile", "-getProperty:UsingMicrosoftNETSdk", "-getProperty:ProjectAssetsFile",
             "-getProperty:RootNamespace", "-getProperty:AssemblyName",
+            $"-getProperty:{RoslynCSharpFrontEnd.NoWarnOption}",
+            $"-getProperty:{RoslynCSharpFrontEnd.TreatWarningsAsErrorsOption}",
+            $"-getProperty:{RoslynCSharpFrontEnd.WarningsAsErrorsOption}",
+            $"-getProperty:{RoslynCSharpFrontEnd.WarningsNotAsErrorsOption}",
+            $"-getProperty:{RoslynCSharpFrontEnd.WarnAsErrorOption}",
         ];
         if (framework is not null)
             arguments.Add($"-p:TargetFramework={framework}");
@@ -196,7 +202,10 @@ internal sealed record ProjectEvaluation(
         }
 
         var options = new Dictionary<string, string>();
-        foreach (var name in (string[])["LangVersion", "DefineConstants", "Nullable"])
+        foreach (var name in (string[])["LangVersion", "DefineConstants", "Nullable",
+            RoslynCSharpFrontEnd.NoWarnOption, RoslynCSharpFrontEnd.TreatWarningsAsErrorsOption,
+            RoslynCSharpFrontEnd.WarningsAsErrorsOption, RoslynCSharpFrontEnd.WarningsNotAsErrorsOption,
+            RoslynCSharpFrontEnd.WarnAsErrorOption])
             PackageInput.Add(options, name, Property(name));
         PackageInput.Add(options, "GlobalUsings", string.Join(';', Items("Using").Select(static item =>
             PackageInput.GlobalUsing(Text(item, "Identity")!, Text(item, "Static"), Text(item, "Alias")))));

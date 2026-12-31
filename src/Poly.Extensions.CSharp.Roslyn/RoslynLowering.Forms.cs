@@ -181,7 +181,13 @@ internal sealed partial class RoslynLowering {
 
     private Node LowerSwitchExpression(SwitchExpressionSyntax switchExpression, string site) {
         var info = _model.GetTypeInfo(switchExpression, _cancellationToken);
-        var targetType = info.ConvertedType ?? info.Type;
+        // A switch expression whose natural type implicitly converts to the converted type has the natural type at this
+        // site; its consumer applies the conversion. Otherwise the switch is target-typed (§12.10): each arm converts
+        // to the target type and the switch expression itself has that target type.
+        var targetTyped = info.Type is not null && info.ConvertedType is not null
+            && !HasImplicitConversion(info.Type, info.ConvertedType);
+        var targetType = targetTyped ? info.ConvertedType : info.Type ?? info.ConvertedType;
+        var nodeType = info.Type is null ? null : targetType;
         var governingType = _model.GetTypeInfo(switchExpression.GoverningExpression, _cancellationToken).Type;
         var subject = LowerExpression(switchExpression.GoverningExpression, ConversionSites.Operand);
         var arms = new List<SwitchExpressionArm>();
@@ -196,9 +202,20 @@ internal sealed partial class RoslynLowering {
                 pattern, guard, WrapConversion(value, null, targetType ?? sourceType, arm.Expression, site)));
         }
         var node = new SwitchExpression(subject, arms);
-        if (info.Type is not null)
-            return Stamp(node, switchExpression, site, type: info.Type);
+        if (nodeType is not null)
+            return Stamp(node, switchExpression, site, type: nodeType);
         return Stamp(node, switchExpression, site, typeDefinition: _types.Form(RoslynFormKind.Switch));
+    }
+
+    private bool HasImplicitConversion(ITypeSymbol source, ITypeSymbol target) {
+        if (SymbolEqualityComparer.Default.Equals(source, target))
+            return true;
+        try {
+            return _compilation.ClassifyConversion(source, target).IsImplicit;
+        }
+        catch (ArgumentException) {
+            return false;
+        }
     }
 
     private Node LowerIsPattern(IsPatternExpressionSyntax isPattern, string site) {

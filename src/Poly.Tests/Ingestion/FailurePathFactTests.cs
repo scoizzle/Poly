@@ -74,6 +74,28 @@ public class FailurePathFactTests {
     }
 
     [Test]
+    public async Task IngestResult_DuplicateFindingIds_AreNumberedDeterministicallyToMatchFacts() {
+        var fact = Fact();
+        var package = new SourcePackage("Demo", "csharp", "/work/a", "r1",
+            [new SourceDocument("src/A.cs", new string('a', 64))]);
+        var failures = new[] { fact, fact };
+        var findings = failures.Select(Poly.Extensions.Ingestion.AnalysisFinding.ForFailure).ToArray();
+        var first = new IngestResult(package, "test@1", [], CoverageLedger.Complete,
+            failures: failures, findings: findings);
+        var second = new IngestResult(package, "test@1", [], CoverageLedger.Complete,
+            failures: failures.Reverse(), findings: findings.Reverse());
+        await Assert.That(first.Failures.Count).IsEqualTo(2);
+        await Assert.That(first.Findings.Count).IsEqualTo(2);
+        await Assert.That(first.Findings.Select(static finding => finding.Id).Distinct().Count()).IsEqualTo(2);
+        await Assert.That(first.Findings.Select(static finding => finding.Id)
+            .SequenceEqual(first.Failures.Select(static fact => fact.Id))).IsTrue();
+        await Assert.That(first.Findings.Select(static finding => (finding.Id, finding.Occurrence))
+            .SequenceEqual(first.Failures.Select(static fact => (fact.Id, fact.Occurrence)))).IsTrue();
+        await Assert.That(second.Findings.Select(static finding => finding.Id)
+            .SequenceEqual(first.Findings.Select(static finding => finding.Id))).IsTrue();
+    }
+
+    [Test]
     public async Task IngestResult_Failures_AreOrderedNumberedAndRootRevisionIndependent() {
         FailurePathFact[] found = [
             Fact("csharp", new SourceSpan("src/B.cs", 2, 1, 2, 4)),

@@ -54,6 +54,9 @@ internal static class AnalyzeCommand {
         failOn.OneOf("findings", "coverage", "both");
         var requireComplete = new Option<bool>("--require-complete") { Description = "Same as --fail-on coverage: exit 1 when coverage is incomplete." };
         var summary = new Option<bool>("--summary") { Description = "Print only summary counts and the compact coverage summary, not every finding or ledger entry." };
+        var allowProjectEval = new Option<bool>("--allow-project-eval") {
+            Description = "Accepted for parity with 'poly mcp --code-root --allow-project-eval'; poly analyze always evaluates a .csproj with MSBuild.",
+        };
         var limit = new Option<int?>("--limit") { Description = "List at most this many matched findings (the summary still counts every match)." };
         limit.Validators.Add(result => {
             if (result.GetValueOrDefault<int?>() is <= 0)
@@ -82,7 +85,7 @@ internal static class AnalyzeCommand {
         foreach (var option in (Option[])[
             language, schemas, lengthSemantics, framework, configuration, references, langVersion, defines,
             factKinds, kinds, sites, categories, traits, severities, members, pathFilter, signal, failOn,
-            requireComplete, summary, limit,
+            requireComplete, summary, limit, allowProjectEval,
             providerPaths, boundaryOption, acrossBoundary, consumers, providers,
             contractOption, dimensions, tables, columns,
             implicitOnly, lossy, from, to, format, json,

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -8,6 +9,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 
 using Poly.Diagnostics;
+using Poly.Extensions.CSharp;
 using Poly.Extensions.Ingestion;
 
 using ExecutionStack = Poly.AbstractSyntax.Analysis.ExecutionStack;
@@ -59,8 +61,17 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     private readonly Dictionary<string, CSharpReferenceAnswer> _searchCache = new(StringComparer.Ordinal);
     private readonly Queue<string> _searchCacheOrder = new();
     private readonly object _cacheGate = new();
+    // Roslyn is the default: the Poly tokenizer diverges on contextual keywords, interpolation holes and
+    // unsupported string forms (#1847-#1851), so it cannot back the prefilter until those close.
+    private static readonly ICSharpIdentifierLexer IdentifierLexer = new RoslynCSharpIdentifierLexer();
+    private readonly ConcurrentDictionary<string, string> _identifierStrings = new(StringComparer.Ordinal);
 
-    private sealed record RawDocument(string File, string Text);
+    private sealed record RawDocument(string File, string Text) {
+        private string? _contentHash;
+        internal string ContentHash => _contentHash ??= Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Text)));
+    }
+
+    private sealed record DocumentIdentifierIndex(string ContentHash, IReadOnlySet<string> Names);
 
     private sealed record SkippedDocument(RawDocument Document, SyntaxTree Tree, CoverageLedgerEntry Entry);
 
@@ -75,6 +86,8 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         internal List<SkippedDocument> Skipped { get; } = [];
         internal List<SyntaxTree> ParsedTrees { get; } = [];
         internal Dictionary<string, SyntaxTree?> TreeByFile { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, DocumentIdentifierIndex> Identifiers { get; } = new(StringComparer.Ordinal);
+        internal Lock IdentifierGate { get; } = new();
         internal Dictionary<string, List<(string Alias, string Target)>>? DocumentAliases { get; set; }
         internal List<(string Alias, string Target)>? GlobalAliases { get; set; }
     }
@@ -374,7 +387,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                 AddMatchingAliases(documentNames, state.GlobalAliases!, targetNames);
                 if (state.DocumentAliases!.TryGetValue(document.File, out var documentAliases))
                     AddMatchingAliases(documentNames, documentAliases, targetNames);
-                if (ContainsAnyName(document.Text, documentNames))
+                if (ContainsAnyName(IdentifiersOf(state, document, cancellationToken), documentNames))
                     matchingDocuments.Add((document, documentNames));
             }
             if (matchingDocuments.Count == 0)
@@ -518,22 +531,23 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return tokens;
     }
 
-    private static bool DocumentMayDeclare(string text, string query, IReadOnlyList<string> tokens) {
+    private static bool DocumentMayDeclare(
+        IReadOnlySet<string> identifiers, string text, string query, IReadOnlyList<string> tokens) {
         var segment = query.Contains('.') ? query[(query.LastIndexOf('.') + 1)..] : query;
         if (segment is "ctor" or "cctor") {
             var typeSegment = DeclaringTypeSegment(query);
-            return typeSegment is null ? true : ContainsIdentifier(text, typeSegment);
+            return typeSegment is null ? true : identifiers.Contains(typeSegment);
         }
         // Only an identifier in the query's final declaration name can name the declared symbol; the
         // namespace and container segments are not declaration names and would parse most of the workspace.
         IReadOnlyList<string> nameTokens = DeclarationTokens(segment);
         if (nameTokens.Count == 0)
             nameTokens = tokens;
-        if (ContainsAnyIdentifier(text, nameTokens))
+        if (ContainsAnyIdentifier(identifiers, nameTokens))
             return true;
         // A too-complex document outside the declaration name still needs parsing when it mentions a
         // type or member of the query; the leading namespace token is the broadest and is skipped.
-        if (ContainsAnyIdentifier(text, tokens, tokens.Count > 1 ? 1 : 0))
+        if (ContainsAnyIdentifier(identifiers, tokens, tokens.Count > 1 ? 1 : 0))
             return true;
         if ((segment.Equals("Item", StringComparison.Ordinal) || query.Contains("this[", StringComparison.OrdinalIgnoreCase))
             && text.Contains("this[", StringComparison.Ordinal))
@@ -576,7 +590,9 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         foreach (var project in _projects) {
             cancellationToken.ThrowIfCancellationRequested();
             var state = _states[project.Name];
-            var matchingDocs = state.Documents.Where(document => DocumentMayDeclare(document.Text, query, tokens)).ToList();
+            var matchingDocs = state.Documents
+                .Where(document => DocumentMayDeclare(IdentifiersOf(state, document, cancellationToken), document.Text, query, tokens))
+                .ToList();
             if (matchingDocs.Count == 0)
                 continue;
             var candidateTrees = new List<SyntaxTree>();
@@ -639,7 +655,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                         cancellationToken.ThrowIfCancellationRequested();
                         var tree = state.TreeByFile.TryGetValue(document.File, out var parsed) && parsed is not null
                             ? parsed
-                            : TextMayHoldCandidate(document.Text, lastName)
+                            : TextMayHoldCandidate(IdentifiersOf(state, document, cancellationToken), lastName)
                                 ? CSharpSyntaxTree.ParseText(SourceText.From(document.Text), state.Settings.Parse, document.File, cancellationToken: cancellationToken)
                                 : null;
                         if (tree is not null)
@@ -666,16 +682,20 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return (matches, matchedProjects, candidates);
     }
 
-    private static bool TextMayHoldCandidate(string text, string lastName) =>
-        VisitCodeIdentifiers(text, (start, length) => {
-            var identifier = text.AsSpan(start, length);
-            if (length == lastName.Length && identifier.Equals(lastName, StringComparison.OrdinalIgnoreCase))
+    private static bool TextMayHoldCandidate(IReadOnlySet<string> identifiers, string lastName) {
+        foreach (var identifier in identifiers) {
+            if (identifier.Length == lastName.Length && identifier.Equals(lastName, StringComparison.OrdinalIgnoreCase))
                 return true;
-            if (length >= lastName.Length && length >= 3 && identifier.Contains(lastName, StringComparison.OrdinalIgnoreCase))
+            if (identifier.Length >= lastName.Length && identifier.Length >= 3
+                && identifier.Contains(lastName, StringComparison.OrdinalIgnoreCase))
                 return true;
-            return length >= 3 && lastName.Length >= 3 && Math.Abs(length - lastName.Length) <= 3
-                && CSharpReviewQueries.CouldScoreCandidateName(text.Substring(start, length), lastName);
-        });
+            if (identifier.Length >= 3 && lastName.Length >= 3
+                && Math.Abs(identifier.Length - lastName.Length) <= 3
+                && CSharpReviewQueries.CouldScoreCandidateName(identifier, lastName))
+                return true;
+        }
+        return false;
+    }
 
     private static string CandidateSignature(SyntaxNode node, string name) => node switch {
         MethodDeclarationSyntax method => $"{name}({ParameterTypes(method.ParameterList)})",
@@ -1027,8 +1047,8 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             if (inSearchableClosure)
                 EnsureAliasCaches(state);
             foreach (var skipped in state.Skipped) {
-                var text = skipped.Document.Text;
-                if (DocumentMayDeclare(text, query, tokens)
+                var identifiers = IdentifiersOf(state, skipped.Document, cancellationToken);
+                if (DocumentMayDeclare(identifiers, skipped.Document.Text, query, tokens)
                     && HasCandidateDeclaration(skipped.Tree, query, cancellationToken)) {
                     entries.Add(skipped.Entry);
                     continue;
@@ -1045,7 +1065,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                 AddMatchingAliases(documentNames, state.GlobalAliases!, targetNames);
                 if (state.DocumentAliases!.TryGetValue(skipped.Document.File, out var aliases))
                     AddMatchingAliases(documentNames, aliases, targetNames);
-                if (ContainsAnyName(text, documentNames))
+                if (ContainsAnyName(identifiers, documentNames))
                     entries.Add(skipped.Entry);
             }
         }
@@ -1063,7 +1083,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (skippedFiles.Contains(document.File))
                     continue;
-                if (!ContainsIdentifier(document.Text, last))
+                if (!IdentifiersOf(state, document, cancellationToken).Contains(last))
                     continue;
                 if (!state.TreeByFile.TryGetValue(document.File, out var tree) || tree is null) {
                     if (!ParseDocument(state, document, cancellationToken))
@@ -1088,266 +1108,43 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return false;
     }
 
-    private static bool ContainsIdentifier(string text, string name) =>
-        VisitCodeIdentifiers(text, (start, length) => text.AsSpan(start, length).Equals(name, StringComparison.Ordinal));
-
-    private static bool ContainsAnyIdentifier(string text, IReadOnlyList<string> names, int startIndex = 0) {
-        if (startIndex >= names.Count)
-            return false;
-        return VisitCodeIdentifiers(text, (start, length) => {
-            var identifier = text.AsSpan(start, length);
-            for (var i = startIndex; i < names.Count; i++) {
-                if (identifier.Equals(names[i], StringComparison.Ordinal))
-                    return true;
-            }
-            return false;
-        });
+    private IReadOnlySet<string> IdentifiersOf(ProjectState state, RawDocument document, CancellationToken cancellationToken) {
+        lock (state.IdentifierGate) {
+            var hash = document.ContentHash;
+            if (state.Identifiers.TryGetValue(document.File, out var cached) && cached.ContentHash == hash)
+                return cached.Names;
+            var names = IdentifierLexer.LexIdentifiers(document.Text, cancellationToken);
+            var interned = new HashSet<string>(names.Count, StringComparer.Ordinal);
+            foreach (var name in names)
+                interned.Add(_identifierStrings.GetOrAdd(name, name));
+            var entry = new DocumentIdentifierIndex(hash, interned);
+            state.Identifiers[document.File] = entry;
+            return entry.Names;
+        }
     }
 
-    private static bool ContainsAnyName(string text, HashSet<string> names) {
-        var lookup = names.GetAlternateLookup<ReadOnlySpan<char>>();
-        var skipInferenceKeywords = names.Count > 1;
-        return VisitCodeIdentifiers(text, (start, length) => {
-            var identifier = text.AsSpan(start, length);
-            if (skipInferenceKeywords && (identifier.SequenceEqual("var") || identifier.SequenceEqual("dynamic")
-                || identifier.SequenceEqual("nint") || identifier.SequenceEqual("nuint")))
-                return false;
-            return lookup.Contains(identifier);
-        });
-    }
-
-    /// <summary>
-    /// Walks identifiers in C# code, skipping comments, preprocessor directives, character literals,
-    /// ordinary/verbatim/raw string literals and interpolation-literal text while still visiting code
-    /// inside interpolation holes. Rare raw interpolated or six-plus-quote delimiter forms fall back to
-    /// scanning every identifier in the file so a reference can never be hidden.
-    /// </summary>
-    private static bool VisitCodeIdentifiers(string text, Func<int, int, bool> visit) {
-        var index = 0;
-        return ScanCode(text, ref index, visit, inHole: false, depth: 0);
-    }
-
-    private static bool ScanCode(
-        string text, ref int index, Func<int, int, bool> visit, bool inHole, int depth) {
-        if (depth > 64)
-            return VisitIdentifiersRaw(text, visit);
-        var braceDepth = 0;
-        while (index < text.Length) {
-            var current = text[index];
-            if (inHole) {
-                if (current == '{') {
-                    braceDepth++;
-                    index++;
-                    continue;
-                }
-                if (current == '}') {
-                    index++;
-                    if (braceDepth == 0)
-                        return false;
-                    braceDepth--;
-                    continue;
-                }
-            }
-            if (current == '/' && index + 1 < text.Length) {
-                if (text[index + 1] == '/') {
-                    index += 2;
-                    while (index < text.Length && text[index] is not ('\n' or '\r'))
-                        index++;
-                    continue;
-                }
-                if (text[index + 1] == '*') {
-                    index += 2;
-                    while (index + 1 < text.Length && !(text[index] == '*' && text[index + 1] == '/'))
-                        index++;
-                    index = index + 1 < text.Length ? index + 2 : text.Length;
-                    continue;
-                }
-            }
-            if (current == '#' && (index == 0 || text[index - 1] is '\n' or '\r')) {
-                index++;
-                while (index < text.Length && text[index] is not ('\n' or '\r'))
-                    index++;
-                continue;
-            }
-            if (TryGetStringToken(text, index, out var dollars, out var verbatim, out var quotes, out var quoteIndex)) {
-                if (quotes >= 6 || (quotes >= 3 && dollars > 0))
-                    return VisitIdentifiersRaw(text, visit);
-                index = quoteIndex;
-                if (ScanString(text, ref index, dollars, verbatim, quotes, visit, depth))
-                    return true;
-                continue;
-            }
-            if (current == '\'') {
-                index++;
-                while (index < text.Length) {
-                    if (text[index] == '\\') {
-                        index += 2;
-                        continue;
-                    }
-                    if (text[index] == '\'') {
-                        index++;
-                        break;
-                    }
-                    if (text[index] is '\n' or '\r')
-                        break;
-                    index++;
-                }
-                continue;
-            }
-            if (IsIdentifierStart(current) || (current == '@' && index + 1 < text.Length && IsIdentifierStart(text[index + 1]))) {
-                if (current == '@')
-                    index++;
-                var start = index;
-                if (index < text.Length && IsIdentifierStart(text[index])) {
-                    index++;
-                    while (index < text.Length && IsIdentifierPart(text[index]))
-                        index++;
-                    if (visit(start, index - start))
-                        return true;
-                }
-                continue;
-            }
-            index++;
+    private static bool ContainsAnyIdentifier(IReadOnlySet<string> identifiers, IReadOnlyList<string> names, int startIndex = 0) {
+        for (var i = startIndex; i < names.Count; i++) {
+            if (identifiers.Contains(names[i]))
+                return true;
         }
         return false;
     }
 
-    private static bool ScanString(
-        string text, ref int index, int dollars, bool verbatim, int quotes,
-        Func<int, int, bool> visit, int depth) {
-        var raw = !verbatim && quotes >= 3;
-        if (raw) {
-            index += quotes;
-            while (index < text.Length) {
-                if (text[index] == '"') {
-                    var run = 0;
-                    while (index + run < text.Length && text[index + run] == '"')
-                        run++;
-                    if (run >= quotes) {
-                        index += quotes;
-                        return false;
-                    }
-                    index += run;
-                    continue;
-                }
-                index++;
-            }
+    private static bool ContainsAnyName(IReadOnlySet<string> identifiers, HashSet<string> names) {
+        if (names.Count <= 1) {
+            foreach (var name in names)
+                return identifiers.Contains(name);
             return false;
         }
-        var interpolated = dollars > 0;
-        index++; // opening quote
-        while (index < text.Length) {
-            var current = text[index];
-            if (verbatim && current == '"') {
-                if (index + 1 < text.Length && text[index + 1] == '"') {
-                    index += 2;
-                    continue;
-                }
-                index++;
-                return false;
-            }
-            if (!verbatim && current == '\\') {
-                index = index + 1 < text.Length ? index + 2 : text.Length;
+        foreach (var name in names) {
+            if (name is "var" or "dynamic" or "nint" or "nuint")
                 continue;
-            }
-            if (!verbatim && current == '"') {
-                index++;
-                return false;
-            }
-            if (interpolated && current == '{') {
-                if (index + 1 < text.Length && text[index + 1] == '{') {
-                    index += 2;
-                    continue;
-                }
-                index++;
-                if (ScanCode(text, ref index, visit, inHole: true, depth + 1))
-                    return true;
-                continue;
-            }
-            if (interpolated && current == '}') {
-                if (index + 1 < text.Length && text[index + 1] == '}') {
-                    index += 2;
-                    continue;
-                }
-                index++;
-                continue;
-            }
-            if (!verbatim && current is '\n' or '\r')
-                return false;
-            index++;
+            if (identifiers.Contains(name))
+                return true;
         }
         return false;
     }
-
-    private static bool TryGetStringToken(
-        string text, int index, out int dollars, out bool verbatim, out int quotes, out int quoteIndex) {
-        dollars = 0;
-        verbatim = false;
-        quotes = 0;
-        quoteIndex = index;
-        var i = index;
-        if (i < text.Length && text[i] == '$') {
-            while (i < text.Length && text[i] == '$') {
-                dollars++;
-                i++;
-            }
-            if (i < text.Length && text[i] == '@') {
-                verbatim = true;
-                i++;
-            }
-        }
-        else if (i < text.Length && text[i] == '@') {
-            if (i + 1 < text.Length && text[i + 1] == '$') {
-                verbatim = true;
-                i++;
-                while (i < text.Length && text[i] == '$') {
-                    dollars++;
-                    i++;
-                }
-            }
-            else if (i + 1 < text.Length && text[i + 1] == '"') {
-                verbatim = true;
-                i++;
-            }
-            else {
-                return false;
-            }
-        }
-        if (i >= text.Length || text[i] != '"')
-            return false;
-        quoteIndex = i;
-        while (i < text.Length && text[i] == '"') {
-            quotes++;
-            i++;
-        }
-        return true;
-    }
-
-    private static bool VisitIdentifiersRaw(string text, Func<int, int, bool> visit) {
-        var index = 0;
-        while (index < text.Length) {
-            var current = text[index];
-            if (IsIdentifierStart(current) || (current == '@' && index + 1 < text.Length && IsIdentifierStart(text[index + 1]))) {
-                if (current == '@')
-                    index++;
-                var start = index;
-                if (index < text.Length && IsIdentifierStart(text[index])) {
-                    index++;
-                    while (index < text.Length && IsIdentifierPart(text[index]))
-                        index++;
-                    if (visit(start, index - start))
-                        return true;
-                }
-                continue;
-            }
-            index++;
-        }
-        return false;
-    }
-
-    private static bool IsIdentifierStart(char value) => char.IsLetter(value) || value == '_';
-
-    private static bool IsIdentifierPart(char value) => char.IsLetterOrDigit(value) || value == '_';
 
     private static bool IsImplicitCallable(ISymbol? target) => target switch {
         IMethodSymbol { MethodKind: MethodKind.Conversion or MethodKind.UserDefinedOperator } => true,
@@ -1359,6 +1156,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
 
     public void Dispose() {
         _states.Clear();
+        _identifierStrings.Clear();
         _compilations.Clear();
         lock (_metadataGate)
             _metadataCompilation = null;

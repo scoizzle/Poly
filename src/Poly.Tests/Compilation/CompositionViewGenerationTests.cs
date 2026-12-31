@@ -235,8 +235,11 @@ public sealed class CompositionViewGenerationTests {
         await Assert.That(hostProject!.Text).Contains("Microsoft.NET.Sdk.Web");
 
         var programFile = plan.Files.SingleOrDefault(file => file.RelativePath == "Host/Program.cs");
-        await Assert.That(programFile).IsNotNull().Because("Host/Program.cs must map the view route");
-        var program = programFile!.Text;
+        await Assert.That(programFile).IsNotNull().Because("Host/Program.cs must be the thin generated entry point");
+        await Assert.That(programFile!.Text).Contains("global::Poly.Generated.Host.CompositionHost.Run(args);");
+        var hostFile = plan.Files.SingleOrDefault(file => file.RelativePath == "Host/CompositionHost.cs");
+        await Assert.That(hostFile).IsNotNull().Because("Host/CompositionHost.cs must map the view route");
+        var program = hostFile!.Text;
         await Assert.That(program).Contains("global::Authoring.AuthoringDbContext");
         await Assert.That(program).Contains("AddDbContextFactory");
         await Assert.That(program).Contains("app.MapGet(\"/api/documents/{documentId}\"");
@@ -256,7 +259,8 @@ public sealed class CompositionViewGenerationTests {
 
         await Assert.That(program).Contains("Bff.DocumentView.NotFound");
         await Assert.That(program).Contains("bff.draft_not_found");
-        await Assert.That(program).Contains("Results.Problem");
+        var transport = plan.Files.Single(file => file.RelativePath == "Host/ProblemDetailsTransport.cs").Text;
+        await Assert.That(transport).Contains("Results.Problem");
         await Assert.That(Regex.IsMatch(program, @"\b404\b")).IsTrue();
 
         await AssertContractAsync(plan, "/api/documents/{documentId}", "DocumentView",
@@ -285,9 +289,9 @@ public sealed class CompositionViewGenerationTests {
         await Assert.That(parameters[1]).Contains("ItemId", StringComparison.OrdinalIgnoreCase);
         await Assert.That(parameters[2]).Contains("DocCount", StringComparison.OrdinalIgnoreCase);
 
-        var programFile = plan.Files.SingleOrDefault(file => file.RelativePath == "Host/Program.cs");
-        await Assert.That(programFile).IsNotNull();
-        var program = programFile!.Text;
+        var hostFile = plan.Files.SingleOrDefault(file => file.RelativePath == "Host/CompositionHost.cs");
+        await Assert.That(hostFile).IsNotNull();
+        var program = hostFile!.Text;
         await Assert.That(program).Contains("app.MapGet(\"/api/items/{itemKey}/docs/{docKey}\"");
         await Assert.That(program).Contains("global::Alpha.AlphaDbContext");
         await Assert.That(program).Contains("global::Zeta.ZetaDbContext");
@@ -327,5 +331,7 @@ public sealed class CompositionViewGenerationTests {
         await Assert.That(hostProject!.Text).Contains("Microsoft.NET.Sdk");
         await Assert.That(hostProject.Text).DoesNotContain("Microsoft.NET.Sdk.Web");
         await Assert.That(plan.Files.Any(file => file.RelativePath == "Host/Program.cs")).IsFalse();
+        await Assert.That(plan.Files.Any(file => file.RelativePath == "Host/CompositionHost.cs")).IsFalse();
+        await Assert.That(plan.Files.Any(file => file.RelativePath == "Host/ProblemDetailsTransport.cs")).IsFalse();
     }
 }

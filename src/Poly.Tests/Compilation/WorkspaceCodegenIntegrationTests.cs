@@ -14,17 +14,17 @@ public sealed class WorkspaceCodegenIntegrationTests {
     private const string Billing = """
         domain Billing
 
-        public enum Meter { Documents, Writes }
+        Meter: public enum { Documents, Writes }
 
-        public value UsageCharge {
+        UsageCharge: public value {
           Meter: Meter
           Quantity: Number
         }
 
-        public entity Entitlement key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text
           Limit: Number
-          public action View (request: UsageCharge) { }
+          View: public action (request: UsageCharge) { }
         }
         """;
 
@@ -54,9 +54,9 @@ public sealed class WorkspaceCodegenIntegrationTests {
         const string limits = """
             domain Limits
 
-            public enum Kind { Soft, Hard }
+            Kind: public enum { Soft, Hard }
 
-            public entity ResourceLimits key(Id) {
+            ResourceLimits: public entity key(Id) {
               Id: Text
               Max: Number
               Evaluate: action (entityCount: Number) { }

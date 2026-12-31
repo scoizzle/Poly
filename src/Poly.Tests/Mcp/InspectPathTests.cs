@@ -42,7 +42,7 @@ internal sealed class InspectPathTests {
           Done: stage { }
         }
 
-        function Add(a: Number, b: Number): Number = a + b
+        Add: function (a: Number, b: Number) -> Number = a + b
         """;
 
     private const string Orders = """

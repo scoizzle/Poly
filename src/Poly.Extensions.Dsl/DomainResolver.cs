@@ -173,58 +173,21 @@ public sealed partial class DomainResolver : DslCursor {
         // Dispatch is matcher-driven over the "top" rule; unmodeled shapes get
         // the same targeted diagnostics ParseEntity would produce.
         while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.Public) {
-            if (Current.Kind == TokenKind.Public) {
-                if (Peek(1).Kind == TokenKind.Identifier && Peek(1).TextEquals("view")) {
-                    ParsePublicView(changes);
-                    continue;
-                }
-                if (Peek(1).Kind == TokenKind.Identifier && Peek(1).TextEquals("hub")) {
-                    ParsePublicHub(changes);
-                    continue;
-                }
-                if (Peek(1).Kind == TokenKind.Identifier && Peek(1).TextEquals("port") && Peek(2).Kind == TokenKind.Identifier) {
-                    ParsePublicPort(changes);
-                    continue;
-                }
-                if (Peek(1).Kind == TokenKind.Identifier && Peek(1).TextEquals("seed") && Peek(2).Kind == TokenKind.Identifier) {
-                    ParsePublicSeed(changes);
-                    continue;
-                }
-                if (Peek(1).Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.Colon) {
-                    if (Peek(3).Kind == TokenKind.Identifier && Peek(3).TextEquals("view")) {
-                        Advance(); // 'public'
-                        ParseView(changes, Visibility.Public);
-                        continue;
-                    }
-                    if (Peek(3).Kind == TokenKind.Identifier && Peek(3).TextEquals("hub")) {
-                        Advance(); // 'public'
-                        ParseHub(changes, Visibility.Public);
-                        continue;
-                    }
-                    if (Peek(3).Kind == TokenKind.Identifier && Peek(3).TextEquals("port")) {
-                        Advance(); // 'public'
-                        ParsePort(changes, Visibility.Public);
-                        continue;
-                    }
-                    if (Peek(3).Kind == TokenKind.Identifier && Peek(3).TextEquals("seed")) {
-                        Advance(); // 'public'
-                        ParseSeed(changes);
-                        continue;
-                    }
-                    Advance(); // 'public'
-                    ParseNamedConstrainedType(changes, Visibility.Public);
-                    continue;
-                }
-                FoldMarkedTop(changes);
-                continue;
-            }
+            if (Current.Kind == TokenKind.Public)
+                throw LeadingPublicError();
             if (Current.Kind == TokenKind.Identifier && Current.TextEquals("seed")
                 && Peek(1).Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.LBrace) {
                 ParseSeedKeywordForm(changes);
                 continue;
             }
+            if (IsRetiredFunctionDeclarationStart())
+                throw FunctionDeclarationError();
             if (IsFunctionDeclarationStart()) {
                 ParseFunction(changes);
+                continue;
+            }
+            if (IsMarkedTopStart()) {
+                FoldMarkedTop(changes);
                 continue;
             }
             switch (MatchRule("top")?.PatternName) {
@@ -282,8 +245,8 @@ public sealed partial class DomainResolver : DslCursor {
 
     /// <summary>
     /// Collects every type name the document declares, from the declaration heads alone: <c>Name: entity</c>,
-    /// <c>Name: enum</c>, <c>Name: value {</c> (top level or inside a contract block) and <c>public entity|value Name</c>,
-    /// plus the value types a <c>uses</c> library's contract contributed. No other line has these shapes.
+    /// <c>Name: enum</c>, <c>Name: value {</c> (top level or inside a contract block) and their <c>Name: public …</c>
+    /// forms, plus the value types a <c>uses</c> library's contract contributed. No other line has these shapes.
     /// </summary>
     private void IndexDeclaredTypeNames(List<DomainChange> changes) {
         foreach (var contributed in changes.OfType<AddContractValueTypeChange>())
@@ -326,25 +289,27 @@ public sealed partial class DomainResolver : DslCursor {
                     _valueTypeNames.Add(head.Name());
                 continue;
             }
-            if (head.Kind == TokenKind.Public
-                && second.Kind == TokenKind.Identifier
-                && third.Kind == TokenKind.Colon) {
-                if (!(i + 3 < tokens.Count && tokens[i + 3].Kind == TokenKind.Identifier
-                    && (tokens[i + 3].TextEquals("view") || tokens[i + 3].TextEquals("hub") || tokens[i + 3].TextEquals("port") || tokens[i + 3].TextEquals("seed")))) {
-                    _namedTypeNames.Add(second.Name());
-                    _valueTypeNames.Add(second.Name());
+            if (head.Kind == TokenKind.Identifier && second.Kind == TokenKind.Colon && IsVisibilityModifier(third)) {
+                if (i + 3 >= tokens.Count)
+                    continue;
+                var marked = tokens[i + 3];
+                if (marked.Kind == TokenKind.Entity)
+                    _entityNames.Add(head.Name());
+                else if (marked.Kind == TokenKind.Enum)
+                    _enumTypeNames.Add(head.Name());
+                else if (marked.Kind == TokenKind.Identifier && marked.TextEquals("value")
+                    && i + 4 < tokens.Count && tokens[i + 4].Kind == TokenKind.LBrace)
+                    _valueTypeNames.Add(head.Name());
+                else if (!(marked.Kind == TokenKind.Identifier
+                    && (marked.TextEquals("view") || marked.TextEquals("hub") || marked.TextEquals("port")
+                        || marked.TextEquals("seed") || marked.TextEquals("contract") || marked.TextEquals("bind")
+                        || marked.TextEquals("event") || marked.TextEquals("function")))) {
+                    _namedTypeNames.Add(head.Name());
+                    _valueTypeNames.Add(head.Name());
                 }
                 continue;
             }
-            if (head.Kind == TokenKind.Public && third.Kind == TokenKind.Identifier) {
-                if (second.Kind == TokenKind.Entity)
-                    _entityNames.Add(third.Name());
-                else if (second.Kind == TokenKind.Enum)
-                    _enumTypeNames.Add(third.Name());
-                else if (second.Kind == TokenKind.Identifier && second.TextEquals("value"))
-                    _valueTypeNames.Add(third.Name());
-            }
-            else if (head.Kind == TokenKind.Identifier && second.Kind == TokenKind.Colon) {
+            if (head.Kind == TokenKind.Identifier && second.Kind == TokenKind.Colon) {
                 if (third.Kind == TokenKind.Entity)
                     _entityNames.Add(head.Name());
                 else if (third.Kind == TokenKind.Enum)

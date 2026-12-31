@@ -51,9 +51,9 @@ public sealed class PublicSurfaceClosureTests {
           Amount: Number
         }
 
-        public entity Order {
+        Order: public entity {
           Total: Number
-          public action Pay (bill: Money) {
+          Pay: public action (bill: Money) {
           }
         }
         """;
@@ -80,9 +80,9 @@ public sealed class PublicSurfaceClosureTests {
               Draft: stage { }
             }
 
-            public entity Customer {
+            Customer: public entity {
               orders: many Order
-              public action Place -> Order {
+              Place: public action -> Order {
                 create in orders { }
               }
             }
@@ -101,17 +101,17 @@ public sealed class PublicSurfaceClosureTests {
         var analysis = Analyze("""
             domain Test
 
-            public value Money {
+            Money: public value {
               Amount: Number
             }
 
-            public entity Order {
+            Order: public entity {
               Draft: stage { }
             }
 
-            public entity Customer {
+            Customer: public entity {
               orders: many Order
-              public action Place (bill: Money) -> Order {
+              Place: public action (bill: Money) -> Order {
                 create in orders { }
               }
             }
@@ -130,7 +130,7 @@ public sealed class PublicSurfaceClosureTests {
               Amount: Number
             }
 
-            public value Envelope {
+            Envelope: public value {
               Body: Inner
             }
 
@@ -152,11 +152,11 @@ public sealed class PublicSurfaceClosureTests {
         var analysis = Analyze("""
             domain Test
 
-            public value Inner {
+            Inner: public value {
               Amount: Number
             }
 
-            public value Envelope {
+            Envelope: public value {
               Body: Inner
               Note: Text
             }
@@ -179,9 +179,9 @@ public sealed class PublicSurfaceClosureTests {
               Value: Text
             }
 
-            public entity Order {
+            Order: public entity {
               Open: stage {
-                public action Close (code: Code) {
+                Close: public action (code: Code) {
                 }
               }
             }
@@ -204,9 +204,9 @@ public sealed class PublicSurfaceClosureTests {
         var analysis = Analyze("""
             domain Test
 
-            public entity Order {
+            Order: public entity {
               Total: Number
-              public action Pay (request: ChargeRequest) {
+              Pay: public action (request: ChargeRequest) {
               }
             }
 
@@ -238,8 +238,8 @@ public sealed class PublicSurfaceClosureTests {
               Blue,
             }
 
-            public entity Order {
-              public action Paint (color: Color) {
+            Order: public entity {
+              Paint: public action (color: Color) {
               }
             }
             """);
@@ -278,7 +278,7 @@ public sealed class PublicSurfaceClosureTests {
             domain Test
 
             Order: entity {
-              public action Pay {
+              Pay: public action {
               }
             }
             """);
@@ -299,7 +299,7 @@ public sealed class PublicSurfaceClosureTests {
 
             Order: entity {
               Open: stage {
-                public action Close {
+                Close: public action {
                 }
               }
             }
@@ -326,7 +326,7 @@ public sealed class PublicSurfaceClosureTests {
             }
 
             Order: entity {
-              public action Pay (bill: Money) {
+              Pay: public action (bill: Money) {
               }
             }
             """);
@@ -340,9 +340,9 @@ public sealed class PublicSurfaceClosureTests {
         var analysis = Analyze("""
             domain Test
 
-            public entity Order {
+            Order: public entity {
               Total: Number
-              public action Pay {
+              Pay: public action {
               }
             }
             """);
@@ -378,7 +378,7 @@ public sealed class PublicSurfaceClosureTests {
             domain Test
 
             Order: entity {
-              public action Pay {
+              Pay: public action {
               }
             }
             """);
@@ -395,7 +395,7 @@ public sealed class PublicSurfaceClosureTests {
             domain Test
 
             Order: entity {
-              public action Pay {
+              Pay: public action {
               }
             }
             """;
@@ -427,13 +427,13 @@ public sealed class PublicSurfaceClosureTests {
         const string FixedDsl = """
             domain Test
 
-            public value Money {
+            Money: public value {
               Amount: Number
             }
 
-            public entity Order {
+            Order: public entity {
               Total: Number
-              public action Pay (bill: Money) {
+              Pay: public action (bill: Money) {
               }
             }
             """;
@@ -482,7 +482,7 @@ public sealed class PublicSurfaceClosureTests {
         """;
 
     private static string StageGroup(string ticketHeader, string cancelMark, string receipt = "Receipt: entity {") =>
-        StageGroupDsl.Replace("{{TicketDecl}}", ticketHeader == "public" ? "public entity Ticket" : "Ticket: entity").Replace("{{CancelDecl}}", cancelMark == "public" ? "public action Cancel" : "Cancel: action")
+        StageGroupDsl.Replace("{{TicketDecl}}", ticketHeader == "public" ? "Ticket: public entity" : "Ticket: entity").Replace("{{CancelDecl}}", cancelMark == "public" ? "Cancel: public action" : "Cancel: action")
             .Replace("Receipt: entity {", receipt);
 
     [Test]
@@ -500,7 +500,7 @@ public sealed class PublicSurfaceClosureTests {
     [Test]
     public async Task PublicStageGroup_WhenEveryVariantIsPublicOrInternalConsistently_IsClean() {
         // all-public: the result entity is public too
-        var allPublic = Evolve(StageGroup("public", "public", "public entity Receipt {"));
+        var allPublic = Evolve(StageGroup("public", "public", "Receipt: public entity {"));
         await Assert.That(Errors(allPublic.Analysis, "DMCON002").Count).IsEqualTo(0);
 
         // all-internal: the group prints internal, nothing is exported

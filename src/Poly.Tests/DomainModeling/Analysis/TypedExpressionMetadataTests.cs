@@ -197,8 +197,8 @@ public class TypedExpressionMetadataTests {
     /// </summary>
     [Test]
     [Arguments("default", "E: entity {\n  N: Number\n  D: Decimal default(7 / 2)\n}")]
-    [Arguments("function return", "function Half(n: Number): Decimal = n / 2\nE: entity {\n  N: Number\n}")]
-    [Arguments("function argument", "function Same(d: Decimal): Decimal = d\nE: entity {\n  N: Number\n  D: Decimal\n  Go: action { assign D to Same(7 / 2) }\n}")]
+    [Arguments("function return", "Half: function (n: Number) -> Decimal = n / 2\nE: entity {\n  N: Number\n}")]
+    [Arguments("function argument", "Same: function (d: Decimal) -> Decimal = d\nE: entity {\n  N: Number\n  D: Decimal\n  Go: action { assign D to Same(7 / 2) }\n}")]
     [Arguments("invoke argument", "E: entity {\n  N: Number\n  D: Decimal\n  Put: action (x: Decimal) { assign D to x }\n  Go: action { invoke Put(x: 7 / 2) }\n}")]
     public async Task IntegralDivisionIntoDecimal_AtTheOtherSites_WarnsDmnum001(string site, string body) {
         var warnings = Dmnum001Warnings("domain T\n" + body);

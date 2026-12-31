@@ -7,10 +7,9 @@ namespace Poly.Extensions.Dsl;
 // DomainDslPrinter partial: enum, value-type and facet printing (G-00b mechanical split).
 public sealed partial class DomainDslPrinter {
     private void PrintEnumType(EnumType enumType) {
-        if (enumType.Visibility == Visibility.Public)
-            _sb.Append($"public enum {enumType.Name}");
-        else
-            _sb.Append($"{enumType.Name}: enum");
+        _sb.Append(enumType.Visibility == Visibility.Public
+            ? $"{enumType.Name}: public enum"
+            : $"{enumType.Name}: enum");
         foreach (var facet in enumType.Facets) {
             _sb.Append(' ');
             _sb.Append(PrintFacet(facet));
@@ -31,20 +30,16 @@ public sealed partial class DomainDslPrinter {
     }
 
     private void PrintNamedConstrainedType(NamedConstrainedType namedType) {
-        if (namedType.Visibility == Visibility.Public)
-            _sb.Append("public ");
         _sb.Append(namedType.Name);
-        _sb.Append(": ");
+        _sb.Append(namedType.Visibility == Visibility.Public ? ": public " : ": ");
         _sb.Append(PrintTypeName(namedType.BaseType));
         AppendPrintedConstraints(namedType.Constraints);
         _sb.AppendLine();
     }
 
     private void PrintValueType(ValueType valueType) {
-        if (valueType.Visibility == Visibility.Public)
-            _sb.Append("public value ").Append(valueType.Name);
-        else
-            _sb.Append(valueType.Name).Append(": value");
+        _sb.Append(valueType.Name)
+            .Append(valueType.Visibility == Visibility.Public ? ": public value" : ": value");
         _sb.AppendLine(" {");
         foreach (var prop in valueType.Properties) {
             _sb.Append("  ");

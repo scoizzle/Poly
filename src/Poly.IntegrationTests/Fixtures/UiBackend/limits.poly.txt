@@ -20,7 +20,7 @@ LimitViolationCode: enum {
   TooManyActions
 }
 
-public entity ResourceLimits key(Id) {
+ResourceLimits: public entity key(Id) {
   Id: Text unique prefixed("limits_")
   maxTextBytes: Number range(1,)
   maxEntities: Number range(1,)
@@ -32,7 +32,7 @@ public entity ResourceLimits key(Id) {
 
   // Read-only cross-domain cap query used by Decomposition before drafting;
   // enforces the entity-count cap without changing state.
-  public action CheckCaps (entityCount: Number)
+  CheckCaps: public action (entityCount: Number)
     require entityCount >= 0
     require entityCount <= maxEntities
   {

@@ -26,7 +26,7 @@ public sealed class DerivedStoredKeyLoweringTests {
     private const string Producer = """
         domain Producer
 
-        public entity Run key(Id) {
+        Run: public entity key(Id) {
           Id: Text unique prefixed("run_")
           Title: Text
         }

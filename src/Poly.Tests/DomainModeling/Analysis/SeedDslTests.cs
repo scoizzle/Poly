@@ -16,18 +16,18 @@ public sealed class SeedDslTests {
         domain Authoring
         uses sqlite
 
-        public entity Tenant key(Alias) {
+        Tenant: public entity key(Alias) {
           Alias: Text unique length(1, 34)
           Name: Text
         }
 
-        public entity Project key(Alias) {
+        Project: public entity key(Alias) {
           Alias: Text unique length(1, 34)
           Name: Text
           tenant: Tenant
         }
 
-        public seed Westline {
+        Westline: public seed {
           Tenant natural Alias {
             Alias: "westline"
             Name: "Westline Fuel"
@@ -45,7 +45,7 @@ public sealed class SeedDslTests {
         uses authoring
         uses http
 
-        public TenantView: view (tenantAlias: Tenant.Alias) {
+        TenantView: public view (tenantAlias: Tenant.Alias) {
           route GET "/api/tenants/{tenantAlias}"
           tenant: Tenant where Alias == tenantAlias
           alias: tenant.Alias
@@ -81,7 +81,7 @@ public sealed class SeedDslTests {
             .IsEqualTo("westline");
 
         var printed = new DomainDslPrinter().Print(domain);
-        await Assert.That(printed).Contains("Westline: seed {");
+        await Assert.That(printed).Contains("Westline: public seed {");
         await Assert.That(printed).Contains("  Tenant natural Alias {");
         await Assert.That(printed).Contains("    Alias: \"westline\"");
         await Assert.That(printed).Contains("    tenant: Tenant(\"westline\")");
@@ -95,11 +95,11 @@ public sealed class SeedDslTests {
         const string bad = """
             domain Authoring
             uses sqlite
-            public entity Tenant key(Alias) {
+            Tenant: public entity key(Alias) {
               Alias: Text unique length(1, 34)
               Name: Text
             }
-            public seed Broken {
+            Broken: public seed {
               Tenant natural Alias {
                 Alias: "westline"
               }
@@ -122,10 +122,10 @@ public sealed class SeedDslTests {
         const string noStorage = """
             domain Authoring
             uses http
-            public entity Tenant key(Alias) {
+            Tenant: public entity key(Alias) {
               Alias: Text unique
             }
-            public seed Demo {
+            Demo: public seed {
               Tenant natural Alias { Alias: "a" }
             }
             """;
@@ -135,11 +135,11 @@ public sealed class SeedDslTests {
         const string cycle = """
             domain Authoring
             uses sqlite
-            public entity Node key(Code) {
+            Node: public entity key(Code) {
               Code: Text unique
               other: Node optional
             }
-            public seed Loop {
+            Loop: public seed {
               Node natural Code {
                 Code: "a"
                 other: Node("b")
@@ -156,12 +156,12 @@ public sealed class SeedDslTests {
         const string dangling = """
             domain Authoring
             uses sqlite
-            public entity Tenant key(Alias) { Alias: Text unique }
-            public entity Project key(Alias) {
+            Tenant: public entity key(Alias) { Alias: Text unique }
+            Project: public entity key(Alias) {
               Alias: Text unique
               tenant: Tenant
             }
-            public seed Broken {
+            Broken: public seed {
               Project natural Alias {
                 tenant: Tenant("missing")
                 Alias: "p1"
@@ -177,11 +177,11 @@ public sealed class SeedDslTests {
         const string nonUnique = """
             domain Authoring
             uses sqlite
-            public entity Tenant key(Id) {
+            Tenant: public entity key(Id) {
               Id: Text unique
               Name: Text
             }
-            public seed Demo {
+            Demo: public seed {
               Tenant natural Name {
                 Id: "t1"
                 Name: "same"
@@ -194,17 +194,17 @@ public sealed class SeedDslTests {
         const string duplicate = """
             domain Authoring
             uses sqlite
-            public entity Tenant key(Code) {
+            Tenant: public entity key(Code) {
               Code: Number unique
               Name: Text
             }
-            public seed A {
+            A: public seed {
               Tenant natural Code {
                 Code: 1
                 Name: "first"
               }
             }
-            public seed B {
+            B: public seed {
               Tenant natural Code {
                 Code: 1.0
                 Name: "second"
@@ -217,7 +217,7 @@ public sealed class SeedDslTests {
         const string unhosted = """
             domain Authoring
             uses sqlite
-            public entity Tenant key(Alias) {
+            Tenant: public entity key(Alias) {
               Alias: Text unique
             }
             seed Demo {

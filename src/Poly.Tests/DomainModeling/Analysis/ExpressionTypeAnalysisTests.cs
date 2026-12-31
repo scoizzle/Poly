@@ -555,9 +555,9 @@ public class ExpressionTypeAnalysisTests {
     [Arguments("assign ReqEq to null", "ReqEq: Number equals(5)", "", "cannot assign 'null' to 'Number'")]
     [Arguments("assign Q to 1", "Z: Text default(null)", "",
         "default value of type 'null' is not compatible with property type 'Text'")]
-    [Arguments("assign Name to Nothing()", "", "function Nothing(): Text = null",
+    [Arguments("assign Name to Nothing()", "", "Nothing: function () -> Text = null",
         "Function 'Nothing' body is 'null' but it is declared to return 'Text'")]
-    [Arguments("assign Name to Echo(null)", "", "function Echo(a: Text): Text = a",
+    [Arguments("assign Name to Echo(null)", "", "Echo: function (a: Text) -> Text = a",
         "Argument 'a' of 'Echo' expects 'Text', got 'null'")]
     public async Task Assign_NullIntoRequiredTarget_IsRefused(string body, string members, string top, string message) {
         var result = Parse(Optionals(body, members, top));
@@ -572,11 +572,11 @@ public class ExpressionTypeAnalysisTests {
         "cannot assign 'null' to 'Number'")]
     [Arguments("create in lines { Qty: match { Done -> null, else -> 7 } }", "", "cannot assign 'null' to 'Number'")]
     [Arguments("invoke Take(n: match { Done -> null, else -> 7 })", "", "cannot assign 'null' to 'Number'")]
-    [Arguments("assign Name to Echo(match { Done -> null, else -> \"x\" })", "function Echo(a: Text): Text = a",
+    [Arguments("assign Name to Echo(match { Done -> null, else -> \"x\" })", "Echo: function (a: Text) -> Text = a",
         "Argument 'a' of 'Echo' expects 'Text', got 'null'")]
     [Arguments("assign Q to 1", "Item2: entity { Z: Number default(match { true -> null, else -> 1 }) }",
         "default value of type 'null' is not compatible with property type 'Number'")]
-    [Arguments("assign Qty to Pick(true)", "function Pick(b: Boolean): Number = match { b -> null, else -> 7 }",
+    [Arguments("assign Qty to Pick(true)", "Pick: function (b: Boolean) -> Number = match { b -> null, else -> 7 }",
         "body is 'null' but it is declared to return 'Number'")]
     public async Task Assign_MatchWithNullArm_IntoRequiredTarget_IsRefusedAtTheArm(string body, string top, string message) {
         var result = Parse(Optionals(body, top: top));
@@ -692,9 +692,9 @@ public class ExpressionTypeAnalysisTests {
     /// </summary>
     [Test]
     public async Task FunctionBody_CannotBeAnOptionalBoolean() {
-        var navigation = Parse(Optionals("assign Q to 1", top: "function IsOn(l: Line): Boolean = l Flag"));
+        var navigation = Parse(Optionals("assign Q to 1", top: "IsOn: function (l: Line) -> Boolean = l Flag"));
         await Assert.That(navigation.Analysis.Diagnostics.Any(d => d.Code == "DMFUN005")).IsTrue();
-        var nullArm = Parse(Optionals("assign Q to 1", top: "function Maybe(b: Boolean): Boolean = match { b -> null, else -> true }"));
+        var nullArm = Parse(Optionals("assign Q to 1", top: "Maybe: function (b: Boolean) -> Boolean = match { b -> null, else -> true }"));
         await Assert.That(nullArm.Analysis.Diagnostics.Any(d => d.Code == "DMFUN006" && d.Node is Literal { Value: null })).IsTrue();
     }
 

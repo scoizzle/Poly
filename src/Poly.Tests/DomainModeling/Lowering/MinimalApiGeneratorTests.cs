@@ -97,13 +97,13 @@ public partial class MinimalApiGeneratorTests {
     public async Task Get_LoadsEveryDeclaredNavigation() {
         var d = ParseDomain("""
             domain Shop
-            public entity Line {
+            Line: public entity {
               Qty: Number
             }
-            public entity Note {
+            Note: public entity {
               Body: Text
             }
-            public entity Order {
+            Order: public entity {
               Code: Text
               lines: many Line
               note: Note optional
@@ -140,14 +140,14 @@ public partial class MinimalApiGeneratorTests {
     public async Task Get_ChildToOneRoute_LoadsTheChildsNavigations() {
         var d = ParseDomain("""
             domain Ship
-            public entity Region {
+            Region: public entity {
               Name: Text
             }
-            public entity Address {
+            Address: public entity {
               City: Text
               region: Region optional
             }
-            public entity Account {
+            Account: public entity {
               Name: Text
               hq: owned Address optional
             }
@@ -549,13 +549,13 @@ public partial class MinimalApiGeneratorTests {
     private static Domain BillingSource() => ParseDomain("""
         domain billing
 
-        public value ChargeRequest {
+        ChargeRequest: public value {
           Amount: Number
           Currency: Text
         }
 
-        public entity Ledger {
-          public action Charge (request: ChargeRequest) {
+        Ledger: public entity {
+          Charge: public action (request: ChargeRequest) {
           }
         }
         """);
@@ -1681,8 +1681,8 @@ public partial class MinimalApiGeneratorTests {
             + "Tally: entity {\n  Name: Text unique length(1, 20)\n}\n"
             + "Owner: entity {\n  Code: Text unique\n  tallies: many Tally\n}";
         var publicShape = "domain Counter\nuses http\nuses sqlite\n"
-            + "public entity Tally {\n  Name: Text unique length(1, 20)\n}\n"
-            + "public entity Owner {\n  Code: Text unique\n  tallies: many Tally\n}";
+            + "Tally: public entity {\n  Name: Text unique length(1, 20)\n}\n"
+            + "Owner: public entity {\n  Code: Text unique\n  tallies: many Tally\n}";
 
         await Assert.That(SchemaIdOf(publicShape)).IsEqualTo(SchemaIdOf(internalShape));
     }

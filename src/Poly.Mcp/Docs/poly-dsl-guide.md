@@ -257,7 +257,7 @@ uses storage
 ## 2. Enum Types
 
 Enum types are declared at the top level. Declaration order does not matter: an entity may use an enum
-that the file declares after it. An enum accepts an optional leading `public` (`public enum Meter { … }`);
+that the file declares after it. An enum accepts an optional `public` after the colon (`Meter: public enum { … }`);
 `public` exports it on the domain's sibling contract surface even when no public signature reaches it.
 An unmarked enum is exported only when a public signature (or public value type) reaches it.
 Imported enums resolve by bare name in a consumer domain — stored properties, action parameters,
@@ -289,7 +289,7 @@ A policy compares an enum property to a member name: `Outcome == Pending` and
 ### Named constrained scalar types and property references
 
 A named constrained scalar type is a top-level declaration over a primitive (or enum) scalar:
-`ProjectName: Text length(1, 256)` (optionally `public ProjectName: Text ...`). Only value facets are
+`ProjectName: Text length(1, 256)` (optionally `ProjectName: public Text ...`). Only value facets are
 legal on the declaration: `length`, `range`, `pattern`, `equals`. `optional`, `unique`, `prefixed` and
 `default` are rejected with `DMTYPE004`; they are per-use slot facets, not part of the scalar type.
 Named declarations may chain to another named type or to a property reference
@@ -375,7 +375,7 @@ Generated C# semantics:
 Named records without identity or lifecycle. A value type is a **contract payload or
 action parameter** — it has no storage representation and cannot be a stored entity
 property. Analysis fails closed on a property typed as one. `public` is optional and
-omitted by default (`public value Money { … }`). Generated C# honours it (see **Visibility in generated C#** under entities): an unmarked value type prints `internal`. A generated value type is a C# record whose properties are `init`-only (`{ get; init; }`): a caller builds one with an object initializer or `with`, and assigning a property after construction does not compile, so a setter can be removed later without breaking a caller. A value-type payload's constraints and a null payload are refused at the action boundary on both hosts. A value type used as a payload must not contain itself, directly or through other value types (`Link: value { Next: Link }`, or `A: value { B: B }` with `B: value { A: A }`): analysis refuses the cyclic payload (`DMSTR011`) on the parameter, because its member constraints cannot be checked recursively. Break the cycle.
+omitted by default (`Money: public value { … }`). Generated C# honours it (see **Visibility in generated C#** under entities): an unmarked value type prints `internal`. A generated value type is a C# record whose properties are `init`-only (`{ get; init; }`): a caller builds one with an object initializer or `with`, and assigning a property after construction does not compile, so a setter can be removed later without breaking a caller. A value-type payload's constraints and a null payload are refused at the action boundary on both hosts. A value type used as a payload must not contain itself, directly or through other value types (`Link: value { Next: Link }`, or `A: value { B: B }` with `B: value { A: A }`): analysis refuses the cyclic payload (`DMSTR011`) on the parameter, because its member constraints cannot be checked recursively. Break the cycle.
 
 <!-- poly-verify: invalid:DMSTR006 wrapper:top-default -->
 ```poly
@@ -504,11 +504,11 @@ subscriptions (`when`).
 
 ### Views (read-only named views)
 
-A top-level `Name: view (...) { ... }` (non-public) or public view declaration (`public Name: view (...) { ... }` or `public view Name (...) { ... }`; printed canonically as `public Name: view (...) { ... }`) declares a named read-only projection over imported public keyed entities. A view adds no entity, table, or persistent state, so a view-only composition domain has no generated persistence and must not load `storage`, `persistence`, `sqlite`, `sqlserver` or `mysql` (`DMVIEW012`).
+A top-level `Name: view (...) { ... }` (non-public) or public view declaration (`Name: public view (...) { ... }`; the printer emits this canonical form) declares a named read-only projection over imported public keyed entities. A view adds no entity, table, or persistent state, so a view-only composition domain has no generated persistence and must not load `storage`, `persistence`, `sqlite`, `sqlserver` or `mysql` (`DMVIEW012`).
 
 <!-- poly-verify: skip:illustration owner:M-02 -->
 ```poly
-public DocumentView: view (documentId: Document.Id) {
+DocumentView: public view (documentId: Document.Id) {
   route GET "/api/documents/{documentId}"
   notFoundNull "bff.draft_not_found"
   document: Document where Id == documentId
@@ -534,7 +534,7 @@ A non-persistent composition domain's entity action may declare one explicit HTT
 
 <!-- poly-verify: skip:illustration owner:M-02 -->
 ```poly
-public value SaveDraftRequest {
+SaveDraftRequest: public value {
   text: Document.Title
 }
 
@@ -672,7 +672,7 @@ must map its outbound operations; no new external mapping language is added.
 ## 3. Entities and Properties
 
 ```
-["public"] "entity" entity-name annotation* [initial-clause] [key-clause] "{" property* stage* action* policy* "}"
+"entity" entity-name ":" ["public"] "entity" annotation* [initial-clause] [key-clause] "{" property* stage* action* policy* "}"
 entity-name ":" "entity" annotation* [initial-clause] [key-clause] "{" property* stage* action* policy* "}"
 initial-clause = "initial" "(" stage-name ")"
 key-clause = "key" "(" member ("," member)* ")"
@@ -680,9 +680,9 @@ key-clause = "key" "(" member ("," member)* ")"
 
 **Initial stage.** `initial(Active)` designates which stage a new instance starts in. It is a header clause that sits **before** `key(...)` and the opening `{`, after any annotations: `Order: entity initial(Active) key(Code) {`. It is not a body member and adds nothing to the entity: the name must be one of the entity's own stages. With no designation the first declared stage is initial, which is the old rule. The designation is honoured on create by the simulator and by the generated C# `Create` and its constructor, so the designated stage's `entry` effects run on creation. The generated test suite treats that stage as the covered one: its create test asserts the designated stage, and it refuses actions that exist only on other stages. An empty clause, a non-identifier, a second `initial(...)` clause, or a clause placed after `key(...)` is a positioned parse error; a name that matches no stage (or an entity with no stages) is **`DMINI001`**, and the create path falls back to the first declared stage meanwhile. The printer writes the clause in the same position.
 
-**Key (identity).** `key(a, b)` designates existing members as the entity's identity. It is a header clause that sits **immediately before the opening `{`**, after any annotations: `Order: entity table("ORDERS") key(Code, Region) {` or `public entity Order key(Code) {`. It is not a body member and adds nothing to the entity; each name is one of the entity's own properties, and names are scoped to the entity. Analysis rejects an unknown member, a blank one, an `optional` or action-assigned key property, or a navigation (`DMSTR007`: a key over a navigation is not supported yet, since its foreign-key shape is not decided), a repeated member (`DMSTR001`), and a key that cycles through navigations (`DMSTR002`). An empty `key()`, a doubled or trailing comma, an unclosed list, or a second `key(...)` clause is a positioned parse error. The printer writes the clause in the same position. Scoped **value** uniqueness (`unique_by` / `unique(scope, value)`) is **not implemented**, and nothing enforces a key at runtime yet.
+**Key (identity).** `key(a, b)` designates existing members as the entity's identity. It is a header clause that sits **immediately before the opening `{`**, after any annotations: `Order: entity table("ORDERS") key(Code, Region) {` or `Order: public entity key(Code) {`. It is not a body member and adds nothing to the entity; each name is one of the entity's own properties, and names are scoped to the entity. Analysis rejects an unknown member, a blank one, an `optional` or action-assigned key property, or a navigation (`DMSTR007`: a key over a navigation is not supported yet, since its foreign-key shape is not decided), a repeated member (`DMSTR001`), and a key that cycles through navigations (`DMSTR002`). An empty `key()`, a doubled or trailing comma, an unclosed list, or a second `key(...)` clause is a positioned parse error. The printer writes the clause in the same position. Scoped **value** uniqueness (`unique_by` / `unique(scope, value)`) is **not implemented**, and nothing enforces a key at runtime yet.
 
-`public` is an optional leading modifier before the kind keyword (`public entity Order { … }`). Omitting it is `Visibility.Internal` and keeps `Order: entity`. `public` is a keyword, so it is not a property name. The mark may appear anywhere among the header annotations; the printer writes it first.
+`public` is an optional modifier after the colon before the kind keyword (`Order: public entity { … }`). Omitting it is `Visibility.Internal` and keeps `Order: entity`. `public` is a keyword, so it is not a property name. The mark sits directly after `:`; the printer writes it there.
 
 **Reserved names.** A property name must be an identifier, and a lowercase DSL keyword is not one: `from`, `to`, `entity`, `stage`, `action`, `policy`, `when`, `one`, `many`, `owned`, `in`, `create`, `link`, `unlink`, `public`, and the other keywords lex as keywords. A keyword in member position is a positioned parse error that names the word and the rename — `'from' is a reserved word and cannot name a property; rename it (e.g. 'From' or a synonym)` — at the word, in an entity body, a value-type body or a `create` initializer. The capitalized spelling (`From`, `To`) is an ordinary identifier, as is `Src`/`Dst` or `Origin`/`Destination`; the keyword rule is case-sensitive. The primitive type keywords are the exception: `Text`, `Number` and `Boolean` are legal property names when the type is primitive (`Number: Text`).
 
@@ -698,7 +698,7 @@ Line: entity {
   Qty: Number default(1)
 }
 
-public entity Order {
+Order: public entity {
   lines: many Line   // legal: prints internal, mapped by the pack
 }
 ```
@@ -753,7 +753,7 @@ A non-persistent composition domain with `uses http` may declare a realtime tran
 
 <!-- poly-verify: skip:illustration owner:M-02 -->
 ```poly
-public DocumentHub: hub "/hubs/documents" {
+DocumentHub: public hub "/hubs/documents" {
   group document(documentId: Text)
 
   subscribe Subscribe(documentId: Text) on document(documentId)
@@ -778,16 +778,16 @@ A non-persistent composition domain with `uses http` may declare in-process port
 
 <!-- poly-verify: skip:illustration owner:M-02 -->
 ```poly
-public value CheckRequest {
+CheckRequest: public value {
   text: Text length(1, 1048576)
 }
 
-public value CheckResult {
+CheckResult: public value {
   ok: Boolean
   domainName: Text
 }
 
-public PolyEngine: port {
+PolyEngine: public port {
   Check: POST "/api/engine/check" (request: CheckRequest) -> CheckResult
   GetCheck: POST "/api/projects/{projectId}/check" (projectId: Text, request: CheckRequest) -> CheckResult
 }
@@ -806,12 +806,12 @@ A persistent domain may declare idempotent seed records over its own entities:
 domain SeedAuthoring
 uses sqlite
 
-public entity Tenant key(Alias) {
+Tenant: public entity key(Alias) {
   Alias: Text unique length(1, 64)
   Name: Text length(1, 128)
 }
 
-public entity Project key(Alias) {
+Project: public entity key(Alias) {
   Alias: Text unique length(1, 64)
   Name: Text
   tenant: Tenant
@@ -1346,11 +1346,11 @@ name that matches no stage is `DMINI001`.
 ## 6. Actions
 
 ```
-["public"] "action" action-name ["(" param-name ":" Type ("," ...)? ")"] ["->" ret-type] ["require" ...] "{" effect* "}"
+action-name ":" ["public"] "action" ["(" param-name ":" Type ("," ...)? ")"] ["->" ret-type] ["require" ...] "{" effect* "}"
 action-name ":" "action" ["(" param-name ":" Type ("," ...)? ")"] ["->" ret-type] ["require" ...] "{" effect* "}"
 ```
 
-`public` is an optional leading modifier (`public action Pay (bill: Money) { … }`). Omitting it is internal, and the generated method prints `internal` to match. `public` is a keyword, so it is not a parameter name.
+`public` is an optional modifier after the colon before `action` (`Pay: public action (bill: Money) { … }`). Omitting it is internal, and the generated method prints `internal` to match. `public` is a keyword, so it is not a parameter name.
 
 Parameters (optional) appear **after** `: action`, keeping the uniform `Name: kind` member form (matches `export_dsl`). Parameter names cannot be DSL keywords (`when`, `require`, `action`, `stage`, `policy`, `entity`, `public`).
 
@@ -2644,15 +2644,15 @@ entity, so it constrains entity state rather than a payload argument. The pin mi
 
 ### Functions
 
-A top-level `function` declares a pure named member of the domain: parameters, a return
+A top-level `Name: function (params) -> Return = expression` declares a pure named member of the domain: parameters, a return
 type, and one expression body. The form is what `export_dsl` prints (spaces around `=`
 included), so parse → print → parse is lossless:
 
 <!-- poly-verify: fragment:top wrapper:top-default -->
 ```poly
-function Add(a: Number, b: Number): Number = a + b
+Add: function (a: Number, b: Number) -> Number = a + b
 
-function Pi(): Number = 3
+Pi: function () -> Number = 3
 ```
 
 - Functions sit at the top level, after the entities whose types they name.
@@ -2663,12 +2663,12 @@ function Pi(): Number = 3
   `DMFUN005` (a function has no subject entity).
 - The body's type must be assignable to the declared return type (`DMFUN006`); two
   functions with one name are `DMFUN007`.
-- `public function` is not part of the surface yet; a function has no visibility and
-  prints without one.
+- A visibility modifier on a function (`Name: public function`) is not part of the surface
+  yet; a function prints without one.
 - A declaration missing its `=` or its body fails closed with a positioned error; the
   parser never folds the following declaration into the body. `function` is not a path hop
   (`a b c` navigation) and is not a duration unit, so an expression that ends in an
-  identifier or a number ends at the next `function` declaration.
+  identifier or a number ends before the next `Name: function` declaration.
 
 #### Calling a function
 
@@ -2686,8 +2686,8 @@ Cart: entity {
   IsThree: policy { Total is Add(1, 2) }
 }
 
-function Add(a: Number, b: Number): Number = a + b
-function Square(a: Number): Number = a * a
+Add: function (a: Number, b: Number) -> Number = a + b
+Square: function (a: Number) -> Number = a * a
 ```
 
 - A call needs the `(` directly after the name. A bare identifier, even one that equals a
@@ -2707,7 +2707,7 @@ function Square(a: Number): Number = a * a
   (the `default(…)` of a property — assign the call in an action or entry effect instead). A
   call result of the wrong type for its use is the ordinary `DMSEM003`. A finding about the
   declaration itself (`DMFUN004`-`DMFUN007`, and the `DMSEM006` of a return type that names no
-  type) is positioned on the `function` keyword; a finding about a call is positioned on the call.
+  type) is positioned on the declaration; a finding about a call is positioned on the call.
 - **Recursion is rejected**, not supported: a body is one expression with no base case, so a
   recursive function never terminates, and lowering would expand it without end.
 

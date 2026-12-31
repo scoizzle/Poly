@@ -20,13 +20,13 @@ internal static class PatternRowExamples {
     public static IReadOnlyList<PatternRowExample> All { get; } = [
         new(Dsl, "top", "enum", "Status: enum"),
         new(Dsl, "top", "entity", "Order: entity"),
-        new(Dsl, "marked-top", "entity", "public entity Order"),
-        new(Dsl, "marked-top", "value", "public value Money"),
-        new(Dsl, "marked-top", "enum", "public enum Color"),
+        new(Dsl, "marked-top", "entity", "Order: public entity"),
+        new(Dsl, "marked-top", "value", "Money: public value"),
+        new(Dsl, "marked-top", "enum", "Color: public enum"),
 
         new(Dsl, "entity-body", "entity-subscription", "when Created"),
         new(Dsl, "entity-body", "stage", "Draft: stage"),
-        new(Dsl, "entity-body", "marked-action", "public action Submit"),
+        new(Dsl, "entity-body", "marked-action", "Submit: public action"),
         new(Dsl, "entity-body", "action", "Submit: action"),
         new(Dsl, "entity-body", "policy", "IsLarge: policy"),
         new(Dsl, "entity-body", "typed-line", "Owner: Customer"),
@@ -39,7 +39,7 @@ internal static class PatternRowExamples {
         new(Dsl, "stage-body", "entry", "entry"),
         new(Dsl, "stage-body", "exit", "exit"),
         new(Dsl, "stage-body", "subscription", "when Paid"),
-        new(Dsl, "stage-body", "marked-stage-action", "public action Ship"),
+        new(Dsl, "stage-body", "marked-stage-action", "Ship: public action"),
         new(Dsl, "stage-body", "stage-action", "Ship"),
 
         new(Dsl, "effect", "transition", "transition to Paid"),

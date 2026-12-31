@@ -68,9 +68,10 @@ public sealed class DslTokenWriterTests {
     [Test]
     public async Task DslTokenWriter_ActionHeader_SpacesBeforeParenAndAroundArrow() {
         var writer = new DslTokenWriter();
+        Name(writer, "Place");
+        writer.Write(DslTokenKind.Colon);
         writer.Write(DslTokenKind.Public);
         writer.Write(DslTokenKind.Action);
-        Name(writer, "Place");
         writer.Write(DslTokenKind.LParen);
         Name(writer, "p");
         writer.Write(DslTokenKind.Colon);
@@ -83,7 +84,7 @@ public sealed class DslTokenWriterTests {
         writer.Write(DslTokenKind.Arrow);
         Name(writer, "R");
 
-        await Assert.That(writer.ToText()).IsEqualTo("public action Place (p: T, q: U) -> R");
+        await Assert.That(writer.ToText()).IsEqualTo("Place: public action (p: T, q: U) -> R");
     }
 
     [Test]

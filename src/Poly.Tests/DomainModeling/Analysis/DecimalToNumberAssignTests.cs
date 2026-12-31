@@ -127,7 +127,7 @@ public sealed class DecimalToNumberAssignTests {
               D: Decimal default(0.5)
               Pass: action { assign N to Keep(N + D) }
             }
-            function Keep(a: Number): Number = a
+            Keep: function (a: Number) -> Number = a
             """));
 
         await Assert.That(errors.Count).IsEqualTo(1);
@@ -146,7 +146,7 @@ public sealed class DecimalToNumberAssignTests {
               Exact: Decimal default(0)
               Pass: action { assign Exact to Scale(N + M) }
             }
-            function Scale(a: Decimal): Decimal = a * 2
+            Scale: function (a: Decimal) -> Decimal = a * 2
             """));
 
         await Assert.That(errors).IsEmpty();

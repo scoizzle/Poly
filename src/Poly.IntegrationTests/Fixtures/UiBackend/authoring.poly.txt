@@ -59,7 +59,7 @@ Principal: entity key(Id) {
   CanPropose: policy { role is Owner or role is Editor or role is Proposer }
 }
 
-public entity Document key(Id) {
+Document: public entity key(Id) {
   Id: Text unique prefixed("doc_")
   domainName: Text
   sourceText: Text
@@ -200,7 +200,7 @@ public entity Document key(Id) {
   }
 }
 
-public entity Proposal key(Id) {
+Proposal: public entity key(Id) {
   Id: Text unique prefixed("prop_")
   baseRevision: Number
   payloadKind: OperationKind

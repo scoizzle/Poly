@@ -16,10 +16,10 @@ public sealed class CompositionActionGenerationTests {
         domain Authoring
         uses sqlite
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           Title: Text length(1, 80)
-          public action Rename (title: Text) { assign Title to title }
+          Rename: public action (title: Text) { assign Title to title }
         }
         """;
 
@@ -27,10 +27,10 @@ public sealed class CompositionActionGenerationTests {
         domain Zeta
         uses sqlite
 
-        public entity Counter key(Id) {
+        Counter: public entity key(Id) {
           Id: Text
           Total: Number default(0)
-          public action Bump { assign Total to Total + 1 }
+          Bump: public action { assign Total to Total + 1 }
         }
         """;
 
@@ -40,7 +40,7 @@ public sealed class CompositionActionGenerationTests {
         uses zeta
         uses http
 
-        public DraftView: view (docId: Document.Id) {
+        DraftView: public view (docId: Document.Id) {
           route GET "/api/documents/{docId}/draft"
           notFoundNull "bff.draft_not_found"
           document: Document where Id == docId
@@ -48,7 +48,7 @@ public sealed class CompositionActionGenerationTests {
           title: document.Title
         }
 
-        public value SaveRequest {
+        SaveRequest: public value {
           text: Document.Title
         }
 
@@ -180,9 +180,9 @@ public sealed class CompositionActionGenerationTests {
             domain Authoring
             uses sqlite
 
-            public enum Mode { Fast, Safe }
+            Mode: public enum { Fast, Safe }
 
-            public entity Document key(Id) {
+            Document: public entity key(Id) {
               Id: Text length(1, 8)
               Title: Text
             }
@@ -227,7 +227,7 @@ public sealed class CompositionActionGenerationTests {
             uses zeta
             uses http
 
-            public DraftView: view (docId: Document.Id) {
+            DraftView: public view (docId: Document.Id) {
               route GET "/api/documents/{docId}/draft"
               notFoundNull "bff.draft_not_found"
               document: Document where Id == docId
@@ -235,7 +235,7 @@ public sealed class CompositionActionGenerationTests {
               title: document.Title
             }
 
-            public value SaveRequest {
+            SaveRequest: public value {
               text: Document.Title
             }
 

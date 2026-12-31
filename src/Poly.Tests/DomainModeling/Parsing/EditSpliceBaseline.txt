@@ -839,29 +839,29 @@ P	src/Poly.RestApi/library.poly|stage|Patron.Active|add	err EDIT_NAME_COLLISION
 P	src/Poly.RestApi/library.poly|action|Patron.Active.CheckOut|replace	ok identical=Y delta=0 sha=EBC61839BCD9
 P	src/Poly.RestApi/library.poly|action|Patron.Active.CheckOut|remove	ok identical=- delta=-229 sha=A5E61AD1A646
 P	src/Poly.RestApi/library.poly|action|Patron.Active.CheckOut|add	err EDIT_NAME_COLLISION
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|uses|uses:temporal|replace	ok identical=Y delta=0 sha=279C7D42BF8B
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|uses|uses:temporal|replace	ok identical=Y delta=0 sha=D8D161339D40
 P	src/Poly.Samples.Fulfillment/fulfillment.poly|uses|uses:temporal|remove	err EDIT_NOT_ADDRESSABLE
 P	src/Poly.Samples.Fulfillment/fulfillment.poly|uses|uses:temporal|add	err EDIT_NAME_COLLISION
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|enum|ServiceLevel|replace	ok identical=Y delta=0 sha=279C7D42BF8B
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|enum|ServiceLevel|remove	ok identical=- delta=-53 sha=616B697745E9
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|enum|ServiceLevel|replace	ok identical=Y delta=0 sha=D8D161339D40
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|enum|ServiceLevel|remove	ok identical=- delta=-53 sha=0F7292713F5E
 P	src/Poly.Samples.Fulfillment/fulfillment.poly|enum|ServiceLevel|add	err EDIT_NAME_COLLISION
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|entity|Customer|replace	ok identical=Y delta=0 sha=279C7D42BF8B
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|entity|Customer|remove	ok identical=- delta=-373 sha=743B30391720
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|entity|Customer|replace	ok identical=Y delta=0 sha=D8D161339D40
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|entity|Customer|remove	ok identical=- delta=-374 sha=6A5B8217307A
 P	src/Poly.Samples.Fulfillment/fulfillment.poly|entity|Customer|add	err EDIT_NAME_COLLISION
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|property|Customer.Code|replace	ok identical=Y delta=0 sha=279C7D42BF8B
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|property|Customer.Code|remove	ok identical=- delta=-27 sha=325B1A623674
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|property|Customer.Code|replace	ok identical=Y delta=0 sha=D8D161339D40
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|property|Customer.Code|remove	ok identical=- delta=-27 sha=E963FBBD09A7
 P	src/Poly.Samples.Fulfillment/fulfillment.poly|property|Customer.Code|add	err EDIT_NAME_COLLISION
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|policy|Customer.OwedInRange|replace	ok identical=Y delta=0 sha=279C7D42BF8B
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|policy|Customer.OwedInRange|remove	ok identical=- delta=-57 sha=B74CB91C2C25
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|policy|Customer.OwedInRange|replace	ok identical=Y delta=0 sha=D8D161339D40
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|policy|Customer.OwedInRange|remove	ok identical=- delta=-57 sha=2488ABC2DBA5
 P	src/Poly.Samples.Fulfillment/fulfillment.poly|policy|Customer.OwedInRange|add	err EDIT_NAME_COLLISION
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|stage|Customer.Active|replace	ok identical=Y delta=0 sha=279C7D42BF8B
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|stage|Customer.Active|remove	ok identical=- delta=-182 sha=E0FEDF426382
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|stage|Customer.Active|replace	ok identical=Y delta=0 sha=D8D161339D40
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|stage|Customer.Active|remove	ok identical=- delta=-182 sha=78265522A02B
 P	src/Poly.Samples.Fulfillment/fulfillment.poly|stage|Customer.Active|add	err EDIT_NAME_COLLISION
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|action|Customer.Active.Charge|replace	ok identical=Y delta=0 sha=279C7D42BF8B
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|action|Customer.Active.Charge|remove	ok identical=- delta=-70 sha=953DBE219B3E
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|action|Customer.Active.Charge|replace	ok identical=Y delta=0 sha=D8D161339D40
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|action|Customer.Active.Charge|remove	ok identical=- delta=-70 sha=0399A56033FD
 P	src/Poly.Samples.Fulfillment/fulfillment.poly|action|Customer.Active.Charge|add	err EDIT_NAME_COLLISION
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|navigation|Order.lines|replace	ok identical=Y delta=0 sha=279C7D42BF8B
-P	src/Poly.Samples.Fulfillment/fulfillment.poly|navigation|Order.lines|remove	ok identical=- delta=-30 sha=92C1DA3BD718
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|navigation|Order.lines|replace	ok identical=Y delta=0 sha=D8D161339D40
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|navigation|Order.lines|remove	ok identical=- delta=-30 sha=0B4DA16FC029
 P	src/Poly.Samples.Fulfillment/fulfillment.poly|navigation|Order.lines|add	err EDIT_NAME_COLLISION
 P	sweep:entities|uses|uses:temporal|replace	ok identical=Y delta=0 sha=6FDD2E72C5B5
 P	sweep:entities|uses|uses:temporal|remove	err EDIT_NOT_ADDRESSABLE
@@ -911,17 +911,17 @@ P	sweep:effects|action|X.Go|add	err EDIT_NAME_COLLISION
 P	sweep:effects|policy|Y.Ok|replace	ok identical=Y delta=0 sha=2F29736B996B
 P	sweep:effects|policy|Y.Ok|remove	ok identical=- delta=-23 sha=2D20B515B128
 P	sweep:effects|policy|Y.Ok|add	err EDIT_NAME_COLLISION
-P	sweep:toplevel|value|V|replace	ok identical=Y delta=0 sha=35D39234B01F
-P	sweep:toplevel|value|V|remove	ok identical=- delta=-31 sha=D472A20DDFFA
+P	sweep:toplevel|value|V|replace	ok identical=Y delta=0 sha=E3AFECD784A4
+P	sweep:toplevel|value|V|remove	ok identical=- delta=-31 sha=0C4EF8B2E0DD
 P	sweep:toplevel|value|V|add	err EDIT_NAME_COLLISION
-P	sweep:toplevel|contract|C|replace	ok identical=Y delta=0 sha=35D39234B01F
-P	sweep:toplevel|contract|C|remove	ok identical=- delta=-111 sha=9927439FB7D4
+P	sweep:toplevel|contract|C|replace	ok identical=Y delta=0 sha=E3AFECD784A4
+P	sweep:toplevel|contract|C|remove	ok identical=- delta=-111 sha=3ABB97AA02B1
 P	sweep:toplevel|contract|C|add	err EDIT_NAME_COLLISION
-P	sweep:toplevel|entity|X|replace	ok identical=Y delta=0 sha=35D39234B01F
-P	sweep:toplevel|entity|X|remove	ok identical=- delta=-68 sha=7ED0D9CE76F2
+P	sweep:toplevel|entity|X|replace	ok identical=Y delta=0 sha=E3AFECD784A4
+P	sweep:toplevel|entity|X|remove	ok identical=- delta=-70 sha=985712207E46
 P	sweep:toplevel|entity|X|add	err EDIT_NAME_COLLISION
-P	sweep:toplevel|action|X.Go|replace	ok identical=Y delta=0 sha=35D39234B01F
-P	sweep:toplevel|action|X.Go|remove	ok identical=- delta=-24 sha=0C63A3610547
+P	sweep:toplevel|action|X.Go|replace	ok identical=Y delta=0 sha=E3AFECD784A4
+P	sweep:toplevel|action|X.Go|remove	ok identical=- delta=-24 sha=1B583DAF77CB
 P	sweep:toplevel|action|X.Go|add	err EDIT_NAME_COLLISION
 P	sweep:expressions|uses|uses:temporal|replace	ok identical=Y delta=0 sha=9C7B8B6E5806
 P	sweep:expressions|uses|uses:temporal|remove	err EDIT_NOT_ADDRESSABLE

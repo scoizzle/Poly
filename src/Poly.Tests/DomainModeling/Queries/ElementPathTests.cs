@@ -42,7 +42,7 @@ internal sealed class ElementPathTests {
           Done: stage { }
         }
 
-        function Add(a: Number, b: Number): Number = a + b
+        Add: function (a: Number, b: Number) -> Number = a + b
         """;
 
     private static (Domain Domain, AnalysisResult Analysis) Clinic() => EvolvedDomain.FromDsl(ClinicDsl);

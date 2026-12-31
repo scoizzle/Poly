@@ -16,12 +16,12 @@ public sealed class CompositionHostBootIntegrationTests {
         uses sqlite
         uses http
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           Title: Text
           Writable: policy { Title != "blocked" }
-          public action Rename (title: Text) { assign Title to title }
-          public action Blocked require Writable { assign Title to Title }
+          Rename: public action (title: Text) { assign Title to title }
+          Blocked: public action require Writable { assign Title to Title }
         }
         """;
 
@@ -30,7 +30,7 @@ public sealed class CompositionHostBootIntegrationTests {
         uses authoring
         uses http
 
-        public DocumentView: view (docId: Document.Id) {
+        DocumentView: public view (docId: Document.Id) {
           route GET "/api/documents/{docId}"
           notFoundNull "bff.not_found"
           document: Document where Id == docId
@@ -38,7 +38,7 @@ public sealed class CompositionHostBootIntegrationTests {
           title: document.Title
         }
 
-        public value RenameRequest {
+        RenameRequest: public value {
           title: Document.Title
         }
 

@@ -2558,7 +2558,7 @@ PremiumPatron: entity {
   HasPriority: policy { PriorityAccess is true }
   UnlimitedItems: policy { (Tier is "Platinum" or PriorityAccess is true) }
 }
-##### poly/src/Poly.Samples.Fulfillment/fulfillment.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	97D8EC84
+##### poly/src/Poly.Samples.Fulfillment/fulfillment.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	95FB3CF4
 domain Fulfillment
 
 ServiceLevel: enum {
@@ -2568,7 +2568,7 @@ ServiceLevel: enum {
 }
 
 
-public entity Customer key(Code) {
+Customer: public entity key(Code) {
   Code: Text length(1, 20)
   CreditLimit: Decimal range(0, 1000000)
   Owed: Decimal default(0)
@@ -2584,7 +2584,7 @@ public entity Customer key(Code) {
   }
 }
 
-public entity StockItem key(Sku) {
+StockItem: public entity key(Sku) {
   Sku: Text length(3, 20) pattern("^[A-Z0-9-]+$")
   UnitPrice: Decimal range(0, 100000)
   Available: Number
@@ -2609,7 +2609,7 @@ public entity StockItem key(Sku) {
   }
 }
 
-public entity Order key(Reference) {
+Order: public entity key(Reference) {
   Reference: Text length(1, 20)
   Level: ServiceLevel default(Standard)
   Subtotal: Decimal
@@ -2633,7 +2633,7 @@ public entity Order key(Reference) {
       assign Shipping to 0
       assign Total to 0
     }
-    public action AddLine (item: StockItem, quantity: Number) {
+    AddLine: public action (item: StockItem, quantity: Number) {
       create in lines { item: item Quantity: quantity UnitPrice: item UnitPrice }
       invoke Reprice
     }
@@ -2643,7 +2643,7 @@ public entity Order key(Reference) {
       assign Shipping to match { Level is Overnight -> 45.5, Level is Express -> 19.95, Subtotal >= 100 -> 0, else -> 7.5 }
       assign Total to ((Subtotal - Discount) + Shipping)
     }
-    public action Submit
+    Submit: public action
       require HasLines, WithinCredit {
       invoke customer.Charge(amount: Total)
       for line in lines {
@@ -2653,14 +2653,14 @@ public entity Order key(Reference) {
     }
   }
   Allocated: stage {
-    public action Ship (tracking: Text) {
+    Ship: public action (tracking: Text) {
       assign Tracking to tracking
       for line in lines {
         invoke line.Withdraw
     }
       transition to Shipped
     }
-    public action Cancel {
+    Cancel: public action {
       invoke customer.Refund(amount: Total)
       for line in lines {
         invoke line.Release
@@ -2675,7 +2675,7 @@ public entity Order key(Reference) {
   }
 }
 
-public entity OrderLine {
+OrderLine: public entity {
   Quantity: Number
   UnitPrice: Decimal
   Amount: Decimal
@@ -2907,14 +2907,14 @@ Project: entity {
     assign Code to nameText
   }
 }
-##### guide/valid/domain Shop	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	DE3E4E5A
+##### guide/valid/domain Shop	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	4D814896
 domain Shop
 
 Line: entity {
   Qty: Number default(1)
 }
 
-public entity Order {
+Order: public entity {
   lines: many Line
 }
 ##### guide/fragment/Color: enum { Red, Green, Blue }	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	34685824
@@ -2939,16 +2939,16 @@ Item: entity {
   Color: Color default(Red)
   Status: MemberStatus default(Active)
 }
-##### guide/valid/domain SeedAuthoring	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[sqlite]+implicit	printed	97BF5DFF
+##### guide/valid/domain SeedAuthoring	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[sqlite]+implicit	printed	D2F2DC10
 domain SeedAuthoring
 uses sqlite
 
-public entity Tenant key(Alias) {
+Tenant: public entity key(Alias) {
   Alias: Text unique length(1, 64)
   Name: Text length(1, 128)
 }
 
-public entity Project key(Alias) {
+Project: public entity key(Alias) {
   Alias: Text unique length(1, 64)
   Name: Text
   tenant: one Tenant
@@ -3291,13 +3291,13 @@ Task: entity {
     assign Done to 1
   }
 }
-##### guide/fragment/function Add(a: Number, b: Number): Number = a + b	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	00812F95
+##### guide/fragment/Add: function (a: Number, b: Number) -> Number = a + b	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	6EF35756
 domain GuideTop
 
-function Add(a: Number, b: Number): Number = (a + b)
+Add: function (a: Number, b: Number) -> Number = (a + b)
 
-function Pi(): Number = 3
-##### guide/fragment/Cart: entity {	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	338CF328
+Pi: function () -> Number = 3
+##### guide/fragment/Cart: entity {	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	D22B7DF3
 domain GuideTop
 
 Cart: entity {
@@ -3314,9 +3314,9 @@ Cart: entity {
   IsThree: policy { Total is Add(1, 2) }
 }
 
-function Add(a: Number, b: Number): Number = (a + b)
+Add: function (a: Number, b: Number) -> Number = (a + b)
 
-function Square(a: Number): Number = (a * a)
+Square: function (a: Number) -> Number = (a * a)
 ##### guide/fragment/SetName: action (newName: Text) {	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	B2DA9F66
 domain GuideEntityBodies
 
@@ -3396,22 +3396,22 @@ A: entity initial(Done) {
   Done: stage {
   }
 }
-##### built/public-action	built: print(code-built Domain)	DomainSession.ForExtensions([])	printed	27AB1959
+##### built/public-action	built: print(code-built Domain)	DomainSession.ForExtensions([])	printed	A73D934F
 domain Matrix
 
 A: entity {
   Name: Text
-  public action Go {
+  Go: public action {
   }
   Stop: action {
   }
 }
-##### built/public-action-in-stage	built: print(code-built Domain)	DomainSession.ForExtensions([])	printed	AE082552
+##### built/public-action-in-stage	built: print(code-built Domain)	DomainSession.ForExtensions([])	printed	D8274064
 domain Matrix
 
 A: entity {
   Draft: stage {
-    public action Go {
+    Go: public action {
       transition to Done
     }
   }
@@ -3508,10 +3508,10 @@ A: entity {
   }
   Ok: policy { Total > 0 }
 }
-##### built/value-types	built: print(code-built Domain)	DomainSession.ForExtensions([])	printed	AE9300EB
+##### built/value-types	built: print(code-built Domain)	DomainSession.ForExtensions([])	printed	BE32FA51
 domain Matrix
 
-public value V {
+V: public value {
   X: Number
 }
 

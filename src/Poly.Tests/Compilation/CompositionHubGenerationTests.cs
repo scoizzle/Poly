@@ -17,11 +17,11 @@ public sealed class CompositionHubGenerationTests {
         domain Authoring
         uses sqlite
 
-        public entity Document key(Id) {
+        Document: public entity key(Id) {
           Id: Text
           Title: Text
           Revision: Number default(1)
-          public action Rename (title: Text) { assign Title to title }
+          Rename: public action (title: Text) { assign Title to title }
         }
         """;
 
@@ -29,12 +29,12 @@ public sealed class CompositionHubGenerationTests {
         domain Zeta
         uses sqlite
 
-        public entity Counter key(Id) {
+        Counter: public entity key(Id) {
           Id: Text
           Total: Number default(0)
           Empty: policy { Total < 1 }
-          public action Bump { assign Total to Total + 1 }
-          public action Blocked require Empty { assign Total to Total + 1 }
+          Bump: public action { assign Total to Total + 1 }
+          Blocked: public action require Empty { assign Total to Total + 1 }
         }
         """;
 
@@ -44,11 +44,11 @@ public sealed class CompositionHubGenerationTests {
         uses zeta
         uses http
 
-        public value SaveRequest {
+        SaveRequest: public value {
           text: Document.Title
         }
 
-        public DraftView: view (documentId: Document.Id) {
+        DraftView: public view (documentId: Document.Id) {
           route GET "/api/documents/{documentId}/draft"
           document: Document where Id == documentId
           id: document.Id
@@ -56,7 +56,7 @@ public sealed class CompositionHubGenerationTests {
           title: document.Title
         }
 
-        public DocumentHub: hub "/hubs/documents" {
+        DocumentHub: public hub "/hubs/documents" {
           group document(documentId: Text)
 
           subscribe Subscribe(documentId: Text) on document(documentId)
@@ -115,7 +115,7 @@ public sealed class CompositionHubGenerationTests {
         await Assert.That(hub.Presence!.Name).IsEqualTo("PresenceEntry");
 
         var printed = new DomainDslPrinter().Print(bff.Domain);
-        await Assert.That(printed).Contains("public DocumentHub: hub \"/hubs/documents\" {");
+        await Assert.That(printed).Contains("DocumentHub: public hub \"/hubs/documents\" {");
         await Assert.That(printed).Contains("  group document(documentId: Text)");
         await Assert.That(printed).Contains("  subscribe Subscribe(documentId: Text) on document(documentId)");
         await Assert.That(printed).Contains("  notice Changed(documentId: Text, revision: Number) on document(documentId) after Ops.Save");
@@ -207,11 +207,11 @@ public sealed class CompositionHubGenerationTests {
             uses authoring
             uses http
 
-            public value SaveRequest {
+            SaveRequest: public value {
               text: Document.Title
             }
 
-            public DocumentHub: hub "/hubs/documents" {
+            DocumentHub: public hub "/hubs/documents" {
               group document(documentId: Text)
               notice Changed(documentId: Text, missing: Number) on absent(documentId) after Ops.Save
             }
@@ -241,18 +241,18 @@ public sealed class CompositionHubGenerationTests {
             uses authoring
             uses http
 
-            public value SaveRequest {
+            SaveRequest: public value {
               text: Document.Title
             }
 
-            public DraftView: view (documentId: Document.Id) {
+            DraftView: public view (documentId: Document.Id) {
               route GET "/api/documents/{documentId}/draft"
               document: Document where Id == documentId
               id: document.Id
               revision: document.Revision
             }
 
-            public DocumentHub: hub "/hubs/documents" {
+            DocumentHub: public hub "/hubs/documents" {
               group document(documentId: Text)
               notice Changed(documentId: Number, revision: Number) on document(documentId) after Ops.Save
             }
@@ -279,7 +279,7 @@ public sealed class CompositionHubGenerationTests {
             uses authoring
             uses http
 
-            public DocumentHub: hub "/hubs/documents" {
+            DocumentHub: public hub "/hubs/documents" {
               group document(documentId: Text)
               subscribe Watch(documentId: Text, document: Document) on document(documentId)
             }
@@ -301,7 +301,7 @@ public sealed class CompositionHubGenerationTests {
             uses authoring
             uses http
 
-            public Notifications: hub "/hubs/alpha" {
+            Notifications: public hub "/hubs/alpha" {
               group document(documentId: Text)
               subscribe Subscribe(documentId: Text) on document(documentId)
             }
@@ -311,22 +311,22 @@ public sealed class CompositionHubGenerationTests {
             uses authoring
             uses http
 
-            public Notifications: hub "/hubs/beta" {
+            Notifications: public hub "/hubs/beta" {
               group document(documentId: Text)
               subscribe Subscribe(documentId: Text) on document(documentId)
             }
 
-            public PolyApi: hub "/hubs/poly" {
+            PolyApi: public hub "/hubs/poly" {
               group document(documentId: Text)
               subscribe Subscribe(documentId: Text) on document(documentId)
             }
 
-            public CompositionHost: hub "/hubs/composition-host" {
+            CompositionHost: public hub "/hubs/composition-host" {
               group document(documentId: Text)
               subscribe Subscribe(documentId: Text) on document(documentId)
             }
 
-            public ProblemDetailsTransport: hub "/hubs/problem-details" {
+            ProblemDetailsTransport: public hub "/hubs/problem-details" {
               group document(documentId: Text)
               subscribe Subscribe(documentId: Text) on document(documentId)
             }

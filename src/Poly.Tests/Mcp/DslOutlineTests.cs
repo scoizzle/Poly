@@ -102,13 +102,13 @@ public class DslOutlineTests {
         const string text = """
             domain Shop
 
-            public value Money {
+            Money: public value {
               Amount: Number
             }
 
-            public entity Order {
+            Order: public entity {
               Total: Number
-              public action Pay {
+              Pay: public action {
               }
             }
             """;
@@ -119,14 +119,14 @@ public class DslOutlineTests {
         await Assert.That(moneyCode).IsNull();
         await Assert.That(money).IsNotNull();
         await Assert.That(money!.Kind).IsEqualTo("value");
-        await Assert.That(Slice(text, money)).StartsWith("public value Money");
+        await Assert.That(Slice(text, money)).StartsWith("Money: public value");
         await Assert.That(Slice(text, money)).EndsWith("}");
 
         var order = outline.Find("Order", out var orderCode, out _);
         await Assert.That(orderCode).IsNull();
         await Assert.That(order).IsNotNull();
         await Assert.That(order!.Kind).IsEqualTo("entity");
-        await Assert.That(Slice(text, order)).StartsWith("public entity Order");
+        await Assert.That(Slice(text, order)).StartsWith("Order: public entity");
         await Assert.That(order.Children.Select(c => c.Path).ToArray())
             .IsEquivalentTo(new[] { "Order.Total", "Order.Pay" });
 
@@ -134,7 +134,7 @@ public class DslOutlineTests {
         await Assert.That(payCode).IsNull();
         await Assert.That(pay).IsNotNull();
         await Assert.That(pay!.Kind).IsEqualTo("action");
-        await Assert.That(Slice(text, pay)).StartsWith("public action Pay");
+        await Assert.That(Slice(text, pay)).StartsWith("Pay: public action");
     }
 
     [Test]
@@ -160,9 +160,9 @@ public class DslOutlineTests {
         const string text = """
             domain Shop
             ChargeOrder: bind Billing ProposalAccepted to Pay request
-            function Fee(amount: Number): Number = amount * 2
+            Fee: function (amount: Number) -> Number = amount * 2
             Refund: bind Billing ProposalRevised to Undo request
-            public entity Order { Total: Number }
+            Order: public entity { Total: Number }
             """;
         var outline = DslOutline.Build(text);
 
@@ -180,7 +180,7 @@ public class DslOutlineTests {
               E: inbound operation Text
             }
             B: bind C E to function function
-            function Fee(amount: Number): Number = amount * 2
+            Fee: function (amount: Number) -> Number = amount * 2
             X: entity { N: Text }
             """;
         var outline = DslOutline.Build(text);

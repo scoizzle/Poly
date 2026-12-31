@@ -27,6 +27,12 @@ public sealed partial class DomainExpressionLoweringPass {
         var right = EnumTargetOf(c.Left) is { } rightTarget
             ? AdaptTo(c.Right, rightTarget, _currentSubject)
             : Route(c.Right);
+        if (_analysis.GetMetadata<ActorIdentityComparisonMetadata>(c) is { } actorComparison) {
+            if (actorComparison.LeftKeyProperty is { } leftKey)
+                left = left with { Value = new Member(left.Value, leftKey) };
+            if (actorComparison.RightKeyProperty is { } rightKey)
+                right = right with { Value = new Member(right.Value, rightKey) };
+        }
         return LowerComparisonOperands(c, c.Left, left, c.Right, right);
     }
 

@@ -117,7 +117,9 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
             }
         }
 
-        var actorStorage = entity.Actor?.ClassifyStorage(entity, ActorMetadata.IsReferencedAsEntity(entity, domain));
+        var actorStorage = entity.Actor?.ClassifyStorage(
+            entity,
+            ActorMetadata.IsReferencedAsEntity(entity, domain) || ActorUsedAsEntity(entity, context));
 
         return new EntityStructureMetadata(
             isRoot, hasNaturalKey, keyPropName,
@@ -128,6 +130,36 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
             entity.KeyProperties ?? [],
             actorStorage
         );
+    }
+
+    /// <summary>
+    /// True when an analyzed expression references <paramref name="actor"/> as an entity (a bare
+    /// <c>actor</c> or a non-claim actor member read), which makes a key-and-claims actor a
+    /// principal-snapshot stored row (#1504 D3/identity storage rule).
+    /// </summary>
+    private static bool ActorUsedAsEntity(Entity actor, AnalysisContext context) {
+        var found = false;
+        void Visit(Node node) {
+            if (found)
+                return;
+            if (node is DomainExpression expression) {
+                if (context.GetMetadata<ActorReferenceMetadata>(expression) is { } reference
+                    && string.Equals(reference.ActorEntityName, actor.Name, StringComparison.Ordinal)) {
+                    found = true;
+                    return;
+                }
+                if (context.GetMetadata<ActorMemberMetadata>(expression) is { RequiresResolvedActor: true } member
+                    && string.Equals(member.ActorEntityName, actor.Name, StringComparison.Ordinal)) {
+                    found = true;
+                    return;
+                }
+            }
+            foreach (var child in node.Children)
+                Visit(child);
+        }
+        if (context.GetTypeLookup()?.Domain is { } domain)
+            Visit(domain);
+        return found;
     }
 
     /// <summary>

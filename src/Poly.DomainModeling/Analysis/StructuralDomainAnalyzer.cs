@@ -138,7 +138,105 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
         ReportKeyDesignations(context, domain);
 
         ReportActorMetadata(context, domain);
+        ReportActorExpressionRules(context, domain);
     }
+
+    /// <summary>
+    /// #1504: the reserved <c>actor</c> root cannot name a property, navigation or action parameter,
+    /// and v1 allows it only in policies, action/stage require guards and action effects (never in
+    /// create initializers, stage entry/exit effects, subscription handlers or function bodies; Slice 7).
+    /// </summary>
+    private static void ReportActorExpressionRules(AnalysisContext context, Domain domain) {
+        foreach (var entity in domain.Types.OfType<Entity>()) {
+            foreach (var property in entity.Properties)
+                if (string.Equals(property.Name, "actor", StringComparison.Ordinal))
+                    context.ReportError(property,
+                        $"Property '{property.Name}' on entity '{entity.Name}' is reserved: 'actor' is the actor expression root.",
+                        DomainModelDiagnosticCodes.ReservedMemberName);
+            foreach (var navigation in entity.Navigations)
+                if (string.Equals(navigation.Name, "actor", StringComparison.Ordinal))
+                    context.ReportError(navigation,
+                        $"Relationship '{navigation.Name}' on entity '{entity.Name}' is reserved: 'actor' is the actor expression root.",
+                        DomainModelDiagnosticCodes.ReservedMemberName);
+            foreach (var action in entity.Actions.Concat(entity.Stages.SelectMany(static stage => stage.Actions))) {
+                foreach (var parameter in action.Parameters)
+                    if (string.Equals(parameter.Name, "actor", StringComparison.Ordinal))
+                        context.ReportError(parameter,
+                            $"Parameter '{parameter.Name}' of action '{action.Name}' is reserved: 'actor' is the actor expression root.",
+                            DomainModelDiagnosticCodes.ReservedMemberName);
+                foreach (var effect in action.Effects)
+                    ReportActorInForbiddenContext(context, effect, forbiddenAll: false);
+            }
+            foreach (var stage in entity.Stages) {
+                foreach (var effect in stage.OnEntryEffects.Concat(stage.OnExitEffects))
+                    ReportActorInForbiddenContext(context, effect, forbiddenAll: true);
+                foreach (var subscription in stage.Subscriptions)
+                    foreach (var effect in subscription.Effects)
+                        ReportActorInForbiddenContext(context, effect, forbiddenAll: true);
+            }
+            foreach (var subscription in entity.Subscriptions)
+                foreach (var effect in subscription.Effects)
+                    ReportActorInForbiddenContext(context, effect, forbiddenAll: true);
+            foreach (var property in entity.Properties)
+                foreach (var constraint in property.Constraints.OfType<DefaultValueConstraint>())
+                    ReportActorUsage(context, constraint.Expression, "a property default");
+        }
+        foreach (var function in domain.Functions)
+            ReportActorUsage(context, function.Body, "a function body");
+    }
+
+    private static void ReportActorInForbiddenContext(AnalysisContext context, Effect effect, bool forbiddenAll) {
+        switch (effect) {
+            case AssignEffect assign:
+                if (forbiddenAll) {
+                    ReportActorUsage(context, assign.Target, "a stage entry/exit or subscription effect");
+                    ReportActorUsage(context, assign.Value, "a stage entry/exit or subscription effect");
+                }
+                break;
+            case CreateEntityInstance create:
+                foreach (var init in create.Initializers)
+                    ReportActorUsage(context, init.Expression, "a create initializer (deferred to Slice 7)");
+                break;
+            case CreateEntityInRelationshipEffect createIn:
+                foreach (var init in createIn.Initializers)
+                    ReportActorUsage(context, init.Expression, "a create initializer (deferred to Slice 7)");
+                break;
+            case CompositeEffect composite:
+                foreach (var sub in composite.Effects)
+                    ReportActorInForbiddenContext(context, sub, forbiddenAll);
+                break;
+            case ConditionalEffect conditional:
+                foreach (var sub in conditional.ThenEffects)
+                    ReportActorInForbiddenContext(context, sub, forbiddenAll);
+                if (conditional.ElseEffects is not null)
+                    foreach (var sub in conditional.ElseEffects)
+                        ReportActorInForbiddenContext(context, sub, forbiddenAll);
+                break;
+            case ForEachEffect forEach:
+                foreach (var sub in forEach.Body)
+                    ReportActorInForbiddenContext(context, sub, forbiddenAll);
+                break;
+            case InvokeActionEffect:
+            case ForEachInvokeEffect:
+                break;
+        }
+    }
+
+    private static void ReportActorUsage(AnalysisContext context, DomainExpression expression, string contextName) {
+        if (expression is ActorReference or ActorHasRole
+            || (expression is MemberAccess member && ContainsActorRoot(member)))
+            context.ReportError(expression,
+                $"'actor' is not available in {contextName} in actor v1; use it in a policy, action/stage require guard or action effect.",
+                DomainModelDiagnosticCodes.SemanticReferenceResolution);
+        foreach (var child in expression.Children.OfType<DomainExpression>())
+            ReportActorUsage(context, child, contextName);
+    }
+
+    private static bool ContainsActorRoot(DomainExpression expression) => expression switch {
+        ActorReference => true,
+        MemberAccess member => ContainsActorRoot(member.Target),
+        _ => false,
+    };
 
     /// <summary>
     /// #1504: actor metadata is validated over the entity's own properties. The principal key must

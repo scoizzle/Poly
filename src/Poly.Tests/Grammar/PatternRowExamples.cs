@@ -64,6 +64,8 @@ internal static class PatternRowExamples {
         new(Dsl, "visibility", "internal", "internal"),
         new(Dsl, "path-hop", "hop", "Total"),
 
+        new(Dsl, "expr-primary", "actor", "actor"),
+        new(Dsl, "expr-primary", "actor-role", "actor has role \"boss\""),
         new(Dsl, "expr-primary", "group", "("),
         new(Dsl, "expr-primary", "not", "not"),
         new(Dsl, "expr-primary", "minus", "-"),

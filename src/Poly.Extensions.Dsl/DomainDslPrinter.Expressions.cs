@@ -49,6 +49,9 @@ public sealed partial class DomainDslPrinter {
 
         protected override string PropertyAccess(PropertyAccess p) => p.Name;
         protected override string ParameterAccess(ParameterAccess p) => p.Name;
+        protected override string ActorReference(ActorReference a) => "actor";
+        protected override string ActorHasRole(ActorHasRole a) =>
+            $"actor has role \"{Poly.DomainModeling.Ontology.StructuralExpressionPrinter.EscapeStringLiteral(a.Role)}\"";
         protected override string MemberAccess(MemberAccess m) => $"{Run(_printer, m.Target)}.{m.MemberName}";
         protected override string Literal(Literal l) => DomainDslPrinter.PrintLiteral(l);
 

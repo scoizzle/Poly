@@ -30,6 +30,8 @@ public sealed class EntityReferenceHandlerGenerationTests {
           proposalKey: Text unique length(1, 64)
           procedureName: Text length(1, 1024)
           seed: ProcedureSeed
+          HasActiveOwner: policy { seed owner active }
+          Draft: stage require HasActiveOwner { }
         }
         """;
 

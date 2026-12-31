@@ -26,6 +26,33 @@ public sealed partial class DomainDslPrinter {
         _sb.AppendLine();
     }
 
+    private void PrintView(DomainView view) {
+        if (view.Visibility == Visibility.Public)
+            _sb.Append("public ");
+        _sb.Append(view.Name);
+        _sb.Append(": view (");
+        for (var i = 0; i < view.Parameters.Count; i++) {
+            if (i > 0) _sb.Append(", ");
+            var parameter = view.Parameters[i];
+            _sb.Append(parameter.Name);
+            _sb.Append(": ");
+            _sb.Append(PrintTypeName(parameter.Type));
+        }
+        _sb.AppendLine(") {");
+        _sb.Append("  route GET \"");
+        _sb.Append(EscapeStringLiteral(view.RoutePath));
+        _sb.AppendLine("\"");
+        if (view.NotFoundNullCode is { } notFound)
+            _sb.AppendLine($"  notFoundNull \"{EscapeStringLiteral(notFound)}\"");
+        foreach (var source in view.Sources) {
+            _sb.AppendLine($"  {source.Name}: {source.Entity} where {source.KeyField} == {source.ParameterName}");
+        }
+        foreach (var field in view.Fields) {
+            _sb.AppendLine($"  {field.Name}: {field.SourceName}.{field.FieldName}");
+        }
+        _sb.AppendLine("}");
+    }
+
     private void PrintContract(ImportedContract contract) {
         var kind = contract.SourceKind == ContractSourceKind.ExternalProvider ? "external" : "internal";
         _sb.Append(contract.Name);

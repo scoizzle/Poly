@@ -340,7 +340,7 @@ internal static class PolyApp {
         stdout.WriteLine($"poly: wrote {output.WrittenFiles.Count()} file(s) to {output.Directory}{removed}.");
         if (output.ProjectFile is not { } project)
             return;
-        stdout.WriteLine($"poly: {Path.GetFileName(project)} is {CSharpHostDependencies.Requirement(output.Session)}. "
+        stdout.WriteLine($"poly: {Path.GetFileName(project)} is {CSharpHostDependencies.Requirement(output.Session, output.HasHost)}. "
             + $"{(output.HasHost ? "Run" : "Build")} it: {output.Command}");
         if (output.HasHost)
             stdout.WriteLine("poly: when launching the built apphost outside the default .NET location, set DOTNET_ROOT to that installation.");

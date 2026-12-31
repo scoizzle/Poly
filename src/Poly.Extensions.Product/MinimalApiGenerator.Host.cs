@@ -240,6 +240,13 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
         if (http is null && storage is null)
             return ArtifactContribution.From([]);
 
+        // A view-only composition domain defines no entities or persistence; its views emit
+        // through ViewArtifactContributor and the workspace Host, so this contributor emits no
+        // per-domain Program.cs (and must not refuse the produce pass).
+        if (storage is null && domain.Views.Count > 0
+            && !domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Any())
+            return ArtifactContribution.From([]);
+
         if (storage is null || aggregate is null) {
             throw new InvalidOperationException(
                 "HTTP artifacts require storage and aggregate analysis metadata.");

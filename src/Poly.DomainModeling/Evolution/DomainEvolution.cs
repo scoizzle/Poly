@@ -589,6 +589,12 @@ public sealed class EvolutionBuilder {
         DomainExpression body) =>
         Apply(new AddFunctionChange(name, parameters, returnType, body));
 
+    public EvolutionBuilder AddView(DomainView view) =>
+        Apply(new AddViewChange(view));
+
+    public EvolutionBuilder RemoveView(string name) =>
+        Apply(new RemoveViewChange(name));
+
     // --- Relationship stage/policy builder methods ---
 
     public EvolutionBuilder AddStageToRelationship(string sourceEntityName, string relationshipName, string stageName) {

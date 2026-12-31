@@ -1119,6 +1119,27 @@ public sealed record AddFunctionChange(
     internal override string GetDescription() => $"Add function '{Name}'";
 }
 
+/// <summary>Adds a named read-only view declaration to the domain.</summary>
+public sealed record AddViewChange(DomainView View) : DomainChange {
+    internal override void ApplyTo(DomainMutationContext context) {
+        ArgumentNullException.ThrowIfNull(View);
+        context.Views.Add(View);
+    }
+
+    internal override string GetDescription() => $"Add view '{View.Name}'";
+}
+
+/// <summary>Removes a named view declaration from the domain.</summary>
+public sealed record RemoveViewChange(string Name) : DomainChange {
+    internal override void ApplyTo(DomainMutationContext context) {
+        RemoveAllWithGuard(context, context.Views,
+            view => string.Equals(view.Name, Name, StringComparison.Ordinal),
+            $"View '{Name}' not found — nothing to remove");
+    }
+
+    internal override string GetDescription() => $"Remove view '{Name}'";
+}
+
 public sealed record RemovePolicyFromRelationshipChange(
     string SourceEntityName,
     string RelationshipName,

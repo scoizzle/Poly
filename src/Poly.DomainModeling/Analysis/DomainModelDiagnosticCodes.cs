@@ -127,6 +127,44 @@ internal static class DomainModelDiagnosticCodes {
     /// </summary>
     public const string UnsupportedConstructionInvariant = "DMSTR013";
 
+    // Named read-only views (#1826 / #1865).
+
+    /// <summary>A view name is declared more than once or collides with another domain-level name.</summary>
+    public const string ViewDuplicateName = "DMVIEW001";
+
+    /// <summary>A view declares the same parameter name more than once.</summary>
+    public const string ViewDuplicateParameter = "DMVIEW002";
+
+    /// <summary>A view member (parameter, source, field) name collides or is declared twice.</summary>
+    public const string ViewDuplicateMember = "DMVIEW003";
+
+    /// <summary>A view route path is missing, malformed, or its placeholders do not match the parameters.</summary>
+    public const string ViewInvalidRoute = "DMVIEW004";
+
+    /// <summary>A view source entity is not an imported public keyed entity.</summary>
+    public const string ViewUnknownSource = "DMVIEW005";
+
+    /// <summary>A view source names an imported entity whose key is composite; slice 2 supports one key column.</summary>
+    public const string ViewCompositeKey = "DMVIEW006";
+
+    /// <summary>A view source names a key field that is not the imported entity's single key field.</summary>
+    public const string ViewInvalidKeyField = "DMVIEW007";
+
+    /// <summary>A view source's parameter type does not match the imported entity's key field type.</summary>
+    public const string ViewKeyTypeMismatch = "DMVIEW008";
+
+    /// <summary>A view field reads a source or member the imported surface does not export.</summary>
+    public const string ViewUnknownField = "DMVIEW009";
+
+    /// <summary>A view's <c>notFoundNull</c> code is present but blank.</summary>
+    public const string ViewInvalidNotFoundNull = "DMVIEW010";
+
+    /// <summary>A view source names a parameter the view does not declare.</summary>
+    public const string ViewUnknownParameter = "DMVIEW011";
+
+    /// <summary>A view is declared in a domain that loads storage or a storage vendor; views cannot persist.</summary>
+    public const string ViewStorageUnsupported = "DMVIEW012";
+
     public const string SemanticTypeCompatibility = "DMSEM003";
     public const string SemanticConstraintMismatch = "DMSEM004";
     public const string SemanticReferenceResolution = "DMSEM005";

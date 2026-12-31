@@ -117,7 +117,32 @@ internal sealed class DomainTypeReferenceResolver {
             functions.Add(normalized);
         }
 
-        return changed ? _domain with { Types = types, Functions = functions } : _domain;
+        var views = new List<DomainView>(_domain.Views.Count);
+        foreach (var view in _domain.Views) {
+            var normalized = NormalizeView(view);
+            changed |= !ReferenceEquals(normalized, view);
+            views.Add(normalized);
+        }
+
+        return changed
+            ? _domain with { Types = types, Functions = functions, Views = views }
+            : _domain;
+    }
+
+    private DomainView NormalizeView(DomainView view) {
+        var changed = false;
+        var parameters = new List<ViewParameter>(view.Parameters.Count);
+        foreach (var parameter in view.Parameters) {
+            var type = NormalizeStandaloneReference(parameter.Type);
+            if (!ReferenceEquals(type, parameter.Type)) {
+                changed = true;
+                parameters.Add(parameter with { Type = type });
+            }
+            else {
+                parameters.Add(parameter);
+            }
+        }
+        return changed ? view with { Parameters = parameters } : view;
     }
 
     private Entity NormalizeEntity(Entity entity) {

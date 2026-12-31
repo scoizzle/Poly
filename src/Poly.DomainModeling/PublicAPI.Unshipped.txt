@@ -6544,3 +6544,105 @@ static Poly.DomainModeling.Lowering.FailureCodes.At(string? domainName, string? 
 static Poly.DomainModeling.Lowering.FailureCodes.Element(string? domainName, string? elementPath, string! id) -> string!
 static Poly.DomainModeling.Lowering.FailureCodes.Kind(Poly.DomainModeling.Lowering.FailureKind kind) -> string!
 static Poly.DomainModeling.Lowering.FailureCodes.IsReservedGuardId(string! id) -> bool
+Poly.DomainModeling.Evolution.AddViewChange
+Poly.DomainModeling.Evolution.AddViewChange.AddViewChange(Poly.DomainModeling.Ontology.DomainView! View) -> void
+Poly.DomainModeling.Evolution.AddViewChange.Deconstruct(out Poly.DomainModeling.Ontology.DomainView! View) -> void
+Poly.DomainModeling.Evolution.AddViewChange.Equals(Poly.DomainModeling.Evolution.AddViewChange? other) -> bool
+Poly.DomainModeling.Evolution.AddViewChange.View.get -> Poly.DomainModeling.Ontology.DomainView!
+Poly.DomainModeling.Evolution.AddViewChange.View.init -> void
+Poly.DomainModeling.Evolution.EvolutionBuilder.AddView(Poly.DomainModeling.Ontology.DomainView! view) -> Poly.DomainModeling.Evolution.EvolutionBuilder!
+Poly.DomainModeling.Evolution.EvolutionBuilder.RemoveView(string! name) -> Poly.DomainModeling.Evolution.EvolutionBuilder!
+Poly.DomainModeling.Evolution.RemoveViewChange
+Poly.DomainModeling.Evolution.RemoveViewChange.Deconstruct(out string! Name) -> void
+Poly.DomainModeling.Evolution.RemoveViewChange.Equals(Poly.DomainModeling.Evolution.RemoveViewChange? other) -> bool
+Poly.DomainModeling.Evolution.RemoveViewChange.Name.get -> string!
+Poly.DomainModeling.Evolution.RemoveViewChange.Name.init -> void
+Poly.DomainModeling.Evolution.RemoveViewChange.RemoveViewChange(string! Name) -> void
+Poly.DomainModeling.Ontology.Domain.Views.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainView!>!
+Poly.DomainModeling.Ontology.Domain.Views.init -> void
+Poly.DomainModeling.Ontology.DomainView
+Poly.DomainModeling.Ontology.DomainView.<Clone>$() -> Poly.DomainModeling.Ontology.DomainView!
+Poly.DomainModeling.Ontology.DomainView.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewParameter!>! Parameters, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewSource!>! Sources, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewField!>! Fields, out string! RoutePath, out string? NotFoundNullCode, out Poly.DomainModeling.Ontology.Visibility Visibility) -> void
+Poly.DomainModeling.Ontology.DomainView.DomainView(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewParameter!>! Parameters, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewSource!>! Sources, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewField!>! Fields, string! RoutePath, string? NotFoundNullCode, Poly.DomainModeling.Ontology.Visibility Visibility = Poly.DomainModeling.Ontology.Visibility.Internal) -> void
+Poly.DomainModeling.Ontology.DomainView.Equals(Poly.DomainModeling.Ontology.DomainView? other) -> bool
+Poly.DomainModeling.Ontology.DomainView.Fields.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewField!>!
+Poly.DomainModeling.Ontology.DomainView.Fields.init -> void
+Poly.DomainModeling.Ontology.DomainView.Name.get -> string!
+Poly.DomainModeling.Ontology.DomainView.Name.init -> void
+Poly.DomainModeling.Ontology.DomainView.NotFoundNullCode.get -> string?
+Poly.DomainModeling.Ontology.DomainView.NotFoundNullCode.init -> void
+Poly.DomainModeling.Ontology.DomainView.Parameters.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewParameter!>!
+Poly.DomainModeling.Ontology.DomainView.Parameters.init -> void
+Poly.DomainModeling.Ontology.DomainView.RoutePath.get -> string!
+Poly.DomainModeling.Ontology.DomainView.RoutePath.init -> void
+Poly.DomainModeling.Ontology.DomainView.Sources.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.ViewSource!>!
+Poly.DomainModeling.Ontology.DomainView.Sources.init -> void
+Poly.DomainModeling.Ontology.DomainView.Visibility.get -> Poly.DomainModeling.Ontology.Visibility
+Poly.DomainModeling.Ontology.DomainView.Visibility.init -> void
+Poly.DomainModeling.Ontology.ViewField
+Poly.DomainModeling.Ontology.ViewField.<Clone>$() -> Poly.DomainModeling.Ontology.ViewField!
+Poly.DomainModeling.Ontology.ViewField.Deconstruct(out string! Name, out string! SourceName, out string! FieldName) -> void
+Poly.DomainModeling.Ontology.ViewField.Equals(Poly.DomainModeling.Ontology.ViewField? other) -> bool
+Poly.DomainModeling.Ontology.ViewField.FieldName.get -> string!
+Poly.DomainModeling.Ontology.ViewField.FieldName.init -> void
+Poly.DomainModeling.Ontology.ViewField.Name.get -> string!
+Poly.DomainModeling.Ontology.ViewField.Name.init -> void
+Poly.DomainModeling.Ontology.ViewField.SourceName.get -> string!
+Poly.DomainModeling.Ontology.ViewField.SourceName.init -> void
+Poly.DomainModeling.Ontology.ViewField.ViewField(string! Name, string! SourceName, string! FieldName) -> void
+Poly.DomainModeling.Ontology.ViewParameter
+Poly.DomainModeling.Ontology.ViewParameter.<Clone>$() -> Poly.DomainModeling.Ontology.ViewParameter!
+Poly.DomainModeling.Ontology.ViewParameter.Deconstruct(out string! Name, out Poly.DomainModeling.Ontology.DomainTypeReference! Type) -> void
+Poly.DomainModeling.Ontology.ViewParameter.Equals(Poly.DomainModeling.Ontology.ViewParameter? other) -> bool
+Poly.DomainModeling.Ontology.ViewParameter.Name.get -> string!
+Poly.DomainModeling.Ontology.ViewParameter.Name.init -> void
+Poly.DomainModeling.Ontology.ViewParameter.Type.get -> Poly.DomainModeling.Ontology.DomainTypeReference!
+Poly.DomainModeling.Ontology.ViewParameter.Type.init -> void
+Poly.DomainModeling.Ontology.ViewParameter.ViewParameter(string! Name, Poly.DomainModeling.Ontology.DomainTypeReference! Type) -> void
+Poly.DomainModeling.Ontology.ViewSource
+Poly.DomainModeling.Ontology.ViewSource.<Clone>$() -> Poly.DomainModeling.Ontology.ViewSource!
+Poly.DomainModeling.Ontology.ViewSource.Deconstruct(out string! Name, out string! Entity, out string! KeyField, out string! ParameterName) -> void
+Poly.DomainModeling.Ontology.ViewSource.Entity.get -> string!
+Poly.DomainModeling.Ontology.ViewSource.Entity.init -> void
+Poly.DomainModeling.Ontology.ViewSource.Equals(Poly.DomainModeling.Ontology.ViewSource? other) -> bool
+Poly.DomainModeling.Ontology.ViewSource.KeyField.get -> string!
+Poly.DomainModeling.Ontology.ViewSource.KeyField.init -> void
+Poly.DomainModeling.Ontology.ViewSource.Name.get -> string!
+Poly.DomainModeling.Ontology.ViewSource.Name.init -> void
+Poly.DomainModeling.Ontology.ViewSource.ParameterName.get -> string!
+Poly.DomainModeling.Ontology.ViewSource.ParameterName.init -> void
+Poly.DomainModeling.Ontology.ViewSource.ViewSource(string! Name, string! Entity, string! KeyField, string! ParameterName) -> void
+override Poly.DomainModeling.Evolution.AddViewChange.<Clone>$() -> Poly.DomainModeling.Evolution.AddViewChange!
+override Poly.DomainModeling.Evolution.AddViewChange.Equals(object? obj) -> bool
+override Poly.DomainModeling.Evolution.AddViewChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.AddViewChange.ToString() -> string!
+override Poly.DomainModeling.Evolution.RemoveViewChange.<Clone>$() -> Poly.DomainModeling.Evolution.RemoveViewChange!
+override Poly.DomainModeling.Evolution.RemoveViewChange.Equals(object? obj) -> bool
+override Poly.DomainModeling.Evolution.RemoveViewChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.RemoveViewChange.ToString() -> string!
+override Poly.DomainModeling.Ontology.DomainView.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.DomainView.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.DomainView.ToString() -> string!
+override Poly.DomainModeling.Ontology.ViewField.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.ViewField.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.ViewField.ToString() -> string!
+override Poly.DomainModeling.Ontology.ViewParameter.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.ViewParameter.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.ViewParameter.ToString() -> string!
+override Poly.DomainModeling.Ontology.ViewSource.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.ViewSource.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.ViewSource.ToString() -> string!
+override sealed Poly.DomainModeling.Evolution.AddViewChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+override sealed Poly.DomainModeling.Evolution.RemoveViewChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+static Poly.DomainModeling.Evolution.AddViewChange.operator !=(Poly.DomainModeling.Evolution.AddViewChange? left, Poly.DomainModeling.Evolution.AddViewChange? right) -> bool
+static Poly.DomainModeling.Evolution.AddViewChange.operator ==(Poly.DomainModeling.Evolution.AddViewChange? left, Poly.DomainModeling.Evolution.AddViewChange? right) -> bool
+static Poly.DomainModeling.Evolution.RemoveViewChange.operator !=(Poly.DomainModeling.Evolution.RemoveViewChange? left, Poly.DomainModeling.Evolution.RemoveViewChange? right) -> bool
+static Poly.DomainModeling.Evolution.RemoveViewChange.operator ==(Poly.DomainModeling.Evolution.RemoveViewChange? left, Poly.DomainModeling.Evolution.RemoveViewChange? right) -> bool
+static Poly.DomainModeling.Ontology.DomainView.operator !=(Poly.DomainModeling.Ontology.DomainView? left, Poly.DomainModeling.Ontology.DomainView? right) -> bool
+static Poly.DomainModeling.Ontology.DomainView.operator ==(Poly.DomainModeling.Ontology.DomainView? left, Poly.DomainModeling.Ontology.DomainView? right) -> bool
+static Poly.DomainModeling.Ontology.ViewField.operator !=(Poly.DomainModeling.Ontology.ViewField? left, Poly.DomainModeling.Ontology.ViewField? right) -> bool
+static Poly.DomainModeling.Ontology.ViewField.operator ==(Poly.DomainModeling.Ontology.ViewField? left, Poly.DomainModeling.Ontology.ViewField? right) -> bool
+static Poly.DomainModeling.Ontology.ViewParameter.operator !=(Poly.DomainModeling.Ontology.ViewParameter? left, Poly.DomainModeling.Ontology.ViewParameter? right) -> bool
+static Poly.DomainModeling.Ontology.ViewParameter.operator ==(Poly.DomainModeling.Ontology.ViewParameter? left, Poly.DomainModeling.Ontology.ViewParameter? right) -> bool
+static Poly.DomainModeling.Ontology.ViewSource.operator !=(Poly.DomainModeling.Ontology.ViewSource? left, Poly.DomainModeling.Ontology.ViewSource? right) -> bool
+static Poly.DomainModeling.Ontology.ViewSource.operator ==(Poly.DomainModeling.Ontology.ViewSource? left, Poly.DomainModeling.Ontology.ViewSource? right) -> bool

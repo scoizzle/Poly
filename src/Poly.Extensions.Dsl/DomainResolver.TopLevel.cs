@@ -73,7 +73,7 @@ public sealed partial class DomainResolver {
                     typeWord.Line, typeWord.Col);
             }
         }
-        return Error($"Expected 'entity', 'enum', 'value', 'contract', or 'function' definition, got '{Shown(Current)}'");
+        return Error($"Expected 'entity', 'enum', 'value', 'contract', 'view', or 'function' definition, got '{Shown(Current)}'");
     }
 
     /// <summary>
@@ -87,7 +87,8 @@ public sealed partial class DomainResolver {
         var kindTok = Peek(2);
         if (Peek(3).Kind == TokenKind.Entity
             || (Peek(3).Kind == TokenKind.LBrace
-                && !(kindTok.Kind == TokenKind.Identifier && kindTok.TextEquals("value"))))
+                && !(kindTok.Kind == TokenKind.Identifier
+                    && (kindTok.TextEquals("value") || kindTok.TextEquals("view")))))
             return false; // typo like `X: entiy {` or removed `X: Base entity`
         if (kindTok.Kind is TokenKind.Text or TokenKind.NumberType or TokenKind.BooleanType) {
             ParseNamedConstrainedType(changes);
@@ -101,6 +102,9 @@ public sealed partial class DomainResolver {
                 return true;
             case "contract":
                 ParseContract(changes);
+                return true;
+            case "view":
+                ParseView(changes, Visibility.Internal);
                 return true;
             case "bind":
                 throw GrammarError.Error(

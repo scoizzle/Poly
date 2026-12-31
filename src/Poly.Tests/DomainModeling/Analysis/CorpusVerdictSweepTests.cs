@@ -151,6 +151,7 @@ guide fence Color: enum { = ok
 guide fence ShortCode: Text length(2, 12) pattern("[A-Z]+") = ok
 guide fence Money: value { = DMSTR006
 guide fence Billing: contract internal billing v1 { = DMEFF001
+guide fence public DocumentView: view (documentId: Document.Id) { = skip (illustration)
 guide fence domain Shop = ok
 guide fence Color: enum { Red, Green, Blue } = ok
 guide fence Token: entity { = ok

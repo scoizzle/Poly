@@ -195,7 +195,7 @@ public sealed class DslOutline {
     }
 
     private sealed class Builder(string text, List<DslToken> tokens) : IDisposable {
-        private static readonly HashSet<string> TopKinds = ["entity", "enum", "value", "contract"];
+        private static readonly HashSet<string> TopKinds = ["entity", "enum", "value", "contract", "view"];
 
         private readonly int[] _match = MatchBraces(tokens);
 
@@ -225,7 +225,9 @@ public sealed class DslOutline {
                 }
 
                 if (t.Kind == DslTokenKind.Public && i + 2 < tokens.Count
-                    && (tokens[i + 1].Kind == DslTokenKind.Entity || DslGrammar.IsValueWord(tokens[i + 1]))) {
+                    && (tokens[i + 1].Kind == DslTokenKind.Entity
+                        || DslGrammar.IsValueWord(tokens[i + 1])
+                        || (tokens[i + 1].Kind == DslTokenKind.Identifier && tokens[i + 1].TextEquals("view")))) {
                     i = MarkedTop(i, nodes);
                     continue;
                 }
@@ -388,8 +390,12 @@ public sealed class DslOutline {
             }
 
             if (t.Kind == DslTokenKind.Public && i + 2 < tokens.Count
-                && (tokens[i + 1].Kind == DslTokenKind.Entity || DslGrammar.IsValueWord(tokens[i + 1]))) {
-                kind = tokens[i + 1].Kind == DslTokenKind.Entity ? "entity" : "value";
+                && (tokens[i + 1].Kind == DslTokenKind.Entity
+                    || DslGrammar.IsValueWord(tokens[i + 1])
+                    || (tokens[i + 1].Kind == DslTokenKind.Identifier && tokens[i + 1].TextEquals("view")))) {
+                kind = tokens[i + 1].Kind == DslTokenKind.Entity ? "entity"
+                    : tokens[i + 1].Kind == DslTokenKind.Identifier ? "view"
+                    : "value";
                 skip = 3;
                 return true;
             }

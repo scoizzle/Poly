@@ -51,17 +51,19 @@ public sealed class ProjectOutput {
 
     private readonly IReadOnlyList<(string Path, string Text)> _writes;
     private readonly bool _removeEmptyDirectory;
+    private readonly bool _asLibrary;
 
     private ProjectOutput(
         string directory, string? projectFile, DomainSession session,
         IReadOnlyList<(string, string)> writes, IReadOnlyList<string> removed,
-        bool removeEmptyDirectory = false) {
+        bool removeEmptyDirectory = false, bool asLibrary = false) {
         Directory = directory;
         ProjectFile = projectFile;
         Session = session;
         _writes = writes;
         RemovedFiles = removed;
         _removeEmptyDirectory = removeEmptyDirectory;
+        _asLibrary = asLibrary;
     }
 
     /// <summary>The document's own directory under the output directory.</summary>
@@ -74,7 +76,7 @@ public sealed class ProjectOutput {
     public DomainSession Session { get; }
 
     /// <summary>True when <see cref="ProjectFile"/> is a program to run, not only a library to build.</summary>
-    public bool HasHost => ProjectFile is not null && CSharpHostDependencies.HasHost(Session);
+    public bool HasHost => ProjectFile is not null && !_asLibrary && CSharpHostDependencies.HasHost(Session);
 
     /// <summary>The shell command that runs the project, or builds it when it has no host. Null when there is no project.</summary>
     public string? Command {
@@ -167,10 +169,13 @@ public sealed class ProjectOutput {
                 stale.Add(manifestPath);
             return new ProjectOutput(directory, null, session, [], stale, removeEmptyDirectory: true);
         }
+        var viewOnlyComposition = unit.Domain is { } viewDomain
+            && viewDomain.Views.Count > 0
+            && !viewDomain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Any();
         string? projectFile = null;
         if (outputs.Any(output => output.Name.EndsWith(".cs", StringComparison.Ordinal))) {
             var project = new OutputFile(ContributedFile.Type, $"{name}.csproj",
-                CSharpHostDependencies.ProjectFile(session, projectReferences));
+                CSharpHostDependencies.ProjectFile(session, projectReferences, asLibrary: viewOnlyComposition));
             outputs.Add(project);
             projectFile = Path.Combine(directory, project.Name);
         }
@@ -193,7 +198,7 @@ public sealed class ProjectOutput {
         writes.Add((manifestPath, JsonSerializer.Serialize(new { version = ManifestVersion, files = owned }, _manifestJson) + "\n"));
         if (writes.FirstOrDefault(write => new FileInfo(write.Item1).LinkTarget is not null).Item1 is { } link)
             return new ProjectOutputRefusal($"'{link}' is a link, and writing through it would change a file outside the build. Remove it and build again.");
-        return new ProjectOutput(directory, projectFile, session, writes, removed);
+        return new ProjectOutput(directory, projectFile, session, writes, removed, asLibrary: viewOnlyComposition);
     }
 
     /// <summary>The contract aliases whose simple name is actually referenced by a generated source file.

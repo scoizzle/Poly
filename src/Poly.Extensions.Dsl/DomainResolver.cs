@@ -174,7 +174,16 @@ public sealed partial class DomainResolver : DslCursor {
         // the same targeted diagnostics ParseEntity would produce.
         while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.Public) {
             if (Current.Kind == TokenKind.Public) {
+                if (Peek(1).Kind == TokenKind.Identifier && Peek(1).TextEquals("view")) {
+                    ParsePublicView(changes);
+                    continue;
+                }
                 if (Peek(1).Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.Colon) {
+                    if (Peek(3).Kind == TokenKind.Identifier && Peek(3).TextEquals("view")) {
+                        Advance(); // 'public'
+                        ParseView(changes, Visibility.Public);
+                        continue;
+                    }
                     Advance(); // 'public'
                     ParseNamedConstrainedType(changes, Visibility.Public);
                     continue;
@@ -288,8 +297,11 @@ public sealed partial class DomainResolver : DslCursor {
             if (head.Kind == TokenKind.Public
                 && second.Kind == TokenKind.Identifier
                 && third.Kind == TokenKind.Colon) {
-                _namedTypeNames.Add(second.Name());
-                _valueTypeNames.Add(second.Name());
+                if (!(i + 3 < tokens.Count && tokens[i + 3].Kind == TokenKind.Identifier
+                    && tokens[i + 3].TextEquals("view"))) {
+                    _namedTypeNames.Add(second.Name());
+                    _valueTypeNames.Add(second.Name());
+                }
                 continue;
             }
             if (head.Kind == TokenKind.Public && third.Kind == TokenKind.Identifier) {
@@ -312,7 +324,7 @@ public sealed partial class DomainResolver : DslCursor {
                     || (third.Kind == TokenKind.Identifier
                         && !third.TextEquals("value") && !third.TextEquals("contract")
                         && !third.TextEquals("bind") && !third.TextEquals("event")
-                        && !third.TextEquals("function"))) {
+                        && !third.TextEquals("function") && !third.TextEquals("view"))) {
                     _namedTypeNames.Add(head.Name());
                     _valueTypeNames.Add(head.Name());
                 }

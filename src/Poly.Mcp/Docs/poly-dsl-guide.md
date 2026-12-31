@@ -502,6 +502,30 @@ declarations and the operation/event endpoint binding surface were removed: the 
 reports a positioned `DSL0001` error pointing at direct calls (`invoke`/reads) or
 subscriptions (`when`).
 
+### Views (read-only named views)
+
+A top-level `Name: view (...) { ... }` (non-public) or public view declaration (`public Name: view (...) { ... }` or `public view Name (...) { ... }`; printed canonically as `public Name: view (...) { ... }`) declares a named read-only projection over imported public keyed entities. A view adds no entity, table, or persistent state, so a view-only composition domain has no generated persistence and must not load `storage`, `persistence`, `sqlite`, `sqlserver` or `mysql` (`DMVIEW012`).
+
+<!-- poly-verify: skip:illustration owner:M-02 -->
+```poly
+public DocumentView: view (documentId: Document.Id) {
+  route GET "/api/documents/{documentId}"
+  notFoundNull "bff.draft_not_found"
+  document: Document where Id == documentId
+  id: document.Id
+  title: document.Title
+}
+```
+
+- **Parameters** are a comma-separated `name: TypeRef` list (possibly empty), reusing primitive types, imported named constrained types, and property references such as `Document.Id`. A parameter has no `optional` mark and no inline constraints; either is a positioned parse error.
+- **Body statements** may appear in any order:
+  1. `route GET "/path/{param}"` — exactly one per view, unique within its domain ignoring case. Only `GET` is supported; another method word is a positioned parse error. The quoted path starts with `/`, placeholders and parameters agree by exact name (case-insensitive duplicates or placeholder/parameter case conflicts are refused), placeholders are unique ignoring case, adjacent placeholders (`}{`) are refused, and every declared parameter appears in the path (`DMVIEW004`).
+  2. `notFoundNull "code"` — optional; the quoted code must not be blank (`DMVIEW010`).
+  3. `sourceName: EntityName where KeyField == paramName` — names an imported public keyed entity's single-column `key(...)` schema and a declared parameter whose base scalar type matches the key field (`DMVIEW005`–`DMVIEW008`, `DMVIEW011`). A composite key is refused in this slice.
+  4. `fieldName: sourceName.FieldName` — reads one exported field directly from a declared source (a key field resolves from the entity key schema when the field surface omits it). Nested access is refused (`DMVIEW009`).
+- View names are unique against domain declarations, imported contract enum/value/entity/reference names and other views (`DMVIEW001`), parameter names are unique (`DMVIEW002`), and parameter/source/field names share one member namespace (`DMVIEW003`). Generated PascalCase field properties must also stay distinct, differ from the view record name and avoid record-synthesized members (`ToString`, `GetHashCode`, `Equals`, `Deconstruct`, `EqualityContract`) (`DMVIEW003`).
+- **Generated output:** a domain with views emits `<Domain>Views.cs` with a `sealed record` per view (PascalCase fields typed from the imported contract surface, `?` on optional fields); a view domain with `uses http` also emits an `http-contract` artifact (view records, referenced imported enum/value types, shared `Problem` record, one `GET` operation per view). Two view domains in a workspace cannot map the same GET path (case-insensitive): `DSL0004` is reported on every duplicate document and no host is generated. Otherwise `Host/Program.cs` maps each view's route as a composition host over each producer's `IDbContextFactory` — `UseSqlite`/`UseSqlServer` for a vendor or `UseInMemoryDatabase` for a generic producer (Host.csproj pins the InMemory package) — with usings only for what the views use. A sourced view projects directly with `AsNoTracking` + key `Where` + `Select` and `SingleOrDefaultAsync`, shares one `await using` context per producer across its sources, and returns a 404 `Results.Problem` carrying `notFoundNull` immediately after the first missing source; a source-less view maps a synchronous lambda returning `Results.Ok` with no token. Imported enum fields enable `JsonStringEnumConverter` on the host. The project is a library with no runnable host (`dotnet build`), not a web project.
+- **Slice scope:** GET routes, single-column keys, and direct source fields only; computed field expressions are later slices.
 Subscriptions are the only cross-entity and cross-domain observable surface. A consuming
 entity declares `when <relationship> <Stage> [as peer] { ... }` (see section 7);
 producers never declare or name events. Top-level `event` declarations, `bind`
@@ -823,7 +847,7 @@ reference onto the element IRI.
 
 ### Export order and `uses`
 
-`export_dsl` prints declarations in the order they were authored. Top-level declarations are grouped by kind (enums, value types, entities, functions, contracts), each kind in model order. Entity members (properties, navigations, stages, actions, policies) print in authored order, with subscriptions last. Members added through incremental MCP tools print after the authored ones. A `uses` line is printed only when the domain's library list differs from the implicit set (`storage`, `persistence`, in that order) or a `uses <id> <version>` pin is present, so a document that listed no `uses` exports without one. Export drops `uses temporal`; reading re-supplies it.
+`export_dsl` prints declarations in the order they were authored. Top-level declarations are grouped by kind (enums, value types, entities, views, functions, contracts), each kind in model order. Entity members (properties, navigations, stages, actions, policies) print in authored order, with subscriptions last. Members added through incremental MCP tools print after the authored ones. A `uses` line is printed only when the domain's library list differs from the implicit set (`storage`, `persistence`, in that order) or a `uses <id> <version>` pin is present, so a document that listed no `uses` exports without one. Export drops `uses temporal`; reading re-supplies it.
 
 Two consequences of the `uses` rule. First, a document that spells exactly the implicit set (`uses storage` then `uses persistence`) exports without those lines: the model is equal, the text is not. Second, an export without `uses` is not self-describing: applying it into a session that already holds other libraries keeps them (for example `uses http`), and `poly build --seed language` loads no libraries (`--seed authoring` is an alias for the implicit set). Write the `uses` lines you need into the document. This is an interim rule until the implicit set stops being recorded in the library list.
 

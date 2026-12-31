@@ -1,0 +1,13 @@
+domain Edge
+// stray { } in comment
+E: entity {
+  Lexeme: Text Note: Text optional
+  Code: Text pattern("}{\"") // trailing { comment
+  Esc: Text default "a\\\"b"
+  Open: Text pattern("unterminated
+}
+F: entity {
+  public entity Nested: entity {
+  }
+  Stage: stage {}
+}

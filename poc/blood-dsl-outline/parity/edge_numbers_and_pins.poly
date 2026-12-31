@@ -1,0 +1,9 @@
+domain Edge
+uses v 2024-11-20
+uses w 1.2.3-beta
+uses z.zed
+uses q "v1" extra
+E: entity {
+  A: Number range(0.01, 1.0)
+  B: Number range(0.5,10)
+}

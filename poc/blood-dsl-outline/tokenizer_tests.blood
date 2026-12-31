@@ -1,0 +1,73 @@
+namespace poly_dsl_outline
+
+fn kinds(text: str) -> Vec<TokenKind> {
+    let out: Vec<TokenKind> = []
+    match tokenize(text) {
+        .Ok(ts) => {
+            for t in ts {
+                out.push(t.kind)
+            }
+        }
+        .Err(_) => {}
+    }
+    out
+}
+
+test "scanner source ranges match Poly's DslOutlineTests example" {
+    let text = "A: \"x\\\"y\"\n  B 12 \"open"
+    let got = try { tokenize(text)? } catch { TokenError { line: _, col: _ } => [] }
+    assert got.len() == 7
+    let spans = ["A", ":", "\"x\\\"y\"", "B", "12", "\"open", ""]
+    let lines: Vec<u64> = [1, 1, 1, 2, 2, 2, 2]
+    let cols: Vec<u64> = [1, 2, 4, 3, 5, 8, 13]
+    for i in 0..spans.len() {
+        let tok = got[i]
+        assert text[tok.start..(tok.start + tok.length)] == spans[i]
+        assert tok.line == lines[i]
+        assert tok.col == cols[i]
+    }
+    assert got[6].kind == .EndOfFile
+}
+
+test "keywords, identifiers and operators scan to their kinds" {
+    let got = kinds("domain uses entity stage action policy when require transition to assign and or not is true false null Text Number Boolean optional unique range length pattern enum default equals relationship from link unlink one many owned create in invoke for if else entry exit as public")
+    assert got.len() == 47
+    assert got[0] == .Domain
+    assert got[45] == .Public
+    assert kinds("uniqueName")[0] == .Identifier
+    assert kinds("-> >= <= == != = > < + - * / % : , . ( ) { } [ ]")[0] == .Arrow
+    assert kinds("-> >= <= == != = > < + - * / % : , . ( ) { } [ ]")[3] == .Eq
+    assert kinds("-> >= <= == != = > < + - * / % : , . ( ) { } [ ]")[4] == .Neq
+}
+
+test "comments and CRLF whitespace are skipped" {
+    let got = try { tokenize("domain D // note\r\n  E: entity {\r\n\tName: Text\n}")? } catch { TokenError { line: _, col: _ } => [] }
+    assert got.len() == 11
+    assert got[0].kind == .Domain
+    assert got[1].start == 7
+    assert got[2].line == 2
+    assert got[2].col == 3
+}
+
+test "numbers consume one fractional part only" {
+    let got = try { tokenize("range(0.01, 1.0) 1.2.3")? } catch { TokenError { line: _, col: _ } => [] }
+    assert got[2].kind == .Number
+    assert got[2].length == 4
+    assert got[6].kind == .Number
+    assert got[6].length == 3
+    assert got[7].kind == .Dot
+    assert got[8].kind == .Number
+}
+
+test "unexpected characters fail with a position" {
+    let bad = try { tokenize("domain D\n  ?")?; false } catch { TokenError { line: l, col: c } => l == 2 && c == 3 }
+    assert bad
+    let non_ascii_letter = try { tokenize("domain Caf\u{00E9}")?; false } catch { TokenError { line: l, col: c } => l == 1 && c == 11 }
+    assert non_ascii_letter
+}
+
+test "leading BOM is skipped" {
+    let got = try { tokenize("\u{FEFF}domain D")? } catch { TokenError { line: _, col: _ } => [] }
+    assert got[0].kind == .Domain
+    assert got[0].line == 1 && got[0].col == 1
+}

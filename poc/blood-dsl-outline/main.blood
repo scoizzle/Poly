@@ -1,0 +1,309 @@
+namespace poly_dsl_outline
+
+/// Canonical text dump shared with the C# harness (`harness/OutlineHarness.cs`):
+///
+///   T <kind> <start> <length> <line> <col>          one per token (end-of-file included)
+///   E <line> <col>                                   scanner failure (nothing else)
+///   R <depth> <kind> <hex name> <hex path> <start> <end> <startLine> <endLine>
+///     <hex indent> <addressable 0|1> <open> <close> <sharedLine> <childCount>
+///   D ...                                            same fields, one per declaration
+///
+/// Hex is lowercase UTF-8 bytes of the string. `R` nodes are roots pre-order, `D` nodes are
+/// declarations pre-order.
+pub fn dump_document(text: str) -> str {
+    let out = ""
+    match tokenize(text) {
+        .Err(e) => {
+            out.push("E ")
+            out.push_u64(e.line)
+            out.push(" ")
+            out.push_u64(e.col)
+            out.push("\n")
+        }
+        .Ok(tokens) => {
+            for t in tokens {
+                out.push("T ")
+                out.push(t.kind.dump_name())
+                out.push(" ")
+                out.push_u64(t.start)
+                out.push(" ")
+                out.push_u64(t.length)
+                out.push(" ")
+                out.push_u64(t.line)
+                out.push(" ")
+                out.push_u64(t.col)
+                out.push("\n")
+            }
+            let n = tokens.len()
+            if n > 0 && tokens[n - 1].kind == .EndOfFile {
+                tokens.truncate(n - 1)
+            }
+            let o = build_outline(text, tokens)
+            push_node_lines(mut out, o.roots, 0, "R")
+            push_node_lines(mut out, o.declarations, 0, "D")
+        }
+    }
+    out
+}
+
+pub fn TokenKind.dump_name(k: TokenKind) -> str {
+    match k {
+        .EndOfFile => "EndOfFile",
+        .Identifier => "Identifier",
+        .Number => "Number",
+        .StringLiteral => "StringLiteral",
+        _ => k.text(),
+    }
+}
+
+priv fn push_node_lines(mut out: str, nodes: Vec<OutlineNode>, depth: u64, prefix: str) {
+    for n in nodes {
+        out.push(prefix)
+        out.push(" ")
+        out.push_u64(depth)
+        out.push(" ")
+        out.push(n.kind.text())
+        out.push(" ")
+        push_hex(mut out, n.name)
+        out.push(" ")
+        push_hex(mut out, n.path)
+        out.push(" ")
+        out.push_u64(n.start_offset)
+        out.push(" ")
+        out.push_u64(n.end_offset)
+        out.push(" ")
+        out.push_u64(n.start_line)
+        out.push(" ")
+        out.push_u64(n.end_line)
+        out.push(" ")
+        push_hex(mut out, n.indent)
+        out.push(" ")
+        out.push(if n.addressable { "1" } else { "0" })
+        out.push(" ")
+        out.push_i64(n.open_brace)
+        out.push(" ")
+        out.push_i64(n.close_brace)
+        out.push(" ")
+        out.push_u64(n.shared_line)
+        out.push(" ")
+        out.push_u64(n.children.len())
+        out.push("\n")
+        push_node_lines(mut out, n.children, depth + 1, prefix)
+    }
+}
+
+priv fn push_hex(mut out: str, s: str) {
+    let hex = "0123456789abcdef"
+    for i in 0..s.len() {
+        let v = s.byte(i)
+        let hi = (v >> 4).to_u64()
+        let lo = (v & 15).to_u64()
+        out.push(hex[hi..(hi + 1)])
+        out.push(hex[lo..(lo + 1)])
+    }
+}
+
+priv fn push_hex_u64(mut out: str, v: u64) {
+    let hex = "0123456789abcdef"
+    let shift: u64 = 60
+    while true {
+        let nib = (v >> shift) & 15
+        out.push(hex[nib..(nib + 1)])
+        if shift == 0 {
+            break
+        }
+        shift -= 4
+    }
+}
+
+/// The benchmark digest: rotate-XOR mix of every outline field, with string bytes and length
+/// mixed in UTF-8 order. `harness/OutlineHarness.cs` computes the exact same value.
+priv fn mix(d: u64, v: u64) -> u64 {
+    let x = d ^ v
+    (x << 13) | (x >> 51)
+}
+
+priv fn mix_str(d: u64, s: str) -> u64 {
+    let x = d
+    for i in 0..s.len() {
+        x = mix(x, s.byte(i).to_u64())
+    }
+    mix(x, s.len())
+}
+
+priv fn walk_nodes(nodes: Vec<OutlineNode>, start_count: u64, start_digest: u64) -> (u64, u64) {
+    let count = start_count
+    let digest = start_digest
+    for n in nodes {
+        count += 1
+        digest = mix(digest, n.start_offset)
+        digest = mix(digest, n.end_offset)
+        digest = mix(digest, n.start_line)
+        digest = mix(digest, n.end_line)
+        digest = mix(digest, n.shared_line)
+        digest = mix(digest, if n.addressable { 1 } else { 0 })
+        digest = mix(digest, n.open_brace.to_u64())
+        digest = mix(digest, n.close_brace.to_u64())
+        digest = mix_str(digest, n.kind.text())
+        digest = mix_str(digest, n.name)
+        digest = mix_str(digest, n.path)
+        digest = mix_str(digest, n.indent)
+        let sub = walk_nodes(n.children, count, digest)
+        count = sub.0
+        digest = sub.1
+    }
+    (count, digest)
+}
+
+priv fn bench_pass(texts: Vec<str>, iters: u64, start_nodes: u64, start_digest: u64) -> (u64, u64) {
+    let nodes = start_nodes
+    let digest = start_digest
+    let it = 0
+    while it < iters {
+        for text in texts {
+            match tokenize(text) {
+                .Ok(tokens) => {
+                    let n = tokens.len()
+                    if n > 0 && tokens[n - 1].kind == .EndOfFile {
+                        tokens.truncate(n - 1)
+                    }
+                    let o = build_outline(text, tokens)
+                    let walked = walk_nodes(o.roots, nodes, digest)
+                    nodes = walked.0
+                    digest = walked.1
+                    let walked2 = walk_nodes(o.declarations, nodes, digest)
+                    nodes = walked2.0
+                    digest = walked2.1
+                }
+                .Err(_) => {}
+            }
+        }
+        it += 1
+    }
+    (nodes, digest)
+}
+
+priv fn run_bench(texts: Vec<str>, iters: u64) -> str {
+    let warm = bench_pass(texts, 1, 0, 1469598103934665603)
+    let t0 = std.perf.now_ns()
+    let result = bench_pass(texts, iters, 0, 1469598103934665603)
+    let t1 = std.perf.now_ns()
+    let out = "nodes="
+    out.push_u64(result.0)
+    out.push(" digest=")
+    push_hex_u64(mut out, result.1)
+    out.push(" warm=")
+    out.push_u64(warm.0)
+    out.push(" ns=")
+    out.push_u64(t1 - t0)
+    out.push("\n")
+    out
+}
+
+priv fn tokens_pass(texts: Vec<str>, iters: u64, start_tokens: u64, start_digest: u64) -> (u64, u64) {
+    let count = start_tokens
+    let digest = start_digest
+    let it = 0
+    while it < iters {
+        for text in texts {
+            match tokenize(text) {
+                .Ok(tokens) => {
+                    count += tokens.len()
+                    for t in tokens {
+                        digest = mix(digest, t.start)
+                        digest = mix(digest, t.length)
+                        digest = mix(digest, t.line)
+                        digest = mix(digest, t.col)
+                        digest = mix_str(digest, t.kind.dump_name())
+                    }
+                }
+                .Err(_) => {}
+            }
+        }
+        it += 1
+    }
+    (count, digest)
+}
+
+priv fn run_bench_tokens(texts: Vec<str>, iters: u64) -> str {
+    let seed: u64 = 1469598103934665603
+    let warm = tokens_pass(texts, 1, 0, seed)
+    let t0 = std.perf.now_ns()
+    let result = tokens_pass(texts, iters, 0, seed)
+    let t1 = std.perf.now_ns()
+    let out = "tokens="
+    out.push_u64(result.0)
+    out.push(" digest=")
+    push_hex_u64(mut out, result.1)
+    out.push(" warm=")
+    out.push_u64(warm.0)
+    out.push(" ns=")
+    out.push_u64(t1 - t0)
+    out.push("\n")
+    out
+}
+
+priv fn usage() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("usage: poly_dsl_outline dump <file>\n       poly_dsl_outline corpus <file>...\n       poly_dsl_outline bench <iters> <file>...\n       poly_dsl_outline bench-tokens <iters> <file>...")
+    2
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    try {
+        run(mut args)?
+    } catch {
+        std.sys.IoError { kind: _, path: _ } => {
+            std.sys.Stdio.eprintln("poly_dsl_outline: I/O error")
+            1
+        },
+        std.Malformed { at: _ } => {
+            std.sys.Stdio.eprintln("poly_dsl_outline: malformed UTF-8")
+            2
+        },
+        std.Overflow {} => {
+            std.sys.Stdio.eprintln("poly_dsl_outline: bad iteration count")
+            2
+        },
+    }
+}
+
+priv fn run(mut args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    if args.len() < 2 {
+        return usage()
+    }
+    let cmd = args[0]
+    if cmd == "dump" && args.len() == 2 {
+        let text = std.sys.Fs.read_text(args[1])?
+        let out = dump_document(text)
+        std.sys.Stdio.write_out(out)?
+        0
+    } else if cmd == "corpus" {
+        let out = ""
+        let i = 1
+        while i < args.len() {
+            let path = args[i]
+            out.push("F ")
+            out.push(path)
+            out.push("\n")
+            let text = std.sys.Fs.read_text(path)?
+            out.push(dump_document(text))
+            i += 1
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } else if (cmd == "bench" || cmd == "bench-tokens") && args.len() >= 3 {
+        let iters = std.num.parse_u64(args[1])?
+        let texts: Vec<str> = []
+        let i = 2
+        while i < args.len() {
+            texts.push(std.sys.Fs.read_text(args[i])?)
+            i += 1
+        }
+        let out = if cmd == "bench" { run_bench(texts, iters) } else { run_bench_tokens(texts, iters) }
+        std.sys.Stdio.write_out(out)?
+        0
+    } else {
+        usage()
+    }
+}

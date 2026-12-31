@@ -6,14 +6,14 @@ using Poly.Runtime;
 
 namespace University;
 
-internal enum WaitOfferStage
+public enum WaitOfferStage
 {
     Queued = 0,
     Offered = 1,
     Cancelled = 2
 }
 
-internal class WaitOffer
+public class WaitOffer
 {
     private int _notifyDepth;
     private WaitOffer() { }
@@ -30,7 +30,7 @@ internal class WaitOffer
     {
         this.Section = child;
     }
-    internal DomainResult Seat()
+    public DomainResult Seat()
     {
         if (this.CurrentStage != WaitOfferStage.Queued)
         {
@@ -44,7 +44,7 @@ internal class WaitOffer
         }
         return DomainResult.Success();
     }
-    internal DomainResult Cancel()
+    public DomainResult Cancel()
     {
         if (this.CurrentStage == WaitOfferStage.Queued || this.CurrentStage == WaitOfferStage.Offered)
         {

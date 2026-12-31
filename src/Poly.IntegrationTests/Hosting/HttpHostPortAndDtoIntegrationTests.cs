@@ -36,7 +36,7 @@ public sealed class HttpHostPortAndDtoIntegrationTests {
             uses sqlite
             uses http
 
-            Tenant: entity {
+            Tenant: public entity {
               Name: Text
               Note: Text
             }
@@ -46,7 +46,7 @@ public sealed class HttpHostPortAndDtoIntegrationTests {
             uses sqlite
             uses http
 
-            Tenant: entity {
+            Tenant: public entity {
               Name: Text
               Note: Text
             }
@@ -107,10 +107,10 @@ public sealed class HttpHostPortAndDtoIntegrationTests {
             domain Ledger
             uses sqlite
 
-            Account: public entity key(Id) {
+            Account: internal entity key(Id) {
               Id: Text
               Total: Number default(0)
-              Add: public action { assign Total to Total + 1 }
+              Add: internal action { assign Total to Total + 1 }
             }
             """;
         const string billing = """
@@ -118,10 +118,10 @@ public sealed class HttpHostPortAndDtoIntegrationTests {
             uses sqlite
             uses ledger
 
-            Entitlement: public entity key(Id) {
+            Entitlement: internal entity key(Id) {
               Id: Text
               account: Account optional
-              Bump: public action { invoke account.Add }
+              Bump: internal action { invoke account.Add }
             }
             """;
         const string mcp = """
@@ -130,10 +130,10 @@ public sealed class HttpHostPortAndDtoIntegrationTests {
             uses http
             uses billing
 
-            Quota: entity {
+            Quota: public entity {
               Id: Text
               entitlement: Entitlement optional
-              Mutate: action { invoke entitlement.Bump }
+              Mutate: public action { invoke entitlement.Bump }
             }
             """;
         var directory = HostingTestSupport.TempDir();

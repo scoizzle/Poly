@@ -12,9 +12,9 @@ namespace Poly.IntegrationTests.Mcp;
 public class McpProtocolTests {
     private const string Valid = """
         domain V2
-        Product: entity {
+        Product: public entity {
           Total: Number range(0, 100)
-          Draft: stage { Submit: action { transition to Active } }
+          Draft: stage { Submit: public action { transition to Active } }
           Active: stage {}
         }
         """;

@@ -153,7 +153,7 @@ public sealed class WorkspaceCompiler {
 
             ImportedContract surface;
             try {
-                surface = _producer.Produce(unit.Domain);
+                surface = _producer.ProduceFamily(unit.Domain);
             }
             // BOUNDARY: the producer's documented refusal for an unsupported public shape is
             // InvalidOperationException; any other exception is a bug and must not become a DSL error.

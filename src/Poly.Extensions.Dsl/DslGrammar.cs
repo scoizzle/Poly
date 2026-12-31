@@ -160,6 +160,7 @@ public static class DslGrammar {
         DslTokenKind.Exit => "exit",
         DslTokenKind.As => "as",
         DslTokenKind.Public => "public",
+        DslTokenKind.Internal => "internal",
         _ => null,
     };
 
@@ -231,6 +232,7 @@ public static class DslGrammar {
                 .Run(ContinuesUsePin, "version").Commit()
         .Define("visibility")
             .Pattern("public").Kind(DslTokenKind.Public).Commit()
+            .Pattern("internal").Kind(DslTokenKind.Internal).Commit()
         // A marked top-level declaration: once the visibility has matched the row is committed, so a wrong
         // second word is reported by the table ('entity' or 'value' after 'public'), not by a hand check.
         .Define("marked-top")

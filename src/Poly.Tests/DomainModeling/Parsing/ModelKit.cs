@@ -49,7 +49,7 @@ internal static class ModelKit {
     internal static Domain DomWith(IReadOnlyList<string> extensions, params DomainType[] types) =>
         new("Matrix", types) { Extensions = extensions };
 
-    internal static ValueType Val(string name, IReadOnlyList<Property> props, Visibility visibility = Visibility.Internal) =>
+    internal static ValueType Val(string name, IReadOnlyList<Property> props, Visibility visibility = Visibility.Private) =>
         new(name, props, []) { Visibility = visibility };
 
     internal static ImportedContract Contract(

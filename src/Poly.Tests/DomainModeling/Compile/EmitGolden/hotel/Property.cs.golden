@@ -7,13 +7,13 @@ using Poly.Runtime;
 
 namespace Hotel;
 
-internal enum PropertyStage
+public enum PropertyStage
 {
     Open = 0,
     Closed = 1
 }
 
-internal class Property
+public class Property
 {
     private readonly List<Hall> _halls = new List<Hall>();
     private IReadOnlyList<Hall>? _hallsView;
@@ -44,7 +44,7 @@ internal class Property
         }
         return null;
     }
-    internal DomainResult<Hall> AddHall(string name, long seats, long rate)
+    public DomainResult<Hall> AddHall(string name, long seats, long rate)
     {
         var __validationFailure0 = Property.__ValidateAddHall(name);
         if (__validationFailure0 != null)
@@ -62,7 +62,7 @@ internal class Property
         }
         return __create0;
     }
-    internal DomainResult Close()
+    public DomainResult Close()
     {
         if (this.CurrentStage != PropertyStage.Open)
         {
@@ -71,7 +71,7 @@ internal class Property
         this.CurrentStage = PropertyStage.Closed;
         return DomainResult.Success();
     }
-    internal DomainResult Reopen()
+    public DomainResult Reopen()
     {
         if (this.CurrentStage != PropertyStage.Closed)
         {
@@ -81,7 +81,7 @@ internal class Property
         return DomainResult.Success();
     }
     public bool HasHalls() => this.Halls.Count > 0;
-    internal static DomainResult<Property> Create(string name, string city)
+    public static DomainResult<Property> Create(string name, string city)
     {
         if (name == null)
         {

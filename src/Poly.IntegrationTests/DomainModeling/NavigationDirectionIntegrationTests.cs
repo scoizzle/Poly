@@ -32,14 +32,14 @@ public sealed class NavigationDirectionIntegrationTests {
         uses sqlite
         uses http
 
-        Parent: entity key(Id) {
+        Parent: public entity key(Id) {
           Id: Text unique prefixed("par_")
           Label: Text default("")
           children: many Child
           HasChildren: policy { count children >= 0 }
-          AddChild: action (name: Text) { create in children { Name: name } }
+          AddChild: public action (name: Text) { create in children { Name: name } }
         }
-        Child: entity key(Id) {
+        Child: public entity key(Id) {
           Id: Text unique prefixed("chi_")
           Name: Text default("")
           parent: Parent
@@ -202,11 +202,11 @@ public sealed class NavigationDirectionIntegrationTests {
             domain NavRefDroppedInteg
             uses sqlite
 
-            Parent: entity key(Id) {
+            Parent: public entity key(Id) {
               Id: Text unique prefixed("par_")
               children: many Child
             }
-            Child: entity key(Id) {
+            Child: public entity key(Id) {
               Id: Text unique prefixed("chi_")
               parent: Parent
             }
@@ -242,12 +242,12 @@ public sealed class NavigationDirectionIntegrationTests {
             domain NavOneToOneInteg
             uses sqlite
 
-            Owner: entity key(Id) {
+            Owner: public entity key(Id) {
               Id: Text unique prefixed("ow_")
               Name: Text default("")
               profile: owned Profile optional
             }
-            Profile: entity key(Id) {
+            Profile: public entity key(Id) {
               Id: Text unique prefixed("pr_")
               Bio: Text default("")
               owner: Owner
@@ -279,12 +279,12 @@ public sealed class NavigationDirectionIntegrationTests {
             uses sqlite
             uses http
 
-            Parent: entity key(Id) {
+            Parent: public entity key(Id) {
               Id: Text unique prefixed("par_")
               Label: Text default("")
               children: many Child
             }
-            Child: entity key(Id) {
+            Child: public entity key(Id) {
               Id: Text unique prefixed("chi_")
               Name: Text default("")
               parent: Parent
@@ -358,29 +358,29 @@ public sealed class NavigationDirectionIntegrationTests {
         uses sqlite
         uses http
 
-        Manager: entity key(Id) {
+        Manager: public entity key(Id) {
           Id: Text unique prefixed("mgr_")
         }
-        Owner: entity key(Id) {
+        Owner: public entity key(Id) {
           Id: Text unique prefixed("own_")
         }
-        Parent: entity key(Code) {
+        Parent: public entity key(Code) {
           Code: Text unique
           Title: Text default("")
           manager: Manager optional
           owner: Owner optional
           children: many Child
-          CheckManager: action require manager Id != "" { }
-          AddChild: action (code: Text, title: Text) {
+          CheckManager: public action require manager Id != "" { }
+          AddChild: public action (code: Text, title: Text) {
             create in children { Code: code Title: title }
           }
         }
-        Child: entity key(Code) {
+        Child: public entity key(Code) {
           Code: Text unique
           Title: Text default("")
           Done: Boolean default(false)
           parent: Parent
-          Finish: action { assign Done to true }
+          Finish: public action { assign Done to true }
         }
         """;
 
@@ -433,17 +433,17 @@ public sealed class NavigationDirectionIntegrationTests {
             domain NavCycleDto
             uses sqlite
             uses http
-            Parent: entity key(Id) {
+            Parent: public entity key(Id) {
               Id: Text unique prefixed("par_")
               Name: Text default("")
               children: many Child
-              CountChildren: action require count children < 10 { }
+              CountChildren: public action require count children < 10 { }
             }
-            Child: entity key(Id) {
+            Child: public entity key(Id) {
               Id: Text unique prefixed("chi_")
               Name: Text default("")
               parent: Parent
-              CheckParent: action require parent Name != "" { }
+              CheckParent: public action require parent Name != "" { }
             }
             """;
         var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
@@ -501,12 +501,12 @@ public sealed class NavigationDirectionIntegrationTests {
             uses sqlite
             uses http
 
-            Parent: entity key(Id) {
+            Parent: public entity key(Id) {
               Id: Text unique prefixed("par_")
               children: many Child
               HasChildren: policy { count children >= 0 }
             }
-            Child: entity key(Id) {
+            Child: public entity key(Id) {
               Id: Text unique prefixed("chi_")
               parent: Parent
             }

@@ -8,7 +8,7 @@ using Poly.Runtime;
 
 namespace Fleet;
 
-internal class Warehouse
+public class Warehouse
 {
     private readonly List<Truck> _trucks = new List<Truck>();
     private IReadOnlyList<Truck>? _trucksView;
@@ -37,7 +37,7 @@ internal class Warehouse
     {
         this._trucks.Add(child);
     }
-    internal DomainResult AdjustCapacity(long delta)
+    public DomainResult AdjustCapacity(long delta)
     {
         var __arithLeft0 = this.Capacity;
         var __arithRight1 = delta;
@@ -57,7 +57,7 @@ internal class Warehouse
         this.Capacity = __assignValue2;
         return DomainResult.Success();
     }
-    internal DomainResult SetStatus(TruckStatus status)
+    public DomainResult SetStatus(TruckStatus status)
     {
         var __assignValue0 = status;
         if (!Enum.IsDefined<TruckStatus>(__assignValue0))
@@ -75,7 +75,7 @@ internal class Warehouse
         }
         return null;
     }
-    internal DomainResult<Truck> RegisterTruck(string vin, long maxLoad)
+    public DomainResult<Truck> RegisterTruck(string vin, long maxLoad)
     {
         var __validationFailure0 = Warehouse.__ValidateRegisterTruck(vin);
         if (__validationFailure0 != null)
@@ -91,7 +91,7 @@ internal class Warehouse
     }
     public bool IsOperational() => this.Capacity > 0L;
     public bool HasCapacity() => this.Capacity > 0L;
-    internal static DomainResult<Warehouse> Create(string code, string name, string zip, long capacity, long? safetyStock = default, TruckStatus? status = default)
+    public static DomainResult<Warehouse> Create(string code, string name, string zip, long capacity, long? safetyStock = default, TruckStatus? status = default)
     {
         if (code == null)
         {

@@ -1,14 +1,14 @@
 domain Fleet
 
 // Enum types declared before entities that reference them
-TruckStatus: enum {
+TruckStatus: public enum {
   Idle
   EnRoute
   Maintenance
   OutOfService
 }
 
-CargoKind: enum {
+CargoKind: public enum {
   General
   Refrigerated
   Hazardous
@@ -16,7 +16,7 @@ CargoKind: enum {
 }
 
 // Root entity with full constraint surface
-Warehouse: entity {
+Warehouse: public entity {
   Code: Text length(2, 10) unique pattern("^WH-[0-9]{3}$")
   Name: Text length(3, 50)
   Zip: Text pattern("^\\d{5}$")
@@ -29,23 +29,23 @@ Warehouse: entity {
   HasCapacity: policy { Capacity > 0 }
 
   // Action with param flowing into a constrained prop (implicit [Range])
-  AdjustCapacity: action (delta: Number) {
+  AdjustCapacity: public action (delta: Number) {
     assign Capacity to Capacity + delta
   }
 
   // Action with an enum-typed param
-  SetStatus: action (status: TruckStatus) {
+  SetStatus: public action (status: TruckStatus) {
     assign Status to status
   }
 
   // Action returning a created child (create in rel) -> Truck
-  RegisterTruck: action (vin: Text, maxLoad: Number) -> Truck {
+  RegisterTruck: public action (vin: Text, maxLoad: Number) -> Truck {
     create in trucks { Vin: vin MaxLoad: maxLoad }
   }
 }
 
 // Child entity (aggregate) with back-ref
-Truck: entity {
+Truck: public entity {
   Vin: Text length(17, 17) unique pattern("^[A-HJ-NPR-Z0-9]{17}$")
   MaxLoad: Number range(1, 40000)
   CurrentLoad: Number range(0, 40000) default(0)
@@ -56,12 +56,12 @@ Truck: entity {
   IsOverloaded: policy { CurrentLoad > MaxLoad }
 
   // Action with param flowing into a constrained prop
-  Load: action (weight: Number) {
+  Load: public action (weight: Number) {
     assign CurrentLoad to CurrentLoad + weight
   }
 
   // Action that transitions
-  Dispatch: action {
+  Dispatch: public action {
     transition to EnRoute
   }
 
@@ -73,12 +73,12 @@ Truck: entity {
 }
 
 // Grandchild under Truck
-Delivery: entity {
+Delivery: public entity {
   Reference: Text length(4, 20)
   Weight: Number range(1, 40000)
   truck: Truck
 
-  Confirm: action (notes: Text) {
+  Confirm: public action (notes: Text) {
     assign Notes to notes
   }
 

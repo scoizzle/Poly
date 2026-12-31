@@ -325,7 +325,7 @@ public sealed class DomainDslPrinterTests {
             uses persistence
             uses http
             uses storage
-            E: entity {
+            E: public entity {
               N: Number
             }
             """);

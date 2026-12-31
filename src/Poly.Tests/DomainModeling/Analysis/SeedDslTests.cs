@@ -27,7 +27,7 @@ public sealed class SeedDslTests {
           tenant: Tenant
         }
 
-        Westline: public seed {
+        Westline: seed {
           Tenant natural Alias {
             Alias: "westline"
             Name: "Westline Fuel"
@@ -66,6 +66,20 @@ public sealed class SeedDslTests {
         [.. File(result, file).Diagnostics.Where(diagnostic => diagnostic.IsError).Select(diagnostic => diagnostic.Code)];
 
     [Test]
+    public async Task Seed_WithVisibilityMark_ReportsDmvis004() {
+        const string marked = """
+            domain Authoring
+            uses sqlite
+            Tenant: public entity key(Alias) { Alias: Text unique }
+            Westline: public seed {
+              Tenant natural Alias { Alias: "westline" }
+            }
+            """;
+        var compiled = Compile(("authoring.poly", marked));
+        await Assert.That(ErrorCodes(compiled)).Contains(DomainModelDiagnosticCodes.VisibilityUnsupported).Because(Diagnostics(compiled));
+    }
+
+    [Test]
     public async Task Seed_RoundTripsModelAndPrinter() {
         var analyzed = Compile(("authoring.poly", Authoring), ("bff.poly", Bff));
         await Assert.That(analyzed.Succeeded).IsTrue().Because(Diagnostics(analyzed));
@@ -81,7 +95,7 @@ public sealed class SeedDslTests {
             .IsEqualTo("westline");
 
         var printed = new DomainDslPrinter().Print(domain);
-        await Assert.That(printed).Contains("Westline: public seed {");
+        await Assert.That(printed).Contains("Westline: seed {");
         await Assert.That(printed).Contains("  Tenant natural Alias {");
         await Assert.That(printed).Contains("    Alias: \"westline\"");
         await Assert.That(printed).Contains("    tenant: Tenant(\"westline\")");
@@ -99,7 +113,7 @@ public sealed class SeedDslTests {
               Alias: Text unique length(1, 34)
               Name: Text
             }
-            Broken: public seed {
+            Broken: seed {
               Tenant natural Alias {
                 Alias: "westline"
               }
@@ -125,7 +139,7 @@ public sealed class SeedDslTests {
             Tenant: public entity key(Alias) {
               Alias: Text unique
             }
-            Demo: public seed {
+            Demo: seed {
               Tenant natural Alias { Alias: "a" }
             }
             """;
@@ -139,7 +153,7 @@ public sealed class SeedDslTests {
               Code: Text unique
               other: Node optional
             }
-            Loop: public seed {
+            Loop: seed {
               Node natural Code {
                 Code: "a"
                 other: Node("b")
@@ -161,7 +175,7 @@ public sealed class SeedDslTests {
               Alias: Text unique
               tenant: Tenant
             }
-            Broken: public seed {
+            Broken: seed {
               Project natural Alias {
                 tenant: Tenant("missing")
                 Alias: "p1"
@@ -181,7 +195,7 @@ public sealed class SeedDslTests {
               Id: Text unique
               Name: Text
             }
-            Demo: public seed {
+            Demo: seed {
               Tenant natural Name {
                 Id: "t1"
                 Name: "same"
@@ -198,13 +212,13 @@ public sealed class SeedDslTests {
               Code: Number unique
               Name: Text
             }
-            A: public seed {
+            A: seed {
               Tenant natural Code {
                 Code: 1
                 Name: "first"
               }
             }
-            B: public seed {
+            B: seed {
               Tenant natural Code {
                 Code: 1.0
                 Name: "second"
@@ -220,7 +234,7 @@ public sealed class SeedDslTests {
             Tenant: public entity key(Alias) {
               Alias: Text unique
             }
-            seed Demo {
+            Demo: seed {
               Tenant natural Alias { Alias: "a" }
             }
             """;

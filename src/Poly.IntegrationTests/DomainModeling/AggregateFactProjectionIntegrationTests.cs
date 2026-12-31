@@ -21,13 +21,13 @@ public sealed class AggregateFactProjectionIntegrationTests {
         domain FactBatch
         uses sqlite
 
-        Item: entity key(Id) {
+        Item: public entity key(Id) {
           Id: Text unique prefixed("itm_")
           weight: Number default(0)
           batch: Batch
         }
 
-        Batch: entity key(Id) {
+        Batch: public entity key(Id) {
           Id: Text unique prefixed("bat_")
           capacity: Number default(10)
           items: many Item
@@ -37,20 +37,20 @@ public sealed class AggregateFactProjectionIntegrationTests {
           NoNegativeWeight: policy { none items where weight < 0 }
 
           Draft: stage {
-            AddItem: action (w: Number) -> Item {
+            AddItem: public action (w: Number) -> Item {
               create in items { weight: w }
             }
-            Submit: action ()
+            Submit: public action ()
               require any items where weight > 0
             {
               transition to Submitted
             }
           }
           Submitted: stage require HasItems require WithinCapacity require NoNegativeWeight {
-            Resize: action (newCapacity: Number) {
+            Resize: public action (newCapacity: Number) {
               assign capacity to newCapacity
             }
-            AddLate: action (w: Number) -> Item {
+            AddLate: public action (w: Number) -> Item {
               create in items { weight: w }
             }
           }

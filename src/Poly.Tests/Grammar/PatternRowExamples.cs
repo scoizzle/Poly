@@ -61,6 +61,7 @@ internal static class PatternRowExamples {
         new(Dsl, "annotation-args", "nul", "null"),
 
         new(Dsl, "visibility", "public", "public"),
+        new(Dsl, "visibility", "internal", "internal"),
         new(Dsl, "path-hop", "hop", "Total"),
 
         new(Dsl, "expr-primary", "group", "("),

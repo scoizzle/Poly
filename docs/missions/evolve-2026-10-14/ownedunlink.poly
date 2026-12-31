@@ -1,21 +1,21 @@
 domain OwnedUnlink
 uses temporal
 
-Cart: entity {
+Cart: public entity {
   Name: Text
   lines: many owned Line
   notes: many Note
 
-  AddLine: action (sku: Text) {
+  AddLine: public action (sku: Text) {
     create in lines { Sku: sku }
   }
 }
 
-Line: entity {
+Line: public entity {
   Sku: Text
   New: stage { }
 }
 
-Note: entity {
+Note: public entity {
   Body: Text
 }

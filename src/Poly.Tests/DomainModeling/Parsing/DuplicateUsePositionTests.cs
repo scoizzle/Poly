@@ -14,7 +14,7 @@ public class DuplicateUsePositionTests {
         domain A
         uses http
         uses http
-        E: entity {
+        E: public entity {
           N: Text
         }
         """;

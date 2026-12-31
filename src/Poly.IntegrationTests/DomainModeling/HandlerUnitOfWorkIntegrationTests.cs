@@ -19,21 +19,21 @@ public sealed class HandlerUnitOfWorkIntegrationTests {
         domain Atomic
         uses sqlite
 
-        Doc: entity key(Id) {
+        Doc: public entity key(Id) {
           Id: Text unique prefixed("doc_")
           Title: Text default("v1")
           Rev: Number default(0)
           Gate: policy { Rev < 1 }
-          Apply: action (text: Text) require Gate {
+          Apply: public action (text: Text) require Gate {
             assign Title to text
             assign Rev to Rev + 1
           }
         }
-        Half: entity key(Id) {
+        Half: public entity key(Id) {
           Id: Text unique prefixed("half_")
           Title: Text default("original")
           Count: Number range(0, 1) default(0)
-          MutateThenFail: action (text: Text, next: Number) {
+          MutateThenFail: public action (text: Text, next: Number) {
             assign Title to text
             assign Count to next
           }
@@ -44,25 +44,25 @@ public sealed class HandlerUnitOfWorkIntegrationTests {
         domain SaveFailure
         uses sqlite
 
-        Tag: entity key(Id) {
+        Tag: public entity key(Id) {
           Id: Text unique prefixed("tag_")
           code: Text unique length(1, 20)
-          Rename: action (nextCode: Text) {
+          Rename: public action (nextCode: Text) {
             assign code to nextCode
           }
         }
 
-        Doc: entity key(Id) {
+        Doc: public entity key(Id) {
           Id: Text unique prefixed("doc_")
           title: Text default("v1")
-          Apply: action (nextTitle: Text) {
+          Apply: public action (nextTitle: Text) {
             assign title to nextTitle
           }
         }
 
-        Plain: entity {
+        Plain: public entity {
           title: Text default("v1")
-          ApplyPlain: action (nextTitle: Text) {
+          ApplyPlain: public action (nextTitle: Text) {
             assign title to nextTitle
           }
         }

@@ -2631,7 +2631,7 @@ public static class WorkspaceCSharpGenerator {
         var byDomain = new Dictionary<string, ImportedContract>(StringComparer.Ordinal);
         foreach (var entry in domains) {
             try {
-                var surface = new InternalDomainProducer().Produce(entry.Domain);
+                var surface = new InternalDomainProducer().ProduceFamily(entry.Domain);
                 byContract[surface.Name] = surface;
                 byDomain[entry.Domain.Name] = surface;
             }

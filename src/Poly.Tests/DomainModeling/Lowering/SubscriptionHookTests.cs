@@ -438,7 +438,7 @@ public sealed class SubscriptionHookTests {
                 new Poly.Compilation.WorkspaceDocument("producer.poly", """
                     domain Producer
                     uses sqlite
-                    Run: public entity key(Id) { Id: Text Title: Text default("") Draft: stage { Publish: public action { transition to Published } } Published: stage { } }
+                    Run: internal entity key(Id) { Id: Text Title: Text default("") Draft: stage { Publish: internal action { transition to Published } } Published: stage { } }
                     """),
                 new Poly.Compilation.WorkspaceDocument("consumer.poly", """
                     domain Consumer
@@ -522,10 +522,10 @@ public sealed class SubscriptionHookTests {
               Draft: stage { Publish: action { transition to Published } }
               Published: stage { }
             }
-            Sink: public entity key(Id) {
+            Sink: internal entity key(Id) {
               Id: Text
               last: Text default("")
-              Record: public action (value: Text) { assign last to value }
+              Record: internal action (value: Text) { assign last to value }
             }
             Tracker: entity {
               Code: Text unique

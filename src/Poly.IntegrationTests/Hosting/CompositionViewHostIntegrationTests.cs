@@ -14,7 +14,7 @@ public sealed class CompositionViewHostIntegrationTests {
         domain Authoring
         uses sqlite
 
-        Document: public entity key(Id) {
+        Document: internal entity key(Id) {
           Id: Text
           Title: Text
           Revision: Number

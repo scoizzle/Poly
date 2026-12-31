@@ -398,7 +398,7 @@ public static class PolyEdit {
             if (first.Kind == DslTokenKind.Uses)
                 return "uses";
             if (At(1).Kind == DslTokenKind.Colon) {
-                var kindIndex = At(2).Kind == DslTokenKind.Public ? 3 : 2;
+                var kindIndex = At(2).Kind is DslTokenKind.Public or DslTokenKind.Internal ? 3 : 2;
 #pragma warning disable POLYTOK002 // reviewed unchecked-kind read (G-13c)
                 return DslTokenText.Word(At(kindIndex)) switch {
 #pragma warning restore POLYTOK002

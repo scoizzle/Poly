@@ -1,17 +1,17 @@
 domain Saas
 uses temporal
 
-Plan: entity {
+Plan: public entity {
   Name: Text
   Price: Number range(0, )
 }
 
-Account: entity {
+Account: public entity {
   Name: Text
   subscription: Subscription
 }
 
-Subscription: entity {
+Subscription: public entity {
   plan: Plan
   StartDate: Date default(Today)
   Expiry: Date
@@ -21,22 +21,22 @@ Subscription: entity {
 
   Trial: stage {
     entry { assign Status to "trial" }
-    Activate: action {
+    Activate: public action {
       assign Expiry to StartDate + 30 Days
       transition to Active
     }
-    Cancel: action { transition to Cancelled }
+    Cancel: public action { transition to Cancelled }
   }
   Active: stage {
-    Renew: action {
+    Renew: public action {
       assign Expiry to Expiry + 30 Days
     }
-    Suspend: action { transition to Suspended }
-    Cancel: action { transition to Cancelled }
+    Suspend: public action { transition to Suspended }
+    Cancel: public action { transition to Cancelled }
   }
   Suspended: stage {
-    Reinstate: action { transition to Active }
-    Cancel: action { transition to Cancelled }
+    Reinstate: public action { transition to Active }
+    Cancel: public action { transition to Cancelled }
   }
   Cancelled: stage { }
 }

@@ -22,7 +22,7 @@ public sealed partial class DomainResolver {
         // The "top" rule guarantees this is 'entity'; unsupported-keyword and
         // removed-inheritance shapes never reach this method (TopLevelRejection).
         Expect(TokenKind.Entity);
-        ParseEntityAfterKind(changes, entityName, Visibility.Internal);
+        ParseEntityAfterKind(changes, entityName, Visibility.Private);
     }
 
     private const string KeyKeyword = "key";
@@ -124,7 +124,7 @@ public sealed partial class DomainResolver {
         Expect(TokenKind.LBrace);
 
         while (Current.Kind != TokenKind.RBrace) {
-            if (Current.Kind == TokenKind.Public)
+            if (Current.Kind is TokenKind.Public or TokenKind.Internal)
                 throw LeadingPublicMemberError();
             if (Current.Kind == TokenKind.Relationship) {
                 throw N2RelationshipNotSupported();
@@ -149,10 +149,11 @@ public sealed partial class DomainResolver {
                     case "marked-action": {
                             var name = ExpectIdentifier(TokenKind.Identifier, "action name");
                             Expect(TokenKind.Colon);
-                            Expect(TokenKind.Public);
+                            var actionVisibility = TryGetVisibilityModifier(Current, out var markedVisibility) ? markedVisibility : Visibility.Private;
+                            Expect(Current.Kind);
                             Expect(TokenKind.Action);
                             NoteMember(EntityMemberKind.Action, name);
-                            ParseActionBody(name, changes, stageName: null, preParsedParams: null, Visibility.Public);
+                            ParseActionBody(name, changes, stageName: null, preParsedParams: null, actionVisibility);
                             continue;
                         }
 

@@ -140,14 +140,14 @@ public sealed class WorkspaceCodegenWave3Tests {
             uses billing
             uses persistence
 
-            Shard: public entity key(Id) {
+            Shard: internal entity key(Id) {
               Id: Text
               blocked: Boolean default(false)
               divisor: Number default(1)
               NotBlocked: policy { not blocked and divisor * 2 > 0 }
             }
 
-            ShardDocument: public entity key(Id) {
+            ShardDocument: internal entity key(Id) {
               Id: Text
               documentId: Text
               formatVersion: Number default(1)

@@ -1,7 +1,7 @@
 domain Notifications
 uses temporal
 
-User: entity {
+User: public entity {
   Name: Text
   UnreadBadge: Number default(0)
   SeenCount: Number default(0)
@@ -15,28 +15,28 @@ User: entity {
     when notifications Unread as n {
       assign LastBody to n Body
     }
-    GoAway: action { transition to Away }
+    GoAway: public action { transition to Away }
   }
   Away: stage {
-    ComeBack: action { transition to Active }
+    ComeBack: public action { transition to Active }
   }
 
   when notifications Read {
     assign SeenCount to SeenCount + 1
   }
 
-  Notify: action (body: Text) {
+  Notify: public action (body: Text) {
     create in notifications { Body: body }
   }
 }
 
-Notification: entity {
+Notification: public entity {
   Body: Text
   Status: Text default("unread")
   user: User via notifications
   Unread: stage {
     entry { assign Status to "unread" }
-    MarkRead: action {
+    MarkRead: public action {
       assign Status to "read"
       transition to Read
     }

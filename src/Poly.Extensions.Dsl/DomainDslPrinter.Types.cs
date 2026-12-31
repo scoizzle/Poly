@@ -7,9 +7,7 @@ namespace Poly.Extensions.Dsl;
 // DomainDslPrinter partial: enum, value-type and facet printing (G-00b mechanical split).
 public sealed partial class DomainDslPrinter {
     private void PrintEnumType(EnumType enumType) {
-        _sb.Append(enumType.Visibility == Visibility.Public
-            ? $"{enumType.Name}: public enum"
-            : $"{enumType.Name}: enum");
+        _sb.Append($"{enumType.Name}{VisibilityMark(enumType.Visibility, "enum")}");
         foreach (var facet in enumType.Facets) {
             _sb.Append(' ');
             _sb.Append(PrintFacet(facet));
@@ -31,7 +29,7 @@ public sealed partial class DomainDslPrinter {
 
     private void PrintNamedConstrainedType(NamedConstrainedType namedType) {
         _sb.Append(namedType.Name);
-        _sb.Append(namedType.Visibility == Visibility.Public ? ": public " : ": ");
+        _sb.Append(namedType.Visibility switch { Visibility.Public => ": public ", Visibility.Internal => ": internal ", _ => ": " });
         _sb.Append(PrintTypeName(namedType.BaseType));
         AppendPrintedConstraints(namedType.Constraints);
         _sb.AppendLine();
@@ -39,7 +37,7 @@ public sealed partial class DomainDslPrinter {
 
     private void PrintValueType(ValueType valueType) {
         _sb.Append(valueType.Name)
-            .Append(valueType.Visibility == Visibility.Public ? ": public value" : ": value");
+            .Append(VisibilityMark(valueType.Visibility, "value"));
         _sb.AppendLine(" {");
         foreach (var prop in valueType.Properties) {
             _sb.Append("  ");

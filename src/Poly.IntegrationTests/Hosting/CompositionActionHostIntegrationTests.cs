@@ -28,12 +28,12 @@ public sealed class CompositionActionHostIntegrationTests {
         domain Zeta
         uses sqlite
 
-        Counter: public entity key(Id) {
+        Counter: internal entity key(Id) {
           Id: Text
           Total: Number default(0)
           Empty: policy { Total < 1 }
-          Bump: public action { assign Total to Total + 1 }
-          Blocked: public action require Empty { assign Total to Total + 1 }
+          Bump: internal action { assign Total to Total + 1 }
+          Blocked: internal action require Empty { assign Total to Total + 1 }
         }
         """;
 
@@ -55,21 +55,21 @@ public sealed class CompositionActionHostIntegrationTests {
           text: Document.Title
         }
 
-        Ops: entity {
+        Ops: public entity {
           doc: Document
           counter: Counter
-          Save: action (request: SaveRequest) -> DraftView {
+          Save: public action (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{docId}/counters/{counterId}/save"
             invoke doc.Rename(title: request.text)
             invoke counter.Bump
           }
-          SaveBlocked: action (request: SaveRequest) -> DraftView {
+          SaveBlocked: public action (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{docId}/counters/{counterId}/blocked"
             failure Zeta.Counter.Blocked.Empty status 409 alias "bff.empty"
             invoke doc.Rename(title: request.text)
             invoke counter.Blocked
           }
-          GhostSave: action -> DraftView {
+          GhostSave: public action -> DraftView {
             route PUT "/api/documents/{docId}/counters/{counterId}/ghost"
             invoke counter.Bump
           }

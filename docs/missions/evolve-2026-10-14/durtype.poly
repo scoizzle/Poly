@@ -1,7 +1,7 @@
 domain DurType
 uses temporal
 
-Job: entity {
+Job: public entity {
   Name: Text
   Elapsed: Duration
   OpensAt: Time

@@ -3,12 +3,12 @@ uses temporal
 uses sqlite
 uses http
 
-Genre: enum { Fiction, NonFiction, Reference }
-PatronStatus: enum { Active, Suspended, Closed }
-FineStatus: enum { Unpaid, Resolved }
-PremiumTier: enum { Silver, Gold, Platinum }
+Genre: public enum { Fiction, NonFiction, Reference }
+PatronStatus: public enum { Active, Suspended, Closed }
+FineStatus: public enum { Unpaid, Resolved }
+PremiumTier: public enum { Silver, Gold, Platinum }
 
-Book: entity {
+Book: public entity {
   Title: Text
   Author: Text
   ISBN: Text unique length(10, 17)
@@ -16,7 +16,7 @@ Book: entity {
   Genre: Genre
 }
 
-Patron: entity {
+Patron: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   MemberSince: Date default(Today)
@@ -32,7 +32,7 @@ Patron: entity {
   HasOverdueLoans: policy { any loans where Status is "Overdue" }
   AccountInGoodStanding: policy { Status is "Active" and OutstandingFines == 0 }
   Active: stage {
-    CheckOut: action (book: Book) -> Loan
+    CheckOut: public action (book: Book) -> Loan
       require GoodStanding
       require not AtLimit
       require not HasFines
@@ -40,12 +40,12 @@ Patron: entity {
       assign CurrentBorrowCount to CurrentBorrowCount + 1
       create in loans { book: book }
     }
-    Suspend: action {
+    Suspend: public action {
       assign Status to "Suspended"
       assign CurrentBorrowCount to 0
       transition to Suspended
     }
-    CloseAccount: action { transition to Closed }
+    CloseAccount: public action { transition to Closed }
   }
   when loans Overdue {
     create in fines { Amount: 5 Reason: "Overdue item" }
@@ -60,7 +60,7 @@ Patron: entity {
   Suspended: stage {
     entry { assign MaxItems to 0 }
     exit  { assign MaxItems to 5 }
-    Reinstate: action require not HasOverdueLoans {
+    Reinstate: public action require not HasOverdueLoans {
       assign Status to "Active"
       transition to Active
     }
@@ -68,7 +68,7 @@ Patron: entity {
   Closed: stage { }
 }
 
-Loan: entity {
+Loan: public entity {
   Status: Text optional
   CheckedOutAt: DateTime
   DueDate: DateTime default(Now)
@@ -81,12 +81,12 @@ Loan: entity {
       assign Status to "Active"
       assign CheckedOutAt to Now
     }
-    Renew: action {
+    Renew: public action {
       assign DueDate to DueDate + 14
       assign TimesRenewed to TimesRenewed + 1
     }
-    MarkOverdue: action { transition to Overdue }
-    Return: action {
+    MarkOverdue: public action { transition to Overdue }
+    Return: public action {
       assign ReturnedAt to Now
       assign Status to "Returned"
       transition to Returned
@@ -94,7 +94,7 @@ Loan: entity {
   }
   Overdue: stage {
     entry { assign Status to "Overdue" }
-    Return: action {
+    Return: public action {
       assign ReturnedAt to Now
       assign Status to "Returned"
       transition to Returned
@@ -103,21 +103,21 @@ Loan: entity {
   Returned: stage { }
 }
 
-Fine: entity {
+Fine: public entity {
   Amount: Number
   Reason: Text
   DateIssued: DateTime default(Now)
   Paid: Boolean optional
   patron: Patron
   Unpaid: stage {
-    Pay: action {
+    Pay: public action {
       if (Amount <= 0) {
         assign Paid to true
       }
       else { assign Paid to true }
       transition to Resolved
     }
-    Waive: action {
+    Waive: public action {
       assign Amount to 0
       assign Paid to true
       transition to Resolved
@@ -128,7 +128,7 @@ Fine: entity {
   }
 }
 
-PremiumPatron: entity {
+PremiumPatron: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   RewardPoints: Number

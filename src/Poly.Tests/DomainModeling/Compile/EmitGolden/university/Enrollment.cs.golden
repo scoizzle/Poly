@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace University;
 
-internal enum EnrollmentStage
+public enum EnrollmentStage
 {
     Pending = 0,
     Registered = 1,
@@ -15,7 +15,7 @@ internal enum EnrollmentStage
     Dropped = 3
 }
 
-internal class Enrollment
+public class Enrollment
 {
     private int _notifyDepth;
     private Enrollment() { }
@@ -42,7 +42,7 @@ internal class Enrollment
     {
         this.Student = child;
     }
-    internal DomainResult Confirm()
+    public DomainResult Confirm()
     {
         if (this.CurrentStage != EnrollmentStage.Pending)
         {
@@ -67,7 +67,7 @@ internal class Enrollment
         }
         return DomainResult.Success();
     }
-    internal DomainResult Withdraw()
+    public DomainResult Withdraw()
     {
         if (this.CurrentStage != EnrollmentStage.Pending)
         {
@@ -81,7 +81,7 @@ internal class Enrollment
         }
         return DomainResult.Success();
     }
-    internal DomainResult RecordGrade(long score)
+    public DomainResult RecordGrade(long score)
     {
         if (this.CurrentStage != EnrollmentStage.Registered)
         {
@@ -106,7 +106,7 @@ internal class Enrollment
         }
         return DomainResult.Success();
     }
-    internal DomainResult Complete()
+    public DomainResult Complete()
     {
         if (this.CurrentStage != EnrollmentStage.Registered)
         {
@@ -120,7 +120,7 @@ internal class Enrollment
         }
         return DomainResult.Success();
     }
-    internal DomainResult Drop()
+    public DomainResult Drop()
     {
         if (this.CurrentStage != EnrollmentStage.Registered)
         {

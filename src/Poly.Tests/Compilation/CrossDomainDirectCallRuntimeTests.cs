@@ -251,11 +251,11 @@ public sealed class CrossDomainDirectCallRuntimeTests {
             domain Middle
             uses billing
 
-            Gate: public entity key(Id) {
+            Gate: internal entity key(Id) {
               Id: Text
               entitlement: Entitlement optional
               Touches: Number default(0)
-              Fanout: public action {
+              Fanout: internal action {
                 assign Touches to Touches + 1
                 invoke entitlement.Touch
               }

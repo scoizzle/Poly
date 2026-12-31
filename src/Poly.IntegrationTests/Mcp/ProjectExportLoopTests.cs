@@ -19,27 +19,27 @@ public class ProjectExportLoopTests {
         uses sqlite
         uses http
 
-        Customer: entity {
+        Customer: public entity {
           Code: Text unique
           Name: Text length(1, 80)
           invoices: many Invoice via customer
 
-          Draft: action (number: Text) -> Invoice {
+          Draft: public action (number: Text) -> Invoice {
             create in invoices { Number: number }
           }
         }
 
-        Invoice: entity {
+        Invoice: public entity {
           Number: Text unique
           customer: Customer via invoices
 
           Drafted: stage {
-            Issue: action { transition to Issued }
+            Issue: public action { transition to Issued }
           }
           Issued: stage { }
         }
 
-        Tag: entity {
+        Tag: public entity {
           Label: Text length(1, 20)
         }
         """;
@@ -93,7 +93,7 @@ public class ProjectExportLoopTests {
         }
 
         await Ok(await Call("poly_define", new JsonObject {
-            ["edit"] = """[{"op":"replace","path":"Tag","dsl":"Badge: entity {\n  Label: Text length(1, 20)\n}"}]""",
+            ["edit"] = """[{"op":"replace","path":"Tag","dsl":"Badge: public entity {\n  Label: Text length(1, 20)\n}"}]""",
         }));
         await Assert.That(File.Exists(Path.Combine(directory, "Tag.cs"))).IsTrue();
         var again = await Ok(await Call("poly_export", new JsonObject { ["format"] = "project", ["out"] = dir }));

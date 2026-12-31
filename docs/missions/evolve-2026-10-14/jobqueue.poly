@@ -1,7 +1,7 @@
 domain JobQueue
 uses temporal
 
-Queue: entity {
+Queue: public entity {
   Name: Text
   FinishedCount: Number default(0)
   FailedCount: Number default(0)
@@ -17,12 +17,12 @@ Queue: entity {
     assign FailedCount to FailedCount + 1
   }
 
-  Enqueue: action (title: Text) {
+  Enqueue: public action (title: Text) {
     create in jobs { Title: title }
   }
 }
 
-Job: entity {
+Job: public entity {
   Title: Text
   Retries: Number default(0)
   MaxRetries: Number default(3)
@@ -31,17 +31,17 @@ Job: entity {
   CanRetry: policy { Retries < MaxRetries }
 
   Queued: stage {
-    Start: action { transition to Running }
+    Start: public action { transition to Running }
   }
   Running: stage {
-    Complete: action { transition to Done }
-    Fail: action {
+    Complete: public action { transition to Done }
+    Fail: public action {
       assign Retries to Retries + 1
       transition to Failed
     }
   }
   Failed: stage {
-    Retry: action
+    Retry: public action
       require CanRetry
     {
       transition to Running

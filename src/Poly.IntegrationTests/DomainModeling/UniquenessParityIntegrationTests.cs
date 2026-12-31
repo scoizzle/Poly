@@ -20,37 +20,37 @@ public sealed class UniquenessParityIntegrationTests {
         domain UniqueParity
         uses sqlite
 
-        Tag: entity key(Id) {
+        Tag: public entity key(Id) {
           Id: Text unique prefixed("tag_")
           code: Text unique length(1, 32)
         }
 
-        Child: entity key(Id) {
+        Child: public entity key(Id) {
           Id: Text unique prefixed("ch_")
           code: Text unique length(1, 32)
           parent: Parent
         }
 
-        Parent: entity key(Id) {
+        Parent: public entity key(Id) {
           Id: Text unique prefixed("par_")
           tag: Text length(2, 2) default("ok")
           children: many Child
 
-          Add: action (code: Text) -> Child {
+          Add: public action (code: Text) -> Child {
             create in children { code: code }
           }
 
-          AddTwo: action (code: Text) {
+          AddTwo: public action (code: Text) {
             create in children { code: code }
             create in children { code: code }
           }
 
-          AddThenFail: action (code: Text, nextTag: Text) {
+          AddThenFail: public action (code: Text, nextTag: Text) {
             create in children { code: code }
             assign tag to nextTag
           }
 
-          MutateThenDuplicate: action (code: Text, nextTag: Text) {
+          MutateThenDuplicate: public action (code: Text, nextTag: Text) {
             assign tag to nextTag
             create in children { code: code }
           }
@@ -409,24 +409,24 @@ public sealed class UniquenessParityIntegrationTests {
             domain UniqueRelay
             uses sqlite
 
-            Child: entity key(Id) {
+            Child: public entity key(Id) {
               Id: Text unique prefixed("ch_")
               code: Text unique length(1, 32)
               parent: Parent
             }
 
-            Parent: entity key(Id) {
+            Parent: public entity key(Id) {
               Id: Text unique prefixed("par_")
               children: many Child
-              Add: action (code: Text) {
+              Add: public action (code: Text) {
                 create in children { code: code }
               }
             }
 
-            Relay: entity key(Id) {
+            Relay: public entity key(Id) {
               Id: Text unique prefixed("rel_")
               target: Parent
-              RelayAdd: action (code: Text) {
+              RelayAdd: public action (code: Text) {
                 invoke target.Add(code: code)
               }
             }

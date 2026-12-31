@@ -63,10 +63,10 @@ public sealed class ValuePayloadConstraintParityTests {
           Charge: outbound operation ChargeRequest
         }
 
-        Order: public entity {
+        Order: internal entity {
           Total: Number default(0)
           Paid: Boolean optional
-          Pay: public action (request: ChargeRequest) {
+          Pay: internal action (request: ChargeRequest) {
             assign Paid to true
           }
         }

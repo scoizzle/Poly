@@ -47,7 +47,7 @@ public class SliceCProducerLoopCatalogTests {
         uses sqlite
         uses http
 
-        Item: entity {
+        Item: public entity {
           Name: Text
           Qty: Number
         }
@@ -144,7 +144,7 @@ public class SliceCProducerLoopCatalogTests {
             uses temporal
             uses http
 
-            Book: entity {
+            Book: internal entity {
               Title: Text
             }
             """;

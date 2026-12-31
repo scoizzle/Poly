@@ -25,7 +25,7 @@ public sealed partial class MinimalApiGenerator {
     /// <summary>Appends one read DTO per entity to the host unit's DTO types.</summary>
     private void BuildReadDtoTypes(List<TypeDefinitionNode> dtoTypes) {
         var readDtoNames = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var entity in _entities) {
+        foreach (var entity in _entities.Where(Exposed)) {
             if (!readDtoNames.Add(ReadDtoTypeName(entity)))
                 continue;
             var properties = ReadDtoProperties(entity);
@@ -34,7 +34,8 @@ public sealed partial class MinimalApiGenerator {
                 if (navigation.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
                     || DomainAccess.NavigationAccess(entity, new NamedTypeReference(navigation.Target.TypeName), _domain) != AccessModifier.Public)
                     continue;
-                if (_entities.FirstOrDefault(e => string.Equals(e.Name, navigation.Target.TypeName, StringComparison.Ordinal)) is { } target)
+                if (_entities.FirstOrDefault(e => string.Equals(e.Name, navigation.Target.TypeName, StringComparison.Ordinal)) is { } target
+                    && Exposed(target))
                     collectionTargets[DomainTypeMapping.ToPascalCase(navigation.Name)] = target;
             }
             var constructorParams = new List<Parameter>();
@@ -108,7 +109,7 @@ public sealed partial class MinimalApiGenerator {
             if (DomainAccess.NavigationAccess(entity, new NamedTypeReference(navigation.Target.TypeName), _domain) != AccessModifier.Public)
                 continue;
             var target = _entities.FirstOrDefault(e => string.Equals(e.Name, navigation.Target.TypeName, StringComparison.Ordinal));
-            if (target is null)
+            if (target is null || !Exposed(target))
                 continue;
             var navName = DomainTypeMapping.ToPascalCase(navigation.Name);
             if (navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany) {
@@ -158,7 +159,7 @@ public sealed partial class MinimalApiGenerator {
     private bool HasStaticReadDtoProjection(Entity entity) =>
         !entity.Navigations.Any(navigation =>
             DomainAccess.NavigationAccess(entity, new NamedTypeReference(navigation.Target.TypeName), _domain) == AccessModifier.Public
-            && _entities.Any(target => string.Equals(target.Name, navigation.Target.TypeName, StringComparison.Ordinal))
+            && _entities.Any(target => Exposed(target) && string.Equals(target.Name, navigation.Target.TypeName, StringComparison.Ordinal))
             && !IsReadableNavigation(entity, navigation));
 
     /// <summary>The EF projection expression <c>new {Entity}ReadDto(...)</c> for one row.</summary>
@@ -183,7 +184,7 @@ public sealed partial class MinimalApiGenerator {
             if (DomainAccess.NavigationAccess(entity, new NamedTypeReference(navigation.Target.TypeName), _domain) != AccessModifier.Public)
                 continue;
             var target = _entities.FirstOrDefault(e => string.Equals(e.Name, navigation.Target.TypeName, StringComparison.Ordinal));
-            if (target is null)
+            if (target is null || !Exposed(target))
                 continue;
             var isCollection = navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
             var navigationExpression = new Member(row, DomainTypeMapping.ToPascalCase(navigation.Name));
@@ -339,7 +340,7 @@ public sealed partial class MinimalApiGenerator {
             navigation.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
             && DomainAccess.NavigationAccess(entity, new NamedTypeReference(navigation.Target.TypeName), _domain) == AccessModifier.Public
             && !IsReadableNavigation(entity, navigation)
-            && _entities.Any(target => string.Equals(target.Name, navigation.Target.TypeName, StringComparison.Ordinal)));
+            && _entities.Any(target => Exposed(target) && string.Equals(target.Name, navigation.Target.TypeName, StringComparison.Ordinal)));
 
     /// <summary>
     /// Adds an explicit join per dropped to-one navigation the read DTO exposes. A required reference
@@ -356,7 +357,7 @@ public sealed partial class MinimalApiGenerator {
                 && !IsReadableNavigation(entity, navigation))
             .Select(navigation => (Navigation: navigation,
                 Target: _entities.FirstOrDefault(target => string.Equals(target.Name, navigation.Target.TypeName, StringComparison.Ordinal))))
-            .Where(item => item.Target is not null)
+            .Where(item => item.Target is not null && Exposed(item.Target))
             .ToList();
         if (dropped.Count == 0)
             return (query, [], new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal));
@@ -441,7 +442,7 @@ public sealed partial class MinimalApiGenerator {
     /// Empty when no entity qualifies.
     /// </summary>
     internal CompilationUnitNode BuildReadDtoProjectionsUnit() {
-        var eligible = _entities.Where(HasStaticReadDtoProjection).ToList();
+        var eligible = _entities.Where(entity => Exposed(entity) && HasStaticReadDtoProjection(entity)).ToList();
         if (eligible.Count == 0)
             return new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null);
         var projections = UniqueGeneratedTypeName($"{DomainStem(_domain)}Projections");

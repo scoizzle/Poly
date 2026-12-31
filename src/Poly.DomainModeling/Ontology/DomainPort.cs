@@ -19,4 +19,4 @@ public sealed record PortOperation(
 public sealed record DomainPort(
     string Name,
     IReadOnlyList<PortOperation> Operations,
-    Visibility Visibility = Visibility.Internal);
+    Visibility Visibility = Visibility.Private);

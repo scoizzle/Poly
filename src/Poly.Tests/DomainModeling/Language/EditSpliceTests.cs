@@ -20,7 +20,7 @@ public class EditSpliceTests {
         uses storage
         uses persistence
         uses http
-        Order: entity {
+        Order: public entity {
           Total: Number
         }
         """;
@@ -302,7 +302,7 @@ public class EditSpliceTests {
             uses storage v1
             uses persistence
             uses http
-            Order: entity {
+            Order: public entity {
               Total: Number
             }
             """;
@@ -361,7 +361,7 @@ public class EditSpliceTests {
             domain Shop
             uses storage v1
             uses http
-            Order: entity {
+            Order: public entity {
               Total: Number
             }
             """;

@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace Logistics;
 
-internal class Customer
+public class Customer
 {
     private readonly List<Order> _orders = new List<Order>();
     private IReadOnlyList<Order>? _ordersView;
@@ -29,7 +29,7 @@ internal class Customer
     {
         this._orders.Add(child);
     }
-    internal DomainResult ShipAll()
+    public DomainResult ShipAll()
     {
         foreach (var __target0 in new List<Order>(this.Orders))
         {
@@ -45,7 +45,7 @@ internal class Customer
         }
         return DomainResult.Success();
     }
-    internal DomainResult CancelPending()
+    public DomainResult CancelPending()
     {
         foreach (var __target0 in new List<Order>(this.Orders))
         {
@@ -61,7 +61,7 @@ internal class Customer
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Customer> Create(string email, string name, string? tier = default)
+    public static DomainResult<Customer> Create(string email, string name, string? tier = default)
     {
         if (email == null)
         {

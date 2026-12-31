@@ -2,7 +2,7 @@ domain Insurance
 uses temporal
 uses persistence
 
-ClaimStatus: enum { Filed, UnderReview, Approved, Rejected, Settled }
+ClaimStatus: public enum { Filed, UnderReview, Approved, Rejected, Settled }
 
 // Contract value types stay legal as action parameters.
 Payments: contract internal paygate v1 {
@@ -13,13 +13,13 @@ Payments: contract internal paygate v1 {
   Disburse: outbound operation PayoutRequest
 }
 
-Policyholder: entity {
+Policyholder: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   SettledCount: Number default(0)
   claims: many Claim via holder
   Active: stage {
-    File: action (number: Text, amount: Number) -> Claim {
+    File: public action (number: Text, amount: Number) -> Claim {
       create in claims {
         ClaimNumber: number
         Amount: amount
@@ -31,24 +31,24 @@ Policyholder: entity {
   }
 }
 
-Policy: entity {
+Policy: public entity {
   Number: Text unique length(4, 16)
   Coverage: Number range(0, 1000000)
   holder: Policyholder
   claims: many Claim
-  ReviewAll: action {
+  ReviewAll: public action {
     for claims as claim where claim in Filed
       invoke claim.StartReview
   }
 }
 
-Adjuster: entity {
+Adjuster: public entity {
   Name: Text
   Specialty: Text
   claims: many Claim
 }
 
-Claim: entity {
+Claim: public entity {
   ClaimNumber: Text unique
   Amount: Number range(0, 1000000)
   Reviewed: Number default(0)
@@ -59,26 +59,26 @@ Claim: entity {
   WithinCoverage: policy { Amount <= cover Coverage }
   HasDocuments: policy { count documents > 0 }
   Filed: stage {
-    Attach: action (kind: Text) -> Document {
+    Attach: public action (kind: Text) -> Document {
       create in documents { Kind: kind }
     }
-    StartReview: action
+    StartReview: public action
       require HasDocuments
     {
       transition to UnderReview
     }
-    Withdraw: action { transition to Rejected }
+    Withdraw: public action { transition to Rejected }
   }
   UnderReview: stage {
-    Approve: action
+    Approve: public action
       require WithinCoverage
     {
       transition to Approved
     }
-    Reject: action { transition to Rejected }
+    Reject: public action { transition to Rejected }
   }
   Approved: stage {
-    Disburse: action (request: PayoutRequest) {
+    Disburse: public action (request: PayoutRequest) {
       transition to Settled
     }
   }
@@ -89,7 +89,7 @@ Claim: entity {
   }
 }
 
-Document: entity {
+Document: public entity {
   Kind: Text
   claim: Claim
   Attached: stage { }

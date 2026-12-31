@@ -3,38 +3,38 @@ uses temporal
 uses http
 uses persistence
 
-Address: entity {
+Address: public entity {
   Line1: Text
   City: Text
   Zip: Text pattern("^\d{5}$")
 }
 
-Courier: entity {
+Courier: public entity {
   Name: Text
   Capacity: Number range(1, 200)
   stops: many Stop
   Available: stage {
-    Assign: action (order: Order) -> Stop {
+    Assign: public action (order: Order) -> Stop {
       create in stops { order: order }
     }
-    Suspend: action { transition to Suspended }
+    Suspend: public action { transition to Suspended }
   }
   Suspended: stage {
-    Reinstate: action { transition to Available }
+    Reinstate: public action { transition to Available }
   }
 }
 
-Customer: entity {
+Customer: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   Status: Text default("open")
   address: owned Address optional
   orders: many Order via customer
   Active: stage {
-    Place: action (total: Number) -> Order {
+    Place: public action (total: Number) -> Order {
       create in orders { Total: total }
     }
-    SetAddress: action (line1: Text, city: Text, zip: Text) -> Address {
+    SetAddress: public action (line1: Text, city: Text, zip: Text) -> Address {
       create in address { Line1: line1 City: city Zip: zip }
     }
   }
@@ -43,27 +43,27 @@ Customer: entity {
   }
 }
 
-Order: entity {
+Order: public entity {
   Total: Number range(0, 100000)
   customer: Customer
   stops: many Stop
   Placed: stage {
-    Ship: action { transition to Shipped }
-    Cancel: action { transition to Cancelled }
+    Ship: public action { transition to Shipped }
+    Cancel: public action { transition to Cancelled }
   }
   Shipped: stage {
-    Deliver: action { transition to Delivered }
-    Cancel: action { transition to Cancelled }
+    Deliver: public action { transition to Delivered }
+    Cancel: public action { transition to Cancelled }
   }
   Delivered: stage { }
   Cancelled: stage { }
 }
 
-Stop: entity {
+Stop: public entity {
   courier: Courier
   order: Order
   Planned: stage {
-    Complete: action { transition to Done }
+    Complete: public action { transition to Done }
   }
   Done: stage { }
 }

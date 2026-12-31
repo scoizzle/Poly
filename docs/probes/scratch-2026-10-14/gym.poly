@@ -3,22 +3,22 @@ uses temporal
 uses http
 uses persistence
 
-Tier: enum { Basic, Plus, Elite }
+Tier: public enum { Basic, Plus, Elite }
 
-Plan: entity {
+Plan: public entity {
   Code: Text unique length(2, 16)
   Name: Text
   Price: Number range(0, 5000)
   Tier: Tier
 }
 
-Trainer: entity {
+Trainer: public entity {
   Name: Text
   Specialty: Text
   sessions: many ClassSession
 }
 
-Member: entity {
+Member: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   JoinedOn: Date default(Today)
@@ -29,22 +29,22 @@ Member: entity {
   bookings: many Booking via member
   IsElite: policy { Tier is Elite }
   Active: stage {
-    Enroll: action (plan: Plan) {
+    Enroll: public action (plan: Plan) {
       assign Tier to plan Tier
     }
-    Advance: action {
+    Advance: public action {
       assign ExpiresOn to Today + 365 Days
     }
-    Freeze: action { transition to Frozen }
-    Cancel: action { transition to Cancelled }
-    ClearBookings: action {
+    Freeze: public action { transition to Frozen }
+    Cancel: public action { transition to Cancelled }
+    ClearBookings: public action {
       for bookings as b where b in Booked
         invoke b.Drop
     }
   }
   Frozen: stage {
-    Reinstate: action { transition to Active }
-    Cancel: action { transition to Cancelled }
+    Reinstate: public action { transition to Active }
+    Cancel: public action { transition to Cancelled }
   }
   Cancelled: stage { }
   when bookings Attended {
@@ -52,7 +52,7 @@ Member: entity {
   }
 }
 
-ClassSession: entity {
+ClassSession: public entity {
   Name: Text
   StartsAt: Date default(Today)
   Capacity: Number range(1, 50)
@@ -61,16 +61,16 @@ ClassSession: entity {
   bookings: many Booking via session
   HasRoom: policy { count bookings < Capacity }
   Scheduled: stage {
-    Reserve: action (who: Member) -> Booking
+    Reserve: public action (who: Member) -> Booking
       require HasRoom
     {
       create in bookings { member: who }
     }
-    Postpone: action (days: Number) {
+    Postpone: public action (days: Number) {
       assign StartsAt to StartsAt + days
     }
-    Cancel: action { transition to Cancelled }
-    Complete: action { transition to Completed }
+    Cancel: public action { transition to Cancelled }
+    Complete: public action { transition to Completed }
   }
   Cancelled: stage { }
   Completed: stage { }
@@ -79,13 +79,13 @@ ClassSession: entity {
   }
 }
 
-Booking: entity {
+Booking: public entity {
   member: Member
   session: ClassSession
   Booked: stage {
-    Attend: action { transition to Attended }
-    Drop: action { transition to Dropped }
-    Skip: action { transition to NoShow }
+    Attend: public action { transition to Attended }
+    Drop: public action { transition to Dropped }
+    Skip: public action { transition to NoShow }
   }
   Attended: stage { }
   NoShow: stage { }

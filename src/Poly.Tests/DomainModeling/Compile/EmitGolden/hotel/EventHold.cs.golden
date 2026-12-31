@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace Hotel;
 
-internal enum EventHoldStage
+public enum EventHoldStage
 {
     Requested = 0,
     Confirmed = 1,
@@ -16,7 +16,7 @@ internal enum EventHoldStage
     Cancelled = 4
 }
 
-internal class EventHold
+public class EventHold
 {
     private int _notifyDepth;
     private EventHold() { }
@@ -53,7 +53,7 @@ internal class EventHold
     {
         this.Section = child;
     }
-    internal DomainResult Confirm()
+    public DomainResult Confirm()
     {
         if (this.CurrentStage != EventHoldStage.Requested)
         {
@@ -74,7 +74,7 @@ internal class EventHold
         this.CurrentStage = EventHoldStage.Confirmed;
         return DomainResult.Success();
     }
-    internal DomainResult Cancel()
+    public DomainResult Cancel()
     {
         if (this.CurrentStage == EventHoldStage.Requested || this.CurrentStage == EventHoldStage.Confirmed)
         {
@@ -83,7 +83,7 @@ internal class EventHold
         }
         return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'EventHold'.", "EventHold.Cancel", null, "Hotel.EventHold.Cancel.Stage"));
     }
-    internal DomainResult StartHall()
+    public DomainResult StartHall()
     {
         if (this.CurrentStage != EventHoldStage.Confirmed)
         {
@@ -107,7 +107,7 @@ internal class EventHold
         this.CurrentStage = EventHoldStage.InUse;
         return DomainResult.Success();
     }
-    internal DomainResult StartSection()
+    public DomainResult StartSection()
     {
         if (this.CurrentStage != EventHoldStage.Confirmed)
         {
@@ -131,7 +131,7 @@ internal class EventHold
         this.CurrentStage = EventHoldStage.InUse;
         return DomainResult.Success();
     }
-    internal DomainResult ReleaseHall()
+    public DomainResult ReleaseHall()
     {
         if (this.CurrentStage != EventHoldStage.InUse)
         {
@@ -160,7 +160,7 @@ internal class EventHold
         }
         return DomainResult.Success();
     }
-    internal DomainResult ReleaseSection()
+    public DomainResult ReleaseSection()
     {
         if (this.CurrentStage != EventHoldStage.InUse)
         {

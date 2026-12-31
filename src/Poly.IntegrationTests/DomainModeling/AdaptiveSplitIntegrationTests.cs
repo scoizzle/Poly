@@ -13,31 +13,31 @@ public sealed class AdaptiveSplitIntegrationTests {
         domain SplitLab
         uses sqlite
 
-        Entry: entity key(Id) {
+        Entry: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           score: Number default(0)
           parent: Parent
-          Touch: action () { assign score to score + 1 }
+          Touch: public action () { assign score to score + 1 }
         }
 
-        Note: entity key(Id) {
+        Note: public entity key(Id) {
           Id: Text unique prefixed("not_")
           score: Number default(0)
           parent: Parent
-          Touch: action () { assign score to score + 1 }
+          Touch: public action () { assign score to score + 1 }
         }
 
-        Parent: entity key(Id) {
+        Parent: public entity key(Id) {
           Id: Text unique prefixed("par_")
           total: Number default(0)
           entries: many Entry
           notes: many Note
 
-          One: action () {
+          One: public action () {
             for e in entries { invoke e.Touch }
           }
 
-          Two: action () {
+          Two: public action () {
             for e in entries { invoke e.Touch }
             for n in notes { invoke n.Touch }
           }

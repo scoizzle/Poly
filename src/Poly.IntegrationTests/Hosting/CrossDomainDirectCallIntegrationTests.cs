@@ -17,10 +17,10 @@ public sealed class CrossDomainDirectCallIntegrationTests {
         domain Ledger
         uses sqlite
 
-        Account: public entity key(Id) {
+        Account: internal entity key(Id) {
           Id: Text
           Total: Number default(0)
-          Add: public action { assign Total to Total + 1 }
+          Add: internal action { assign Total to Total + 1 }
         }
         """;
 
@@ -29,38 +29,38 @@ public sealed class CrossDomainDirectCallIntegrationTests {
         uses sqlite
         uses ledger
 
-        UsageCharge: public value {
+        UsageCharge: internal value {
           Quantity: Number
         }
 
-        Entitlement: public entity key(Id) {
+        Entitlement: internal entity key(Id) {
           Id: Text
           Title: Text
           Limit: Number
           account: Account optional
           Positive: policy { Limit > 0 }
-          View: public action (request: UsageCharge) require Positive { }
-          Bump: public action { assign Limit to Limit + 1 }
-          Guarded: public action require Positive { assign Limit to Limit + 1 }
-          BumpAccount: public action {
+          View: internal action (request: UsageCharge) require Positive { }
+          Bump: internal action { assign Limit to Limit + 1 }
+          Guarded: internal action require Positive { assign Limit to Limit + 1 }
+          BumpAccount: internal action {
             assign Limit to Limit + 1
             invoke account.Add
           }
           Draft: stage {
-            StageBump: public action { }
-            EnterLive: action { transition to Live }
+            StageBump: internal action { }
+            EnterLive: internal action { transition to Live }
           }
           Live: stage {
-            StageBump: public action { assign Limit to Limit + 1 }
+            StageBump: internal action { assign Limit to Limit + 1 }
           }
         }
 
-        Seat: public entity key(Org, Num) {
+        Seat: internal entity key(Org, Num) {
           Org: Text
           Num: Text
           Used: Number default(0)
           Available: policy { Used < 5 }
-          Use: public action { assign Used to Used + 1 }
+          Use: internal action { assign Used to Used + 1 }
         }
         """;
 
@@ -69,7 +69,7 @@ public sealed class CrossDomainDirectCallIntegrationTests {
         uses sqlite
         uses billing
 
-        Quota: entity {
+        Quota: public entity {
           Id: Text
           entitlement: Entitlement optional
           Last: Text default("")
@@ -77,53 +77,53 @@ public sealed class CrossDomainDirectCallIntegrationTests {
           Count: Number default(0)
           Flag: Boolean default(false)
           Never: policy { Count < 0 }
-          ReadDot: action {
+          ReadDot: public action {
             assign Last to entitlement.Title
             assign LimitCopy to entitlement.Limit
             if (entitlement.Positive) { assign Flag to true }
           }
-          ViewOnly: action (request: UsageCharge) {
+          ViewOnly: public action (request: UsageCharge) {
             invoke entitlement.View(request: request)
           }
-          BumpLink: action {
+          BumpLink: public action {
             assign Count to Count + 1
             invoke entitlement.Bump
           }
-          BumpGuarded: action {
+          BumpGuarded: public action {
             assign Count to Count + 1
             invoke entitlement.Guarded
           }
-          CalleeFails: action {
+          CalleeFails: public action {
             assign Count to 7
             invoke entitlement.Guarded
           }
-          Fail: action require Never { assign Count to 1 }
-          FailLater: action {
+          Fail: public action require Never { assign Count to 1 }
+          FailLater: public action {
             assign Count to 5
             invoke entitlement.Bump
             invoke Fail
           }
-          NestedBump: action {
+          NestedBump: public action {
             assign Count to Count + 1
             invoke entitlement.BumpAccount
           }
-          UseSeat: action (seat: SeatRef) {
+          UseSeat: public action (seat: SeatRef) {
             invoke seat.Use
           }
-          ForwardSeat: action (seat: SeatRef) {
+          ForwardSeat: public action (seat: SeatRef) {
             invoke ApplySeat(forward: seat)
           }
-          ApplySeat: action (forward: SeatRef) {
+          ApplySeat: public action (forward: SeatRef) {
             invoke forward.Use
           }
-          CheckSeat: action (seat: SeatRef) {
+          CheckSeat: public action (seat: SeatRef) {
             assign Flag to seat.Available
           }
-          StageBumpLink: action {
+          StageBumpLink: public action {
             assign Count to Count + 1
             invoke entitlement.StageBump
           }
-          StageRollback: action {
+          StageRollback: public action {
             assign Count to Count + 5
             invoke entitlement.StageBump
             invoke Fail
@@ -224,10 +224,10 @@ public sealed class CrossDomainDirectCallIntegrationTests {
         const string hiddenMcp = """
             domain Mcp
             uses billing
-            Quota: entity {
+            Quota: public entity {
               Id: Text
               Link: Entitlement optional
-              Go: action { invoke Link.Hidden }
+              Go: public action { invoke Link.Hidden }
             }
             """;
         var hiddenResult = Compile(("billing.poly", hiddenBilling), ("mcp.poly", hiddenMcp));
@@ -247,9 +247,9 @@ public sealed class CrossDomainDirectCallIntegrationTests {
         const string missingMcp = """
             domain Mcp
             uses billing
-            Quota: entity {
+            Quota: public entity {
               Id: Text
-              Go: action { invoke run.Touch }
+              Go: public action { invoke run.Touch }
             }
             """;
         var missingResult = Compile(("billing.poly", touchBilling), ("mcp.poly", missingMcp));

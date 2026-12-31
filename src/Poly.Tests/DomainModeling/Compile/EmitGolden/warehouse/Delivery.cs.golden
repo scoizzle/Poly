@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Fleet;
 
-internal class Delivery
+public class Delivery
 {
     private Delivery() { }
     private Delivery(string reference, long weight, Fleet.Truck truck, string notes)
@@ -28,7 +28,7 @@ internal class Delivery
         }
         return null;
     }
-    internal DomainResult Confirm(string notes)
+    public DomainResult Confirm(string notes)
     {
         var __validationFailure0 = Delivery.__ValidateConfirm(notes);
         if (__validationFailure0 != null)

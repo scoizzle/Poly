@@ -4,7 +4,7 @@ domain Live
 // Agent: after every accepted edit, apply_dsl this whole file, then get_domain_analysis.
 // Go live: scripts/serve-poly.sh demo/live/domain.poly
 
-Patron: entity {
+Patron: public entity {
   Name: Text length(2, 80)
   Email: Text unique
 }

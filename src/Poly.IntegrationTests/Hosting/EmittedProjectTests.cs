@@ -14,12 +14,12 @@ namespace Poly.IntegrationTests.Hosting;
 public class EmittedProjectTests {
     private const string Entities = """
 
-        Customer: entity {
+        Customer: public entity {
           Code: Text length(1, 20) unique
           Name: Text length(1, 20)
         }
 
-        Tag: entity {
+        Tag: public entity {
           Label: Text length(1, 20)
         }
         """;
@@ -101,7 +101,7 @@ public class EmittedProjectTests {
         await SdkBuild(output);
         await Assert.That(File.Exists(Path.Combine(output, "Tag.cs"))).IsTrue();
 
-        await PolyBuild(dir, "Shop", model.Replace("Tag: entity", "Badge: entity"));
+        await PolyBuild(dir, "Shop", model.Replace("Tag: public entity", "Badge: public entity"));
         await SdkBuild(output);
 
         await Assert.That(File.Exists(Path.Combine(output, "Tag.cs"))).IsFalse();

@@ -16,7 +16,7 @@ public sealed class CompositionViewGenerationTests {
         domain Authoring
         uses sqlite
 
-        Document: public entity key(Id) {
+        Document: internal entity key(Id) {
           Id: Text
           Title: Text
           Revision: Number
@@ -41,7 +41,7 @@ public sealed class CompositionViewGenerationTests {
         domain Alpha
         uses sqlite
 
-        Item: public entity key(Id) {
+        Item: internal entity key(Id) {
           Id: Text
           Label: Text
         }
@@ -51,7 +51,7 @@ public sealed class CompositionViewGenerationTests {
         domain Zeta
         uses sqlite
 
-        Doc: public entity key(Id) {
+        Doc: internal entity key(Id) {
           Id: Text
           Count: Number
         }

@@ -22,11 +22,19 @@ public sealed class NounFirstSyntaxTests {
         yield return ("public-enum", "domain A\nColor: public enum { Red, Green }", "Color: public enum {");
         yield return ("public-named-type", "domain A\nProjectName: public Text length(1, 256)", "ProjectName: public Text length(1, 256)");
         yield return ("public-action", "domain A\nOrder: public entity {\n  Pay: public action {\n  }\n}", "  Pay: public action {");
+        yield return ("internal-entity", "domain A\nOrder: internal entity {\n  Id: Text\n}", "Order: internal entity {");
+        yield return ("internal-value", "domain A\nMoney: internal value {\n  Amount: Number\n}", "Money: internal value {");
+        yield return ("internal-enum", "domain A\nColor: internal enum { Red, Green }", "Color: internal enum {");
+        yield return ("internal-named-type", "domain A\nProjectName: internal Text length(1, 256)", "ProjectName: internal Text length(1, 256)");
+        yield return ("internal-action", "domain A\nOrder: public entity {\n  Pay: internal action {\n  }\n}", "  Pay: internal action {");
+        yield return ("internal-view", "domain A\nDocumentView: internal view (id: Text) {\n  route GET \"/api/{id}\"\n}", "DocumentView: internal view (id: Text) {");
+        yield return ("internal-hub", "domain A\nDocumentHub: internal hub \"/hubs/documents\" {\n  group document(documentId: Text)\n}", "DocumentHub: internal hub \"/hubs/documents\" {");
+        yield return ("internal-port", "domain A\nPolyEngine: internal port {\n}", "PolyEngine: internal port {");
         yield return ("public-stage-action", "domain A\nOrder: public entity {\n  Open: stage {\n    Pay: public action {\n    }\n  }\n}", "    Pay: public action {");
         yield return ("public-view", "domain A\nDocumentView: public view (id: Text) {\n  route GET \"/api/{id}\"\n}", "DocumentView: public view (id: Text) {");
         yield return ("public-hub", "domain A\nDocumentHub: public hub \"/hubs/documents\" {\n  group document(documentId: Text)\n}", "DocumentHub: public hub \"/hubs/documents\" {");
         yield return ("public-port", "domain A\nCheckRequest: public value {\n  text: Text\n}\nCheckResult: public value {\n  ok: Boolean\n}\nPolyEngine: public port {\n  Check: POST \"/api/check\" (request: CheckRequest) -> CheckResult\n}", "PolyEngine: public port {");
-        yield return ("public-seed", "domain A\nTenant: public entity key(Alias) {\n  Alias: Text\n}\nWestline: public seed {\n  Tenant natural Alias {\n    Alias: \"westline\"\n  }\n}", "Westline: public seed {");
+        yield return ("unmarked-seed", "domain A\nTenant: public entity key(Alias) {\n  Alias: Text\n}\nWestline: seed {\n  Tenant natural Alias {\n    Alias: \"westline\"\n  }\n}", "Westline: seed {");
         yield return ("function", "domain A\nAdd: function (a: Number, b: Number) -> Number = a + b", "Add: function (a: Number, b: Number) -> Number");
     }
 
@@ -38,6 +46,15 @@ public sealed class NounFirstSyntaxTests {
 
         var (_, reprinted) = ParseAndPrint(printed);
         await Assert.That(reprinted).IsEqualTo(printed).Because(item.Name);
+    }
+
+    [Test]
+    [Arguments("domain A\nAdd: public function (a: Number) -> Number = a + 1")]
+    [Arguments("domain A\nAdd: internal function (a: Number) -> Number = a + 1")]
+    public async Task Functions_RejectVisibilityMarksWithPositionedErrors(string poly) {
+        var error = Assert.Throws<GrammarException>(() => new PolyDslParser(poly).Parse())!;
+        await Assert.That(error.Line).IsGreaterThan(0);
+        await Assert.That(error.Column).IsGreaterThan(0);
     }
 
     public static IEnumerable<(string Name, string Poly, string Suggestion)> RetiredForms() {
@@ -53,8 +70,8 @@ public sealed class NounFirstSyntaxTests {
         yield return ("leading-public-hub-colon", "domain A\npublic DocumentHub: hub \"/h\" {\n  group document(documentId: Text)\n}", "DocumentHub: public hub");
         yield return ("leading-public-port-keyword", "domain A\npublic port PolyEngine {\n}", "PolyEngine: public port");
         yield return ("leading-public-port-colon", "domain A\npublic PolyEngine: port {\n}", "PolyEngine: public port");
-        yield return ("leading-public-seed-keyword", "domain A\npublic seed Westline {\n}", "Westline: public seed");
-        yield return ("leading-public-seed-colon", "domain A\npublic Westline: seed {\n}", "Westline: public seed");
+        yield return ("leading-public-seed-keyword", "domain A\npublic seed Westline {\n}", "Westline: seed");
+        yield return ("leading-public-seed-colon", "domain A\npublic Westline: seed {\n}", "Westline: seed");
         yield return ("legacy-function-head", "domain A\nfunction Add(a: Number, b: Number): Number = a + b", "Add: function (a: Number, b: Number) -> Number");
     }
 

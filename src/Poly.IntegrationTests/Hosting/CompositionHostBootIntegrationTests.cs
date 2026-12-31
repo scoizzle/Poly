@@ -42,13 +42,13 @@ public sealed class CompositionHostBootIntegrationTests {
           title: Document.Title
         }
 
-        Ops: entity {
+        Ops: public entity {
           doc: Document
-          Rename: action (request: RenameRequest) -> DocumentView {
+          Rename: public action (request: RenameRequest) -> DocumentView {
             route PUT "/api/documents/{docId}/title"
             invoke doc.Rename(title: request.title)
           }
-          Blocked: action -> DocumentView {
+          Blocked: public action -> DocumentView {
             route PUT "/api/documents/{docId}/blocked"
             failure Authoring.Document.Blocked.Writable status 409 alias "bff.blocked"
             invoke doc.Blocked

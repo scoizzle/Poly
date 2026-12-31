@@ -13,12 +13,12 @@ public sealed class CompositionSeedGenerationTests {
         domain Authoring
         uses sqlite
 
-        Tenant: public entity key(Alias) {
+        Tenant: internal entity key(Alias) {
           Alias: Text unique length(1, 34)
           Name: Text
         }
 
-        Project: public entity key(Alias) {
+        Project: internal entity key(Alias) {
           Alias: Text unique length(1, 34)
           Name: Text
           tenant: Tenant

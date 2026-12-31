@@ -183,6 +183,8 @@ public sealed partial class MinimalApiGenerator {
                 continue;
             var navName = DomainTypeMapping.ToPascalCase(navigation.Name);
             var target = _entities.FirstOrDefault(e => string.Equals(e.Name, navigation.Target.TypeName, StringComparison.Ordinal));
+            if (target is not null && !Exposed(target))
+                continue;
             if (target is not null) {
                 if (navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany) {
                     Add(navName, new NamedTypeReference(

@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace University;
 
-internal class Course
+public class Course
 {
     private Course() { }
     private Course(string code, string title)
@@ -16,7 +16,7 @@ internal class Course
     }
     public string Code { get; private set; } = default!;
     public string Title { get; private set; } = default!;
-    internal static DomainResult<Course> Create(string code, string title)
+    public static DomainResult<Course> Create(string code, string title)
     {
         if (code == null)
         {

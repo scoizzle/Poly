@@ -46,9 +46,9 @@ public sealed class McpExecutionOverlayTests {
             domain Overlay
             uses http
             uses sqlite
-            Item: entity {
+            Item: public entity {
               Name: Text
-              Bump: action { assign Name to "x" }
+              Bump: public action { assign Name to "x" }
             }
             """);
 

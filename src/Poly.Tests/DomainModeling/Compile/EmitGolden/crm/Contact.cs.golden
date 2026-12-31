@@ -6,13 +6,13 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal enum ContactStage
+public enum ContactStage
 {
     Active = 0,
     Inactive = 1
 }
 
-internal class Contact
+public class Contact
 {
     private Contact() { }
     private Contact(string name, string email)
@@ -24,7 +24,7 @@ internal class Contact
     public string Name { get; private set; } = default!;
     public string Email { get; private set; } = default!;
     public ContactStage CurrentStage { get; private set; }
-    internal DomainResult Retire()
+    public DomainResult Retire()
     {
         if (this.CurrentStage != ContactStage.Active)
         {
@@ -33,7 +33,7 @@ internal class Contact
         this.CurrentStage = ContactStage.Inactive;
         return DomainResult.Success();
     }
-    internal DomainResult Reactivate()
+    public DomainResult Reactivate()
     {
         if (this.CurrentStage != ContactStage.Inactive)
         {

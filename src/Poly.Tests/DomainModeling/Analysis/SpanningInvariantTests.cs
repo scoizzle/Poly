@@ -135,10 +135,10 @@ public sealed class SpanningInvariantTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -198,10 +198,10 @@ public sealed class SpanningInvariantTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -238,10 +238,10 @@ public sealed class SpanningInvariantTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -293,17 +293,17 @@ public sealed class SpanningInvariantTests {
             domain Producer
             uses sqlite
 
-            Owner: public entity key(Id) {
+            Owner: internal entity key(Id) {
               Id: Text
               flag: Boolean default(false)
             }
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               owner: Owner optional
               OwnerFlagged: policy { owner flag }
               Draft: stage {
-                Publish: public action require OwnerFlagged { transition to Published }
+                Publish: internal action require OwnerFlagged { transition to Published }
               }
               Published: stage { }
             }

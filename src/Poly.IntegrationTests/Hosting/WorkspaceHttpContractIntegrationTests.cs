@@ -35,12 +35,12 @@ public class WorkspaceHttpContractIntegrationTests {
         uses http
         uses billing
 
-        Order: entity key(Id) {
+        Order: public entity key(Id) {
           Id: Text
           Label: Text
           entitlement: Entitlement optional
           Counter: Number default(0)
-          Record: action (charge: UsageCharge) { assign Counter to charge.Quantity }
+          Record: public action (charge: UsageCharge) { assign Counter to charge.Quantity }
         }
         """;
 
@@ -95,9 +95,9 @@ public class WorkspaceHttpContractIntegrationTests {
             uses sqlite
             uses http
 
-            Sku: Text length(2, 12) pattern("^[A-Z0-9-]+$")
+            Sku: public Text length(2, 12) pattern("^[A-Z0-9-]+$")
 
-            Item: entity key(Id) {
+            Item: public entity key(Id) {
               Id: Text
               Sku: Sku
               Alt: Sku optional

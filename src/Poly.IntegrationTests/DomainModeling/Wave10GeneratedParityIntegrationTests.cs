@@ -18,16 +18,16 @@ public sealed class Wave10GeneratedParityIntegrationTests {
         domain ScopePrecedence
         uses sqlite
 
-        Row: entity {
+        Row: public entity {
           factPresent: Boolean default(false)
           ledger: Ledger
         }
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           rows: many Row
           NoPresent: policy { none rows where factPresent == true }
-          AddRow: action (factPresent: Boolean)
+          AddRow: public action (factPresent: Boolean)
             require NoPresent
           {
             create in rows { factPresent: factPresent }
@@ -40,15 +40,15 @@ public sealed class Wave10GeneratedParityIntegrationTests {
         uses temporal
         uses sqlite
 
-        Record: entity key(Id) {
+        Record: public entity key(Id) {
           Id: Text unique prefixed("rec_")
           storedAt: DateTime
-          Check: action (fromAt: DateTime, toAt: DateTime)
+          Check: public action (fromAt: DateTime, toAt: DateTime)
             require fromAt < toAt
           {
             assign storedAt to fromAt
           }
-          SetAt: action (at: DateTime) {
+          SetAt: public action (at: DateTime) {
             assign storedAt to at
           }
         }

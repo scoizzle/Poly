@@ -78,7 +78,7 @@ public sealed record NamedConstrainedType(
     string Name,
     DomainTypeReference BaseType,
     IReadOnlyList<Constraint> Constraints,
-    Visibility Visibility = Visibility.Internal
+    Visibility Visibility = Visibility.Private
 ) : DomainType(Name, [], Constraints) {
     public override IEnumerable<Node> Children => [BaseType, .. base.Children];
 }

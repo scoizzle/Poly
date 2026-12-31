@@ -76,4 +76,5 @@ public enum DslTokenKind {
     Exit,
     As,
     Public,
+    Internal,
 }

@@ -2,25 +2,25 @@ domain University
 uses temporal
 uses persistence
 
-Term: enum { Fall, Spring, Summer }
+Term: public enum { Fall, Spring, Summer }
 
-Instructor: entity {
+Instructor: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   Ready: stage {
-    GoOnLeave: action { transition to Leave }
+    GoOnLeave: public action { transition to Leave }
   }
   Leave: stage {
-    Return: action { transition to Ready }
+    Return: public action { transition to Ready }
   }
 }
 
-Course: entity {
+Course: public entity {
   Code: Text unique length(3, 12)
   Title: Text
 }
 
-Student: entity {
+Student: public entity {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   MaxCredits: Number range(1, 24) default(18)
@@ -32,32 +32,32 @@ Student: entity {
   AtLimit: policy { OpenCredits >= MaxCredits }
   HasLoad: policy { count enrollments > 0 }
   Active: stage {
-    Enroll: action (offering: Section) -> Enrollment
+    Enroll: public action (offering: Section) -> Enrollment
       require not AtLimit
     {
       assign OpenCredits to OpenCredits + 3
       create in enrollments { section: offering }
     }
-    DropRegistered: action {
+    DropRegistered: public action {
       for enrollments as enr where enr in Registered
         invoke enr.Drop
     }
-    DropAllRegistered: action {
+    DropAllRegistered: public action {
       invoke DropRegistered
     }
-    CompleteRegistered: action {
+    CompleteRegistered: public action {
       for enrollments as enr where enr in Registered
         invoke enr.Complete
     }
-    CompletePassing: action {
+    CompletePassing: public action {
       for enrollments as enr where enr IsPassing
         invoke enr.Complete
     }
-    Suspend: action { transition to Suspended }
+    Suspend: public action { transition to Suspended }
   }
   Suspended: stage {
     entry { assign Holds to Holds + 1 }
-    Reinstate: action { transition to Active }
+    Reinstate: public action { transition to Active }
   }
   when enrollments Dropped, Completed {
     assign OpenCredits to OpenCredits - 3
@@ -68,7 +68,7 @@ Student: entity {
   }
 }
 
-Section: entity {
+Section: public entity {
   Cap: Number range(1, 200)
   SeatsTaken: Number default(0)
   OfferingTerm: Term
@@ -82,22 +82,22 @@ Section: entity {
   HasInstructor: policy { instructor exists }
   HasWaiters: policy { count waitlist > 0 }
   Open: stage {
-    Close: action
+    Close: public action
       require HasInstructor
     {
       transition to Closed
     }
-    Queue: action (who: Student) -> WaitOffer {
+    Queue: public action (who: Student) -> WaitOffer {
       create in waitlist { student: who }
     }
-    StaffLeave: action
+    StaffLeave: public action
       require HasInstructor
     {
       invoke instructor.GoOnLeave
     }
   }
   Closed: stage {
-    Reopen: action { transition to Open }
+    Reopen: public action { transition to Open }
   }
   when enrollments Registered {
     assign SeatsTaken to SeatsTaken + 1
@@ -113,20 +113,20 @@ Section: entity {
   }
 }
 
-WaitOffer: entity {
+WaitOffer: public entity {
   student: Student
   section: Section
   Queued: stage {
-    Seat: action { transition to Offered }
-    Cancel: action { transition to Cancelled }
+    Seat: public action { transition to Offered }
+    Cancel: public action { transition to Cancelled }
   }
   Offered: stage {
-    Cancel: action { transition to Cancelled }
+    Cancel: public action { transition to Cancelled }
   }
   Cancelled: stage { }
 }
 
-Enrollment: entity {
+Enrollment: public entity {
   EnrolledOn: Date default(Today)
   DueDate: Date default(Today)
   Grade: Number range(0, 100) default(0)
@@ -135,24 +135,24 @@ Enrollment: entity {
   SectionFull: policy { section SeatsTaken >= 1 }
   IsPassing: policy { Grade >= 70 }
   Pending: stage {
-    Confirm: action
+    Confirm: public action
       require not SectionFull
     {
       assign DueDate to EnrolledOn + 14
       transition to Registered
     }
-    Withdraw: action { transition to Dropped }
+    Withdraw: public action { transition to Dropped }
   }
   Registered: stage {
-    RecordGrade: action (score: Number) {
+    RecordGrade: public action (score: Number) {
       if (score >= 70) {
         assign Grade to score
       } else {
         assign Grade to 0
       }
     }
-    Complete: action { transition to Completed }
-    Drop: action { transition to Dropped }
+    Complete: public action { transition to Completed }
+    Drop: public action { transition to Dropped }
   }
   Completed: stage { }
   Dropped: stage { }

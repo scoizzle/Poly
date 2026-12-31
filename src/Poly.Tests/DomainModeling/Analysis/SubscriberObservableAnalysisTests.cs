@@ -556,10 +556,10 @@ public sealed class SubscriberObservableAnalysisTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }

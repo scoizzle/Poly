@@ -25,29 +25,29 @@ public sealed class NamedConstrainedTypeLoweringTests {
         uses sqlite
         uses http
 
-        ProjectName: Text length(1, 256)
+        ProjectName: public Text length(1, 256)
         PublicCode: public Text length(2, 12)
 
-        Project: entity key(Id) {
+        Project: public entity key(Id) {
           Id: Text unique
           Name: ProjectName
           Copy: Project.Name
           Code: PublicCode
           Note: ProjectName optional
-          Rename: action (nameText: Project.Name)
+          Rename: public action (nameText: Project.Name)
             require Length(nameText) <= 256
           {
             assign Name to nameText
           }
-          RenameNamed: action (nameText: ProjectName) {
+          RenameNamed: public action (nameText: ProjectName) {
             assign Name to nameText
           }
-          Echo: action (x: PublicCode) {
+          Echo: public action (x: PublicCode) {
             assign Name to x
           }
         }
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique
           total: Number
           OwnerName: Project.Name
@@ -71,7 +71,7 @@ public sealed class NamedConstrainedTypeLoweringTests {
         var result = Compile();
         await Assert.That(result.Success).IsTrue();
         var types = File(result, "Poly.Types.cs");
-        await Assert.That(types).Contains("internal readonly record struct ProjectName(string Value);");
+        await Assert.That(types).Contains("public readonly record struct ProjectName(string Value);");
         await Assert.That(types).Contains("public readonly record struct PublicCode(string Value);");
         await Assert.That(types).Contains("internal static class ProjectNameRules");
         await Assert.That(types).Contains("public const int MinLength = 1;");
@@ -284,13 +284,13 @@ public sealed class NamedConstrainedTypeLoweringTests {
     public async Task OptionalNamedParameter_PresenceIsNotImplied_EntryValidationHasNoRequired_AndRuntimeAgrees() {
         const string poly = """
             domain Lab
-            Project: entity {
+            Project: public entity {
               Name: Text length(1, 20)
               Memo: Text optional length(1, 20)
-              SetMemo: action (memo: Project.Name optional)
+              SetMemo: public action (memo: Project.Name optional)
                 require memo != null
               { assign Memo to memo }
-              TryClear: action (memo: Project.Name optional) { assign Memo to memo }
+              TryClear: public action (memo: Project.Name optional) { assign Memo to memo }
             }
             """;
         var (domain, analysis) = EvolvedDomain.FromDsl(poly);

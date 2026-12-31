@@ -205,10 +205,10 @@ public sealed class SubscriptionHostIntegrationTests {
         domain Producer
         uses sqlite
 
-        Run: public entity key(Id) {
+        Run: internal entity key(Id) {
           Id: Text
           Draft: stage {
-            Publish: public action { transition to Published }
+            Publish: internal action { transition to Published }
           }
           Published: stage { }
         }
@@ -218,11 +218,11 @@ public sealed class SubscriptionHostIntegrationTests {
         domain Guards
         uses sqlite
 
-        Gate: public entity key(Id) {
+        Gate: internal entity key(Id) {
           Id: Text
           Allowed: Boolean default(false)
           Count: Number default(0)
-          Block: public action require Allowed { assign Count to Count + 1 }
+          Block: internal action require Allowed { assign Count to Count + 1 }
         }
         """;
 
@@ -236,14 +236,14 @@ public sealed class SubscriptionHostIntegrationTests {
             uses producer
             uses guards
 
-            FirstTracker: entity key(Id) {
+            FirstTracker: public entity key(Id) {
               Id: Text
               run: Run optional
               flag: Boolean default(false)
               when run Published { assign flag to true }
             }
 
-            Zapper: entity key(Id) {
+            Zapper: public entity key(Id) {
               Id: Text
               run: Run optional
               gate: Gate optional
@@ -390,14 +390,14 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage {
-                Reopen: action { transition to Draft }
+                Reopen: internal action { transition to Draft }
               }
             }
             """;
@@ -406,16 +406,16 @@ public sealed class SubscriptionHostIntegrationTests {
             uses altstore
             uses producer
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text length(1, 64)
               run: Run optional
               flag: Boolean default(false)
               seen: Text length(0, 128) default("")
               Blocked: Boolean default(false)
               Allowed: policy { not Blocked }
-              Check: action require Allowed { }
-              Block: action { assign Blocked to true }
-              Unblock: action { assign Blocked to false }
+              Check: public action require Allowed { }
+              Block: public action { assign Blocked to true }
+              Unblock: public action { assign Blocked to false }
               when run Published as r {
                 assign flag to true
                 assign seen to r Title
@@ -698,14 +698,14 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Alpha
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage {
-                Reopen: action { transition to Draft }
+                Reopen: internal action { transition to Draft }
               }
             }
             """;
@@ -714,13 +714,13 @@ public sealed class SubscriptionHostIntegrationTests {
             uses altstore
             uses alpha
 
-            Middle: public entity key(Id) {
+            Middle: internal entity key(Id) {
               Id: Text
               run: Run optional
               Bumps: Number default(0)
               TitleSeen: Text default("")
               Idle: stage {
-                Bump: action { transition to Bumped }
+                Bump: internal action { transition to Bumped }
               }
               Bumped: stage { }
               when run Published as r {
@@ -735,7 +735,7 @@ public sealed class SubscriptionHostIntegrationTests {
             uses sqlite
             uses beta
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text
               middle: Middle optional
               Flag: Boolean default(false)
@@ -883,10 +883,10 @@ public sealed class SubscriptionHostIntegrationTests {
         domain Producer
         uses sqlite
 
-        Run: public entity key(Id) {
+        Run: internal entity key(Id) {
           Id: Text
           Draft: stage {
-            Publish: public action { transition to Published }
+            Publish: internal action { transition to Published }
           }
           Published: stage { }
         }
@@ -901,7 +901,7 @@ public sealed class SubscriptionHostIntegrationTests {
             uses sqlite
             uses producer
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text
               run: Run optional
               flag: Boolean default(false)
@@ -961,10 +961,10 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text unique prefixed("run_")
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage { }
             }
@@ -974,7 +974,7 @@ public sealed class SubscriptionHostIntegrationTests {
             uses sqlite
             uses producer
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text
               run: Run optional
               flag: Boolean default(false)
@@ -1047,7 +1047,7 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Cycle
             uses sqlite
 
-            A: entity key(Id) {
+            A: public entity key(Id) {
               Id: Text
               b: B optional
               Count: Number default(0)
@@ -1060,13 +1060,13 @@ public sealed class SubscriptionHostIntegrationTests {
               }
             }
 
-            B: entity key(Id) {
+            B: public entity key(Id) {
               Id: Text
               Idle: stage {
-                Toggle: action { transition to One }
+                Toggle: public action { transition to One }
               }
               One: stage {
-                Toggle: action { transition to Idle }
+                Toggle: public action { transition to Idle }
               }
             }
             """;
@@ -1118,14 +1118,14 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               SubscriptionVersion: Number default(7)
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage {
-                Reopen: action { transition to Draft }
+                Reopen: internal action { transition to Draft }
               }
             }
             """;
@@ -1134,7 +1134,7 @@ public sealed class SubscriptionHostIntegrationTests {
             uses sqlite
             uses producer
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text
               run: Run optional
               flag: Boolean default(false)
@@ -1212,14 +1212,14 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage {
-                Reopen: action { transition to Draft }
+                Reopen: internal action { transition to Draft }
               }
             }
             """;
@@ -1228,7 +1228,7 @@ public sealed class SubscriptionHostIntegrationTests {
             uses altstore
             uses producer
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text length(1, 64)
               run: Run optional
               Count: Number default(0)
@@ -1451,14 +1451,14 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage {
-                Reopen: action { transition to Draft }
+                Reopen: internal action { transition to Draft }
               }
             }
             """;
@@ -1467,15 +1467,15 @@ public sealed class SubscriptionHostIntegrationTests {
             uses altstore
             uses producer
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text length(1, 64)
               run: Run optional
               Count: Number default(0)
               Blocked: Boolean default(false)
               Allowed: policy { not Blocked }
-              Check: action require Allowed { }
-              Block: action { assign Blocked to true }
-              Unblock: action { assign Blocked to false }
+              Check: public action require Allowed { }
+              Block: public action { assign Blocked to true }
+              Unblock: public action { assign Blocked to false }
               when run Published {
                 assign Count to Count + 1
                 invoke Check
@@ -1651,14 +1651,14 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Alpha
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage {
-                Reopen: action { transition to Draft }
+                Reopen: internal action { transition to Draft }
               }
             }
             """;
@@ -1667,13 +1667,13 @@ public sealed class SubscriptionHostIntegrationTests {
             uses altstore
             uses alpha
 
-            Middle: public entity key(Id) {
+            Middle: internal entity key(Id) {
               Id: Text
               run: Run optional
               Bumps: Number default(0)
               TitleSeen: Text default("")
               Idle: stage {
-                Bump: action { transition to Bumped }
+                Bump: internal action { transition to Bumped }
               }
               Bumped: stage { }
               when run Published as r {
@@ -1688,15 +1688,15 @@ public sealed class SubscriptionHostIntegrationTests {
             uses sqlite
             uses beta
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text length(1, 64)
               middle: Middle optional
               Count: Number default(0)
               Blocked: Boolean default(false)
               Allowed: policy { not Blocked }
-              Check: action require Allowed { }
-              Block: action { assign Blocked to true }
-              Unblock: action { assign Blocked to false }
+              Check: public action require Allowed { }
+              Block: public action { assign Blocked to true }
+              Unblock: public action { assign Blocked to false }
               when middle Bumped {
                 assign Count to Count + 1
                 invoke Check
@@ -1862,10 +1862,10 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                Touch: public action { transition to Touched }
+                Touch: internal action { transition to Touched }
               }
               Touched: stage { }
             }
@@ -1875,7 +1875,7 @@ public sealed class SubscriptionHostIntegrationTests {
             uses sqlite
             uses producer
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text
               run: Run optional
               flagged: Boolean default(false)
@@ -1944,13 +1944,13 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage {
-                Reopen: action { transition to Draft }
+                Reopen: internal action { transition to Draft }
               }
             }
             """;
@@ -1959,15 +1959,15 @@ public sealed class SubscriptionHostIntegrationTests {
             uses altstore
             uses producer
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text length(1, 64)
               run: Run optional
               flag: Boolean default(false)
               Blocked: Boolean default(false)
               Allowed: policy { not Blocked }
-              Check: action require Allowed { }
-              Block: action { assign Blocked to true }
-              Unblock: action { assign Blocked to false }
+              Check: public action require Allowed { }
+              Block: public action { assign Blocked to true }
+              Unblock: public action { assign Blocked to false }
               when run Published {
                 assign flag to true
                 invoke Check
@@ -2108,14 +2108,14 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage {
-                Reopen: action { transition to Draft }
+                Reopen: internal action { transition to Draft }
               }
             }
             """;
@@ -2124,7 +2124,7 @@ public sealed class SubscriptionHostIntegrationTests {
             uses altstore
             uses producer
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text length(1, 64)
               run: Run optional
               seen: Text length(0, 128) default("")
@@ -2308,14 +2308,14 @@ public sealed class SubscriptionHostIntegrationTests {
             domain Producer
             uses sqlite
 
-            Run: public entity key(Id) {
+            Run: internal entity key(Id) {
               Id: Text
               Title: Text default("")
               Draft: stage {
-                Publish: public action { transition to Published }
+                Publish: internal action { transition to Published }
               }
               Published: stage {
-                Reopen: action { transition to Draft }
+                Reopen: internal action { transition to Draft }
               }
             }
             """;
@@ -2324,7 +2324,7 @@ public sealed class SubscriptionHostIntegrationTests {
             uses altstore
             uses producer
 
-            Tracker: entity key(Id) {
+            Tracker: public entity key(Id) {
               Id: Text length(1, 64)
               run: Run optional
               seen: Text length(0, 128) default("")

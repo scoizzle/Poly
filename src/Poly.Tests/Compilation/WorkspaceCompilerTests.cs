@@ -118,8 +118,8 @@ public sealed class WorkspaceCompilerTests {
             domain Beta
             uses alpha
 
-            Other: public entity {
-              Do: public action (request: Number) {
+            Other: internal entity {
+              Do: internal action (request: Number) {
               }
             }
             """;
@@ -388,8 +388,8 @@ public sealed class WorkspaceCompilerTests {
             domain Beta
             uses alpha
 
-            Box: public entity {
-              Relay: public action (request: Req) { }
+            Box: internal entity {
+              Relay: internal action (request: Req) { }
             }
             """;
         const string Gamma = """

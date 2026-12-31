@@ -19,15 +19,15 @@ public sealed class Wave11WorkspaceRouteKeyIntegrationTests {
         uses sqlite
         uses http
 
-        Plan: entity key(Id) {
+        Plan: public entity key(Id) {
           Id: Text
           Price: Number
         }
 
-        Acct: entity key(Id) {
+        Acct: public entity key(Id) {
           Id: Text
           Cost: Number default(0)
-          Change: action (plan: Plan) { assign Cost to plan Price }
+          Change: public action (plan: Plan) { assign Cost to plan Price }
         }
         """;
 

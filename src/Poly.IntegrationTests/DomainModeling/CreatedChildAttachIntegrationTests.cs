@@ -17,36 +17,36 @@ public sealed class CreatedChildAttachIntegrationTests {
         domain AttachCase
         uses sqlite
 
-        Doc: entity key(Id) {
+        Doc: public entity key(Id) {
           Id: Text unique prefixed("doc_")
           title: Text
           ticks: Number default(0)
           entries: many Entry
           notes: many Note
 
-          Capture: action (text: Text) {
+          Capture: public action (text: Text) {
             create in notes { text: text }
           }
-          Join: action (text: Text) -> Entry {
+          Join: public action (text: Text) -> Entry {
             create in entries { text: text }
           }
-          Tick: action { assign ticks to ticks + 1 }
+          Tick: public action { assign ticks to ticks + 1 }
         }
 
-        Entry: entity key(Id) {
+        Entry: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           text: Text
           doc: Doc
 
-          Ping: action { invoke doc.Tick }
+          Ping: public action { invoke doc.Tick }
         }
 
-        Note: entity key(Id) {
+        Note: public entity key(Id) {
           Id: Text unique prefixed("note_")
           text: Text
           doc: Doc
 
-          Ping: action { invoke doc.Tick }
+          Ping: public action { invoke doc.Tick }
         }
         """;
 
@@ -54,29 +54,29 @@ public sealed class CreatedChildAttachIntegrationTests {
         domain EntryCaptureCase
         uses sqlite
 
-        Doc: entity key(Id) {
+        Doc: public entity key(Id) {
           Id: Text unique prefixed("doc_")
           title: Text
           ticks: Number default(0)
           notes: many Note
 
-          Capture: action (text: Text) {
+          Capture: public action (text: Text) {
             create in notes { text: text }
           }
-          Relay: action (text: Text) {
+          Relay: public action (text: Text) {
             invoke Capture(text: text)
           }
-          Tick: action { assign ticks to ticks + 1 }
-          Draft: stage { Publish: action { transition to Published } }
+          Tick: public action { assign ticks to ticks + 1 }
+          Draft: stage { Publish: public action { transition to Published } }
           Published: stage { entry { create in notes { text: "published" } } }
         }
 
-        Note: entity key(Id) {
+        Note: public entity key(Id) {
           Id: Text unique prefixed("note_")
           text: Text
           doc: Doc
 
-          Ping: action { invoke doc.Tick }
+          Ping: public action { invoke doc.Tick }
         }
         """;
 
@@ -84,29 +84,29 @@ public sealed class CreatedChildAttachIntegrationTests {
         domain SubscriptionCaptureCase
         uses sqlite
 
-        Run: entity key(Id) {
+        Run: public entity key(Id) {
           Id: Text unique prefixed("run_")
           title: Text
-          Draft: stage { Publish: action { transition to Published } }
+          Draft: stage { Publish: public action { transition to Published } }
           Published: stage { }
         }
 
-        Tracker: entity key(Id) {
+        Tracker: public entity key(Id) {
           Id: Text unique prefixed("trk_")
           ticks: Number default(0)
           run: Run optional
           notes: many Note
 
-          Tick: action { assign ticks to ticks + 1 }
+          Tick: public action { assign ticks to ticks + 1 }
           when run Published { create in notes { text: "from subscription" } }
         }
 
-        Note: entity key(Id) {
+        Note: public entity key(Id) {
           Id: Text unique prefixed("note_")
           text: Text
           tracker: Tracker
 
-          Ping: action { invoke tracker.Tick }
+          Ping: public action { invoke tracker.Tick }
         }
         """;
 
@@ -114,22 +114,22 @@ public sealed class CreatedChildAttachIntegrationTests {
         domain CreateEntryCase
         uses sqlite
 
-        Doc: entity key(Id) {
+        Doc: public entity key(Id) {
           Id: Text unique prefixed("doc_")
           title: Text
           ticks: Number default(0)
           notes: many Note
 
-          Tick: action { assign ticks to ticks + 1 }
+          Tick: public action { assign ticks to ticks + 1 }
           Draft: stage { entry { create in notes { text: "draft" } } }
         }
 
-        Note: entity key(Id) {
+        Note: public entity key(Id) {
           Id: Text unique prefixed("note_")
           text: Text
           doc: Doc
 
-          Ping: action { invoke doc.Tick }
+          Ping: public action { invoke doc.Tick }
         }
         """;
 
@@ -137,17 +137,17 @@ public sealed class CreatedChildAttachIntegrationTests {
         domain EmittedEntryCase
         uses sqlite
 
-        Doc: entity key(Id) {
+        Doc: public entity key(Id) {
           Id: Text unique prefixed("doc_")
           title: Text
           notes: many Note
 
-          Capture: action (text: Text) { create in notes { text: text } }
-          Draft: stage { Publish: action { transition to Published } }
+          Capture: public action (text: Text) { create in notes { text: text } }
+          Draft: stage { Publish: public action { transition to Published } }
           Published: stage { entry { create in notes { text: "published" } } }
         }
 
-        Note: entity key(Id) {
+        Note: public entity key(Id) {
           Id: Text unique prefixed("note_")
           text: Text
           doc: Doc

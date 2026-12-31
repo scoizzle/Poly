@@ -22,33 +22,33 @@ public sealed class GuardLoadPruningIntegrationTests {
         domain GuardLoad
         uses sqlite
 
-        Problem: entity key(Id) {
+        Problem: public entity key(Id) {
           Id: Text unique prefixed("prob_")
           detail: Text default("")
           report: Report
         }
 
-        Row: entity key(Id) {
+        Row: public entity key(Id) {
           Id: Text unique prefixed("row_")
           sliceName: Text default("")
           ready: Boolean default(false)
           report: Report
         }
 
-        Review: entity key(Id) {
+        Review: public entity key(Id) {
           Id: Text unique prefixed("rev_")
           proposalKey: Text default("")
           report: Report
         }
 
-        Slice: entity key(Id) {
+        Slice: public entity key(Id) {
           Id: Text unique prefixed("slc_")
           name: Text default("")
           mayMove: Boolean default(false)
           report: Report
         }
 
-        Report: entity key(Id) {
+        Report: public entity key(Id) {
           Id: Text unique prefixed("rep_")
           isComplete: Boolean default(false)
           readyRows: Number default(0)
@@ -60,7 +60,7 @@ public sealed class GuardLoadPruningIntegrationTests {
           CompleteHasNoProblems: policy { not isComplete or count problems == 0 }
           RowAccounting: policy { not isComplete or count rows where ready == true == readyRows }
 
-          AddRow: action (sliceText: Text, readyValue: Boolean) -> Row
+          AddRow: public action (sliceText: Text, readyValue: Boolean) -> Row
             require not isComplete
             require RowAccounting
             require CompleteHasNoProblems
@@ -72,20 +72,20 @@ public sealed class GuardLoadPruningIntegrationTests {
             }
           }
 
-          CountReady: action (readyCount: Number)
+          CountReady: public action (readyCount: Number)
             require readyCount >= 0
             require RowAccounting
           {
             assign readyRows to readyCount
           }
 
-          SyncReadyRows: action ()
+          SyncReadyRows: public action ()
             require count rows == readyRows
           {
             assign readyRows to 0
           }
 
-          AddProblem: action (detailText: Text) -> Problem
+          AddProblem: public action (detailText: Text) -> Problem
             require not isComplete
           {
             create in problems {
@@ -93,7 +93,7 @@ public sealed class GuardLoadPruningIntegrationTests {
             }
           }
 
-          MarkComplete: action ()
+          MarkComplete: public action ()
             require not isComplete
             require count problems == 0
             require CompleteHasNoProblems
@@ -101,7 +101,7 @@ public sealed class GuardLoadPruningIntegrationTests {
             assign isComplete to true
           }
 
-          ApplyReview: action (keyText: Text) -> Review
+          ApplyReview: public action (keyText: Text) -> Review
             require isComplete
             require Length(keyText) > 0
             require none reviews where proposalKey == keyText
@@ -111,7 +111,7 @@ public sealed class GuardLoadPruningIntegrationTests {
             }
           }
 
-          EvaluateSlice: action (sliceText: Text) -> Slice
+          EvaluateSlice: public action (sliceText: Text) -> Slice
             require Length(sliceText) > 0
             require none slices where name == sliceText
             require count rows where sliceName == sliceText > 0

@@ -46,7 +46,7 @@ public sealed partial class DomainResolver {
         bool parsedExit = false;
 
         while (Current.Kind != TokenKind.RBrace) {
-            if (Current.Kind == TokenKind.Public)
+            if (Current.Kind is TokenKind.Public or TokenKind.Internal)
                 throw LeadingPublicMemberError();
             var match = MatchRule("stage-body");
             if (match is not null) {
@@ -85,9 +85,10 @@ public sealed partial class DomainResolver {
                     case "marked-stage-action":
                         var markedName = ExpectIdentifier(TokenKind.Identifier, "action name");
                         Expect(TokenKind.Colon);
-                        Expect(TokenKind.Public);
+                        var markedVisibility = TryGetVisibilityModifier(Current, out var stageVisibility) ? stageVisibility : Visibility.Private;
+                        Expect(Current.Kind);
                         Expect(TokenKind.Action);
-                        ParseActionBody(markedName, changes, name, preParsedParams: null, Visibility.Public);
+                        ParseActionBody(markedName, changes, name, preParsedParams: null, markedVisibility);
                         continue;
                 }
             }

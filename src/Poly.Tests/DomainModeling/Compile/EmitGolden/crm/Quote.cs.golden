@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal enum QuoteStage
+public enum QuoteStage
 {
     Draft = 0,
     Presented = 1,
@@ -15,7 +15,7 @@ internal enum QuoteStage
     Rejected = 3
 }
 
-internal class Quote
+public class Quote
 {
     private readonly List<QuoteLine> _lines = new List<QuoteLine>();
     private IReadOnlyList<QuoteLine>? _linesView;
@@ -46,7 +46,7 @@ internal class Quote
         }
         return null;
     }
-    internal DomainResult<QuoteLine> AddLine(Product sku, long qty)
+    public DomainResult<QuoteLine> AddLine(Product sku, long qty)
     {
         var __validationFailure0 = Quote.__ValidateAddLine(sku);
         if (__validationFailure0 != null)
@@ -86,7 +86,7 @@ internal class Quote
         }
         return __create5;
     }
-    internal DomainResult Present()
+    public DomainResult Present()
     {
         if (this.CurrentStage != QuoteStage.Draft)
         {
@@ -95,7 +95,7 @@ internal class Quote
         this.CurrentStage = QuoteStage.Presented;
         return DomainResult.Success();
     }
-    internal DomainResult Accept()
+    public DomainResult Accept()
     {
         if (this.CurrentStage != QuoteStage.Presented)
         {
@@ -104,7 +104,7 @@ internal class Quote
         this.CurrentStage = QuoteStage.Accepted;
         return DomainResult.Success();
     }
-    internal DomainResult Reject()
+    public DomainResult Reject()
     {
         if (this.CurrentStage != QuoteStage.Presented)
         {

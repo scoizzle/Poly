@@ -22,12 +22,12 @@ public sealed class ReadPathSqlIntegrationTests {
         domain ReadPath
         uses sqlite
 
-        Tag: entity key(Id) {
+        Tag: public entity key(Id) {
           Id: Text unique prefixed("tag_")
           label: Text default("")
         }
 
-        Note: entity key(Id) {
+        Note: public entity key(Id) {
           Id: Text unique prefixed("note_")
           status: Text optional
           label: Text default("")
@@ -36,7 +36,7 @@ public sealed class ReadPathSqlIntegrationTests {
           bucket: Bucket
         }
 
-        Bucket: entity key(Id) {
+        Bucket: public entity key(Id) {
           Id: Text unique prefixed("bkt_")
           name: Text default("")
           status: Text optional
@@ -71,31 +71,31 @@ public sealed class ReadPathSqlIntegrationTests {
         domain GuardPath
         uses sqlite
 
-        Entry: entity key(Id) {
+        Entry: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           code: Text default("")
           key: Text optional
           ledger: Ledger
         }
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           label: Text default("")
           entries: many Entry
 
-          AddEntry: action (codeText: Text)
+          AddEntry: public action (codeText: Text)
             require none entries where code == codeText
           {
             create in entries { code: codeText }
           }
 
-          AddKeyed: action (keyText: Text)
+          AddKeyed: public action (keyText: Text)
             require none entries where key == keyText
           {
             create in entries { key: keyText }
           }
 
-          AppendEntry: action (codeText: Text)
+          AppendEntry: public action (codeText: Text)
           {
             create in entries { code: codeText }
           }
@@ -106,17 +106,17 @@ public sealed class ReadPathSqlIntegrationTests {
         domain HopGuard
         uses sqlite
 
-        Tag: entity key(Id) {
+        Tag: public entity key(Id) {
           Id: Text unique prefixed("tag_")
           label: Text default("")
         }
 
-        Box: entity key(Id) {
+        Box: public entity key(Id) {
           Id: Text unique prefixed("box_")
           label: Text default("")
           tag: Tag optional
           notes: many Note
-          Retag: action (nextLabel: Text)
+          Retag: public action (nextLabel: Text)
             require tag label is "hot"
             require none notes where status is "OPEN"
           {
@@ -125,7 +125,7 @@ public sealed class ReadPathSqlIntegrationTests {
           }
         }
 
-        Note: entity key(Id) {
+        Note: public entity key(Id) {
           Id: Text unique prefixed("note_")
           status: Text optional
           box: Box
@@ -136,19 +136,19 @@ public sealed class ReadPathSqlIntegrationTests {
         domain EntityParamGuard
         uses sqlite
 
-        Entitlement: entity key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           code: Text default("")
         }
 
-        LedgerRow: entity {
+        LedgerRow: public entity {
           code: Text default("")
         }
 
-        Tenant: entity key(Id) {
+        Tenant: public entity key(Id) {
           Id: Text unique prefixed("ten_")
           rows: many LedgerRow
-          Open: action (kind: Text, ref: Entitlement)
+          Open: public action (kind: Text, ref: Entitlement)
             require ref code == kind
             require none rows where code == kind
           {
@@ -161,7 +161,7 @@ public sealed class ReadPathSqlIntegrationTests {
         domain TextParity
         uses sqlite
 
-        Item: entity key(Id) {
+        Item: public entity key(Id) {
           Id: Text unique prefixed("item_")
           label: Text default("")
           LenIsOne: policy { Length(label) == 1 }
@@ -177,14 +177,14 @@ public sealed class ReadPathSqlIntegrationTests {
         domain DateTimeGuard
         uses sqlite
 
-        Row: entity {
+        Row: public entity {
           at: DateTime
         }
 
-        Stamp: entity key(Id) {
+        Stamp: public entity key(Id) {
           Id: Text unique prefixed("st_")
           rows: many Row
-          Mark: action (startAt: DateTime, endAt: DateTime)
+          Mark: public action (startAt: DateTime, endAt: DateTime)
             require startAt < endAt
             require none rows where at == startAt
           {
@@ -199,45 +199,45 @@ public sealed class ReadPathSqlIntegrationTests {
         uses sqlite
         uses temporal
 
-        PlanChange: entity {
+        PlanChange: public entity {
           EffectiveFrom: DateTime
           Deadline: DateTime optional
           Note: Text default("")
         }
 
-        UsageEntry: entity {
+        UsageEntry: public entity {
           IdempotencyKey: Text
           quantity: Number
           at: DateTime
         }
 
-        Tenant: entity key(Id) {
+        Tenant: public entity key(Id) {
           Id: Text unique prefixed("ten_")
           planChanges: many PlanChange
           events: many UsageEntry
 
-          AddPlan: action (startAt: DateTime) {
+          AddPlan: public action (startAt: DateTime) {
             create in planChanges { EffectiveFrom: startAt }
           }
-          AddPlanWithDeadline: action (startAt: DateTime, deadline: DateTime) {
+          AddPlanWithDeadline: public action (startAt: DateTime, deadline: DateTime) {
             create in planChanges { EffectiveFrom: startAt Deadline: deadline }
           }
-          ChangePlan: action (at: DateTime)
+          ChangePlan: public action (at: DateTime)
             require none planChanges where EffectiveFrom >= at
           {
             create in planChanges { EffectiveFrom: at }
           }
-          ChangePlanDeadlineOrdering: action (at: DateTime)
+          ChangePlanDeadlineOrdering: public action (at: DateTime)
             require none planChanges where Deadline >= at
           {
             create in planChanges { EffectiveFrom: at }
           }
-          ChangePlanDeadlineEquality: action (at: DateTime)
+          ChangePlanDeadlineEquality: public action (at: DateTime)
             require none planChanges where Deadline == at
           {
             create in planChanges { EffectiveFrom: at }
           }
-          ReplayKeyedUsage: action (keyText: Text, eventQuantity: Number, eventAt: DateTime)
+          ReplayKeyedUsage: public action (keyText: Text, eventQuantity: Number, eventAt: DateTime)
             require none events where IdempotencyKey == keyText and quantity == eventQuantity and at == eventAt
           {
             create in events {
@@ -253,18 +253,18 @@ public sealed class ReadPathSqlIntegrationTests {
         domain GuardClient
         uses sqlite
 
-        Entry: entity key(Id) {
+        Entry: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           code: Text default("")
           ledger: Ledger
         }
 
-        Ledger: entity key(Id) {
+        Ledger: public entity key(Id) {
           Id: Text unique prefixed("led_")
           status: Text default("open")
           entries: many Entry
 
-          AddBefore: action (label: Text)
+          AddBefore: public action (label: Text)
             require Length(label) > 0
             require status is "open"
             require none entries where code == label
@@ -272,7 +272,7 @@ public sealed class ReadPathSqlIntegrationTests {
             create in entries { code: label }
           }
 
-          AddAfter: action (label: Text)
+          AddAfter: public action (label: Text)
             require status is "open"
             require Length(label) > 0
             require none entries where code == label
@@ -286,19 +286,19 @@ public sealed class ReadPathSqlIntegrationTests {
         domain GuardArithmetic
         uses sqlite
 
-        Entitlement: entity key(Id) {
+        Entitlement: public entity key(Id) {
           Id: Text unique prefixed("ent_")
           limit: Number range(0, )
           used: Number range(0, ) default(0)
 
-          AddUsage: action (quantity: Number)
+          AddUsage: public action (quantity: Number)
             require quantity >= 1
             require used + quantity <= limit
           {
             assign used to used + quantity
           }
 
-          Step: action (stepFrom: Number, stepTo: Number)
+          Step: public action (stepFrom: Number, stepTo: Number)
             require stepFrom >= 1
             require stepFrom <= 1000
             require stepTo >= 1
@@ -307,12 +307,12 @@ public sealed class ReadPathSqlIntegrationTests {
           { }
         }
 
-        UsageLedger: entity key(Id) {
+        UsageLedger: public entity key(Id) {
           Id: Text unique prefixed("ulg_")
           total: Number range(0, ) default(0)
           entitlement: Entitlement
 
-          RecordUsage: action (quantity: Number)
+          RecordUsage: public action (quantity: Number)
             require quantity >= 1
             require total + quantity <= entitlement limit
           {
@@ -320,7 +320,7 @@ public sealed class ReadPathSqlIntegrationTests {
           }
         }
 
-        MigrationStep: entity key(Id) {
+        MigrationStep: public entity key(Id) {
           Id: Text unique prefixed("step_")
           fromVersion: Number range(1, )
           toVersion: Number range(2, )

@@ -257,9 +257,11 @@ uses storage
 ## 2. Enum Types
 
 Enum types are declared at the top level. Declaration order does not matter: an entity may use an enum
-that the file declares after it. An enum accepts an optional `public` after the colon (`Meter: public enum { … }`);
-`public` exports it on the domain's sibling contract surface even when no public signature reaches it.
-An unmarked enum is exported only when a public signature (or public value type) reaches it.
+that the file declares after it. An enum accepts an optional `public` or `internal` after the colon
+(`Meter: public enum { … }`, `Meter: internal enum { … }`); `public` exports it on the external surface
+even when no signature reaches it, and `internal` exports it on the workspace family surface (siblings and
+`contract internal`). An unmarked enum is reached-exported on the surface whose declaration (public, internal
+or private family declaration) uses it; an explicitly `internal` enum is never exported externally.
 Imported enums resolve by bare name in a consumer domain — stored properties, action parameters,
 guards/comparisons and payload fields — without copying them. A local enum, value type or entity with
 the same name, or the same enum imported from two sibling contracts, is `DMCON001`.
@@ -363,8 +365,8 @@ Generated C# semantics:
   `SatisfiedAtEntry` with no predicate, refusal or hydration requirement; narrower or unrelated guards still
   translate or refuse as before. Assigning such a parameter to a matching target elides the duplicate assign
   guard.
-- Cross-domain references resolve through the exported contract surface (public named types, exported public
-  entity fields and their value facets); the consumer uses shared rules and base-scalar columns and exports
+- Cross-domain references resolve through the exported contract surface (public named types, exported
+  family-visible entity fields and their value facets; external package contracts carry only `public`); the consumer uses shared rules and base-scalar columns and exports
   pin changes to `ContractSurfaceFingerprint`. A local narrowing intersects the inherited contract
   (`Short: Project.Name length(1, 64)`) and enforces the narrowed bound at runtime, and a provably empty
   intersection fails compilation with `DMTYPE003` (cycles `DMTYPE002`, unknown targets `DMTYPE001`,
@@ -432,6 +434,15 @@ The `Billing` block above is a contract surface; `Pay` takes its payload value t
 has no implementation body, and an `internal` contract is filled from a sibling domain
 by the `InternalDomain` producer (`uses <sibling>`).
 
+`external` / `internal` here are **contract source kinds**, not declaration visibility:
+`contract internal` is filled from a loaded domain in the same family (it sees the
+family surface: `internal` and `public` declarations), while `contract external` names an
+external provider contract (it sees only `public` declarations). A contract itself takes
+no visibility modifier; the declaration visibility modifier (`public` = external,
+`internal` = family, unmarked = private) is a separate position on declarations inside and
+outside contracts, so the word `internal` after `contract` can never be read as a
+visibility mark.
+
 `external` / `internal`, `inbound` / `outbound`, and `operation` endpoints only. The
 parser removes contract `event` endpoints with a positioned `DSL0001` error; declare a
 subscription on the consuming entity instead. Analysis fails closed if the contract,
@@ -441,13 +452,13 @@ value-type name.
 
 The `InternalDomain` producer fills a `contract internal`'s value types, enums, entity surface
 and endpoints from another loaded domain; it contributes no implementation body. A sibling
-contract carries **public enums** and each public
-entity's `key(...)` schema (names and types) as key-based `<Entity>Ref` payload types; consumers may
+contract carries the **family surface** (`internal` and `public` value types, enums, entities and
+endpoints) and each family-visible entity's `key(...)` schema (names and types) as key-based `<Entity>Ref` payload types; consumers may
 use an `<Entity>Ref` in a value-type payload or action parameter, and store the underlying key scalar
 when persistence needs it. Naming the sibling entity itself as a stored property, value-type field,
 owned navigation, collection navigation or quantifier is `DMCON020`; a stored contract value type or
 reference type stays `DMCON001`. A consumer entity may declare a singular, non-owned navigation to an
-imported public keyed entity as a **direct relationship** (`run: DecompositionRun` or
+imported keyed entity visible on the contract (public, or internal within the workspace family) as a **direct relationship** (`run: DecompositionRun` or
 `draft: DecompositionRun optional`). Poly derives the stored key field automatically from the
 relationship: property name `<relationshipName><KeyFieldName>` in exact spelling (e.g. `runId`,
 `draftId`, `reportId`) and type equal to the producer's single `Text`/`String` key field. A
@@ -465,7 +476,7 @@ derived column for subscriber lookup unless an existing usable index already lea
 `key(runId)` or a scoped unique index). Sibling entities are never merged
 into the consumer's `Domain.Types` or generated `DbContext`.
 
-**Direct cross-domain calls.** An imported public entity must declare `key(...)` to be a
+**Direct cross-domain calls.** An imported entity visible on the contract must declare `key(...)` to be a
 direct-call target. Both roots reach its exported surface:
 
 - **Direct relationship**: `Link: ImportedEntity` or `Link: ImportedEntity optional` on
@@ -473,19 +484,19 @@ direct-call target. Both roots reach its exported surface:
 - **Ref parameter**: an action parameter typed with the key-based reference payload, e.g.
   `Run: action (run: ImportedEntityRef) { ... }`.
 
-Through either root the consumer calls the imported public entity directly:
+Through either root the consumer calls the imported entity directly:
 
-- **Invoke** a public action: `invoke Link.PublicAction(param: expr)` or
-  `invoke run.PublicAction(param: expr)`. The producer action must be marked
-  `public action`; an unmarked action is refused.
-- **Read** a public field, with dot or path-prefix syntax: `assign X to Link.Field`,
+- **Invoke** a visible action: `invoke Link.PublicAction(param: expr)` or
+  `invoke run.PublicAction(param: expr)`. On a workspace sibling the action may be `internal` or
+  `public`; on an external package contract it must be marked `public action`; an unmarked action is refused.
+- **Read** a visible field, with dot or path-prefix syntax: `assign X to Link.Field`,
   `assign X to Link Field`, `assign X to run.Field`, `assign X to run Field`.
-- **Read** an entity-level public policy as a condition: `if (Link.Policy) { ... }`,
+- **Read** an entity-level visible policy as a condition: `if (Link.Policy) { ... }`,
   `if (Link Policy) { ... }`, `if (run.Policy) { ... }`.
 
-Members are single-hop (no nested traversal through an imported entity) and only public
-actions, public properties and entity-level policies are readable. A missing root,
-non-public action, missing field/policy, wrong argument type or unsupported shape is
+Members are single-hop (no nested traversal through an imported entity) and only
+visible (family-level or public on the contract) actions, properties and entity-level policies
+are readable. A missing root, non-visible action, missing field/policy, wrong argument type or unsupported shape is
 `DMCON028`. Value payloads are validated at the producer action boundary on both hosts.
 
 Both read-only and **mutating** public actions are callable. The workspace simulator
@@ -504,7 +515,7 @@ subscriptions (`when`).
 
 ### Views (read-only named views)
 
-A top-level `Name: view (...) { ... }` (non-public) or public view declaration (`Name: public view (...) { ... }`; the printer emits this canonical form) declares a named read-only projection over imported public keyed entities. A view adds no entity, table, or persistent state, so a view-only composition domain has no generated persistence and must not load `storage`, `persistence`, `sqlite`, `sqlserver` or `mysql` (`DMVIEW012`).
+A top-level `Name: view (...) { ... }` (non-public) or public view declaration (`Name: public view (...) { ... }`; the printer emits this canonical form) declares a named read-only projection over imported keyed entities visible on the contract. A view adds no entity, table, or persistent state, so a view-only composition domain has no generated persistence and must not load `storage`, `persistence`, `sqlite`, `sqlserver` or `mysql` (`DMVIEW012`).
 
 <!-- poly-verify: skip:illustration owner:M-02 -->
 ```poly
@@ -522,7 +533,7 @@ DocumentView: public view (documentId: Document.Id) {
   1. `route GET "/path/{param}"` — exactly one per view, unique within its domain ignoring case. Only `GET` is supported; another method word is a positioned parse error. The quoted path starts with `/`, placeholders and parameters agree by exact name (case-insensitive duplicates or placeholder/parameter case conflicts are refused), placeholders are unique ignoring case, adjacent placeholders (`}{`) are refused, and every declared parameter appears in the path (`DMVIEW004`).
   2. `notFoundNull` or `notFoundNull "alias"` — optional; declares the view's canonical model-derived not-found failure code `{Domain}.{View}.NotFound` (HTTP 404). The optional quoted `bff.*` alias must not be blank (`DMVIEW010`), and stays beside the canonical code on the wire.
   3. `failure <code> [status 404] [alias "<public-code>"]` — optional modeled mapping for the view's canonical not-found code `{Domain}.{View}.NotFound`; the view must declare `notFoundNull`, any other code is refused (`DMVIEW013`), status must stay 404 (the client contract is null-on-404), and alias must be non-blank/unique. Out-of-range status or blank alias is a positioned parse error. This mapping can override the `notFoundNull` alias in both the contract and host.
-  4. `sourceName: EntityName where KeyField == paramName` — names an imported public keyed entity's single-column `key(...)` schema and a declared parameter whose base scalar type matches the key field (`DMVIEW005`–`DMVIEW008`, `DMVIEW011`). A composite key is refused in this slice.
+  4. `sourceName: EntityName where KeyField == paramName` — names an imported keyed entity's single-column `key(...)` schema (public, or internal within the workspace family) and a declared parameter whose base scalar type matches the key field (`DMVIEW005`–`DMVIEW008`, `DMVIEW011`). A composite key is refused in this slice.
   5. `fieldName: sourceName.FieldName` — reads one exported field directly from a declared source (a key field resolves from the entity key schema when the field surface omits it). Nested access is refused (`DMVIEW009`).
 - View names are unique against domain declarations, imported contract enum/value/entity/reference names and other views (`DMVIEW001`), parameter names are unique (`DMVIEW002`), and parameter/source/field names share one member namespace (`DMVIEW003`). Generated PascalCase field properties must also stay distinct, differ from the view record name and avoid record-synthesized members (`ToString`, `GetHashCode`, `Equals`, `Deconstruct`, `EqualityContract`) (`DMVIEW003`).
 - **Generated output:** a domain with views emits `<Domain>Views.cs` with a `sealed record` per view (PascalCase fields typed from the imported contract surface, `?` on optional fields); a view domain with `uses http` also emits an `http-contract` artifact (view records, referenced imported enum/value types, shared `Problem` record, one `GET` operation per view). Two view domains in a workspace cannot map the same GET path (case-insensitive): `DSL0004` is reported on every duplicate document and no host is generated. Otherwise `Host/Program.cs` maps each view's route as a composition host over each producer's `IDbContextFactory` — `UseSqlite`/`UseSqlServer` for a vendor or `UseInMemoryDatabase` for a generic producer (Host.csproj pins the InMemory package) — with usings only for what the views use. A sourced view projects directly with `AsNoTracking` + key `Where` + `Select` and `SingleOrDefaultAsync`, shares one `await using` context per producer across its sources, and returns a 404 `Results.Problem` immediately after the first missing source with the canonical `{Domain}.{View}.NotFound` code and declared alias; a source-less view maps a synchronous lambda returning `Results.Ok` with no token. Imported enum fields enable `JsonStringEnumConverter` on the host. The project is a library with no runnable host (`dotnet build`), not a web project.
@@ -538,9 +549,9 @@ SaveDraftRequest: public value {
   text: Document.Title
 }
 
-DraftOps: entity {
+DraftOps: public entity {
   doc: Document
-  SaveDraft: action (request: SaveDraftRequest) -> DraftView {
+  SaveDraft: public action (request: SaveDraftRequest) -> DraftView {
     route PUT "/api/documents/{docId}/draft"
     failure Authoring.Document.SaveDraft.AtHeadRevision status 409 alias "bff.draft_stale"
     failure MissingTarget status 404 alias "bff.not_found"
@@ -567,7 +578,7 @@ fields and cycle backstop. Subscriptions observe stage entry only; an action nam
 refused with a positioned `DMSS015` diagnostic suggesting a lifecycle stage the action can
 transition into (e.g. `when run Publish` suggests modeling a `Published` stage and writing
 `when run Published`). A cross-domain subscription relationship must be a singular,
-non-owned direct relationship to an imported public keyed entity; the derived receiver key
+non-owned direct relationship to an imported keyed entity visible on the contract; the derived receiver key
 is stored (`<relationshipName><KeyFieldName>`, e.g. `runId`) and a malformed relationship,
 unknown stage name (`DMSS009`) or action name (`DMSS015`) fails closed. `WorkspaceCompiler`
 composes `SubscriptionHook` descriptors and passes them through
@@ -681,11 +692,11 @@ key-clause = "key" "(" member ("," member)* ")"
 
 **Key (identity).** `key(a, b)` designates existing members as the entity's identity. It is a header clause that sits **immediately before the opening `{`**, after any annotations: `Order: entity table("ORDERS") key(Code, Region) {` or `Order: public entity key(Code) {`. It is not a body member and adds nothing to the entity; each name is one of the entity's own properties, and names are scoped to the entity. Analysis rejects an unknown member, a blank one, an `optional` or action-assigned key property, or a navigation (`DMSTR007`: a key over a navigation is not supported yet, since its foreign-key shape is not decided), a repeated member (`DMSTR001`), and a key that cycles through navigations (`DMSTR002`). An empty `key()`, a doubled or trailing comma, an unclosed list, or a second `key(...)` clause is a positioned parse error. The printer writes the clause in the same position. Scoped **value** uniqueness (`unique_by` / `unique(scope, value)`) is **not implemented**, and nothing enforces a key at runtime yet.
 
-`public` is an optional modifier after the colon before the kind keyword (`Order: public entity { … }`). Omitting it is `Visibility.Internal` and keeps `Order: entity`. `public` is a keyword, so it is not a property name. The mark sits directly after `:`; the printer writes it there.
+`public` is an optional modifier after the colon before the kind keyword (`Order: public entity { … }`). Omitting it is `Visibility.Private` and keeps `Order: entity` private to the domain; `Order: internal entity { … }` marks family visibility (visible to sibling domains in the same workspace) while `public` marks external visibility (transport, external contracts and libraries). Seeds take no visibility mark (`DMVIS004`; the parser accepts the mark and analysis refuses it); functions take none either, and the parser refuses `Name: public|internal function` at the mark (a model-built mark is `DMVIS004`). `public` and `internal` are keywords, so they are not property names. The mark sits directly after `:`; the printer writes it there.
 
-**Reserved names.** A property name must be an identifier, and a lowercase DSL keyword is not one: `from`, `to`, `entity`, `stage`, `action`, `policy`, `when`, `one`, `many`, `owned`, `in`, `create`, `link`, `unlink`, `public`, and the other keywords lex as keywords. A keyword in member position is a positioned parse error that names the word and the rename — `'from' is a reserved word and cannot name a property; rename it (e.g. 'From' or a synonym)` — at the word, in an entity body, a value-type body or a `create` initializer. The capitalized spelling (`From`, `To`) is an ordinary identifier, as is `Src`/`Dst` or `Origin`/`Destination`; the keyword rule is case-sensitive. The primitive type keywords are the exception: `Text`, `Number` and `Boolean` are legal property names when the type is primitive (`Number: Text`).
+**Reserved names.** A property name must be an identifier, and a lowercase DSL keyword is not one: `from`, `to`, `entity`, `stage`, `action`, `policy`, `when`, `one`, `many`, `owned`, `in`, `create`, `link`, `unlink`, `public`, `internal`, and the other keywords lex as keywords. A keyword in member position is a positioned parse error that names the word and the rename — `'from' is a reserved word and cannot name a property; rename it (e.g. 'From' or a synonym)` — at the word, in an entity body, a value-type body or a `create` initializer. The capitalized spelling (`From`, `To`) is an ordinary identifier, as is `Src`/`Dst` or `Origin`/`Destination`; the keyword rule is case-sensitive. The primitive type keywords are the exception: `Text`, `Number` and `Boolean` are legal property names when the type is primitive (`Number: Text`).
 
-An exported signature must be closed. A `public` action's parameter and result types, and a `public` value type's field types, must themselves be `public`; primitives and enum payloads are always available, and a used contract's value types are already on that contract's surface. Analysis reports **`DMCON002`** and names the internal type. The fix is to mark the type `public`, not to add an exception.
+An exported signature must be closed. A `public` action's parameter and result types, and a `public` value type's field types, must themselves be `public`; primitives are always available, a reached unmarked enum auto-exports, and a used contract's value types are already on that contract's surface. An explicitly `internal` or private value type/enum/entity named by a public signature is refused. Analysis reports **`DMCON002`** and names the internal type. The fix is to mark the type `public`, not to add an exception.
 
 **Visibility in generated C#.** Only a `public` entity, value type or action prints `public`; every unmarked one prints `internal` in a single-domain build, so a domain with no `public` mark has no public surface and a consumer in another assembly needs the mark. In a directory workspace (`poly build` over sibling domains), the generated per-domain projects are libraries referenced by the generated `Host`, so their entities, value types, actions, `Create` factories and DbContexts print `public` regardless of the DSL `public` mark; the mark still controls only what is exported onto `Contracts`. Workspace domain projects reference `Poly.Runtime` and `Contracts`, use contract-owned value/enum/reference types through project-wide aliases (one declaration per type), and emit public subscription hook interfaces and dispatch for cross-domain subscriptions. Generated `Host` direct-call access adapters implement the `Contracts` access interfaces and invoke the real domain actions; outbound operation endpoints get no generated port or adapter. Enums accept `public` for contract-surface export (§2); generated C# enums stay public, and a stage enum follows its entity. A public entity's properties and policies stay public, and a member that would name an internal type is `internal`; so is its `Create` when the entity has a navigation to an internal entity (a later slice, L-22c, adds a public factory). An internal entity's `Create` is `internal` too. `Create{Nav}` is always `internal`, on a public entity as well: a caller in another assembly creates a child by calling the declaring action, never `Create{Nav}` directly; a child entity whose `Create` attaches into an owning parent collection also prints an `internal` `Create` (`#1596`); a to-many with no action that creates into it is populated from another assembly by passing already-built children to the static `Create`, which takes the collection. A stage-dispatched action is one method that is `public` if any stage variant is public; a public stage group is rejected (`DMCON002`, on the offending copy) when any of its copies returns an internal entity. The generated DbContext is `internal` when any entity is internal, and a generated DTO is `internal` when its entity or any domain type it names is. A public entity may navigate to an internal entity: the navigation prints `internal` (the public surface stays closed) and the pack maps it explicitly, so the entity's JSON omits it. A nested route reads it only when the target is an aggregate child (owned, or one with a required back-reference); otherwise the target is a root, listed at its own route. Such an entity is built by its host, EF and actions, not by a caller in another assembly. A two-way one-to-one (owned or not) to an internal entity builds and boots (#791, row P-18). A many-to-many navigation to an internal entity is mapped as an EF skip navigation over a join table (`HasMany(...).WithMany(...)`, #807, row L-22d), so it boots and round-trips both sides. **`DMCON019`** covers the one shape still open: a public entity with an entity-typed property of an internal entity (persistence ignores it).
 
@@ -805,12 +816,12 @@ A persistent domain may declare idempotent seed records over its own entities:
 domain SeedAuthoring
 uses sqlite
 
-Tenant: public entity key(Alias) {
+Tenant: internal entity key(Alias) {
   Alias: Text unique length(1, 64)
   Name: Text length(1, 128)
 }
 
-Project: public entity key(Alias) {
+Project: internal entity key(Alias) {
   Alias: Text unique length(1, 64)
   Name: Text
   tenant: Tenant
@@ -1349,7 +1360,7 @@ action-name ":" ["public"] "action" ["(" param-name ":" Type ("," ...)? ")"] ["-
 action-name ":" "action" ["(" param-name ":" Type ("," ...)? ")"] ["->" ret-type] ["require" ...] "{" effect* "}"
 ```
 
-`public` is an optional modifier after the colon before `action` (`Pay: public action (bill: Money) { … }`). Omitting it is internal, and the generated method prints `internal` to match. `public` is a keyword, so it is not a parameter name.
+`public` or `internal` is an optional modifier after the colon before `action` (`Pay: public action (bill: Money) { … }`). Omitting it is private, and the generated method prints `internal` in a single-domain build (workspace projects print `public`, D5). `public` and `internal` are keywords, so they are not parameter names.
 
 Parameters (optional) appear **after** `: action`, keeping the uniform `Name: kind` member form (matches `export_dsl`). Parameter names cannot be DSL keywords (`when`, `require`, `action`, `stage`, `policy`, `entity`, `public`).
 
@@ -1700,10 +1711,10 @@ or `peer.Field`).
 - **Same-domain target:** the target is a local entity; each observable is one of its
   stages.
 - **Cross-domain target:** the relationship is an existing singular, non-owned direct
-  relationship to an imported public keyed entity (the derived receiver key is stored,
-  e.g. `runId` for `run: Proposal optional`). The target must be public on the imported
-  contract, and stages resolve against the public entity's exported stage names. Peer
-  reads resolve against the contract's public fields.
+  relationship to an imported keyed entity visible on the contract (the derived receiver key is stored,
+  e.g. `runId` for `run: Proposal optional`). The target must be family-visible on a workspace
+  sibling contract (or public on an external package contract), and stages resolve against the
+  entity's exported stage names. Peer reads resolve against the contract's visible fields.
 - **Refusals:** a missing stage and a stage that lives on a different entity than the
   relationship target are analysis errors, and an action name reports `DMSS015`.
   A duplicate subscription on the same receiver entity/stage, relationship and
@@ -2629,7 +2640,8 @@ A library may contribute a contract surface from `Register`. `uses <id>` loads t
 package registered under that id; Load never compiles a sibling `.poly`. The surface lands
 on the domain as an imported contract, so direct cross-domain relationships and
 subscriptions resolve against it. A caller at a package boundary pins the surface in source
-(`uses billing 2024-11-20`); the pin is the public surface only, never the implementation.
+(`uses billing 2024-11-20`); the pin binds the loaded surface only, never the implementation (a
+package's external public surface, or a workspace sibling's family surface).
 The pin is the contiguous same-line token run after the id, so `2024-11-20`, `v1`, and
 `1.2.3` each read as one value. A 64-lowercase-hex pin is the machine **fingerprint**: it
 is compared to the loaded surface's `Fingerprint`; any other pin is compared to the package
@@ -2639,7 +2651,7 @@ fingerprint on the surface facts.
 
 Top-level `bind` declarations and contract `event` endpoints are removed. Cross-domain
 calls use a direct relationship or `<Entity>Ref` parameter (§2); cross-domain reactions
-use a `when` subscription over a direct relationship to the imported public keyed entity.
+use a `when` subscription over a direct relationship to the imported keyed entity visible on the contract.
 The parser reports a positioned `DSL0001` error for the removed forms.
 
 A hand-written `Name: contract ...` block beside a seeded surface fails closed, as does a
@@ -2652,10 +2664,10 @@ the POSIX header (`Open`, `Read`, `Write`, `Close`) and declares `posix`; the se
 contract and not in the fingerprint, so another target's package keeps the pin.
 
 **Direct-call and subscription validation.** A direct relationship must name an imported
-public keyed entity; an owned or collection navigation to an imported entity, or naming the
+keyed entity visible on the contract; an owned or collection navigation to an imported entity, or naming the
 sibling entity as a stored property/value field/quantifier, is `DMCON020`, and a declared
 property colliding with the derived key is `DMCON027`. Direct access validates the root,
-public action, public field/entity policy, argument types and single-hop member shape
+visible action, visible field/entity policy, argument types and single-hop member shape
 (`DMCON028`); value payload constraints are checked at the producer action boundary on
 both hosts. Subscriptions validate the relationship, stage observable, peer binder,
 quantifier and carried fields; action names (`DMSS015`), missing stages and malformed
@@ -2684,8 +2696,9 @@ Pi: function () -> Number = 3
   `DMFUN005` (a function has no subject entity).
 - The body's type must be assignable to the declared return type (`DMFUN006`); two
   functions with one name are `DMFUN007`.
-- A visibility modifier on a function (`Name: public function`) is not part of the surface
-  yet; a function prints without one.
+- A function takes no visibility modifier (`Name: public function` or `Name: internal function`):
+  the parser refuses it at the mark with a positioned error, and a model-built marked function is
+  `DMVIS004`.
 - A declaration missing its `=` or its body fails closed with a positioned error; the
   parser never folds the following declaration into the body. `function` is not a path hop
   (`a b c` navigation) and is not a duration unit, so an expression that ends in an

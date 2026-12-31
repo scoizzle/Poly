@@ -740,3 +740,6 @@ X	ladder:Effects:ParseEffect#2/Effects:ParseEffect#3	exclusive branches: the cur
 X	ladder:Entities:ParseInitialStageClause#3/Entities:ParseInitialStageClause#4	exclusive branches: after the stage name the token is a comma or it is not
 X	ladder:Entities:ParseEntityAfterKind#1/Entities:ParseEntityAfterKind#2	exclusive branches: if/else on whether an initial clause was already read
 X	ladder:Core:ResolveOnParseStack#5/Core:ResolveOnParseStack#6	exclusive branches: the token after the declarations is `relationship` or it is not
+E	kind:expect:Internal	Constraints:ParseBounds#1	-	domain A\nX: entity {\n  N: Text length internal	GrammarException @3:18 off=-1 len=0 :: Expected LParen, got 'internal' (Internal)
+E	kind:ident:Internal	Stages:ParseStage#17	-	domain A\nX: entity {\n  S: stage {\n    when internal	GrammarException @4:5 off=-1 len=0 :: Expected action name, got 'when'
+E	kind:plain:Internal	Types:ParseTypeName#3	-	domain A\nF: function (a: internal	GrammarException @2:17 off=-1 len=0 :: Expected a type name, got 'internal'

@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace Library;
 
-internal class Patron
+public class Patron
 {
     private readonly List<Loan> _loans = new List<Loan>();
     private readonly List<Fine> _fines = new List<Fine>();
@@ -54,7 +54,7 @@ internal class Patron
         }
         return null;
     }
-    internal DomainResult<Loan> CheckOut(Book book)
+    public DomainResult<Loan> CheckOut(Book book)
     {
         var __validationFailure0 = Patron.__ValidateCheckOut(book);
         if (__validationFailure0 != null)
@@ -84,7 +84,7 @@ internal class Patron
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Patron> Create(string name, string? status = default)
+    public static DomainResult<Patron> Create(string name, string? status = default)
     {
         if (name == null)
         {

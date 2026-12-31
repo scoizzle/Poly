@@ -9,7 +9,7 @@ public sealed class InlineActionGuardCheckTests {
     private const string Clean = """
         domain Repro
 
-        Item: entity {
+        Item: public entity {
           Name: Text length(1, 1024)
 
           Rename(name: Text): action
@@ -20,11 +20,11 @@ public sealed class InlineActionGuardCheckTests {
           }
         }
 
-        Child: entity {
+        Child: public entity {
           Label: Text length(1, 1024)
         }
 
-        Batch: entity {
+        Batch: public entity {
           items: many Child
 
           Make(label: Text): action
@@ -46,7 +46,7 @@ public sealed class InlineActionGuardCheckTests {
     private const string WiderUpperBound = """
         domain Repro
 
-        Item: entity {
+        Item: public entity {
           Name: Text length(1, 1024)
 
           Rename(name: Text): action

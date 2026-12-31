@@ -11,10 +11,10 @@ namespace Poly.IntegrationTests.Mcp;
 public class PolySurfaceV2Tests {
     private const string Valid = """
         domain V2
-        Product: entity {
+        Product: public entity {
           Total: Number range(0, 100)
           Note: Text optional
-          Draft: stage { Submit: action { transition to Active } }
+          Draft: stage { Submit: public action { transition to Active } }
           Active: stage {}
         }
         """;

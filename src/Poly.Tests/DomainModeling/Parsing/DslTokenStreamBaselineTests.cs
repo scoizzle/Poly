@@ -29,7 +29,7 @@ public sealed class DslTokenStreamBaselineTests {
         "assign", "and", "or", "not", "is", "true", "false", "null", "Text", "Number", "Boolean", "optional",
         "unique", "range", "length", "pattern", "enum", "default", "equals", "relationship", "from", "link",
         "unlink", "one", "many", "owned", "create", "in", "invoke", "for", "if", "else", "entry", "exit", "as",
-        "public",
+        "public", "internal",
     ];
 
     private static IEnumerable<string> HostileInputs() {

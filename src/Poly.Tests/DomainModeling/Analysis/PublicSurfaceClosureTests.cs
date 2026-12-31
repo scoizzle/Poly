@@ -288,7 +288,7 @@ public sealed class PublicSurfaceClosureTests {
         await Assert.That(errors[0].Message)
             .Contains("Pay")
             .And.Contains("Order")
-            .And.Contains("internal")
+            .And.Contains("private")
             .And.Contains("public");
     }
 

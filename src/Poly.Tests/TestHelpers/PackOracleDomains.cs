@@ -24,9 +24,9 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        Category: enum { Tools, Toys, Food }
+        public enum Category { Tools, Toys, Food }
 
-        Product: entity {
+        public entity Product {
           Sku: Text unique length(3, 12) pattern("^[A-Z0-9]+$")
           Name: Text length(1, 50)
           Price: Number range(0, 10000)
@@ -35,7 +35,7 @@ public static class PackOracleDomains {
           Note: Text optional length(0, 100)
         }
 
-        Order: entity {
+        public entity Order {
           Qty: Number range(1, 100)
           Total: Number range(0, 1000000)
           Draft: stage { Submit: action { transition to Placed } }
@@ -70,11 +70,11 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        Shipment: entity {
+        public entity Shipment {
           Reference: Text unique
           Note: Text optional
           holds: many CustomsHold
-          Hold: action (reason: Text) {
+          public action Hold (reason: Text) {
             create in holds { Reason: reason }
           }
           when holds Closed {
@@ -82,12 +82,12 @@ public static class PackOracleDomains {
           }
         }
 
-        CustomsHold: entity {
+        public entity CustomsHold {
           Reason: Text
           Cleared: Boolean default(false)
           holder: Shipment via holds
           Open: stage {
-            Clear: action {
+            public action Clear {
               assign Cleared to true
               transition to Closed
             }
@@ -105,14 +105,14 @@ public static class PackOracleDomains {
         domain Ship
         uses http
         uses sqlite
-        Shipment: entity {
+        public entity Shipment {
           Code: Text unique
           Note: Text optional
           holds: many CustomsHold
-          Hold: action -> CustomsHold { create in holds { Cleared: false } }
+          public action Hold -> CustomsHold { create in holds { Cleared: false } }
           when holds Closed { assign Note to "hold cleared" }
         }
-        CustomsHold: entity {
+        public entity CustomsHold {
           Cleared: Boolean
           Open: stage { Clear: action { assign Cleared to true transition to Closed } }
           Closed: stage { }
@@ -127,14 +127,14 @@ public static class PackOracleDomains {
         domain Watch
         uses http
         uses sqlite
-        Owner: entity {
+        public entity Owner {
           Code: Text unique
           Closed: Number default(0)
           tickets: many owned Ticket
-          Open: action (code: Text) -> Ticket { create in tickets { Code: code } }
+          public action Open (code: Text) -> Ticket { create in tickets { Code: code } }
           when tickets Done { assign Closed to Closed + 1 }
         }
-        Ticket: entity {
+        public entity Ticket {
           Code: Text unique
           owner: Owner
           Live: stage { Close: action { transition to Done } }
@@ -153,27 +153,27 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Company: entity {
+        public entity Company {
           Code: Text unique
           Busy: Number default(0)
           fleets: many Fleet
-          AddFleet: action (code: Text) -> Fleet { create in fleets { Code: code } }
+          public action AddFleet (code: Text) -> Fleet { create in fleets { Code: code } }
           when fleets Working { assign Busy to Busy + 1 }
         }
 
-        Fleet: entity {
+        public entity Fleet {
           Code: Text unique
           Released: Number default(0)
           shipments: many Shipment
-          AddShipment: action (code: Text) -> Shipment { create in shipments { Code: code } }
-          ClearAll: action { for shipments as s invoke s.ClearHolds }
+          public action AddShipment (code: Text) -> Shipment { create in shipments { Code: code } }
+          public action ClearAll { for shipments as s invoke s.ClearHolds }
           Idle: stage { when shipments Cleared { assign Released to Released + 1 transition to Working } }
           Working: stage { when shipments Cleared { assign Released to Released + 10 } }
         }
 
-        Carrier: entity { Code: Text unique  Name: Text }
+        public entity Carrier { Code: Text unique  Name: Text }
 
-        Shipment: entity {
+        public entity Shipment {
           Code: Text unique
           Fired: Number default(0)
           Held: Number default(0)
@@ -181,9 +181,9 @@ public static class PackOracleDomains {
           By: Text optional
           carrier: owned Carrier optional
           holds: many CustomsHold
-          SetCarrier: action (code: Text) -> Carrier { create in carrier { Code: code  Name: "acme" } }
-          Hold: action (code: Text, qty: Number) -> CustomsHold { create in holds { Code: code  Qty: qty } }
-          ClearHolds: action { for holds as h where h in Open invoke h.Clear }
+          public action SetCarrier (code: Text) -> Carrier { create in carrier { Code: code  Name: "acme" } }
+          public action Hold (code: Text, qty: Number) -> CustomsHold { create in holds { Code: code  Qty: qty } }
+          public action ClearHolds { for holds as h where h in Open invoke h.Clear }
           when holds Closed {
             assign Fired to Fired + 1
             assign Held to count holds
@@ -194,7 +194,7 @@ public static class PackOracleDomains {
           Cleared: stage { }
         }
 
-        CustomsHold: entity {
+        public entity CustomsHold {
           Code: Text unique
           Qty: Number
           shipment: Shipment optional
@@ -202,14 +202,14 @@ public static class PackOracleDomains {
           Closed: stage { }
         }
 
-        Audit: entity {
+        public entity Audit {
           Code: Text unique
           Seen: Number default(0)
           hold: CustomsHold
-          Force: action { invoke hold.Clear }
+          public action Force { invoke hold.Clear }
           Armed: stage {
             when hold Closed as h { assign Seen to Seen + h Qty }
-            Disarm: action { transition to Off }
+            public action Disarm { transition to Off }
           }
           Off: stage { }
         }
@@ -225,34 +225,34 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Dept: entity {
+        public entity Dept {
           Code: Text unique
           Full: Number default(0)
           Size: Number default(0)
           courses: many Course
-          AddCourse: action (code: Text) -> Course { create in courses { Code: code } }
+          public action AddCourse (code: Text) -> Course { create in courses { Code: code } }
           when courses Filled { assign Full to Full + 1  assign Size to count courses }
         }
 
-        Course: entity {
+        public entity Course {
           Code: Text unique
           Open: stage { Fill: action { transition to Filled } }
           Filled: stage { }
         }
 
-        Section: entity {
+        public entity Section {
           Code: Text unique
           course: Course
           Started: stage { entry { invoke course.Fill } }
         }
 
-        Planner: entity {
+        public entity Planner {
           Code: Text unique
           seats: many Seat
-          Plan: action (code: Text, target: Course) -> Seat { create in seats { Code: code  course: target } }
+          public action Plan (code: Text, target: Course) -> Seat { create in seats { Code: code  course: target } }
         }
 
-        Seat: entity {
+        public entity Seat {
           Code: Text unique
           course: Course
           Held: stage { entry { invoke course.Fill } }
@@ -267,20 +267,20 @@ public static class PackOracleDomains {
         domain Tree
         uses http
         uses sqlite
-        Job: entity {
+        public entity Job {
           Code: Text unique
           Fired: Number default(0)
           jobs: many Job
           marks: many owned Mark
-          AddJob: action (code: Text) -> Job { create in jobs { Code: code } }
-          CountMarks: action { assign Fired to count marks }
+          public action AddJob (code: Text) -> Job { create in jobs { Code: code } }
+          public action CountMarks { assign Fired to count marks }
           Open: stage {
-            Finish: action { transition to Done }
+            public action Finish { transition to Done }
             when all jobs Done { create in marks { Label: "all" } transition to Done }
           }
           Done: stage { }
         }
-        Mark: entity { Label: Text }
+        public entity Mark { Label: Text }
         """,
         "/api/jobs");
 
@@ -291,15 +291,15 @@ public static class PackOracleDomains {
         domain School
         uses http
         uses sqlite
-        Course: entity {
+        public entity Course {
           Code: Text unique
           Gone: Number default(0)
           Size: Number default(0)
           students: many Student
-          AddStudent: action (code: Text) -> Student { create in students { Code: code } }
+          public action AddStudent (code: Text) -> Student { create in students { Code: code } }
           when students Left { assign Gone to Gone + 1  assign Size to count students }
         }
-        Student: entity {
+        public entity Student {
           Code: Text unique
           courses: many Course via students
           Here: stage { Leave: action { transition to Left } }
@@ -319,12 +319,12 @@ public static class PackOracleDomains {
         domain Logistics
         uses http
         uses sqlite
-        Shipment: entity {
+        public entity Shipment {
           Reference: Text unique length(4, 20)
           WeightKg: Number range(1, 40000)
           Declared: Decimal range(0, 1000000)
         }
-        Vault: entity {
+        public entity Vault {
           Code: Text unique length(4, 20)
           Amount: Decimal range(9007199254740993, 9007199254741000)
         }
@@ -339,11 +339,11 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Warehouse: entity table("WAREHOUSES") {
+        public entity Warehouse table("WAREHOUSES") {
           Code: Text unique length(3, 8) column("WH_CODE", "VARCHAR(8)")
           Capacity: Number range(0, 100000)
           Used: Number range(0, 100000) default(0)
-          Bad: action (units: Number) { assign Capacity to Capacity + 1 assign Used to units }
+          public action Bad (units: Number) { assign Capacity to Capacity + 1 assign Used to units }
         }
         """,
         "/api/warehouses");
@@ -355,7 +355,7 @@ public static class PackOracleDomains {
         domain Inventory
         uses sqlite
         uses http
-        Order: entity {
+        public entity Order {
           Qty: Number range(1, 100)
           Total: Number range(0, 1000000)
           Draft: stage { Submit: action { transition to Placed } }
@@ -373,23 +373,23 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        User: entity {
+        public entity User {
           Email: Text unique
         }
 
-        Project: entity {
+        public entity Project {
           Key: Text unique
           tasks: many Task
-          FileTask: action (who: User) {
+          public action FileTask (who: User) {
             create in tasks { assignee: who }
           }
         }
 
-        Task: entity {
+        public entity Task {
           assignee: User
           Assigned: policy { assignee exists }
           Todo: stage {
-            Triage: action require Assigned { transition to Done }
+            public action Triage require Assigned { transition to Done }
           }
           Done: stage { }
         }
@@ -404,10 +404,10 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Tally: entity {
+        public entity Tally {
           Name: Text unique length(1, 20)
           N: Number default(0) range(0, 1000000)
-          Bump: action { assign N to N + 1 }
+          public action Bump { assign N to N + 1 }
         }
         """,
         "/api/tallies");
@@ -422,7 +422,7 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        Order: entity initial(Open) {
+        public entity Order initial(Open) {
           Code: Text unique length(3, 8)
           Draft: stage {}
           Open: stage {}
@@ -439,7 +439,7 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        OrderLine: entity {
+        public entity OrderLine {
           Qty: Number range(1, 100)
         }
 
@@ -461,7 +461,7 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        OrderLine: entity {
+        public entity OrderLine {
           Qty: Number range(1, 100)
           order: Order via lines
         }
@@ -482,7 +482,7 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        Receipt: entity {
+        public entity Receipt {
           Note: Text
         }
 
@@ -503,10 +503,10 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        Order: entity {
+        public entity Order {
           Code: Text unique length(3, 8)
           lines: many owned Line
-          AddLine: action (qty: Number) { create in lines { Qty: qty } }
+          public action AddLine (qty: Number) { create in lines { Qty: qty } }
         }
 
         public entity Line {
@@ -525,7 +525,7 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        Receipt: entity {
+        public entity Receipt {
           Note: Text
           order: Order via receipt
         }
@@ -546,7 +546,7 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        Receipt: entity {
+        public entity Receipt {
           Note: Text
           order: Order via receipt
         }
@@ -620,24 +620,24 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Child: entity {
+        public entity Child {
           Code: Text unique length(1, 8)
           Qty: Number range(1, 100)
         }
 
-        Node: entity {
+        public entity Node {
           Code: Text length(1, 8)
           next: Node optional
-          Extend: action { create in next { Code: "A" } create in next { Code: "B" } }
+          public action Extend { create in next { Code: "A" } create in next { Code: "B" } }
         }
 
-        Ticket: entity {
+        public entity Ticket {
           Code: Text unique length(1, 8)
           Ok: Boolean
           IsOk: policy { Ok is true }
           Draft: stage {
-            Go: action require IsOk { transition to Done }
-            Cancel: action { transition to Closed }
+            public action Go require IsOk { transition to Done }
+            public action Cancel { transition to Closed }
           }
           Done: stage { }
           Closed: stage { }
@@ -654,10 +654,10 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Node: entity {
+        public entity Node {
           Code: Text length(1, 8)
           next: Node optional
-          Extend: action { create in next { Code: "A" } }
+          public action Extend { create in next { Code: "A" } }
         }
         """,
         "/api/nodes");
@@ -671,17 +671,17 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Account: entity {
+        public entity Account {
           Name: Text unique length(1, 20)
         }
 
-        Lead: entity {
+        public entity Lead {
           Name: Text unique length(1, 20)
           account: Account optional
           HasAccount: policy { account exists }
           New: stage {
-            Attach: action { create in account { Name: "Acme" } }
-            Convert: action require HasAccount { transition to Converted }
+            public action Attach { create in account { Name: "Acme" } }
+            public action Convert require HasAccount { transition to Converted }
           }
           Converted: stage { }
         }
@@ -700,23 +700,23 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        User: entity {
+        public entity User {
           Email: Text unique
         }
 
-        Project: entity {
+        public entity Project {
           Key: Text unique
           tasks: many Task
-          FileTask: action (who: User) { create in tasks { assignee: who } }
-          FileUnassigned: action { create in tasks { } }
+          public action FileTask (who: User) { create in tasks { assignee: who } }
+          public action FileUnassigned { create in tasks { } }
         }
 
-        Task: entity {
+        public entity Task {
           project: Project
           assignee: User optional
           Assigned: policy { assignee exists }
           Todo: stage {
-            Triage: action require Assigned { transition to Done }
+            public action Triage require Assigned { transition to Done }
           }
           Done: stage { }
         }
@@ -733,72 +733,72 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Zone: entity {
+        public entity Zone {
           Code: Text unique length(1, 8)
           Label: Text
         }
 
-        Region: entity {
+        public entity Region {
           Code: Text unique length(1, 8)
           Name: Text
           zone: owned Zone optional
-          MakeZone: action -> Zone { create in zone { Code: "z1"  Label: "zl" } }
+          public action MakeZone -> Zone { create in zone { Code: "z1"  Label: "zl" } }
         }
 
-        Product: entity {
+        public entity Product {
           Code: Text unique length(1, 8)
           Name: Text
         }
 
-        Customer: entity {
+        public entity Customer {
           Code: Text unique length(1, 8)
           Name: Text
           region: owned Region optional
           Flag: Boolean default(false)
           notes: many Note
-          NoteNamed: action { assign Flag to any notes where product Name is "pn" }
-          MakeRegion: action -> Region { create in region { Code: "r1"  Name: "n0" } }
-          AddNote: action (c: Text, p: Product) -> Note { create in notes { Code: c  product: p } }
+          public action NoteNamed { assign Flag to any notes where product Name is "pn" }
+          public action MakeRegion -> Region { create in region { Code: "r1"  Name: "n0" } }
+          public action AddNote (c: Text, p: Product) -> Note { create in notes { Code: c  product: p } }
         }
 
-        Note: entity {
+        public entity Note {
           Code: Text unique length(1, 8)
           product: Product
         }
 
-        Order: entity {
+        public entity Order {
           Code: Text unique length(1, 8)
           Note: Text optional
           Flag: Boolean default(false)
           Every: Boolean default(false)
           customer: owned Customer optional
           lines: many Line via order
-          MakeCustomer: action -> Customer { create in customer { Code: "c1"  Name: "cn" } }
+          public action MakeCustomer -> Customer { create in customer { Code: "c1"  Name: "cn" } }
           InRegion: policy { customer region Name is "n0" }
-          TwoHop: action require InRegion { assign Note to customer region Name }
-          ThreeHop: action { assign Note to customer region zone Label }
-          AddLine: action (c: Text, p: Product) -> Line { create in lines { Code: c  product: p } }
-          AnyNamed: action { assign Flag to any lines where product Name is "pn" }
-          AllNamed: action { assign Every to all lines where product Name is "pn" }
-          NoteNamed: action { invoke customer.NoteNamed }
-          FanOut: action { for lines as l invoke l.Look }
-          FanTags: action { for lines as l invoke l.AnyTag }
+          public action TwoHop require InRegion { assign Note to customer region Name }
+          public action ThreeHop { assign Note to customer region zone Label }
+          public action AddLine (c: Text, p: Product) -> Line { create in lines { Code: c  product: p } }
+          public action AnyNamed { assign Flag to any lines where product Name is "pn" }
+          public action AllNamed { assign Every to all lines where product Name is "pn" }
+          public action NoteNamed { invoke customer.NoteNamed }
+          public action FanOut { for lines as l invoke l.Look }
+          public action FanTags { for lines as l invoke l.AnyTag }
         }
 
-        Line: entity {
+        public entity Line {
           Code: Text unique length(1, 8)
           Seen: Text optional
           Flag: Boolean default(false)
           order: Order
           product: Product
           tags: many Tag
-          Look: action { assign Seen to product Name }
-          ShowCustomer: action { assign Seen to order customer region Name }
-          AddTag: action (c: Text, p: Product) -> Tag { create in tags { Code: c  product: p } }
-          AnyTag: action { assign Flag to any tags where product Name is "pn" }
+          public action Look { assign Seen to product Name }
+          public action ShowCustomer { assign Seen to order customer region Name }
+          public action AddTag (c: Text, p: Product) -> Tag { create in tags { Code: c  product: p } }
+          public action AnyTag { assign Flag to any tags where product Name is "pn" }
         }
 
-        Tag: entity {
+        public entity Tag {
           Code: Text unique length(1, 8)
           product: Product
         }
@@ -815,29 +815,29 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Zone: entity {
+        public entity Zone {
           Code: Text unique length(1, 8)
           Label: Text
         }
 
-        Region: entity {
+        public entity Region {
           Code: Text unique length(1, 8)
           Name: Text
           zone: owned Zone optional
-          MakeZone: action -> Zone { create in zone { Code: "z1"  Label: "zl" } }
-          Copy: action { assign Name to zone Label }
+          public action MakeZone -> Zone { create in zone { Code: "z1"  Label: "zl" } }
+          public action Copy { assign Name to zone Label }
         }
 
-        Watcher: entity {
+        public entity Watcher {
           Code: Text unique length(1, 8)
           region: owned Region optional
           items: many Item
-          MakeRegion: action -> Region { create in region { Code: "r1"  Name: "n0" } }
+          public action MakeRegion -> Region { create in region { Code: "r1"  Name: "n0" } }
           when items Open { invoke region.Copy }
-          AddItem: action -> Item { create in items { Code: "i1" } }
+          public action AddItem -> Item { create in items { Code: "i1" } }
         }
 
-        Item: entity {
+        public entity Item {
           Code: Text unique length(1, 8)
           watcher: Watcher via items
           Open: stage { Finish: action { transition to Done } }
@@ -855,30 +855,30 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Zone: entity {
+        public entity Zone {
           Code: Text unique length(1, 8)
           Label: Text
         }
 
-        Product: entity {
+        public entity Product {
           Code: Text unique length(1, 8)
           Name: Text
           zone: owned Zone optional
-          MakeZone: action (code: Text) -> Zone { create in zone { Code: code  Label: code } }
-          Copy: action { assign Name to zone Label }
+          public action MakeZone (code: Text) -> Zone { create in zone { Code: code  Label: code } }
+          public action Copy { assign Name to zone Label }
           Open: stage { Close: action { transition to Closed } }
           Closed: stage { }
         }
 
-        Order: entity {
+        public entity Order {
           Code: Text unique length(1, 8)
           product: owned Product optional
           lines: many Line via order
-          MakeProduct: action -> Product { create in product { Code: "p1"  Name: "n0" } }
-          Go: action (p: Product) { create in lines { Code: "l1"  product: p }  invoke product.Close }
+          public action MakeProduct -> Product { create in product { Code: "p1"  Name: "n0" } }
+          public action Go (p: Product) { create in lines { Code: "l1"  product: p }  invoke product.Close }
         }
 
-        Line: entity {
+        public entity Line {
           Code: Text unique length(1, 8)
           order: Order
           product: Product
@@ -897,21 +897,21 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Product: entity {
+        public entity Product {
           Code: Text unique length(1, 8)
           Name: Text
         }
 
-        Order: entity {
+        public entity Order {
           Code: Text unique length(1, 8)
           lines: many Line via order
-          Both: action (a: Product, b: Product) {
+          public action Both (a: Product, b: Product) {
             create in lines { Code: "l1"  product: a }
             create in lines { Code: "l2"  product: b }
           }
         }
 
-        Line: entity {
+        public entity Line {
           Code: Text unique length(1, 8)
           Seen: Text optional
           order: Order
@@ -931,38 +931,38 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Zone: entity {
+        public entity Zone {
           Code: Text unique length(1, 8)
           Label: Text
         }
 
-        Region: entity {
+        public entity Region {
           Code: Text unique length(1, 8)
           zone: owned Zone optional
-          MakeZone: action -> Zone { create in zone { Code: "z1"  Label: "first" } }
+          public action MakeZone -> Zone { create in zone { Code: "z1"  Label: "first" } }
         }
 
-        Customer: entity {
+        public entity Customer {
           Code: Text unique length(1, 8)
           region: owned Region optional
-          MakeRegion: action -> Region { create in region { Code: "r1" } }
+          public action MakeRegion -> Region { create in region { Code: "r1" } }
         }
 
-        Other: entity {
+        public entity Other {
           Code: Text unique length(1, 8)
           zone: Zone optional
-          MakeZone: action -> Zone { create in zone { Code: "z2"  Label: "second" } }
+          public action MakeZone -> Zone { create in zone { Code: "z2"  Label: "second" } }
         }
 
-        Order: entity {
+        public entity Order {
           Code: Text unique length(1, 8)
           Note: Text optional
           Second: Text optional
           customer: owned Customer optional
           customerRegion: owned Other optional
-          MakeCustomer: action -> Customer { create in customer { Code: "c1" } }
-          MakeOther: action -> Other { create in customerRegion { Code: "x1" } }
-          Both: action {
+          public action MakeCustomer -> Customer { create in customer { Code: "c1" } }
+          public action MakeOther -> Other { create in customerRegion { Code: "x1" } }
+          public action Both {
             assign Note to customer region zone Label
             assign Second to customerRegion zone Label
           }
@@ -981,9 +981,9 @@ public static class PackOracleDomains {
         uses sqlite
         uses temporal
 
-        Grade: enum { Low, High }
+        public enum Grade { Low, High }
 
-        Gizmo: entity {
+        public entity Gizmo {
           Label: Text
           Qty: Number
           Active: Boolean
@@ -1008,11 +1008,11 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Customer: entity {
+        public entity Customer {
           Name: Text
         }
 
-        Order: entity {
+        public entity Order {
           Number: Text
           customer: Customer
         }
@@ -1030,34 +1030,34 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Course: entity {
+        public entity Course {
           Code: Text unique
           Credits: Number
         }
 
-        Student: entity {
+        public entity Student {
           Email: Text unique
           OpenCredits: Number default(0)
           enrollments: many Enrollment via student
-          Enroll: action (offering: Section) -> Enrollment {
+          public action Enroll (offering: Section) -> Enrollment {
             assign OpenCredits to OpenCredits + 3
             create in enrollments { section: offering }
           }
         }
 
-        Section: entity {
+        public entity Section {
           Code: Text unique
           Cap: Number
           course: Course
           enrollments: many Enrollment via section
           BigCourse: policy { course Credits >= 3 }
           Open: stage {
-            Close: action require BigCourse { transition to Closed }
+            public action Close require BigCourse { transition to Closed }
           }
           Closed: stage { }
         }
 
-        Enrollment: entity {
+        public entity Enrollment {
           section: Section
           student: Student
         }
@@ -1073,20 +1073,20 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Airport: entity {
+        public entity Airport {
           Code: Text unique
           Capacity: Number
         }
 
-        Route: entity {
+        public entity Route {
           Code: Text unique
           Hits: Number default(0)
           origin: Airport
           destination: Airport
           BigOrigin: policy { origin Capacity >= 100 }
           BigDestination: policy { destination Capacity >= 100 }
-          FromBig: action require BigOrigin { assign Hits to Hits + 1 }
-          ToBig: action require BigDestination { assign Hits to Hits + 1 }
+          public action FromBig require BigOrigin { assign Hits to Hits + 1 }
+          public action ToBig require BigDestination { assign Hits to Hits + 1 }
         }
         """,
         "/api/airports");
@@ -1101,18 +1101,18 @@ public static class PackOracleDomains {
         uses http
         uses sqlite
 
-        Region: entity {
+        public entity Region {
           Code: Text unique
           Name: Text
         }
 
-        Course: entity {
+        public entity Course {
           Code: Text unique
           region: owned Region optional
-          MakeRegion: action -> Region { create in region { Code: "r1"  Name: "North" } }
+          public action MakeRegion -> Region { create in region { Code: "r1"  Name: "North" } }
         }
 
-        Section: entity {
+        public entity Section {
           Code: Text unique
           Label: Text optional
           course: Course
@@ -1154,7 +1154,7 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        Thing: entity {
+        public entity Thing {
           Name: Text unique
           Dt: DateTime
           Tm: Time
@@ -1174,11 +1174,11 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        Thing: entity {
+        public entity Thing {
           Name: Text unique
           Dt: DateTime
           Maybe: DateTime optional
-          Set: action (at: DateTime) { assign Maybe to at }
+          public action Set (at: DateTime) { assign Maybe to at }
         }
         """,
         "/api/things");
@@ -1193,12 +1193,12 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        Slot: entity {
+        public entity Slot {
           Name: Text unique
           Start: DateTime
           Len: Duration
           Stop: DateTime optional
-          Extend: action { assign Stop to Start + Len }
+          public action Extend { assign Stop to Start + Len }
         }
         """,
         "/api/slots");
@@ -1216,21 +1216,21 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        Course: entity {
+        public entity Course {
           Seq: Number unique
           Name: Text
         }
 
-        Day: entity {
+        public entity Day {
           On: Date unique
           Label: Text
         }
 
-        Student: entity {
+        public entity Student {
           Email: Text unique
           Joined: Text optional
-          Join: action (course: Course) { assign Joined to course Name }
-          Attend: action (day: Day) { }
+          public action Join (course: Course) { assign Joined to course Name }
+          public action Attend (day: Day) { }
         }
         """,
         "/api/students");
@@ -1246,13 +1246,13 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        Member: entity {
+        public entity Member {
           Label: Text
         }
 
-        Student: entity {
+        public entity Student {
           Email: Text unique
-          Pass: action (member: Member) { }
+          public action Pass (member: Member) { }
         }
         """,
         "/api/students");
@@ -1265,14 +1265,14 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        event: enum { A, B }
+        public enum event { A, B }
 
-        Thing: entity {
+        public entity Thing {
           Name: Text unique
           Kind: event
         }
 
-        class: entity {
+        public entity class {
           Name: Text unique
         }
         """,
@@ -1289,25 +1289,25 @@ public static class PackOracleDomains {
         uses sqlite
         uses temporal
 
-        Grade: enum { Low, High }
+        public enum Grade { Low, High }
 
-        Customer: entity {
+        public entity Customer {
           Email: Text unique
         }
 
-        Ticket: entity {
+        public entity Ticket {
           Seq: Number unique
         }
 
-        Event: entity {
+        public entity Event {
           Day: Date unique
         }
 
-        Note: entity {
+        public entity Note {
           Body: Text
         }
 
-        Profile: entity {
+        public entity Profile {
           Handle: Text unique
           Age: Number
           Active: Boolean
@@ -1332,7 +1332,7 @@ public static class PackOracleDomains {
         uses sqlite
         uses temporal
 
-        Slot: entity {
+        public entity Slot {
           Name: Text
           Day: Date unique optional
         }
@@ -1348,7 +1348,7 @@ public static class PackOracleDomains {
         domain S
         uses http
         uses sqlite
-        Blob: entity {
+        public entity Blob {
           Code: Text unique
           Data: Binary
         }
@@ -1364,7 +1364,7 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        Carrier: entity {
+        public entity Carrier {
           Name: Text unique length(2, 80)
           Active: Boolean default(true)
         }
@@ -1382,7 +1382,7 @@ public static class PackOracleDomains {
         uses http
         uses temporal
 
-        Ticket: entity {
+        public entity Ticket {
           Seq: Number unique
           Day: Date unique
           At: DateTime unique
@@ -1402,7 +1402,7 @@ public static class PackOracleDomains {
         uses http
         uses temporal
 
-        Reading: entity {
+        public entity Reading {
           Label: Text unique length(1, 20)
           Price: Decimal
           Span: Duration
@@ -1419,7 +1419,7 @@ public static class PackOracleDomains {
         uses sqlite
         uses http
 
-        Item: entity {
+        public entity Item {
           Group: Text length(3, 3)
           Order: Number range(0, 10)
         }

@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal class CrmDbContext : PolyDbContext
+public class CrmDbContext : PolyDbContext
 {
     public CrmDbContext(DbContextOptions<CrmDbContext> options) : base(options) { }
     public DbSet<Site> Sites

@@ -14,6 +14,8 @@ public sealed partial class MinimalApiGenerator {
         foreach (var ia in GetBehaviorActions(entity)
             .GroupBy(action => action.Name, StringComparer.Ordinal)
             .Select(RepresentativeAction)) {
+            if (!ActionExposed(entity.Name, ia.Name))
+                continue;
             var store = GetStorageEntity(entity);
             var key = RouteKeyFor(store);
             var keyName = key.Name;

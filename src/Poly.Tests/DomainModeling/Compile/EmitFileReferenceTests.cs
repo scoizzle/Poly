@@ -35,7 +35,7 @@ public sealed class EmitFileReferenceTests {
         uses sqlite
         uses http
 
-        Item: entity {
+        public entity Item {
           Name: Text
           Qty: Number
         }

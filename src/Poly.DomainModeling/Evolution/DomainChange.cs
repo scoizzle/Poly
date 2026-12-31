@@ -83,7 +83,7 @@ public abstract record DomainChange {
 public sealed record AddEntityChange(
     string Name,
     IReadOnlyList<Property> InitialProperties,
-    Visibility Visibility = Visibility.Internal
+    Visibility Visibility = Visibility.Private
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
         TermFacetGuard.ValidateFacets(InitialProperties.SelectMany(p => p.Facets));
@@ -204,7 +204,7 @@ public sealed record RemoveStageChange(
 public sealed record AddActionChange(
     string EntityName,
     string Name,
-    Visibility Visibility = Visibility.Internal
+    Visibility Visibility = Visibility.Private
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
         var visibility = Visibility;
@@ -594,7 +594,7 @@ public sealed record SetActionRouteChange(
 public sealed record AddValueTypeChange(
     string Name,
     IReadOnlyList<Property> Properties,
-    Visibility Visibility = Visibility.Internal
+    Visibility Visibility = Visibility.Private
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
         TermFacetGuard.ValidateFacets(Properties.SelectMany(p => p.Facets));
@@ -611,7 +611,7 @@ public sealed record AddNamedConstrainedTypeChange(
     string Name,
     DomainTypeReference BaseType,
     IReadOnlyList<Constraint> Constraints,
-    Visibility Visibility = Visibility.Internal
+    Visibility Visibility = Visibility.Private
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
         var newType = new NamedConstrainedType(Name, BaseType, Constraints, Visibility);
@@ -666,7 +666,7 @@ public sealed record AddActionToStageChange(
     string EntityName,
     string StageName,
     string Name,
-    Visibility visibility = Visibility.Internal
+    Visibility visibility = Visibility.Private
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
         // SA: Look for an entity-level action with the same name. If found,
@@ -1037,7 +1037,7 @@ public sealed record AddEnumTypeChange(
     IReadOnlyList<Facet>? Facets = null
 ) : DomainChange {
     /// <summary>Export visibility carried onto the declared <see cref="EnumType"/>.</summary>
-    public Visibility Visibility { get; init; } = Visibility.Internal;
+    public Visibility Visibility { get; init; } = Visibility.Private;
 
     internal override void ApplyTo(DomainMutationContext context) {
         TermFacetGuard.ValidateFacets(Facets);
@@ -1125,8 +1125,10 @@ public sealed record AddFunctionChange(
     DomainTypeReference ReturnType,
     DomainExpression Body
 ) : DomainChange {
+    public Visibility Visibility { get; init; } = Visibility.Private;
+
     internal override void ApplyTo(DomainMutationContext context) {
-        var function = new DomainFunction(Name, Parameters, ReturnType, Body);
+        var function = new DomainFunction(Name, Parameters, ReturnType, Body) { Visibility = Visibility };
         context.Functions.Add(function);
         context.ModifiedNodes.Add(function);
     }

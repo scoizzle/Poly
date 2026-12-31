@@ -81,7 +81,7 @@ public sealed class PatternBoundaryTests {
             uses sqlite
             uses http
 
-            Code: entity key(Id) {
+            public entity Code key(Id) {
               Id: Text
               Value: Text pattern("[A-Z]{3}")
             }
@@ -97,9 +97,9 @@ public sealed class PatternBoundaryTests {
             uses sqlite
             uses http
 
-            Sku: Text pattern("[A-Z]{3}")
+            public Sku: Text pattern("[A-Z]{3}")
 
-            Item: entity key(Id) {
+            public entity Item key(Id) {
               Id: Text
               Value: Sku
             }
@@ -115,7 +115,7 @@ public sealed class PatternBoundaryTests {
             uses sqlite
             uses http
 
-            Code: entity key(Id) {
+            public entity Code key(Id) {
               Id: Text
               Value: Text pattern("^[A-Z]{3}$")
             }
@@ -144,7 +144,7 @@ public sealed class PatternBoundaryTests {
             uses sqlite
             uses http
 
-            Code: entity key(Id) {
+            public entity Code key(Id) {
               Id: Text
               Value: Text pattern("^ABC|XYZ$")
             }

@@ -561,6 +561,14 @@ internal static class DomainModelDiagnosticCodes {
     /// </summary>
     public const string SubscriptionActionObservableNotSupported = "DMSS015";
 
+    // Visibility boundaries and transport gating (#1911).
+
+    /// <summary>A transport surface names a declaration that is not <c>public</c>.</summary>
+    public const string VisibilityTransportExposure = "DMVIS003";
+
+    /// <summary>A visibility mark is not supported on this declaration (seed or function).</summary>
+    public const string VisibilityUnsupported = "DMVIS004";
+
     // General system diagnostics
     public const string RuleCoverage = "DMSYS001";
 

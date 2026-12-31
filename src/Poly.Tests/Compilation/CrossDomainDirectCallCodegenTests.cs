@@ -227,10 +227,10 @@ public sealed class CrossDomainDirectCallCodegenTests {
             uses http
             uses billing
 
-            Quota: entity {
+            public entity Quota {
               Id: Text
               entitlement: Entitlement optional
-              Mutate: action { invoke entitlement.Bump }
+              public action Mutate { invoke entitlement.Bump }
             }
             """;
         var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
@@ -288,10 +288,10 @@ public sealed class CrossDomainDirectCallCodegenTests {
             uses http
             uses billing
 
-            Quota: entity {
+            public entity Quota {
               Id: Text
               entitlement: Entitlement optional
-              Mutate: action { invoke entitlement.Bump }
+              public action Mutate { invoke entitlement.Bump }
             }
             """;
         var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)

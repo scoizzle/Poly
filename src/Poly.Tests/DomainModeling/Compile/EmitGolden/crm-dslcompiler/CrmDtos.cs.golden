@@ -8,7 +8,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Crm;
 
-internal class SiteReadDto
+public class SiteReadDto
 {
     public SiteReadDto(string city, string region)
     {
@@ -19,7 +19,7 @@ internal class SiteReadDto
     public string Region { get; }
 }
 
-internal class ProductReadDto
+public class ProductReadDto
 {
     public ProductReadDto(string sku, string name, decimal listPrice)
     {
@@ -32,7 +32,7 @@ internal class ProductReadDto
     public decimal ListPrice { get; }
 }
 
-internal class LeadReadDto
+public class LeadReadDto
 {
     public LeadReadDto(string name, string email, string company, AccountReadDto? account, LeadStage currentStage)
     {
@@ -49,7 +49,7 @@ internal class LeadReadDto
     public LeadStage CurrentStage { get; }
 }
 
-internal class AccountReadDto
+public class AccountReadDto
 {
     public AccountReadDto(string name, Crm.Industry industry, long wonCount, decimal openPipeline, long closedTickets, AccountReadDto? parent, SiteReadDto? hq, IReadOnlyList<ContactReadDto> contacts, IReadOnlyList<OpportunityReadDto> opportunities, IReadOnlyList<TicketReadDto> tickets, AccountStage currentStage)
     {
@@ -92,7 +92,7 @@ internal class AccountReadDto
     public AccountStage CurrentStage { get; }
 }
 
-internal class ContactReadDto
+public class ContactReadDto
 {
     public ContactReadDto(string name, string email, AccountReadDto? account, ContactStage currentStage)
     {
@@ -107,7 +107,7 @@ internal class ContactReadDto
     public ContactStage CurrentStage { get; }
 }
 
-internal class OpportunityReadDto
+public class OpportunityReadDto
 {
     public OpportunityReadDto(string title, decimal amount, DateOnly closeBy, long probability, AccountReadDto? account, ContactReadDto? contact, IReadOnlyList<ActivityReadDto> activities, IReadOnlyList<LineReadDto> lines, IReadOnlyList<QuoteReadDto> quotes, OpportunityStage currentStage)
     {
@@ -147,7 +147,7 @@ internal class OpportunityReadDto
     public OpportunityStage CurrentStage { get; }
 }
 
-internal class ActivityReadDto
+public class ActivityReadDto
 {
     public ActivityReadDto(string subject, DateOnly dueOn, OpportunityReadDto? opportunity, ActivityStage currentStage)
     {
@@ -162,7 +162,7 @@ internal class ActivityReadDto
     public ActivityStage CurrentStage { get; }
 }
 
-internal class QuoteReadDto
+public class QuoteReadDto
 {
     public QuoteReadDto(string title, decimal amount, OpportunityReadDto? opportunity, IReadOnlyList<QuoteLineReadDto> lines, QuoteStage currentStage)
     {
@@ -187,7 +187,7 @@ internal class QuoteReadDto
     public QuoteStage CurrentStage { get; }
 }
 
-internal class CampaignReadDto
+public class CampaignReadDto
 {
     public CampaignReadDto(string name, IReadOnlyList<CampaignMemberReadDto> members, CampaignStage currentStage)
     {
@@ -206,7 +206,7 @@ internal class CampaignReadDto
     public CampaignStage CurrentStage { get; }
 }
 
-internal class CampaignMemberReadDto
+public class CampaignMemberReadDto
 {
     public CampaignMemberReadDto(ContactReadDto? contact, CampaignReadDto? campaign)
     {
@@ -217,7 +217,7 @@ internal class CampaignMemberReadDto
     public CampaignReadDto? Campaign { get; }
 }
 
-internal class TicketReadDto
+public class TicketReadDto
 {
     public TicketReadDto(string subject, AccountReadDto? account, TicketStage currentStage)
     {
@@ -230,7 +230,7 @@ internal class TicketReadDto
     public TicketStage CurrentStage { get; }
 }
 
-internal class LineReadDto
+public class LineReadDto
 {
     public LineReadDto(long qty, decimal unitPrice, ProductReadDto? product, OpportunityReadDto? opportunity)
     {
@@ -245,7 +245,7 @@ internal class LineReadDto
     public OpportunityReadDto? Opportunity { get; }
 }
 
-internal class QuoteLineReadDto
+public class QuoteLineReadDto
 {
     public QuoteLineReadDto(long qty, decimal unitPrice, ProductReadDto? product, QuoteReadDto? quote)
     {
@@ -260,7 +260,7 @@ internal class QuoteLineReadDto
     public QuoteReadDto? Quote { get; }
 }
 
-internal record ProductDto
+public record ProductDto
 {
     [Required]
     [MinLength(3)]
@@ -272,7 +272,7 @@ internal record ProductDto
     public decimal? ListPrice { get; init; }
 }
 
-internal record LeadDto
+public record LeadDto
 {
     [Required]
     public string? Name { get; init; }
@@ -283,7 +283,7 @@ internal record LeadDto
     public string? Company { get; init; }
 }
 
-internal record AccountDto
+public record AccountDto
 {
     [Required]
     public string? Name { get; init; }
@@ -294,63 +294,63 @@ internal record AccountDto
     public long? ClosedTickets { get; init; }
 }
 
-internal record CampaignDto
+public record CampaignDto
 {
     [Required]
     public string? Name { get; init; }
 }
 
-internal record PlaceHqDto
+public record PlaceHqDto
 {
     public string City { get; init; } = default!;
     public string Region { get; init; } = default!;
 }
 
-internal record AddContactDto
+public record AddContactDto
 {
     public string Name { get; init; } = default!;
     public string Email { get; init; } = default!;
 }
 
-internal record ConvertLeadDto
+public record ConvertLeadDto
 {
     public string? LeadId { get; init; } = default!;
 }
 
-internal record OpenDealDto
+public record OpenDealDto
 {
     public string Title { get; init; } = default!;
     public long Amount { get; init; }
 }
 
-internal record OpenTicketDto
+public record OpenTicketDto
 {
     public string Subject { get; init; } = default!;
 }
 
-internal record OpportunityLogDto
+public record OpportunityLogDto
 {
     public string Subject { get; init; } = default!;
 }
 
-internal record OpportunityAddLineDto
+public record OpportunityAddLineDto
 {
     public string? SkuId { get; init; } = default!;
     public long Qty { get; init; }
 }
 
-internal record CaptureDto
+public record CaptureDto
 {
     public ChargeRequest Request { get; init; } = default!;
 }
 
-internal record QuoteAddLineDto
+public record QuoteAddLineDto
 {
     public string? SkuId { get; init; } = default!;
     public long Qty { get; init; }
 }
 
-internal record EnrollDto
+public record EnrollDto
 {
     public string? WhoId { get; init; } = default!;
 }

@@ -43,19 +43,19 @@ public class MemberVisibilityTests {
 
         var first = Apply(poly);
         var order = EntityOf(first, "Order");
-        await Assert.That(order.Visibility).IsEqualTo(Visibility.Internal);
-        await Assert.That(first.Types.OfType<ValueType>().Single().Visibility).IsEqualTo(Visibility.Internal);
-        await Assert.That(order.Actions.Single().Visibility).IsEqualTo(Visibility.Internal);
-        await Assert.That(order.Stages.Single().Actions.Single().Visibility).IsEqualTo(Visibility.Internal);
+        await Assert.That(order.Visibility).IsEqualTo(Visibility.Private);
+        await Assert.That(first.Types.OfType<ValueType>().Single().Visibility).IsEqualTo(Visibility.Private);
+        await Assert.That(order.Actions.Single().Visibility).IsEqualTo(Visibility.Private);
+        await Assert.That(order.Stages.Single().Actions.Single().Visibility).IsEqualTo(Visibility.Private);
 
         var printed = new DomainDslPrinter().Print(first);
         await Assert.That(printed.Contains(" public", StringComparison.Ordinal)).IsFalse();
 
         var second = Apply(printed);
-        await Assert.That(EntityOf(second, "Order").Visibility).IsEqualTo(Visibility.Internal);
-        await Assert.That(second.Types.OfType<ValueType>().Single().Visibility).IsEqualTo(Visibility.Internal);
-        await Assert.That(EntityOf(second, "Order").Actions.Single().Visibility).IsEqualTo(Visibility.Internal);
-        await Assert.That(EntityOf(second, "Order").Stages.Single().Actions.Single().Visibility).IsEqualTo(Visibility.Internal);
+        await Assert.That(EntityOf(second, "Order").Visibility).IsEqualTo(Visibility.Private);
+        await Assert.That(second.Types.OfType<ValueType>().Single().Visibility).IsEqualTo(Visibility.Private);
+        await Assert.That(EntityOf(second, "Order").Actions.Single().Visibility).IsEqualTo(Visibility.Private);
+        await Assert.That(EntityOf(second, "Order").Stages.Single().Actions.Single().Visibility).IsEqualTo(Visibility.Private);
     }
 
     [Test]
@@ -193,7 +193,7 @@ public class MemberVisibilityTests {
             """;
 
         var order = EntityOf(Apply(poly), "Order");
-        await Assert.That(order.Actions.Single(a => a.Name == "Hidden").Visibility).IsEqualTo(Visibility.Internal);
+        await Assert.That(order.Actions.Single(a => a.Name == "Hidden").Visibility).IsEqualTo(Visibility.Private);
         await Assert.That(order.Actions.Single(a => a.Name == "Shown").Visibility).IsEqualTo(Visibility.Public);
     }
 
@@ -216,12 +216,12 @@ public class MemberVisibilityTests {
         var first = Apply(poly);
         var stage = EntityOf(first, "Order").Stages.Single();
         await Assert.That(stage.Actions.Single(a => a.Name == "Close").Visibility).IsEqualTo(Visibility.Public);
-        await Assert.That(stage.Actions.Single(a => a.Name == "Keep").Visibility).IsEqualTo(Visibility.Internal);
+        await Assert.That(stage.Actions.Single(a => a.Name == "Keep").Visibility).IsEqualTo(Visibility.Private);
 
         var second = Apply(new DomainDslPrinter().Print(first));
         var stage2 = EntityOf(second, "Order").Stages.Single();
         await Assert.That(stage2.Actions.Single(a => a.Name == "Close").Visibility).IsEqualTo(Visibility.Public);
-        await Assert.That(stage2.Actions.Single(a => a.Name == "Keep").Visibility).IsEqualTo(Visibility.Internal);
+        await Assert.That(stage2.Actions.Single(a => a.Name == "Keep").Visibility).IsEqualTo(Visibility.Private);
     }
 
     [Test]

@@ -432,6 +432,15 @@ The `Billing` block above is a contract surface; `Pay` takes its payload value t
 has no implementation body, and an `internal` contract is filled from a sibling domain
 by the `InternalDomain` producer (`uses <sibling>`).
 
+`external` / `internal` here are **contract source kinds**, not declaration visibility:
+`contract internal` is filled from a loaded domain in the same family (it sees the
+family surface: `internal` and `public` declarations), while `contract external` names an
+external provider contract (it sees only `public` declarations). A contract itself takes
+no visibility modifier; the declaration visibility modifier (`public` = external,
+`internal` = family, unmarked = private) is a separate position on declarations inside and
+outside contracts, so the word `internal` after `contract` can never be read as a
+visibility mark.
+
 `external` / `internal`, `inbound` / `outbound`, and `operation` endpoints only. The
 parser removes contract `event` endpoints with a positioned `DSL0001` error; declare a
 subscription on the consuming entity instead. Analysis fails closed if the contract,
@@ -538,9 +547,9 @@ public value SaveDraftRequest {
   text: Document.Title
 }
 
-DraftOps: entity {
+public entity DraftOps {
   doc: Document
-  SaveDraft: action (request: SaveDraftRequest) -> DraftView {
+  public action SaveDraft (request: SaveDraftRequest) -> DraftView {
     route PUT "/api/documents/{docId}/draft"
     failure Authoring.Document.SaveDraft.AtHeadRevision status 409 alias "bff.draft_stale"
     failure MissingTarget status 404 alias "bff.not_found"
@@ -681,7 +690,7 @@ key-clause = "key" "(" member ("," member)* ")"
 
 **Key (identity).** `key(a, b)` designates existing members as the entity's identity. It is a header clause that sits **immediately before the opening `{`**, after any annotations: `Order: entity table("ORDERS") key(Code, Region) {` or `public entity Order key(Code) {`. It is not a body member and adds nothing to the entity; each name is one of the entity's own properties, and names are scoped to the entity. Analysis rejects an unknown member, a blank one, an `optional` or action-assigned key property, or a navigation (`DMSTR007`: a key over a navigation is not supported yet, since its foreign-key shape is not decided), a repeated member (`DMSTR001`), and a key that cycles through navigations (`DMSTR002`). An empty `key()`, a doubled or trailing comma, an unclosed list, or a second `key(...)` clause is a positioned parse error. The printer writes the clause in the same position. Scoped **value** uniqueness (`unique_by` / `unique(scope, value)`) is **not implemented**, and nothing enforces a key at runtime yet.
 
-`public` is an optional leading modifier before the kind keyword (`public entity Order { … }`). Omitting it is `Visibility.Internal` and keeps `Order: entity`. `public` is a keyword, so it is not a property name. The mark may appear anywhere among the header annotations; the printer writes it first.
+`public` is an optional leading modifier before the kind keyword (`public entity Order { … }`). Omitting it is `Visibility.Private` and keeps `Order: entity` private to the domain; the `internal` modifier marks family visibility (visible to sibling domains in the same workspace) while `public` marks external visibility (transport, external contracts and libraries). Seeds and functions take no visibility mark (`DMVIS004`). `public` is a keyword, so it is not a property name. The mark may appear anywhere among the header annotations; the printer writes it first.
 
 **Reserved names.** A property name must be an identifier, and a lowercase DSL keyword is not one: `from`, `to`, `entity`, `stage`, `action`, `policy`, `when`, `one`, `many`, `owned`, `in`, `create`, `link`, `unlink`, `public`, and the other keywords lex as keywords. A keyword in member position is a positioned parse error that names the word and the rename — `'from' is a reserved word and cannot name a property; rename it (e.g. 'From' or a synonym)` — at the word, in an entity body, a value-type body or a `create` initializer. The capitalized spelling (`From`, `To`) is an ordinary identifier, as is `Src`/`Dst` or `Origin`/`Destination`; the keyword rule is case-sensitive. The primitive type keywords are the exception: `Text`, `Number` and `Boolean` are legal property names when the type is primitive (`Number: Text`).
 

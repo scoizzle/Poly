@@ -37,17 +37,17 @@ public sealed class WorkspaceContractEmissionTests {
         uses http
         uses billing
 
-        Order: entity key(Id) {
+        public entity Order key(Id) {
           Id: Text
           Label: Text
           entitlement: Entitlement optional
           lines: many Line
           Counter: Number default(0)
-          Record: action (charge: UsageCharge) { assign Counter to charge.Quantity }
-          AddLine: action (q: Number) -> Line { create in lines { Qty: q } }
+          public action Record (charge: UsageCharge) { assign Counter to charge.Quantity }
+          public action AddLine (q: Number) -> Line { create in lines { Qty: q } }
         }
 
-        Line: entity key(Id) {
+        public entity Line key(Id) {
           Id: Text unique prefixed("line_")
           Qty: Number
           order: Order
@@ -239,8 +239,8 @@ public sealed class WorkspaceContractEmissionTests {
 
     [Test]
     public async Task DirectoryWorkspace_TwoHttpDomains_DisambiguatesCollidingNames() {
-        const string alpha = "domain Alpha\nuses sqlite\nuses http\n\nWidget: entity key(Id) {\n  Id: Text\n  Name: Text\n}\n";
-        const string beta = "domain Beta\nuses sqlite\nuses http\n\nWidget: entity key(Id) {\n  Id: Text\n  Name: Text\n}\n";
+        const string alpha = "domain Alpha\nuses sqlite\nuses http\n\npublic entity Widget key(Id) {\n  Id: Text\n  Name: Text\n}\n";
+        const string beta = "domain Beta\nuses sqlite\nuses http\n\npublic entity Widget key(Id) {\n  Id: Text\n  Name: Text\n}\n";
         var dir = HostingTestSupport.TempDir();
         Write(dir, "alpha.poly", alpha);
         Write(dir, "beta.poly", beta);
@@ -325,7 +325,7 @@ public sealed class WorkspaceContractEmissionTests {
         await Assert.That(baselineMethods).Contains("OrdersOrderRecordAsync");
 
         const string warehouse = "domain Warehouse\nuses sqlite\nuses http\n\n" +
-            "Parcel: entity key(Id) {\n  Id: Text\n  Label: Text\n  Record: action { assign Label to \"recorded\" }\n}\n";
+            "public entity Parcel key(Id) {\n  Id: Text\n  Label: Text\n  public action Record { assign Label to \"recorded\" }\n}\n";
         Write(dir, "warehouse.poly", warehouse);
         await Assert.That(Build(dir, outDir).Exit).IsEqualTo(0);
         var withDomain = OperationIds(outDir);
@@ -337,11 +337,11 @@ public sealed class WorkspaceContractEmissionTests {
         await Assert.That(withDomain.Values).Contains("WarehouseParcelRecordAsync");
 
         var ordersWithCollidingAction = Orders.Replace(
-            "  AddLine: action (q: Number) -> Line { create in lines { Qty: q } }\n}",
-            "  AddLine: action (q: Number) -> Line { create in lines { Qty: q } }\n}\n\n" +
-            "Refund: entity key(Id) {\n  Id: Text\n  Label: Text\n  Record: action { assign Label to \"recorded\" }\n}\n",
+            "  public action AddLine (q: Number) -> Line { create in lines { Qty: q } }\n}",
+            "  public action AddLine (q: Number) -> Line { create in lines { Qty: q } }\n}\n\n" +
+            "public entity Refund key(Id) {\n  Id: Text\n  Label: Text\n  public action Record { assign Label to \"recorded\" }\n}\n",
             StringComparison.Ordinal);
-        await Assert.That(ordersWithCollidingAction).Contains("Refund: entity");
+        await Assert.That(ordersWithCollidingAction).Contains("public entity Refund");
         Write(dir, "orders.poly", ordersWithCollidingAction);
         await Assert.That(Build(dir, outDir).Exit).IsEqualTo(0);
         var withAction = OperationIds(outDir);

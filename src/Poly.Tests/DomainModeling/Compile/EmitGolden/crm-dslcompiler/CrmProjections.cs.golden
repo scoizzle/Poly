@@ -6,18 +6,18 @@ using System.Linq;
 
 namespace Crm;
 
-internal static class CrmProjections
+public static class CrmProjections
 {
-    internal static readonly System.Linq.Expressions.Expression<System.Func<Site, SiteReadDto>> ToSiteReadDto = row => new SiteReadDto(row.City, row.Region);
-    internal static readonly System.Linq.Expressions.Expression<System.Func<Product, ProductReadDto>> ToProductReadDto = row => new ProductReadDto(row.Sku, row.Name, row.ListPrice);
-    internal static readonly System.Linq.Expressions.Expression<System.Func<Lead, LeadReadDto>> ToLeadReadDto = row => new LeadReadDto(row.Name, row.Email, row.Company, (row.Account == null ? null : new AccountReadDto(row.Account.Name, row.Account.Industry, row.Account.WonCount, row.Account.OpenPipeline, row.Account.ClosedTickets, null, null, false, false, false, row.Account.CurrentStage)), row.CurrentStage);
-    internal static readonly System.Linq.Expressions.Expression<System.Func<Ticket, TicketReadDto>> ToTicketReadDto = row => new TicketReadDto(row.Subject, new AccountReadDto(row.Account.Name, row.Account.Industry, row.Account.WonCount, row.Account.OpenPipeline, row.Account.ClosedTickets, null, null, false, false, row.Account.Tickets.Any(), row.Account.CurrentStage), row.CurrentStage);
+    public static readonly System.Linq.Expressions.Expression<System.Func<Site, SiteReadDto>> ToSiteReadDto = row => new SiteReadDto(row.City, row.Region);
+    public static readonly System.Linq.Expressions.Expression<System.Func<Product, ProductReadDto>> ToProductReadDto = row => new ProductReadDto(row.Sku, row.Name, row.ListPrice);
+    public static readonly System.Linq.Expressions.Expression<System.Func<Lead, LeadReadDto>> ToLeadReadDto = row => new LeadReadDto(row.Name, row.Email, row.Company, (row.Account == null ? null : new AccountReadDto(row.Account.Name, row.Account.Industry, row.Account.WonCount, row.Account.OpenPipeline, row.Account.ClosedTickets, null, null, false, false, false, row.Account.CurrentStage)), row.CurrentStage);
+    public static readonly System.Linq.Expressions.Expression<System.Func<Ticket, TicketReadDto>> ToTicketReadDto = row => new TicketReadDto(row.Subject, new AccountReadDto(row.Account.Name, row.Account.Industry, row.Account.WonCount, row.Account.OpenPipeline, row.Account.ClosedTickets, null, null, false, false, row.Account.Tickets.Any(), row.Account.CurrentStage), row.CurrentStage);
 }
 
-internal static class CrmProjectionExtensions
+public static class CrmProjectionExtensions
 {
-    internal static System.Linq.IQueryable<SiteReadDto> SelectSiteReadDto(this System.Linq.IQueryable<Site> source) => source.Select(CrmProjections.ToSiteReadDto);
-    internal static System.Linq.IQueryable<ProductReadDto> SelectProductReadDto(this System.Linq.IQueryable<Product> source) => source.Select(CrmProjections.ToProductReadDto);
-    internal static System.Linq.IQueryable<LeadReadDto> SelectLeadReadDto(this System.Linq.IQueryable<Lead> source) => source.Select(CrmProjections.ToLeadReadDto);
-    internal static System.Linq.IQueryable<TicketReadDto> SelectTicketReadDto(this System.Linq.IQueryable<Ticket> source) => source.Select(CrmProjections.ToTicketReadDto);
+    public static System.Linq.IQueryable<SiteReadDto> SelectSiteReadDto(this System.Linq.IQueryable<Site> source) => source.Select(CrmProjections.ToSiteReadDto);
+    public static System.Linq.IQueryable<ProductReadDto> SelectProductReadDto(this System.Linq.IQueryable<Product> source) => source.Select(CrmProjections.ToProductReadDto);
+    public static System.Linq.IQueryable<LeadReadDto> SelectLeadReadDto(this System.Linq.IQueryable<Lead> source) => source.Select(CrmProjections.ToLeadReadDto);
+    public static System.Linq.IQueryable<TicketReadDto> SelectTicketReadDto(this System.Linq.IQueryable<Ticket> source) => source.Select(CrmProjections.ToTicketReadDto);
 }

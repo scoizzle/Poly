@@ -162,10 +162,10 @@ public sealed class FailureCodesTests {
                 domain Lab
                 uses sqlite
                 uses http
-                Widget: entity key(Id) {
+                public entity Widget key(Id) {
                   Id: Text
                   Code: Text unique
-                  Rename: action (code: Text) { assign Code to code }
+                  public action Rename (code: Text) { assign Code to code }
                 }
                 """, CompileMode.All, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue().Because(string.Join("; ", result.Errors ?? []));

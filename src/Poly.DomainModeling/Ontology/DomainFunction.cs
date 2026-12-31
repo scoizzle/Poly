@@ -11,5 +11,7 @@ public sealed record DomainFunction(
     DomainTypeReference ReturnType,
     DomainExpression Body
 ) : DomainMember(Name) {
+    /// <summary>Functions take no visibility mark; a non-private value is rejected by analysis (D7).</summary>
+    public Visibility Visibility { get; init; } = Visibility.Private;
     public sealed override IEnumerable<Node> Children => [.. Parameters, ReturnType, Body];
 }

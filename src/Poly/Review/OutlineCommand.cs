@@ -317,7 +317,7 @@ internal static class OutlineCommand {
             switch (type) {
                 case Entity entity: {
                         Add(file, "entity", entity.Name,
-                            $"{(entity.Visibility == Visibility.Public ? "public " : "")}entity {entity.Name}", domain.Name);
+                            $"{VisibilityPrefix(entity.Visibility)}entity {entity.Name}", domain.Name);
                         foreach (var property in entity.Properties)
                             Add(file, "property", property.Name, PropertySignature(property), entity.Name);
                         foreach (var navigation in entity.Navigations)
@@ -345,20 +345,23 @@ internal static class OutlineCommand {
                         break;
                     }
                 case EnumType @enum: {
-                        Add(file, "enum", @enum.Name, $"enum {@enum.Name} {{ {string.Join(", ", @enum.MemberNames)} }}", domain.Name);
+                        Add(file, "enum", @enum.Name, $"{VisibilityPrefix(@enum.Visibility)}enum {@enum.Name} {{ {string.Join(", ", @enum.MemberNames)} }}", domain.Name);
                         foreach (var member in @enum.MemberNames)
                             Add(file, "enum-member", member, member, @enum.Name);
                         break;
                     }
                 case Poly.DomainModeling.Ontology.ValueType value: {
                         Add(file, "value", value.Name,
-                            $"{(value.Visibility == Visibility.Public ? "public " : "")}value {value.Name}", domain.Name);
+                            $"{VisibilityPrefix(value.Visibility)}value {value.Name}", domain.Name);
                         foreach (var property in value.Properties)
                             Add(file, "property", property.Name, PropertySignature(property), value.Name);
                         break;
                     }
                 case PrimitiveType:
                     // Built-in primitives are seeded by the loaded libraries; they are not authored outline entries.
+                    break;
+                case NamedConstrainedType named:
+                    Add(file, "type", named.Name, $"{VisibilityPrefix(named.Visibility)}{named.Name}", domain.Name);
                     break;
                 case DomainType other:
                     Add(file, "type", other.Name, $"{other.Name}", domain.Name);
@@ -369,6 +372,15 @@ internal static class OutlineCommand {
             var parameters = string.Join(", ", function.Parameters.Select(property => $"{property.Name}: {property.Type.TypeName}"));
             Add(file, "function", function.Name,
                 $"function {function.Name}({parameters}) -> {function.ReturnType.TypeName}", domain.Name);
+        }
+        foreach (var view in domain.Views) {
+            Add(file, "view", view.Name, $"{VisibilityPrefix(view.Visibility)}view {view.Name}", domain.Name);
+        }
+        foreach (var hub in domain.Hubs) {
+            Add(file, "hub", hub.Name, $"{VisibilityPrefix(hub.Visibility)}hub {hub.Name}", domain.Name);
+        }
+        foreach (var port in domain.Ports) {
+            Add(file, "port", port.Name, $"{VisibilityPrefix(port.Visibility)}port {port.Name}", domain.Name);
         }
         if (guardPlan is not null && analysis is not null) {
             AddSqlGuards(items, file, guardPlan, analysis);
@@ -485,6 +497,12 @@ internal static class OutlineCommand {
         }
     }
 
+    private static string VisibilityPrefix(Visibility visibility) => visibility switch {
+        Visibility.Public => "public ",
+        Visibility.Internal => "internal ",
+        _ => "",
+    };
+
     private static void AddAction(
         List<ReviewOutlineItem> items,
         string file,
@@ -505,7 +523,7 @@ internal static class OutlineCommand {
             .ToList();
         items.Add(new ReviewOutlineItem(
             file, null, null, null, null, "action", action.Name,
-            $"action {action.Name}({parameters}){result}", entityScope,
+            $"{VisibilityPrefix(action.Visibility)}action {action.Name}({parameters}){result}", entityScope,
             CrossesAggregateBoundary: writeFact?.CrossesAggregateBoundary,
             CrossAggregateWrites: crossWrites is { Count: > 0 } ? crossWrites : null));
         AddActionInner(action);

@@ -104,13 +104,13 @@ public sealed partial class DomainResolver {
                 ParseContract(changes);
                 return true;
             case "view":
-                ParseView(changes, Visibility.Internal);
+                ParseView(changes, Visibility.Private);
                 return true;
             case "hub":
-                ParseHub(changes, Visibility.Internal);
+                ParseHub(changes, Visibility.Private);
                 return true;
             case "port":
-                ParsePort(changes, Visibility.Internal);
+                ParsePort(changes, Visibility.Private);
                 return true;
             case "seed":
                 ParseSeed(changes);
@@ -143,7 +143,7 @@ public sealed partial class DomainResolver {
     /// <summary>
     /// <c>Name: Type [facets]</c> — a top-level named constrained scalar type.
     /// </summary>
-    private void ParseNamedConstrainedType(List<DomainChange> changes, Visibility visibility = Visibility.Internal) {
+    private void ParseNamedConstrainedType(List<DomainChange> changes, Visibility visibility = Visibility.Private) {
         // Callers tested `Identifier Colon` (or `public Identifier Colon`) before entering.
         var name = Current.Name();
         Advance(); // name
@@ -171,7 +171,7 @@ public sealed partial class DomainResolver {
     /// <c>public enum Name { Member1, Member2 }</c>. The marked form's grammar row already
     /// consumed its head and passes <paramref name="declaredName"/>.
     /// </summary>
-    private void ParseEnumType(List<DomainChange> changes, string? declaredName = null, Visibility visibility = Visibility.Internal) {
+    private void ParseEnumType(List<DomainChange> changes, string? declaredName = null, Visibility visibility = Visibility.Private) {
         string name;
         if (declaredName is null) {
             name = ExpectIdentifier(TokenKind.Identifier, "enum type name");
@@ -256,7 +256,7 @@ public sealed partial class DomainResolver {
         var name = ExpectIdentifier(TokenKind.Identifier, "value type name");
         Expect(TokenKind.Colon);
         ExpectWord("value");
-        FinishValueType(changes, name, Visibility.Internal);
+        FinishValueType(changes, name, Visibility.Private);
     }
 
     /// <summary>

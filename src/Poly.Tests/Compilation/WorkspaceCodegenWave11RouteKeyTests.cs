@@ -22,15 +22,15 @@ public sealed class WorkspaceCodegenWave11RouteKeyTests {
         uses sqlite
         uses http
 
-        Plan: entity key(Id) {
+        public entity Plan key(Id) {
           Id: Text
           Price: Number
         }
 
-        Acct: entity key(Id) {
+        public entity Acct key(Id) {
           Id: Text
           Cost: Number default(0)
-          Change: action (plan: Plan) { assign Cost to plan Price }
+          public action Change (plan: Plan) { assign Cost to plan Price }
         }
         """;
 

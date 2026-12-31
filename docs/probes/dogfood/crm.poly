@@ -11,38 +11,38 @@ Billing: contract internal billing v1 {
   Charge: outbound operation ChargeRequest
 }
 
-Industry: enum { Technology, Healthcare, Finance, Other }
+public enum Industry { Technology, Healthcare, Finance, Other }
 
-Site: entity {
+public entity Site {
   City: Text
   Region: Text
 }
 
-Product: entity {
+public entity Product {
   Sku: Text unique length(3, 32)
   Name: Text
   ListPrice: Decimal range(0, 100000000)
 }
 
-Lead: entity {
+public entity Lead {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   Company: Text
   account: Account optional
   HasAccount: policy { account exists }
   New: stage {
-    Convert: action
+    public action Convert
       require HasAccount
     {
       transition to Converted
     }
-    Disqualify: action { transition to Dead }
+    public action Disqualify { transition to Dead }
   }
   Converted: stage { }
   Dead: stage { }
 }
 
-Account: entity {
+public entity Account {
   Name: Text
   Industry: Industry
   parent: Account optional
@@ -56,25 +56,25 @@ Account: entity {
   HasHq: policy { hq exists }
   IsUrban: policy { hq City is "Metropolis" }
   Open: stage {
-    PlaceHq: action (city: Text, region: Text) -> Site {
+    public action PlaceHq (city: Text, region: Text) -> Site {
       create in hq { City: city Region: region }
     }
-    AddContact: action (name: Text, email: Text) -> Contact {
+    public action AddContact (name: Text, email: Text) -> Contact {
       create in contacts { Name: name Email: email }
     }
-    ConvertLead: action (lead: Lead) -> Contact {
+    public action ConvertLead (lead: Lead) -> Contact {
       create in contacts { Name: lead Name Email: lead Email }
     }
-    OpenDeal: action (title: Text, amount: Number) -> Opportunity {
+    public action OpenDeal (title: Text, amount: Number) -> Opportunity {
       create in opportunities { Title: title Amount: amount }
     }
-    Archive: action { transition to Archived }
-    OpenTicket: action (subject: Text) -> Ticket {
+    public action Archive { transition to Archived }
+    public action OpenTicket (subject: Text) -> Ticket {
       create in tickets { Subject: subject }
     }
   }
   Archived: stage {
-    Restore: action { transition to Open }
+    public action Restore { transition to Open }
   }
   when opportunities Won {
     assign WonCount to WonCount + 1
@@ -93,19 +93,19 @@ Account: entity {
   }
 }
 
-Contact: entity {
+public entity Contact {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   account: Account
   Active: stage {
-    Retire: action { transition to Inactive }
+    public action Retire { transition to Inactive }
   }
   Inactive: stage {
-    Reactivate: action { transition to Active }
+    public action Reactivate { transition to Active }
   }
 }
 
-Opportunity: entity {
+public entity Opportunity {
   Title: Text
   Amount: Decimal range(0, 100000000)
   CloseBy: Date default(Today)
@@ -118,46 +118,46 @@ Opportunity: entity {
   HasLines: policy { count lines > 0 }
   Qualify: stage {
     entry { assign Probability to 10 }
-    Propose: action { transition to Propose }
-    Lose: action { transition to Lost }
-    Log: action (subject: Text) -> Activity {
+    public action Propose { transition to Propose }
+    public action Lose { transition to Lost }
+    public action Log (subject: Text) -> Activity {
       create in activities { Subject: subject }
     }
-    AddLine: action (sku: Product, qty: Number) -> Line {
+    public action AddLine (sku: Product, qty: Number) -> Line {
       assign Amount to Amount + qty * sku ListPrice
       create in lines { product: sku Qty: qty UnitPrice: sku ListPrice }
     }
-    QuoteDeal: action -> Quote {
+    public action QuoteDeal -> Quote {
       create in quotes { Title: Title Amount: 0 }
     }
   }
   Propose: stage {
     entry { assign Probability to 40 }
-    Commit: action
+    public action Commit
       require HasLines
     {
       transition to Commit
     }
-    Lose: action { transition to Lost }
-    Log: action (subject: Text) -> Activity {
+    public action Lose { transition to Lost }
+    public action Log (subject: Text) -> Activity {
       create in activities { Subject: subject }
     }
-    AddLine: action (sku: Product, qty: Number) -> Line {
+    public action AddLine (sku: Product, qty: Number) -> Line {
       assign Amount to Amount + qty * sku ListPrice
       create in lines { product: sku Qty: qty UnitPrice: sku ListPrice }
     }
   }
   Commit: stage {
     entry { assign Probability to 80 }
-    Win: action { transition to Won }
-    Capture: action (request: ChargeRequest) {
+    public action Win { transition to Won }
+    public action Capture (request: ChargeRequest) {
       assign Amount to Amount
     }
-    Lose: action { transition to Lost }
-    Log: action (subject: Text) -> Activity {
+    public action Lose { transition to Lost }
+    public action Log (subject: Text) -> Activity {
       create in activities { Subject: subject }
     }
-    AddLine: action (sku: Product, qty: Number) -> Line {
+    public action AddLine (sku: Product, qty: Number) -> Line {
       assign Amount to Amount + qty * sku ListPrice
       create in lines { product: sku Qty: qty UnitPrice: sku ListPrice }
     }
@@ -168,83 +168,83 @@ Opportunity: entity {
   Lost: stage {
     entry { assign Probability to 0 }
   }
-  CompleteOpenWork: action {
+  public action CompleteOpenWork {
     for activities as act where act in Open
       invoke act.Complete
   }
 }
 
-Activity: entity {
+public entity Activity {
   Subject: Text
   DueOn: Date default(Today)
   opportunity: Opportunity
   Open: stage {
-    Snooze: action {
+    public action Snooze {
       assign DueOn to DueOn + 7
     }
-    Complete: action { transition to Done }
+    public action Complete { transition to Done }
   }
   Done: stage { }
 }
 
-Quote: entity {
+public entity Quote {
   Title: Text
   Amount: Decimal range(0, 100000000)
   opportunity: Opportunity
   lines: many QuoteLine
   Draft: stage {
-    AddLine: action (sku: Product, qty: Number) -> QuoteLine {
+    public action AddLine (sku: Product, qty: Number) -> QuoteLine {
       assign Amount to Amount + qty * sku ListPrice
       create in lines { product: sku Qty: qty UnitPrice: sku ListPrice }
     }
-    Present: action { transition to Presented }
+    public action Present { transition to Presented }
   }
   Presented: stage {
-    Accept: action { transition to Accepted }
-    Reject: action { transition to Rejected }
+    public action Accept { transition to Accepted }
+    public action Reject { transition to Rejected }
   }
   Accepted: stage { }
   Rejected: stage { }
 }
 
-Campaign: entity {
+public entity Campaign {
   Name: Text
   members: many CampaignMember
   Active: stage {
-    Enroll: action (who: Contact) -> CampaignMember {
+    public action Enroll (who: Contact) -> CampaignMember {
       create in members { contact: who }
     }
-    End: action { transition to Ended }
+    public action End { transition to Ended }
   }
   Ended: stage { }
 }
 
-CampaignMember: entity {
+public entity CampaignMember {
   contact: Contact
   campaign: Campaign
 }
 
-Ticket: entity {
+public entity Ticket {
   Subject: Text
   account: Account
   New: stage {
-    Work: action { transition to Working }
-    Close: action { transition to Closed }
+    public action Work { transition to Working }
+    public action Close { transition to Closed }
   }
   Working: stage {
-    Close: action { transition to Closed }
+    public action Close { transition to Closed }
   }
   Closed: stage { }
 }
 
-Line: entity {
+public entity Line {
   Qty: Number range(1, 10000)
   UnitPrice: Decimal range(0, 100000000)
   product: Product
   opportunity: Opportunity
 }
 
-QuoteLine: entity {
+public entity QuoteLine {
   Qty: Number range(1, 10000)
   UnitPrice: Decimal range(0, 100000000)
   product: Product

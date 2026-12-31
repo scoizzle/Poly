@@ -54,15 +54,15 @@ public partial class MinimalApiGeneratorTests {
             domain Shop
             uses http
             uses sqlite
-            Region: entity { Code: Text unique  Name: Text }
-            Warehouse: entity { Code: Text unique  region: Region }
-            Customer: entity { Code: Text unique  region: Region }
-            Invoice: entity { Code: Text unique  customer: Customer }
-            Order: entity {
+            public entity Region { Code: Text unique  Name: Text }
+            public entity Warehouse { Code: Text unique  region: Region }
+            public entity Customer { Code: Text unique  region: Region }
+            public entity Invoice { Code: Text unique  customer: Customer }
+            public entity Order {
               Code: Text unique
               customer: Customer
               InRegion: policy { customer region Name is "north" }
-              Go: action require InRegion { }
+              public action Go require InRegion { }
             }
             """);
         await Assert.That(HostGenerator(compile).ReadsOf("Order", "Go").Render())
@@ -75,12 +75,12 @@ public partial class MinimalApiGeneratorTests {
             domain Shop
             uses http
             uses sqlite
-            Customer: entity { Code: Text unique  Name: Text  referrer: Customer optional }
-            Order: entity {
+            public entity Customer { Code: Text unique  Name: Text  referrer: Customer optional }
+            public entity Order {
               Code: Text unique
               customer: Customer
               Referred: policy { customer referrer Name is "north" }
-              Go: action require Referred { }
+              public action Go require Referred { }
             }
             """);
         await Assert.That(HostGenerator(compile).ReadsOf("Order", "Go").Render())
@@ -93,12 +93,12 @@ public partial class MinimalApiGeneratorTests {
             domain Org
             uses http
             uses sqlite
-            Employee: entity { Code: Text unique  Name: Text  reports: many Employee }
-            Ticket: entity {
+            public entity Employee { Code: Text unique  Name: Text  reports: many Employee }
+            public entity Ticket {
               Code: Text unique
               team: many Employee
               HasPat: policy { any team where count reports > 0 }
-              Go: action require HasPat { }
+              public action Go require HasPat { }
             }
             """);
         await Assert.That(HostGenerator(compile).ReadsOf("Ticket", "Go").Render())
@@ -111,12 +111,12 @@ public partial class MinimalApiGeneratorTests {
             domain Shop
             uses http
             uses sqlite
-            Customer: entity { Code: Text unique  Name: Text  lastOrder: Order optional }
-            Order: entity {
+            public entity Customer { Code: Text unique  Name: Text  lastOrder: Order optional }
+            public entity Order {
               Code: Text unique
               customer: Customer
               Check: policy { customer lastOrder customer Name is "bob" }
-              Go: action require Check { }
+              public action Go require Check { }
             }
             """);
         await Assert.That(HostGenerator(compile).ReadsOf("Order", "Go").Render())
@@ -129,18 +129,18 @@ public partial class MinimalApiGeneratorTests {
             domain Support
             uses http
             uses sqlite
-            Employee: entity {
+            public entity Employee {
               Code: Text unique
               N: Number default(0)
               tickets: many Ticket
-              Hit: action { for t in tickets { invoke t.Mark } }
-              Ping: action { assign N to 1 }
+              public action Hit { for t in tickets { invoke t.Mark } }
+              public action Ping { assign N to 1 }
             }
-            Ticket: entity {
+            public entity Ticket {
               Code: Text unique
               team: many Employee
-              Go: action { for e in team { invoke e.Hit } }
-              Mark: action { for e in team { invoke e.Ping } }
+              public action Go { for e in team { invoke e.Hit } }
+              public action Mark { for e in team { invoke e.Ping } }
             }
             """);
         await Assert.That(HostGenerator(compile).ReadsOf("Ticket", "Go").Render())
@@ -153,12 +153,12 @@ public partial class MinimalApiGeneratorTests {
             domain Shop
             uses http
             uses sqlite
-            Customer: entity { Code: Text unique  Name: Text  lastOrder: Order optional }
-            Order: entity {
+            public entity Customer { Code: Text unique  Name: Text  lastOrder: Order optional }
+            public entity Order {
               Code: Text unique
               customer: Customer
               Check: policy { customer lastOrder Code is "o2" }
-              Go: action require Check { }
+              public action Go require Check { }
             }
             """);
         await Assert.That(HostGenerator(compile).ReadsOf("Order", "Go").Render())

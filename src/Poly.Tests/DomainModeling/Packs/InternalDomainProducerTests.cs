@@ -174,7 +174,7 @@ public sealed class InternalDomainProducerTests {
         var internalized = domain with {
             Types = domain.Types
                 .Select(t => t is ValueType { Name: "Money" } money
-                    ? money with { Visibility = Visibility.Internal }
+                    ? money with { Visibility = Visibility.Private }
                     : t)
                 .ToList()
         };
@@ -302,7 +302,7 @@ public sealed class InternalDomainProducerTests {
 
     [Test]
     public async Task Produce_InternalOverload_DoesNotSuffixTheSinglePublicSignature() {
-        var domain = OverloadedDomain(keyVisibility: Visibility.Internal);
+        var domain = OverloadedDomain(keyVisibility: Visibility.Private);
         var contract = Produce(domain);
 
         var charge = contract.Endpoints.Single();

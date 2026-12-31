@@ -17,18 +17,18 @@ public sealed class GuardSqlCodegenTests {
         domain GuardClient
         uses sqlite
 
-        Entry: entity key(Id) {
+        public entity Entry key(Id) {
           Id: Text unique prefixed("ent_")
           code: Text default("")
           ledger: Ledger
         }
 
-        Ledger: entity key(Id) {
+        public entity Ledger key(Id) {
           Id: Text unique prefixed("led_")
           status: Text default("open")
           entries: many Entry
 
-          AddBefore: action (label: Text)
+          public action AddBefore (label: Text)
             require Length(label) > 0
             require status is "open"
             require none entries where code == label
@@ -36,7 +36,7 @@ public sealed class GuardSqlCodegenTests {
             create in entries { code: label }
           }
 
-          AddAfter: action (label: Text)
+          public action AddAfter (label: Text)
             require status is "open"
             require Length(label) > 0
             require none entries where code == label
@@ -50,19 +50,19 @@ public sealed class GuardSqlCodegenTests {
         domain GuardEnum
         uses sqlite
 
-        Mode: enum { Open, Closed }
+        public enum Mode { Open, Closed }
 
-        Entry: entity key(Id) {
+        public entity Entry key(Id) {
           Id: Text unique prefixed("ent_")
           code: Text default("")
           ledger: Ledger
         }
 
-        Ledger: entity key(Id) {
+        public entity Ledger key(Id) {
           Id: Text unique prefixed("led_")
           entries: many Entry
 
-          AddEnum: action (mode: Mode, tag: Text)
+          public action AddEnum (mode: Mode, tag: Text)
             require mode == Open
             require tag == "admin"
             require none entries where code == tag
@@ -76,16 +76,16 @@ public sealed class GuardSqlCodegenTests {
         domain ConstGuard
         uses sqlite
 
-        Entry: entity {
+        public entity Entry {
           code: Text default("")
           ledger: Ledger
         }
 
-        Ledger: entity key(Id) {
+        public entity Ledger key(Id) {
           Id: Text unique prefixed("led_")
           entries: many Entry
 
-          Add: action (label: Text)
+          public action Add (label: Text)
             require none entries where code == label
             require false
           {
@@ -252,14 +252,14 @@ public sealed class GuardSqlCodegenTests {
         domain DateTimeGuardFilter
         uses sqlite
 
-        PlanChange: entity {
+        public entity PlanChange {
           EffectiveFrom: DateTime
         }
 
-        Tenant: entity key(Id) {
+        public entity Tenant key(Id) {
           Id: Text unique prefixed("ten_")
           planChanges: many PlanChange
-          ChangePlan: action (at: DateTime)
+          public action ChangePlan (at: DateTime)
             require none planChanges where EffectiveFrom >= at
           {
             create in planChanges { EffectiveFrom: at }
@@ -271,16 +271,16 @@ public sealed class GuardSqlCodegenTests {
         domain KeyedUsageGuardFilter
         uses sqlite
 
-        UsageEntry: entity {
+        public entity UsageEntry {
           IdempotencyKey: Text
           quantity: Number
           at: DateTime
         }
 
-        UsageLedger: entity key(Id) {
+        public entity UsageLedger key(Id) {
           Id: Text unique prefixed("led_")
           events: many UsageEntry
-          ReplayKeyedUsage: action (keyText: Text, eventQuantity: Number, eventAt: DateTime)
+          public action ReplayKeyedUsage (keyText: Text, eventQuantity: Number, eventAt: DateTime)
             require none events where IdempotencyKey == keyText and quantity == eventQuantity and at == eventAt
           {
             create in events {
@@ -296,15 +296,15 @@ public sealed class GuardSqlCodegenTests {
         domain PartialConjunctionGuardFilter
         uses sqlite
 
-        Entry: entity {
+        public entity Entry {
           code: Text
           note: Text
         }
 
-        Ledger: entity key(Id) {
+        public entity Ledger key(Id) {
           Id: Text unique prefixed("led_")
           entries: many Entry
-          Add: action (label: Text)
+          public action Add (label: Text)
             require none entries where code == label and Length(note) > 0
           {
             create in entries { code: label note: "x" }
@@ -361,26 +361,26 @@ public sealed class GuardSqlCodegenTests {
         domain GuardLoadShapes
         uses sqlite
 
-        Problem: entity key(Id) {
+        public entity Problem key(Id) {
           Id: Text unique prefixed("prob_")
           detail: Text default("")
           report: Report
         }
 
-        Row: entity key(Id) {
+        public entity Row key(Id) {
           Id: Text unique prefixed("row_")
           sliceName: Text default("")
           ready: Boolean default(false)
           report: Report
         }
 
-        Slice: entity key(Id) {
+        public entity Slice key(Id) {
           Id: Text unique prefixed("slc_")
           name: Text default("")
           report: Report
         }
 
-        Report: entity key(Id) {
+        public entity Report key(Id) {
           Id: Text unique prefixed("rep_")
           isComplete: Boolean default(false)
           readyRows: Number default(0)
@@ -391,7 +391,7 @@ public sealed class GuardSqlCodegenTests {
           CompleteHasNoProblems: policy { not isComplete or count problems == 0 }
           RowAccounting: policy { not isComplete or count rows where ready == true == readyRows }
 
-          AddRow: action (sliceText: Text) -> Row
+          public action AddRow (sliceText: Text) -> Row
             require not isComplete
             require RowAccounting
             require CompleteHasNoProblems
@@ -399,14 +399,14 @@ public sealed class GuardSqlCodegenTests {
             create in rows { sliceName: sliceText }
           }
 
-          AddRowGuardLast: action (sliceText: Text) -> Row
+          public action AddRowGuardLast (sliceText: Text) -> Row
             require RowAccounting
             require not isComplete
           {
             create in rows { sliceName: sliceText }
           }
 
-          MarkComplete: action ()
+          public action MarkComplete ()
             require not isComplete
             require count problems == 0
             require CompleteHasNoProblems
@@ -414,7 +414,7 @@ public sealed class GuardSqlCodegenTests {
             assign isComplete to true
           }
 
-          EvaluateSlice: action (sliceText: Text) -> Slice
+          public action EvaluateSlice (sliceText: Text) -> Slice
             require none slices where name == sliceText
             require count rows where sliceName == sliceText > 0
           {
@@ -427,7 +427,7 @@ public sealed class GuardSqlCodegenTests {
             }
           }
 
-          LogProblems: action (detailText: Text)
+          public action LogProblems (detailText: Text)
           {
             if (count problems > 0) {
               create in problems { detail: detailText }
@@ -491,23 +491,23 @@ public sealed class GuardSqlCodegenTests {
         domain GuardStringColumn
         uses sqlserver
 
-        Entry: entity key(Id) {
+        public entity Entry key(Id) {
           Id: Text unique length(1, 128) prefixed("ent_")
           code: Text default("")__COLUMN__
           ledger: Ledger
         }
 
-        Ledger: entity key(Id) {
+        public entity Ledger key(Id) {
           Id: Text unique length(1, 128) prefixed("led_")
           entries: many Entry
 
-          AddCode: action (label: Text)
+          public action AddCode (label: Text)
             require none entries where code == label
           {
             create in entries { code: label }
           }
 
-          AddLong: action ()
+          public action AddLong ()
             require none entries where Length(code) > 3
           {
           }

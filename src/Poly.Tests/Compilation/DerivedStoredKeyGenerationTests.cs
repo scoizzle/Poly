@@ -36,16 +36,16 @@ public sealed class DerivedStoredKeyGenerationTests {
         uses http
         uses producer
 
-        Projection: entity key(Id) {
+        public entity Projection key(Id) {
           Id: Text unique prefixed("proj_")
           run: Run
           label: Text default("")
           fired: Boolean default(false)
           HasRun: policy { runId != "" }
-          Update: action (label: Text) require runId != "blocked" {
+          public action Update (label: Text) require runId != "blocked" {
             assign label to label
           }
-          Mirror: action () {
+          public action Mirror () {
             assign label to runId
           }
           when run Fired {
@@ -192,7 +192,7 @@ public sealed class DerivedStoredKeyGenerationTests {
             uses http
             uses producer
 
-            Projection: entity key(Id) {
+            public entity Projection key(Id) {
               Id: Text unique length(1, 64) prefixed("proj_")
               run: Run
             }
@@ -242,7 +242,7 @@ public sealed class DerivedStoredKeyGenerationTests {
             uses http
             uses producer
 
-            Projection: entity key(Id) {
+            public entity Projection key(Id) {
               Id: Text unique length(1, 64) prefixed("proj_")
               run: Run optional
             }

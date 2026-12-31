@@ -15,18 +15,18 @@ public sealed class ActionHandlerSingleLoadTests {
         domain GuardMiss
         uses sqlite
 
-        Entry: entity key(Id) {
+        public entity Entry key(Id) {
           Id: Text unique prefixed("ent_")
           code: Text default("")
           ledger: Ledger
         }
 
-        Ledger: entity key(Id) {
+        public entity Ledger key(Id) {
           Id: Text unique prefixed("led_")
           status: Text default("open")
           entries: many Entry
 
-          Add: action (label: Text)
+          public action Add (label: Text)
             require Length(label) > 0
             require status is "open"
             require none entries where code == label
@@ -88,24 +88,24 @@ public sealed class ActionHandlerSingleLoadTests {
         domain GuardBodyRead
         uses sqlite
 
-        Entry: entity key(Id) {
+        public entity Entry key(Id) {
           Id: Text unique prefixed("ent_")
           code: Text default("")
           ledger: Ledger
         }
 
-        Ledger: entity key(Id) {
+        public entity Ledger key(Id) {
           Id: Text unique prefixed("led_")
           status: Text default("open")
           entries: many Entry
 
-          Inspect: action (label: Text)
+          public action Inspect (label: Text)
             require none entries where code == label
           {
             if (count entries > 0) { assign status to "nonempty" }
           }
 
-          Grow: action (label: Text)
+          public action Grow (label: Text)
             require none entries where code == label
           {
             if (count entries > 0) { create in entries { code: label } }

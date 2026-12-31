@@ -17,7 +17,7 @@ public class DslCompilerSqliteOracleTests {
     private const string SampleDomain = """
         domain Catalog
 
-        Item: entity {
+        public entity Item {
           Name: Text
           Qty: Number
           Active: Boolean
@@ -55,7 +55,7 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain OptionalHost
-            Item: entity {
+            public entity Item {
               Name: Text
               Note: Text optional
               Qty: Number optional
@@ -209,8 +209,8 @@ public class DslCompilerSqliteOracleTests {
         var compiler = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds);
         var result = compiler.Compile("""
             domain Demo
-            Color: enum { Red, Green }
-            Item: entity { Name: Text Color: Color }
+            public enum Color { Red, Green }
+            public entity Item { Name: Text Color: Color }
             """, CompileMode.Entities);
         await Assert.That(result.Success).IsTrue();
 
@@ -251,8 +251,8 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            Token: entity { Kind: Text }
-            Box: entity {
+            public entity Token { Kind: Text }
+            public entity Box {
               Name: Text
               tokens: many Token
             }
@@ -274,8 +274,8 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            Genre: enum { Fiction, NonFiction }
-            Book: entity {
+            public enum Genre { Fiction, NonFiction }
+            public entity Book {
               Title: Text
               Genre: Genre
             }
@@ -309,10 +309,10 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            Book: entity {
+            public entity Book {
               Stock: Number range(0, 1000)
 
-              Restock: action (amount: Number) {
+              public action Restock (amount: Number) {
                 assign Stock to amount
               }
             }
@@ -320,23 +320,23 @@ public class DslCompilerSqliteOracleTests {
         await Assert.That(result.Success).IsTrue();
 
         var prog = HostSource(result);
-        await Assert.That(prog).Contains("internal record RestockDto");
+        await Assert.That(prog).Contains("public record RestockDto");
         await Assert.That(prog).Contains("[Range(0, 1000)]\n    public long Amount { get; init; }");
         // An action with no constrained target emits no [Range] on its params.
         var compiler2 = CompilerWithHttpHost();
         var result2 = compiler2.Compile("""
             domain Demo
-            Book: entity {
+            public entity Book {
               Title: Text
 
-              Rename: action (value: Text) {
+              public action Rename (value: Text) {
                 assign Title to value
               }
             }
             """, CompileMode.All, DbmsPack.Generic);
         await Assert.That(result2.Success).IsTrue();
         var prog2 = HostSource(result2);
-        await Assert.That(prog2).Contains("internal record RenameDto");
+        await Assert.That(prog2).Contains("public record RenameDto");
         await Assert.That(prog2).DoesNotContain("[Range");
     }
 
@@ -349,16 +349,16 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            Book: entity {
+            public entity Book {
               Title: Text length(2, 50)
               Code: Text pattern("^[A-Z]{2}-[0-9]{3}$")
               Pages: Number range(1, 10000)
 
-              Rename: action (value: Text) {
+              public action Rename (value: Text) {
                 assign Title to value
               }
 
-              SetCode: action (value: Text) {
+              public action SetCode (value: Text) {
                 assign Code to value
               }
             }
@@ -383,11 +383,11 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            Genre: enum { Fiction, NonFiction }
-            Book: entity {
+            public enum Genre { Fiction, NonFiction }
+            public entity Book {
               Genre: Genre
 
-              Categorize: action (genre: Genre) {
+              public action Categorize (genre: Genre) {
                 assign Genre to genre
               }
             }
@@ -395,7 +395,7 @@ public class DslCompilerSqliteOracleTests {
         await Assert.That(result.Success).IsTrue();
 
         var prog = HostSource(result);
-        await Assert.That(prog).Contains("internal record CategorizeDto\n{\n    [EnumDataType(typeof(Demo.Genre))]\n    public Demo.Genre Genre { get; init; }");
+        await Assert.That(prog).Contains("public record CategorizeDto\n{\n    [EnumDataType(typeof(Demo.Genre))]\n    public Demo.Genre Genre { get; init; }");
     }
 
     [Test]
@@ -403,7 +403,7 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            Item: entity { Name: Text Qty: Number }
+            public entity Item { Name: Text Qty: Number }
             """, CompileMode.All, DbmsPack.Generic);
         await Assert.That(result.Success).IsTrue();
 
@@ -421,7 +421,7 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            Item: entity { Qty: Number range(0, ) }
+            public entity Item { Qty: Number range(0, ) }
             """, CompileMode.All, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue();
 
@@ -444,11 +444,11 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            Book: entity {
+            public entity Book {
               Stock: Number range(0, 1000)
               Bonus: Number range(0, 10)
 
-              Adjust: action (amount: Number, vip: Number) {
+              public action Adjust (amount: Number, vip: Number) {
                 if (vip == 1) {
                   assign Bonus to amount
                 }
@@ -461,7 +461,7 @@ public class DslCompilerSqliteOracleTests {
         await Assert.That(result.Success).IsTrue();
 
         var prog = HostSource(result);
-        await Assert.That(prog).Contains("internal record AdjustDto");
+        await Assert.That(prog).Contains("public record AdjustDto");
         await Assert.That(prog).DoesNotContain("[Range(0, 10)]\n    public long Amount");
     }
 
@@ -472,14 +472,14 @@ public class DslCompilerSqliteOracleTests {
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
-            Order: entity {
+            public entity Order {
               lines: many Line
 
-              AddLine: action (qty: Number) {
+              public action AddLine (qty: Number) {
                 create in lines { Qty: qty }
               }
             }
-            Line: entity { Qty: Number range(1, 50) }
+            public entity Line { Qty: Number range(1, 50) }
             """, CompileMode.All, DbmsPack.Generic);
         await Assert.That(result.Success).IsTrue();
 

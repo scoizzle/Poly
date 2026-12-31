@@ -18,11 +18,11 @@ public sealed class SubscriberLoaderCodegenTests {
         domain AuthoringInverse
         uses sqlite
 
-        Document: entity {
+        public entity Document {
           revision: Number default(1)
           lastNote: Text optional
           proposals: many Proposal
-          Propose: action (note: Text) -> Proposal {
+          public action Propose (note: Text) -> Proposal {
             create in proposals { Note: note }
           }
           when proposals Accepted as p {
@@ -31,11 +31,11 @@ public sealed class SubscriberLoaderCodegenTests {
           }
         }
 
-        Proposal: entity {
+        public entity Proposal {
           Note: Text optional
           document: Document
           Open: stage {
-            Accept: action { transition to Accepted }
+            public action Accept { transition to Accepted }
           }
           Accepted: stage { }
         }
@@ -45,50 +45,50 @@ public sealed class SubscriberLoaderCodegenTests {
         domain WatchBounded
         uses sqlite
 
-        Owner: entity {
+        public entity Owner {
           Code: Text
           Closed: Number default(0)
           tickets: many Ticket
           notes: many Note
           profile: Profile optional
-          Open: action (code: Text) -> Ticket { create in tickets { Code: code } }
+          public action Open (code: Text) -> Ticket { create in tickets { Code: code } }
           when tickets Done { assign Closed to Closed + count notes }
         }
 
-        Ticket: entity {
+        public entity Ticket {
           Code: Text
           note: Note optional
           Live: stage {
-            Close: action { transition to Done }
+            public action Close { transition to Done }
           }
           Done: stage { }
         }
 
-        Note: entity { Text: Text }
-        Profile: entity { Bio: Text }
+        public entity Note { Text: Text }
+        public entity Profile { Bio: Text }
         """;
 
     private const string CascadeToOneWay = """
         domain CascadeToWatch
         uses sqlite
 
-        A: entity {
+        public entity A {
           b: B
           Open: stage { }
           when b Closed { transition to Mid }
           Mid: stage { }
         }
 
-        B: entity {
+        public entity B {
           Label: Text
           items: many A via b
           Open: stage {
-            Go: action { transition to Closed }
+            public action Go { transition to Closed }
           }
           Closed: stage { }
         }
 
-        D: entity {
+        public entity D {
           Count: Number default(0)
           items: many A
           when items Mid { assign Count to Count + 1 }
@@ -99,47 +99,47 @@ public sealed class SubscriberLoaderCodegenTests {
         domain WatchReads
         uses sqlite
 
-        Owner: entity {
+        public entity Owner {
           Code: Text
           Closed: Number default(0)
           tickets: many Ticket
           notes: many Note
-          AddNote: action (text: Text) { create in notes { Text: text } }
-          Open: action (code: Text) -> Ticket { create in tickets { Code: code } }
+          public action AddNote (text: Text) { create in notes { Text: text } }
+          public action Open (code: Text) -> Ticket { create in tickets { Code: code } }
           when tickets Done { assign Closed to Closed + count notes }
         }
 
-        Ticket: entity {
+        public entity Ticket {
           Code: Text
           Live: stage {
-            Close: action { transition to Done }
+            public action Close { transition to Done }
           }
           Done: stage { }
         }
 
-        Note: entity { Text: Text }
+        public entity Note { Text: Text }
         """;
 
     private const string WatchCreatedTarget = """
         domain WatchCreate
         uses sqlite
 
-        Owner: entity {
+        public entity Owner {
           Code: Text
           Closed: Number default(0)
           tickets: many Ticket
           notes: many Note
-          AddNote: action (text: Text) { create in notes { Text: text } }
-          Open: action (code: Text) -> Ticket { create in tickets { Code: code } }
+          public action AddNote (text: Text) { create in notes { Text: text } }
+          public action Open (code: Text) -> Ticket { create in tickets { Code: code } }
           when tickets Done { assign Closed to Closed + count notes }
         }
 
-        Ticket: entity {
+        public entity Ticket {
           Code: Text
           Done: stage { }
         }
 
-        Note: entity { Text: Text }
+        public entity Note { Text: Text }
         """;
 
     private static string FileSource(string dsl, string fileName) {

@@ -3,38 +3,38 @@ uses temporal
 uses http
 uses persistence
 
-Address: entity {
+public entity Address {
   Line1: Text
   City: Text
   Zip: Text pattern("^\d{5}$")
 }
 
-Courier: entity {
+public entity Courier {
   Name: Text
   Capacity: Number range(1, 200)
   stops: many Stop
   Available: stage {
-    Assign: action (order: Order) -> Stop {
+    public action Assign (order: Order) -> Stop {
       create in stops { order: order }
     }
-    Suspend: action { transition to Suspended }
+    public action Suspend { transition to Suspended }
   }
   Suspended: stage {
-    Reinstate: action { transition to Available }
+    public action Reinstate { transition to Available }
   }
 }
 
-Customer: entity {
+public entity Customer {
   Name: Text
   Email: Text unique pattern("^[^@]+@[^@]+$")
   Status: Text default("open")
   address: owned Address optional
   orders: many Order via customer
   Active: stage {
-    Place: action (total: Number) -> Order {
+    public action Place (total: Number) -> Order {
       create in orders { Total: total }
     }
-    SetAddress: action (line1: Text, city: Text, zip: Text) -> Address {
+    public action SetAddress (line1: Text, city: Text, zip: Text) -> Address {
       create in address { Line1: line1 City: city Zip: zip }
     }
   }
@@ -43,27 +43,27 @@ Customer: entity {
   }
 }
 
-Order: entity {
+public entity Order {
   Total: Number range(0, 100000)
   customer: Customer
   stops: many Stop
   Placed: stage {
-    Ship: action { transition to Shipped }
-    Cancel: action { transition to Cancelled }
+    public action Ship { transition to Shipped }
+    public action Cancel { transition to Cancelled }
   }
   Shipped: stage {
-    Deliver: action { transition to Delivered }
-    Cancel: action { transition to Cancelled }
+    public action Deliver { transition to Delivered }
+    public action Cancel { transition to Cancelled }
   }
   Delivered: stage { }
   Cancelled: stage { }
 }
 
-Stop: entity {
+public entity Stop {
   courier: Courier
   order: Order
   Planned: stage {
-    Complete: action { transition to Done }
+    public action Complete { transition to Done }
   }
   Done: stage { }
 }

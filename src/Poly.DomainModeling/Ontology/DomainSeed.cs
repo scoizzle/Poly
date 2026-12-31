@@ -25,4 +25,7 @@ public sealed record SeedRecord(
 /// <summary>A modeled idempotent seed block: records applied in dependency order by natural key.</summary>
 public sealed record DomainSeed(
     string Name,
-    IReadOnlyList<SeedRecord> Records);
+    IReadOnlyList<SeedRecord> Records) {
+    /// <summary>Seeds take no visibility mark; a non-private value is rejected by analysis (D7).</summary>
+    public Visibility Visibility { get; init; } = Visibility.Private;
+}

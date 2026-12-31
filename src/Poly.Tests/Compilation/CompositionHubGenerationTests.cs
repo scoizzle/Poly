@@ -67,15 +67,15 @@ public sealed class CompositionHubGenerationTests {
           presence PresenceEntry(documentId: Text, actorName: Text, proposing: Boolean) on document(documentId)
         }
 
-        Ops: entity {
+        public entity Ops {
           document: Document
           counter: Counter
-          Save: action (request: SaveRequest) -> DraftView {
+          public action Save (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{documentId}/counters/{counterId}/save"
             invoke document.Rename(title: request.text)
             invoke counter.Bump
           }
-          SaveBlocked: action (request: SaveRequest) -> DraftView {
+          public action SaveBlocked (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{documentId}/counters/{counterId}/blocked"
             invoke document.Rename(title: request.text)
             invoke counter.Blocked
@@ -216,9 +216,9 @@ public sealed class CompositionHubGenerationTests {
               notice Changed(documentId: Text, missing: Number) on absent(documentId) after Ops.Save
             }
 
-            Ops: entity {
+            public entity Ops {
               document: Document
-              Save: action (request: SaveRequest) {
+              public action Save (request: SaveRequest) {
                 route PUT "/api/documents/{documentId}/save"
                 invoke document.Rename(title: request.text)
               }
@@ -257,9 +257,9 @@ public sealed class CompositionHubGenerationTests {
               notice Changed(documentId: Number, revision: Number) on document(documentId) after Ops.Save
             }
 
-            Ops: entity {
+            public entity Ops {
               document: Document
-              Save: action (request: SaveRequest) -> DraftView {
+              public action Save (request: SaveRequest) -> DraftView {
                 route PUT "/api/documents/{documentId}/save"
                 invoke document.Rename(title: request.text)
               }

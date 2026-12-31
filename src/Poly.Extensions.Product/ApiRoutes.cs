@@ -46,7 +46,14 @@ internal static class ApiRouteTable {
         DerivedDomainModels models,
         Func<Entity, string, string> actionDtoName,
         CatalogIndex? catalog = null) {
-        var entities = domain.Types.OfType<Entity>().ToList();
+        var http = domain.Extensions.Contains("http", StringComparer.Ordinal);
+        var entities = domain.Types.OfType<Entity>()
+            .Where(entity => !http || entity.Visibility == Visibility.Public)
+            .ToList();
+        bool ActionExposed(Entity entity, string actionName) =>
+            !http || entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions))
+                .Any(action => string.Equals(action.Name, actionName, StringComparison.Ordinal)
+                    && action.Visibility == Visibility.Public);
         var storageLookup = models.StorageLookup;
         var behaviorLookup = models.BehaviorLookup;
         var aggregateLookup = models.AggregateLookup;
@@ -119,6 +126,8 @@ internal static class ApiRouteTable {
             if (AggregateParent(entity, entities, storageLookup, aggregateLookup) is not { } ctx)
                 continue;
             var (parent, relNameRaw) = ctx;
+            if (http && parent.Visibility != Visibility.Public)
+                continue;
             var parentStore = storageLookup[parent.Name];
             var parentKey = MinimalApiGenerator.RouteKeyFor(domain, parentStore);
             var childStore = storageLookup[entity.Name];
@@ -156,6 +165,8 @@ internal static class ApiRouteTable {
             var emittedActions = new HashSet<string>(StringComparer.Ordinal);
             foreach (var action in behaviorLookup.TryGetValue(entity.Name, out var beh) ? beh.Actions : []) {
                 if (!emittedActions.Add(action.Name))
+                    continue;
+                if (!ActionExposed(entity, action.Name))
                     continue;
                 string template;
                 var parameters = new List<string>();

@@ -24,6 +24,6 @@ public sealed record DomainView(
     IReadOnlyList<ViewField> Fields,
     string RoutePath,
     string? NotFoundNullAlias,
-    Visibility Visibility = Visibility.Internal,
+    Visibility Visibility = Visibility.Private,
     bool NotFoundNull = false,
     IReadOnlyList<FailureContractEntry>? Failures = null);

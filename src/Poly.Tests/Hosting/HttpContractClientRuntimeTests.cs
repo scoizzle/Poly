@@ -39,19 +39,19 @@ public sealed class HttpContractClientRuntimeTests {
         uses http
         uses billing
 
-        Order: entity key(Id) {
+        public entity Order key(Id) {
           Id: Text
           Label: Text
           Level: Meter default(Documents)
           entitlement: Entitlement optional
           lines: many Line
           Counter: Number default(0)
-          Record: action (charge: UsageCharge) { assign Counter to charge.Quantity }
-          Freeze: action { assign Label to "frozen" }
-          AddLine: action (q: Number) -> Line { create in lines { Qty: q } }
+          public action Record (charge: UsageCharge) { assign Counter to charge.Quantity }
+          public action Freeze { assign Label to "frozen" }
+          public action AddLine (q: Number) -> Line { create in lines { Qty: q } }
         }
 
-        Line: entity key(Id) {
+        public entity Line key(Id) {
           Id: Text unique prefixed("line_")
           Qty: Number
           order: Order

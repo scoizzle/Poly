@@ -18,10 +18,10 @@ public class PolySurfaceHarnessTests {
         uses sqlite
         uses http
 
-        Item: entity {
+        public entity Item {
           Name: Text
           Qty: Number
-          Bump: action { assign Qty to Qty + 1 }
+          public action Bump { assign Qty to Qty + 1 }
         }
         """;
 

@@ -574,7 +574,7 @@ public sealed class CSharpExportCompileTests {
             """).AllText;
 
         await Assert.That(text).Contains("internal class ShopDbContext");
-        await Assert.That(text).Contains("internal record OrderDto");
+        await Assert.That(text).DoesNotContain("OrderDto");
     }
 
     [Test]

@@ -56,7 +56,7 @@ public sealed class EmitSessionContractTests {
         uses sqlite
         uses http
 
-        Item: entity {
+        public entity Item {
           Name: Text
         }
         """;

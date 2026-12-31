@@ -235,7 +235,7 @@ public sealed class EvolutionBuilder {
         string name,
         DomainTypeReference baseType,
         IReadOnlyList<Constraint> constraints,
-        Visibility visibility = Visibility.Internal) =>
+        Visibility visibility = Visibility.Private) =>
         Apply(new AddNamedConstrainedTypeChange(name, baseType, constraints, visibility));
 
     public EvolutionBuilder AddImportedContract(
@@ -589,8 +589,9 @@ public sealed class EvolutionBuilder {
         string name,
         IReadOnlyList<Property> parameters,
         DomainTypeReference returnType,
-        DomainExpression body) =>
-        Apply(new AddFunctionChange(name, parameters, returnType, body));
+        DomainExpression body,
+        Visibility visibility = Visibility.Private) =>
+        Apply(new AddFunctionChange(name, parameters, returnType, body) { Visibility = visibility });
 
     public EvolutionBuilder AddView(DomainView view) =>
         Apply(new AddViewChange(view));

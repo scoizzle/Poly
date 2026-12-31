@@ -58,7 +58,7 @@ public sealed class InternalDomainProducer {
     /// </summary>
     public ImportedContract Fill(ImportedContract declared, Domain source) {
         ArgumentNullException.ThrowIfNull(declared);
-        var produced = Produce(source);
+        var produced = ProduceFamily(source);
 
         return declared with {
             Id = declared.Id,
@@ -81,13 +81,24 @@ public sealed class InternalDomainProducer {
         return [.. declared, .. produced.Where(p => names.Add(nameOf(p)))];
     }
 
-    public ImportedContract Produce(Domain source) {
+    /// <summary>
+    /// Projects the external surface of <paramref name="source"/>: only <c>public</c> declarations.
+    /// </summary>
+    public ImportedContract Produce(Domain source) => ProduceAt(source, Visibility.Public);
+
+    /// <summary>
+    /// Projects the family surface of <paramref name="source"/>: <c>internal</c> and <c>public</c>
+    /// declarations. A workspace sibling or a <c>contract internal</c> source uses this surface.
+    /// </summary>
+    public ImportedContract ProduceFamily(Domain source) => ProduceAt(source, Visibility.Internal);
+
+    private ImportedContract ProduceAt(Domain source, Visibility boundary) {
         ArgumentNullException.ThrowIfNull(source);
 
-        var endpoints = ProjectEndpoints(source);
-        var entityKeys = CollectEntityKeys(source);
-        var rawEntitySurfaces = CollectEntitySurfaces(source);
-        var (types, enums, namedTypes) = CollectSurfaceTypes(source, endpoints, entityKeys, rawEntitySurfaces);
+        var endpoints = ProjectEndpoints(source, boundary);
+        var entityKeys = CollectEntityKeys(source, boundary);
+        var rawEntitySurfaces = CollectEntitySurfaces(source, boundary);
+        var (types, enums, namedTypes) = CollectSurfaceTypes(source, boundary, endpoints, entityKeys, rawEntitySurfaces);
         var owned = new HashSet<string>(StringComparer.Ordinal);
         foreach (var type in types)
             owned.Add(type.Name);
@@ -107,7 +118,7 @@ public sealed class InternalDomainProducer {
             })
             .ToList();
         var entities = source.Types.OfType<Entity>()
-            .Where(e => e.Visibility == Visibility.Public)
+            .Where(e => e.Visibility >= boundary)
             .Select(e => e.Name)
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();
@@ -134,14 +145,14 @@ public sealed class InternalDomainProducer {
         return char.ToUpperInvariant(domainName[0]) + domainName[1..];
     }
 
-    private static IReadOnlyList<ContractEndpoint> ProjectEndpoints(Domain source) {
+    private static IReadOnlyList<ContractEndpoint> ProjectEndpoints(Domain source, Visibility boundary) {
         var endpoints = new List<ContractEndpoint>();
         foreach (var entity in source.Types.OfType<Entity>()) {
-            if (entity.Visibility != Visibility.Public)
+            if (entity.Visibility < boundary)
                 continue;
 
             var groups = ActionGroups(entity)
-                .Where(group => group.Any(o => o.Action.Visibility == Visibility.Public))
+                .Where(group => group.Any(o => o.Action.Visibility >= boundary))
                 .ToList();
             var exportedNameCounts = groups
                 .GroupBy(group => group[0].Action.Name, StringComparer.Ordinal)
@@ -149,7 +160,7 @@ public sealed class InternalDomainProducer {
 
             foreach (var group in groups) {
                 var publicOccurrences = group
-                    .Where(o => o.Action.Visibility == Visibility.Public)
+                    .Where(o => o.Action.Visibility >= boundary)
                     .ToList();
                 var representative = group.FirstOrDefault(o => o.Stage is null)?.Action
                     ?? publicOccurrences[0].Action;
@@ -242,16 +253,16 @@ public sealed class InternalDomainProducer {
     /// rule as endpoints, including zero/multi-parameter actions), effective scalar fields, and
     /// entity-level policy names.
     /// </summary>
-    private static IReadOnlyList<ContractEntitySurface> CollectEntitySurfaces(Domain source) {
+    private static IReadOnlyList<ContractEntitySurface> CollectEntitySurfaces(Domain source, Visibility boundary) {
         var surfaces = new List<ContractEntitySurface>();
         foreach (var entity in source.Types.OfType<Entity>()
-            .Where(e => e.Visibility == Visibility.Public)
+            .Where(e => e.Visibility >= boundary)
             .OrderBy(e => e.Name, StringComparer.Ordinal)) {
             var actions = new List<ContractEntityAction>();
             foreach (var group in ActionGroups(entity)
-                .Where(group => group.Any(o => o.Action.Visibility == Visibility.Public))) {
+                .Where(group => group.Any(o => o.Action.Visibility >= boundary))) {
                 var publicOccurrences = group
-                    .Where(o => o.Action.Visibility == Visibility.Public)
+                    .Where(o => o.Action.Visibility >= boundary)
                     .ToList();
                 var representative = group.FirstOrDefault(o => o.Stage is null)?.Action
                     ?? publicOccurrences[0].Action;
@@ -313,10 +324,10 @@ public sealed class InternalDomainProducer {
     /// stays in <see cref="ImportedContract.Entities"/> by name only and exposes no
     /// <c>&lt;Entity&gt;Ref</c> payload type: a key-based reference with no key is refused.
     /// </summary>
-    private static IReadOnlyList<ContractEntityKey> CollectEntityKeys(Domain source) {
+    private static IReadOnlyList<ContractEntityKey> CollectEntityKeys(Domain source, Visibility boundary) {
         var keys = new List<ContractEntityKey>();
         foreach (var entity in source.Types.OfType<Entity>()
-            .Where(e => e.Visibility == Visibility.Public)
+            .Where(e => e.Visibility >= boundary)
             .OrderBy(e => e.Name, StringComparer.Ordinal)) {
             if (entity.KeyProperties.Count == 0)
                 continue;
@@ -344,16 +355,17 @@ public sealed class InternalDomainProducer {
     /// </summary>
     private static (IReadOnlyList<ValueType> Types, IReadOnlyList<EnumType> Enums, IReadOnlyList<ContractNamedType> NamedTypes) CollectSurfaceTypes(
         Domain source,
+        Visibility boundary,
         IReadOnlyList<ContractEndpoint> endpoints,
         IReadOnlyList<ContractEntityKey> entityKeys,
         IReadOnlyList<ContractEntitySurface> entitySurfaces) {
         var publicValueTypes = source.Types.OfType<ValueType>()
-            .Where(t => t.Visibility == Visibility.Public)
+            .Where(t => t.Visibility >= boundary)
             .ToDictionary(t => t.Name, StringComparer.Ordinal);
         var enumTypes = source.Types.OfType<EnumType>()
             .ToDictionary(t => t.Name, StringComparer.Ordinal);
         var publicNamedTypes = source.Types.OfType<NamedConstrainedType>()
-            .Where(t => t.Visibility == Visibility.Public)
+            .Where(t => t.Visibility >= boundary)
             .OrderBy(t => t.Name, StringComparer.Ordinal)
             .ToList();
 
@@ -372,7 +384,7 @@ public sealed class InternalDomainProducer {
         // A public enum is exported even when no public signature reaches it. An unmarked
         // enum stays internal unless a public signature reaches it (walked below).
         foreach (var (name, enumType) in enumTypes) {
-            if (enumType.Visibility == Visibility.Public)
+            if (enumType.Visibility >= boundary)
                 enums[name] = enumType;
         }
         var pending = new Queue<string>(endpoints.Select(e => e.PayloadType.TypeName)

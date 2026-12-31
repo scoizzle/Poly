@@ -16,9 +16,9 @@ public sealed record Action(
     IReadOnlyList<Policy> Policies
 ) : DomainMember(Name) {
     /// <summary>
-    /// Export visibility. <see cref="Visibility.Internal"/> unless marked <c>public</c>.
+    /// Export visibility. <see cref="Visibility.Private"/> unless marked <c>public</c>.
     /// </summary>
-    public Visibility Visibility { get; init; } = Visibility.Internal;
+    public Visibility Visibility { get; init; } = Visibility.Private;
 
     /// <summary>Optional explicit HTTP route metadata for a composition action.</summary>
     public ActionRoute? Route { get; init; }

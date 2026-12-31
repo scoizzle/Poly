@@ -28,9 +28,9 @@ public sealed record Entity(
     public IReadOnlyList<StageSubscription> Subscriptions { get; init; } = [];
 
     /// <summary>
-    /// Export visibility. <see cref="Visibility.Internal"/> unless marked <c>public</c>.
+    /// Export visibility. <see cref="Visibility.Private"/> unless marked <c>public</c>.
     /// </summary>
-    public Visibility Visibility { get; init; } = Visibility.Internal;
+    public Visibility Visibility { get; init; } = Visibility.Private;
 
     /// <summary>
     /// The navigation properties declared on this entity. A relationship is a

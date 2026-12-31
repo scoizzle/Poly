@@ -31,18 +31,18 @@ public sealed class HttpContractEmitterTests {
         uses http
         uses billing
 
-        Order: entity key(Id) {
+        public entity Order key(Id) {
           Id: Text
           Label: Text
           entitlement: Entitlement optional
           lines: many Line
           Counter: Number default(0)
-          Record: action (charge: UsageCharge) { assign Counter to charge.Quantity }
-          Freeze: action { assign Label to "frozen" }
-          AddLine: action (q: Number) -> Line { create in lines { Qty: q } }
+          public action Record (charge: UsageCharge) { assign Counter to charge.Quantity }
+          public action Freeze { assign Label to "frozen" }
+          public action AddLine (q: Number) -> Line { create in lines { Qty: q } }
         }
 
-        Line: entity key(Id) {
+        public entity Line key(Id) {
           Id: Text unique prefixed("line_")
           Qty: Number
           order: Order
@@ -280,10 +280,10 @@ public sealed class HttpContractEmitterTests {
             uses http
             uses billing
 
-            Order: entity key(Id) {
+            public entity Order key(Id) {
               Id: Text
               Active: stage {
-                Charge: action (entitlement: EntitlementRef) { transition to Archived }
+                public action Charge (entitlement: EntitlementRef) { transition to Archived }
               }
               Archived: stage {}
             }
@@ -323,12 +323,12 @@ public sealed class HttpContractEmitterTests {
             uses sqlite
             uses http
 
-            Draft: entity key(Id) {
+            public entity Draft key(Id) {
               Id: Text
               Revision: Number default(0)
               Ok: Boolean default(false)
               IsOk: policy { Ok is true }
-              Accept: action (expected: Number)
+              public action Accept (expected: Number)
                 require IsOk
                 require Stale: expected == Revision
               { assign Revision to expected }
@@ -365,11 +365,11 @@ public sealed class HttpContractEmitterTests {
             uses sqlite
             uses http
 
-            Entry: entity key(Id) {
+            public entity Entry key(Id) {
               Id: Text
               Value: Number default(0)
               Safe: policy { Value + 1 > 0 }
-              Check: action (value: Number)
+              public action Check (value: Number)
                 require Safe
               { assign Value to value }
             }
@@ -422,9 +422,9 @@ public sealed class HttpContractEmitterTests {
             uses sqlite
             uses http
 
-            ProjectName: Text length(1, 20)
+            public ProjectName: Text length(1, 20)
 
-            Project: entity key(Id) {
+            public entity Project key(Id) {
               Id: Text unique
               Name: ProjectName
             }
@@ -445,9 +445,9 @@ public sealed class HttpContractEmitterTests {
             uses sqlite
             uses http
 
-            Sku: Text length(2, 12) pattern("^[A-Z0-9-]+$")
+            public Sku: Text length(2, 12) pattern("^[A-Z0-9-]+$")
 
-            Item: entity key(Id) {
+            public entity Item key(Id) {
               Id: Text
               Sku: Sku
               Alt: Sku optional
@@ -497,13 +497,13 @@ public sealed class HttpContractEmitterTests {
             uses sqlite
             uses http
 
-            Task: entity key(Id) {
+            public entity Task key(Id) {
               Id: Text
               State: Text
-              Done: action { assign State to "done" }
+              public action Done { assign State to "done" }
             }
 
-            PolyApiClient: entity key(Id) {
+            public entity PolyApiClient key(Id) {
               Id: Text
             }
             """;
@@ -572,7 +572,7 @@ public sealed class HttpContractEmitterTests {
 
             public enum Tier { Basic, Pro }
 
-            Item: entity key(Id) {
+            public entity Item key(Id) {
               Id: Text length(3, 12) pattern("^[A-Z]+$")
               Name: Text length(2, 40)
               Code: Text pattern("^[A-Z]{2}-[0-9]+$")
@@ -582,7 +582,7 @@ public sealed class HttpContractEmitterTests {
               Note: Text default("none")
               Tier: Text default("tier")
               Level: Tier default(Basic)
-              Freeze: action { assign Name to "frozen" }
+              public action Freeze { assign Name to "frozen" }
             }
             """;
         var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)

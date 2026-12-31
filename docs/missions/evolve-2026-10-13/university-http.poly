@@ -2,12 +2,12 @@ domain Registration
 uses temporal
 uses http
 
-Program: entity {
+public entity Program {
   Code: Text unique length(2, 10)
   Name: Text
 }
 
-Student: entity {
+public entity Student {
   StudentId: Text unique pattern("^[0-9]{8}$")
   Email: Text unique
   Name: Text
@@ -16,14 +16,14 @@ Student: entity {
 
   Overloaded: policy { count enrollments >= 5 }
 
-  Enroll: action (course: Course)
+  public action Enroll (course: Course)
     require not Overloaded
   {
     create in enrollments { course: course EnrolledOn: Today }
   }
 }
 
-Course: entity {
+public entity Course {
   Code: Text pattern("^[A-Z]{2,4}[0-9]{3}$")
   Title: Text
   Seats: Number range(0, 200)
@@ -32,14 +32,14 @@ Course: entity {
 
   HasSeats: policy { count enrollments < Seats }
 
-  AddStudent: action (student: Student)
+  public action AddStudent (student: Student)
     require HasSeats
   {
     create in enrollments { student: student EnrolledOn: Today }
   }
 }
 
-Enrollment: entity {
+public entity Enrollment {
   student: Student
   course: Course
   EnrolledOn: Date
@@ -48,8 +48,8 @@ Enrollment: entity {
   SeniorProgram: policy { student program Code is "CS" }
 
   Enrolled: stage {
-    Drop: action { transition to Dropped }
-    Complete: action (grade: Text) {
+    public action Drop { transition to Dropped }
+    public action Complete (grade: Text) {
       assign Grade to grade
       transition to Completed
     }

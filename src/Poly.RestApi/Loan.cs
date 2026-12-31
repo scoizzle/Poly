@@ -8,14 +8,14 @@ using Poly.Runtime;
 
 namespace Library;
 
-internal enum LoanStage
+public enum LoanStage
 {
     Active = 0,
     Overdue = 1,
     Returned = 2
 }
 
-internal class Loan
+public class Loan
 {
     private List<string>? __pendingStageNotifications;
     private bool __deferringStageNotifications;
@@ -41,7 +41,7 @@ internal class Loan
     {
         this.Borrower = child;
     }
-    internal DomainResult Renew()
+    public DomainResult Renew()
     {
         if (this.CurrentStage != LoanStage.Active)
         {
@@ -57,7 +57,7 @@ internal class Loan
         this.TimesRenewed = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
-    internal DomainResult MarkOverdue()
+    public DomainResult MarkOverdue()
     {
         if (this.CurrentStage != LoanStage.Active)
         {
@@ -72,7 +72,7 @@ internal class Loan
         }
         return DomainResult.Success();
     }
-    internal DomainResult Return()
+    public DomainResult Return()
     {
         if (this.CurrentStage == LoanStage.Active || this.CurrentStage == LoanStage.Overdue)
         {

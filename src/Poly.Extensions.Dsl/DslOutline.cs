@@ -226,6 +226,7 @@ public sealed class DslOutline {
 
                 if (t.Kind == DslTokenKind.Public && i + 2 < tokens.Count
                     && (tokens[i + 1].Kind == DslTokenKind.Entity
+                        || tokens[i + 1].Kind == DslTokenKind.Enum
                         || DslGrammar.IsValueWord(tokens[i + 1])
                         || (tokens[i + 1].Kind == DslTokenKind.Identifier && (tokens[i + 1].TextEquals("view") || tokens[i + 1].TextEquals("port") || tokens[i + 1].TextEquals("seed"))))) {
                     i = MarkedTop(i, nodes);
@@ -391,9 +392,11 @@ public sealed class DslOutline {
 
             if (t.Kind == DslTokenKind.Public && i + 2 < tokens.Count
                 && (tokens[i + 1].Kind == DslTokenKind.Entity
+                    || tokens[i + 1].Kind == DslTokenKind.Enum
                     || DslGrammar.IsValueWord(tokens[i + 1])
                     || (tokens[i + 1].Kind == DslTokenKind.Identifier && (tokens[i + 1].TextEquals("view") || tokens[i + 1].TextEquals("port") || tokens[i + 1].TextEquals("seed"))))) {
                 kind = tokens[i + 1].Kind == DslTokenKind.Entity ? "entity"
+                    : tokens[i + 1].Kind == DslTokenKind.Enum ? "enum"
                     : tokens[i + 1].Kind == DslTokenKind.Identifier && tokens[i + 1].TextEquals("port") ? "port"
                     : tokens[i + 1].Kind == DslTokenKind.Identifier && tokens[i + 1].TextEquals("seed") ? "seed"
                     : tokens[i + 1].Kind == DslTokenKind.Identifier ? "view"
@@ -470,7 +473,7 @@ public sealed class DslOutline {
                     && tokens[i + 2].Kind == DslTokenKind.LParen));
 
         private int MarkedTop(int start, List<OutlineNode> nodes) {
-            var kind = tokens[start + 1].Name();
+            var kind = tokens[start + 1].Kind == DslTokenKind.Enum ? "enum" : tokens[start + 1].Name();
             var name = Label(tokens[start + 2]);
             var end = start + 2;
             var open = -1;

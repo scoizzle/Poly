@@ -13,10 +13,10 @@ public sealed class UniqueProbeAssignmentTests {
         domain Tok
         uses sqlite
 
-        Account: entity key(Id) {
+        public entity Account key(Id) {
           Id: Text unique prefixed("acc_")
           Token: Text unique default(Guid)
-          Rotate: action (next: Text) { assign Token to next }
+          public action Rotate (next: Text) { assign Token to next }
         }
         """;
 

@@ -31,6 +31,7 @@ public sealed partial class MinimalApiGenerator {
     private CrossDomainAccessPlan? _crossDomainPlan;
 
     private readonly string? _vendor;
+    private readonly bool _http;
 
     /// <summary>The first typed domain-shape refusal met while generating, or null when the host emits.</summary>
     internal ArtifactRefusal? Refusal { get; private set; }
@@ -70,6 +71,7 @@ public sealed partial class MinimalApiGenerator {
         _catalog = catalog;
         _domain = domain;
         _storageModel = models.Storage;
+        _http = domain.Extensions.Contains("http", StringComparer.Ordinal);
         _entities = domain.Types.OfType<Entity>().ToList();
         _domainName = domain.Name;
         _storageLookup = models.StorageLookup;
@@ -86,6 +88,20 @@ public sealed partial class MinimalApiGenerator {
     }
 
     internal IReadOnlyList<ApiRoute> Routes => _routes.Value;
+
+    private bool Exposed(Entity entity) => !_http || entity.Visibility == Visibility.Public;
+
+    private bool ActionExposed(string entityName, string actionName) {
+        if (!_http)
+            return true;
+        var entity = _domain.Types.OfType<Entity>()
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, entityName, StringComparison.Ordinal));
+        if (entity is null)
+            return false;
+        return entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions))
+            .Any(action => string.Equals(action.Name, actionName, StringComparison.Ordinal)
+                && action.Visibility == Visibility.Public);
+    }
 
     private CrossDomainAccessPlan CrossDomainPlan =>
         _crossDomainPlan ??= _catalog?.CrossDomainPlan ?? CrossDomainAccessPlan.Create(
@@ -496,7 +512,7 @@ public sealed partial class MinimalApiGenerator {
             new Block(scopeBody, [.. scopeVariables])));
 
         // ── Endpoints ──
-        foreach (var entity in _entities.Where(e => GetStorageEntity(e).IsRoot)) {
+        foreach (var entity in _entities.Where(e => GetStorageEntity(e).IsRoot && Exposed(e))) {
             AppendEndpointStatements(topLevelStatements, entity, dbContextName);
             if (Refusal is not null)
                 break;
@@ -504,9 +520,11 @@ public sealed partial class MinimalApiGenerator {
 
         // Child list endpoints (S4)
         if (Refusal is null) {
-            foreach (var entity in _entities.Where(e => !GetStorageEntity(e).IsRoot)) {
+            foreach (var entity in _entities.Where(e => !GetStorageEntity(e).IsRoot && Exposed(e))) {
                 var parentCtx = GetAggregateParent(entity);
                 if (parentCtx is null) continue;
+                if (!Exposed(parentCtx.Value.Parent))
+                    continue;
                 var ctx = parentCtx.Value;
                 AppendChildEndpointStatements(topLevelStatements, entity, ctx.Parent, ctx.RelName, ctx.BackRefName, dbContextName);
             }
@@ -514,7 +532,7 @@ public sealed partial class MinimalApiGenerator {
 
         // Action endpoints (S4)
         if (Refusal is null) {
-            foreach (var entity in _entities) {
+            foreach (var entity in _entities.Where(Exposed)) {
                 AppendActionEndpointStatements(topLevelStatements, entity, dbContextName);
                 if (Refusal is not null)
                     break;
@@ -522,16 +540,17 @@ public sealed partial class MinimalApiGenerator {
         }
 
         // ── SeedAsync local function followed by DTOs ──
-        AppendProblemMethodStatements(topLevelStatements);
+        if (_entities.Any(Exposed))
+            AppendProblemMethodStatements(topLevelStatements);
         AppendSeedMethodStatements(topLevelStatements, dbContextName);
 
         // ── DTOs ──
         _emittedDtoNames.Clear();
         BuildReadDtoTypes(dtoTypes);
-        foreach (var entity in _entities)
+        foreach (var entity in _entities.Where(Exposed))
             BuildDtoTypes(dtoTypes, entity);
         // Action DTOs
-        foreach (var entity in _entities)
+        foreach (var entity in _entities.Where(Exposed))
             BuildActionDtoTypes(dtoTypes, entity);
         foreach (var dto in dtoTypes) {
             var domainType = _domain.Types.FirstOrDefault(type =>

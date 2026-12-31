@@ -17,7 +17,7 @@ public sealed class McpDefineGateTests {
         var defined = harness.Define(workspace, """
             domain Bin
             uses http
-            A: entity {
+            public entity A {
               N: Text
             }
             """);
@@ -36,7 +36,7 @@ public sealed class McpDefineGateTests {
             domain Bin
             uses sqlite
             uses http
-            A: entity {
+            public entity A {
               B: Binary unique
             }
             """);

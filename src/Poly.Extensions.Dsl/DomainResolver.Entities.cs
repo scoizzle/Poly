@@ -22,7 +22,7 @@ public sealed partial class DomainResolver {
         // The "top" rule guarantees this is 'entity'; unsupported-keyword and
         // removed-inheritance shapes never reach this method (TopLevelRejection).
         Expect(TokenKind.Entity);
-        ParseEntityAfterKind(changes, entityName, Visibility.Internal);
+        ParseEntityAfterKind(changes, entityName, Visibility.Private);
     }
 
     private const string KeyKeyword = "key";

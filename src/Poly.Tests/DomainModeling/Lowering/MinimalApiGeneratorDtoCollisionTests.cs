@@ -22,7 +22,7 @@ public partial class MinimalApiGeneratorTests {
               Label: Text
             }
 
-            Tenant: entity {
+            public entity Tenant {
               Name: Text
             }
             """;

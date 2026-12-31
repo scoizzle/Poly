@@ -27,7 +27,7 @@ public sealed class SeedDslTests {
           tenant: Tenant
         }
 
-        public seed Westline {
+        seed Westline {
           Tenant natural Alias {
             Alias: "westline"
             Name: "Westline Fuel"
@@ -99,7 +99,7 @@ public sealed class SeedDslTests {
               Alias: Text unique length(1, 34)
               Name: Text
             }
-            public seed Broken {
+            seed Broken {
               Tenant natural Alias {
                 Alias: "westline"
               }
@@ -125,7 +125,7 @@ public sealed class SeedDslTests {
             public entity Tenant key(Alias) {
               Alias: Text unique
             }
-            public seed Demo {
+            seed Demo {
               Tenant natural Alias { Alias: "a" }
             }
             """;
@@ -139,7 +139,7 @@ public sealed class SeedDslTests {
               Code: Text unique
               other: Node optional
             }
-            public seed Loop {
+            seed Loop {
               Node natural Code {
                 Code: "a"
                 other: Node("b")
@@ -161,7 +161,7 @@ public sealed class SeedDslTests {
               Alias: Text unique
               tenant: Tenant
             }
-            public seed Broken {
+            seed Broken {
               Project natural Alias {
                 tenant: Tenant("missing")
                 Alias: "p1"
@@ -181,7 +181,7 @@ public sealed class SeedDslTests {
               Id: Text unique
               Name: Text
             }
-            public seed Demo {
+            seed Demo {
               Tenant natural Name {
                 Id: "t1"
                 Name: "same"
@@ -198,13 +198,13 @@ public sealed class SeedDslTests {
               Code: Number unique
               Name: Text
             }
-            public seed A {
+            seed A {
               Tenant natural Code {
                 Code: 1
                 Name: "first"
               }
             }
-            public seed B {
+            seed B {
               Tenant natural Code {
                 Code: 1.0
                 Name: "second"

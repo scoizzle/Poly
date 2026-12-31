@@ -52,10 +52,10 @@ public sealed class CompositionActionGenerationTests {
           text: Document.Title
         }
 
-        Ops: entity {
+        public entity Ops {
           doc: Document
           counter: Counter
-          Save: action (request: SaveRequest) -> DraftView {
+          public action Save (request: SaveRequest) -> DraftView {
             route PUT "/api/documents/{docId}/counters/{counterId}/save"
             invoke doc.Rename(title: request.text)
             invoke counter.Bump
@@ -192,9 +192,9 @@ public sealed class CompositionActionGenerationTests {
             uses authoring
             uses http
 
-            Ops: entity {
+            public entity Ops {
               doc: Document
-              Touch: action (mode: Mode, title: Document.Title) {
+              public action Touch (mode: Mode, title: Document.Title) {
                 route POST "/api/documents/{docId}/{mode}"
               }
             }
@@ -239,10 +239,10 @@ public sealed class CompositionActionGenerationTests {
               text: Document.Title
             }
 
-            Ops: entity {
+            public entity Ops {
               doc: Document
               counter: Counter
-              Save: action (request: SaveRequest) -> DraftView {
+              public action Save (request: SaveRequest) -> DraftView {
                 route PUT "/api/documents/{docId}/counters/{counterId}/save"
                 failure Zeta.Counter.Id.Required status 422 alias "bff.missing_id"
                 failure MissingTarget status 404 alias "bff.not_found"

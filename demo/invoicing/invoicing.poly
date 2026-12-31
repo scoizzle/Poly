@@ -3,21 +3,21 @@ uses temporal
 uses sqlite
 uses http
 
-Currency: enum { USD, EUR, GBP }
+public enum Currency { USD, EUR, GBP }
 
-Customer: entity {
+public entity Customer {
   Code: Text unique length(3, 12) pattern("^[A-Z0-9-]+$")
   Name: Text length(1, 80)
   Email: Text pattern("^[^@]+@[^@]+$")
   CreditLimit: Decimal range(0, 1000000)
   invoices: many Invoice via customer
 
-  DraftInvoice: action (number: Text, currency: Currency) -> Invoice {
+  public action DraftInvoice (number: Text, currency: Currency) -> Invoice {
     create in invoices { Number: number Currency: currency }
   }
 }
 
-Invoice: entity {
+public entity Invoice {
   Number: Text unique pattern("^INV-[0-9]{4}$")
   Currency: Currency
   Total: Decimal range(0, 1000000) default(0)
@@ -33,40 +33,40 @@ Invoice: entity {
   Untouched: policy { Balance == Total }
 
   Draft: stage {
-    AddLine: action (description: Text, quantity: Number, unitPrice: Decimal) {
+    public action AddLine (description: Text, quantity: Number, unitPrice: Decimal) {
       create in lines { Description: description Quantity: quantity UnitPrice: unitPrice }
       assign Total to Total + quantity * unitPrice
       assign Balance to Balance + quantity * unitPrice
     }
-    Issue: action
+    public action Issue
       require HasLines
       require WithinCreditLimit
     {
       assign IssuedAt to Now
       transition to Issued
     }
-    Cancel: action { transition to Void }
+    public action Cancel { transition to Void }
   }
   Issued: stage {
-    RecordPayment: action (reference: Text, amount: Decimal) {
+    public action RecordPayment (reference: Text, amount: Decimal) {
       create in payments { Reference: reference Amount: amount }
       assign Balance to Balance - amount
     }
-    Close: action require Settled { transition to Paid }
-    Cancel: action require Untouched { transition to Void }
+    public action Close require Settled { transition to Paid }
+    public action Cancel require Untouched { transition to Void }
   }
   Paid: stage { }
   Void: stage { }
 }
 
-InvoiceLine: entity {
+public entity InvoiceLine {
   Description: Text length(1, 200)
   Quantity: Number range(1, 1000)
   UnitPrice: Decimal range(0, 100000)
   invoice: Invoice
 }
 
-Payment: entity {
+public entity Payment {
   Reference: Text length(1, 40)
   Amount: Decimal range(0.01, 1000000)
   invoice: Invoice

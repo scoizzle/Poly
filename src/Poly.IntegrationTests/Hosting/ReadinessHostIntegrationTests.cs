@@ -217,9 +217,9 @@ public sealed class ReadinessHostIntegrationTests {
           placed: order.PlacedFlag
         }
 
-        OrderOps: entity {
+        OrderOps: public entity {
           order: Order
-          PlaceOrder: action -> OrderView {
+          PlaceOrder: public action -> OrderView {
             route POST "/api/orders/{orderReference}/place"
             invoke order.Place
           }
@@ -440,9 +440,9 @@ public sealed class ReadinessHostIntegrationTests {
           price: product.Price
         }
 
-        CatalogOps: entity {
+        CatalogOps: public entity {
           product: Product
-          SetPrice: action (change: PriceChange) -> ProductView {
+          SetPrice: public action (change: PriceChange) -> ProductView {
             route PUT "/api/catalog/products/{productSku}/price"
             invoke product.SetPrice(change: change)
           }

@@ -38,9 +38,9 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-app.MapGet("/api/gauges", async (TDbCtx db) => await db.Gauges.AsNoTracking().Select(row => new GaugeReadDto(row.Level, row.Peak)).ToListAsync().ConfigureAwait(false));
+app.MapGet("/api/gauges", async (TDbCtx db) => await db.Gauges.AsNoTracking().SelectGaugeReadDto().ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/gauges/{id}", async (int id, TDbCtx db) => (await db.Gauges.AsNoTracking().Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "Id") == id).Select(row => new GaugeReadDto(row.Level, row.Peak)).FirstOrDefaultAsync().ConfigureAwait(false) is GaugeReadDto gauge ? Results.Ok(gauge) : StatusProblem(404, "Not Found", null, "t.gauge_not_found")));
+app.MapGet("/api/gauges/{id}", async (int id, TDbCtx db) => (await db.Gauges.AsNoTracking().Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "Id") == id).SelectGaugeReadDto().FirstOrDefaultAsync().ConfigureAwait(false) is GaugeReadDto gauge ? Results.Ok(gauge) : StatusProblem(404, "Not Found", null, "t.gauge_not_found")));
 
 app.MapPost("/api/gauges", async (GaugeDto dto, TDbCtx db, GaugeActions actions) => {
     if (dto.Level == null)

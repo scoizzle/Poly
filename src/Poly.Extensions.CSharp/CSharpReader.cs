@@ -396,7 +396,10 @@ public static class CSharpReader {
                                 break;
                             }
                         case "method" or "method-explicit" or "method-explicit-qualified": {
-                                var folded = FoldMethod(member);
+                                var allowExtensionThis = form == TypeDeclarationForm.Class
+                                    && modifiers.Static
+                                    && (genericParameters is null || genericParameters.Count == 0);
+                                var folded = FoldMethod(member, allowExtensionThis: allowExtensionThis);
                                 if (form == TypeDeclarationForm.Record
                                     && !modifiers.Sealed
                                     && !folded.IsOverride
@@ -637,7 +640,8 @@ public static class CSharpReader {
         }
 
         private MethodDefinitionNode FoldMethod(
-            MatchResult<CSharpToken, CSharpTokenKind> match, bool isInterface = false, bool isLocalFunction = false) {
+            MatchResult<CSharpToken, CSharpTokenKind> match, bool isInterface = false, bool isLocalFunction = false,
+            bool allowExtensionThis = false) {
             var modifiers = FoldModifiers(MaybeChild(match, "modifiers"));
             if (isLocalFunction)
                 ValidateModifiers(modifiers, "local function", "static", "async");
@@ -662,7 +666,9 @@ public static class CSharpReader {
             var method = new MethodDefinitionNode(
                 Capture(match, "name"),
                 FoldType(Child(match, "type")),
-                MaybeChild(match, "params") is { } parameters ? FoldParams(parameters) : null,
+                MaybeChild(match, "params") is { } parameters
+                    ? FoldParams(parameters, allowThis: allowExtensionThis && modifiers.Static && !isLocalFunction && !isInterface)
+                    : null,
                 methodBody,
                 IsStatic: modifiers.Static,
                 IsAsync: modifiers.Async,
@@ -715,20 +721,20 @@ public static class CSharpReader {
 
         // ── parameters and arguments ─────────────────────────────────────────
 
-        private IReadOnlyList<Parameter> FoldParams(MatchResult<CSharpToken, CSharpTokenKind> match) {
+        private IReadOnlyList<Parameter> FoldParams(MatchResult<CSharpToken, CSharpTokenKind> match, bool allowThis = false) {
             if (match.Children.Count == 0)
                 return [];
-            return FoldParamList(match.Children[0]);
+            return FoldParamList(match.Children[0], allowThis);
         }
 
-        private IReadOnlyList<Parameter> FoldParamList(MatchResult<CSharpToken, CSharpTokenKind> list) {
-            var parameters = new List<Parameter> { FoldParam(list.Children[0]) };
+        private IReadOnlyList<Parameter> FoldParamList(MatchResult<CSharpToken, CSharpTokenKind> list, bool allowThis = false) {
+            var parameters = new List<Parameter> { FoldParam(list.Children[0], allowThis) };
             foreach (var tail in list.Children.Skip(1))
-                parameters.Add(FoldParam(tail.Children[0]));
+                parameters.Add(FoldParam(tail.Children[0], allowThis: false));
             return parameters;
         }
 
-        private Parameter FoldParam(MatchResult<CSharpToken, CSharpTokenKind> match) {
+        private Parameter FoldParam(MatchResult<CSharpToken, CSharpTokenKind> match, bool allowThis = false) {
             var type = MaybeChild(match, "type") is { } typeMatch ? FoldType(typeMatch) : null;
             var defaultValue = MaybeChild(match, "param-default") is { } def ? FoldExpr(def.Children[0]) : null;
             var attributes = MaybeChild(match, "attributes") is { } attrs ? FoldAttributes(attrs) : [];
@@ -741,13 +747,14 @@ public static class CSharpReader {
                     throw ModifierRefusal(match, "ref readonly", "parameters");
                 case "param-scoped":
                     throw ModifierRefusal(match, "scoped", "parameters");
-                case "param-this":
+                case "param-this" when !allowThis:
                     throw ModifierRefusal(match, "this", "parameters on a non-extension method");
             }
             return new Parameter(Capture(match, "name"), type, defaultValue) {
                 Modifier = match.PatternName switch {
                     "param-out" => ParameterModifier.Out,
                     "param-params" => ParameterModifier.Params,
+                    "param-this" => ParameterModifier.This,
                     _ => ParameterModifier.None,
                 },
                 Attributes = attributes,

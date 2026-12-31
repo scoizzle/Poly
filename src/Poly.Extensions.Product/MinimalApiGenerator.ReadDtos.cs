@@ -4,6 +4,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
+using Poly.Extensions.CSharp;
 using Poly.Extensions.Storage;
 using Poly.Introspection;
 
@@ -17,6 +18,8 @@ namespace Poly.Extensions.Product;
 // tracked entities and their navigations; one read DTO per entity preserves the serialized
 // property names, types, nullability and one-level navigation shape of the entity it replaces.
 public sealed partial class MinimalApiGenerator {
+    private readonly Dictionary<string, AccessModifier> _readDtoAccess = new(StringComparer.Ordinal);
+
     internal static string ReadDtoTypeName(Entity entity) => $"{entity.Name}ReadDto";
 
     /// <summary>Appends one read DTO per entity to the host unit's DTO types.</summary>
@@ -83,11 +86,13 @@ public sealed partial class MinimalApiGenerator {
                 typeNames.Add(navigation.Target.TypeName);
             if (StageProperty(entity) is { } stage)
                 typeNames.Add(stage.TypeName);
+            var dtoAccess = DomainAccess.ForInfrastructure(_domain, typeNames);
+            _readDtoAccess[entity.Name] = dtoAccess;
             dtoTypes.Add(new TypeDefinitionNode(
                 ReadDtoTypeName(entity),
                 Constructors: constructors,
                 Properties: dtoProperties,
-                AccessModifier: DomainAccess.ForInfrastructure(_domain, typeNames)));
+                AccessModifier: dtoAccess));
         }
     }
 
@@ -146,6 +151,15 @@ public sealed partial class MinimalApiGenerator {
         return !TryGetEffectiveProperty(entity, propertyName, out var property)
             || !property.Constraints.Any(static c => c is OptionalConstraint);
     }
+
+    /// <summary>True when the read DTO of <paramref name="entity"/> projects from the entity alone:
+    /// every exposed public navigation is readable on the entity, so the projection needs neither a
+    /// join nor a <c>db</c>-captured correlated subquery and can live in a static expression.</summary>
+    private bool HasStaticReadDtoProjection(Entity entity) =>
+        !entity.Navigations.Any(navigation =>
+            DomainAccess.NavigationAccess(entity, new NamedTypeReference(navigation.Target.TypeName), _domain) == AccessModifier.Public
+            && _entities.Any(target => string.Equals(target.Name, navigation.Target.TypeName, StringComparison.Ordinal))
+            && !IsReadableNavigation(entity, navigation));
 
     /// <summary>The EF projection expression <c>new {Entity}ReadDto(...)</c> for one row.</summary>
     private Node ReadDtoProjection(Entity entity, Node row, int depth, IReadOnlyList<Entity> ancestors, Node db,
@@ -255,9 +269,11 @@ public sealed partial class MinimalApiGenerator {
         var overrides = navigationPaths.ToDictionary(
             pair => pair.Key,
             pair => ReadDtoPath(rowName, pair.Value));
-        joined = new Invoke(new Member(joined, "Select"),
-            new Lambda([new Parameter(rowName)],
-                ReadDtoProjection(entity, row, 0, ancestors ?? [], database, overrides, taken, rowName)));
+        joined = HasStaticReadDtoProjection(entity)
+            ? new Invoke(new Member(joined, $"Select{ReadDtoTypeName(entity)}"))
+            : new Invoke(new Member(joined, "Select"),
+                new Lambda([new Parameter(rowName)],
+                    ReadDtoProjection(entity, row, 0, ancestors ?? [], database, overrides, taken, rowName)));
         return ConfiguredAwait(new Invoke(new Member(joined, "FirstOrDefaultAsync")));
     }
 
@@ -280,9 +296,11 @@ public sealed partial class MinimalApiGenerator {
         var overrides = navigationPaths.ToDictionary(
             pair => pair.Key,
             pair => ReadDtoPath(rowName, pair.Value));
-        joined = new Invoke(new Member(joined, "Select"),
-            new Lambda([new Parameter(rowName)],
-                ReadDtoProjection(entity, row, 0, ancestors ?? [], database, overrides, taken, rowName)));
+        joined = HasStaticReadDtoProjection(entity)
+            ? new Invoke(new Member(joined, $"Select{ReadDtoTypeName(entity)}"))
+            : new Invoke(new Member(joined, "Select"),
+                new Lambda([new Parameter(rowName)],
+                    ReadDtoProjection(entity, row, 0, ancestors ?? [], database, overrides, taken, rowName)));
         return ConfiguredAwait(new Invoke(new Member(joined, "ToListAsync")));
     }
 
@@ -414,5 +432,86 @@ public sealed partial class MinimalApiGenerator {
         foreach (var member in path)
             node = new Member(node, member);
         return node;
+    }
+
+    /// <summary>
+    /// The <c>{Domain}Projections.cs</c> unit next to the DTO file: one static
+    /// <c>Expression&lt;Func&lt;TEntity, TReadDto&gt;&gt;</c> and one <c>Select{TReadDto}</c> extension
+    /// per entity whose read DTO is a pure entity projection. Empty when no entity qualifies.
+    /// </summary>
+    internal CompilationUnitNode BuildReadDtoProjectionsUnit() {
+        var eligible = _entities.Where(HasStaticReadDtoProjection).ToList();
+        if (eligible.Count == 0)
+            return new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null);
+        var projections = UniqueGeneratedTypeName($"{DomainStem(_domain)}Projections");
+        var extensions = UniqueGeneratedTypeName($"{DomainStem(_domain)}ProjectionExtensions");
+        var fields = new List<FieldDefinitionNode>();
+        var methods = new List<MethodDefinitionNode>();
+        foreach (var entity in eligible) {
+            var dto = ReadDtoTypeName(entity);
+            var entityType = new NamedTypeReference(entity.Name);
+            var dtoType = new NamedTypeReference(dto);
+            var projection = ReadDtoProjection(entity, new Variable("row"), 0, [], new Variable("db"),
+                taken: ReadDtoTakenNames("row", null), rowName: "row");
+            var memberAccess = EntityIsPublic(entity)
+                && _readDtoAccess.TryGetValue(entity.Name, out var dtoAccess)
+                && dtoAccess == AccessModifier.Public
+                    ? AccessModifier.Public
+                    : AccessModifier.Internal;
+            fields.Add(new FieldDefinitionNode(
+                $"To{dto}",
+                new NamedTypeReference("System.Linq.Expressions.Expression",
+                    TypeArguments: [
+                        new NamedTypeReference("System.Func", TypeArguments: [entityType, dtoType]),
+                    ]),
+                new Lambda([new Parameter("row")], projection),
+                IsStatic: true,
+                IsReadOnly: true,
+                AccessModifier: memberAccess));
+            methods.Add(new MethodDefinitionNode(
+                $"Select{dto}",
+                new NamedTypeReference("System.Linq.IQueryable", TypeArguments: [dtoType]),
+                [new Parameter("source", new NamedTypeReference("System.Linq.IQueryable", TypeArguments: [entityType])) {
+                    Modifier = ParameterModifier.This,
+                }],
+                new Block([new Return(new Invoke(
+                    new Member(new Variable("source"), "Select"),
+                    new Member(new NamedTypeReference(projections), $"To{dto}")))]),
+                IsStatic: true,
+                AccessModifier: memberAccess));
+        }
+        var classAccess = fields.Any(field => field.AccessModifier == AccessModifier.Public)
+            ? AccessModifier.Public
+            : AccessModifier.Internal;
+        return new CompilationUnitNode(
+            Usings: ["System.Linq"],
+            Namespace: CSharpEmit.CSharpNamespace(_domain),
+            Types: [
+                new TypeDefinitionNode(projections, Fields: fields, AccessModifier: classAccess) { IsStatic = true },
+                new TypeDefinitionNode(extensions, Methods: methods, AccessModifier: classAccess) { IsStatic = true },
+            ],
+            TopLevelStatements: null);
+    }
+
+    private bool EntityIsPublic(Entity entity) =>
+        DomainAccess.WorkspaceDomainApi(_domain) || entity.Visibility == Visibility.Public;
+
+    private string DomainStem(Domain domain) {
+        var ns = CSharpEmit.CSharpNamespace(domain);
+        var dot = ns.LastIndexOf('.');
+        return dot < 0 ? ns : ns[(dot + 1)..];
+    }
+
+    private string UniqueGeneratedTypeName(string preferred) {
+        var taken = new HashSet<string>(_domain.Types.Select(type => type.Name), StringComparer.Ordinal);
+        foreach (var entity in _entities)
+            taken.Add(ReadDtoTypeName(entity));
+        if (!taken.Contains(preferred))
+            return preferred;
+        for (var suffix = 2; ; suffix++) {
+            var candidate = preferred + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (!taken.Contains(candidate))
+                return candidate;
+        }
     }
 }

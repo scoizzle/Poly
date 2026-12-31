@@ -274,6 +274,8 @@ public sealed partial class MinimalApiGenerator {
             files.Add(writer.Write(units.Dtos));
         if (units.HostAccess.Types.Count > 0)
             files.Add(writer.Write(units.HostAccess));
+        if (units.Projections.Types.Count > 0)
+            files.Add(writer.Write(units.Projections));
         return files;
     }
 
@@ -374,6 +376,7 @@ public sealed partial class MinimalApiGenerator {
                 if (Refusal is not null)
                     return new MinimalApiHostUnits(
                         new CompilationUnitNode([], null, [], null),
+                        new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null),
                         new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null),
                         new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null));
             }
@@ -544,6 +547,7 @@ public sealed partial class MinimalApiGenerator {
             return new MinimalApiHostUnits(
                 new CompilationUnitNode([], null, [], null),
                 new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null),
+                new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null),
                 new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null));
         }
 
@@ -574,7 +578,8 @@ public sealed partial class MinimalApiGenerator {
             Types: standalonePorts.Select(port => port.Type).ToList(),
             TopLevelStatements: null);
 
-        return new MinimalApiHostUnits(program, dtos, hostAccess);
+        var projections = BuildReadDtoProjectionsUnit();
+        return new MinimalApiHostUnits(program, dtos, hostAccess, projections);
     }
 
     /// <summary>
@@ -717,4 +722,5 @@ public sealed partial class MinimalApiGenerator {
 internal sealed record MinimalApiHostUnits(
     CompilationUnitNode Program,
     CompilationUnitNode Dtos,
-    CompilationUnitNode HostAccess);
+    CompilationUnitNode HostAccess,
+    CompilationUnitNode Projections);

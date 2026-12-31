@@ -205,6 +205,13 @@ public static class WorkspaceCSharpGenerator {
             files.Add(new WorkspaceGeneratedFile("Host/Program.cs", EmitCompositionProgram()));
             files.Add(new WorkspaceGeneratedFile("Host/CompositionHost.cs", EmitCompositionViewHost(
                 domains, compositionHttpDomains, compositionPlans, hostProducers, accessAdapters, surfaceIndex, hubTypeNames)));
+            foreach (var viewDomain in compositionHttpDomains) {
+                if (!viewDomain.Domain.Views.Any(view => view.Sources.Count > 0))
+                    continue;
+                files.Add(new WorkspaceGeneratedFile(
+                    $"Host/{Escape(viewDomain.Domain.Name)}Projections.cs",
+                    EmitCompositionProjections(viewDomain, domains)));
+            }
             files.Add(new WorkspaceGeneratedFile("Host/ProblemDetailsTransport.cs", EmitProblemDetailsTransport()));
         }
         var contractModels = workspaceUnits
@@ -501,6 +508,10 @@ public static class WorkspaceCSharpGenerator {
             foreach (var port in domain.Domain.Ports)
                 ports.Add((domain, port));
 
+        var projectionNames = viewDomains.ToDictionary(
+            domain => domain.Domain.Name,
+            domain => BuildViewProjectionNames(domain),
+            StringComparer.Ordinal);
         var noticesByAction = new Dictionary<(string Domain, string Entity, string Action), List<(DomainEntry Domain, DomainHub Hub, string HubClass, HubNotice Notice)>>();
         foreach (var (domain, hub, hubClass) in hubs) {
             foreach (var notice in hub.Notices) {
@@ -794,7 +805,7 @@ public static class WorkspaceCSharpGenerator {
                 sb.AppendLine(
                     $"    await using var {Escape(dbNames[producerName])} = await {Escape(factoryNames[producerName])}.CreateDbContextAsync({Escape(tokenName)});");
             }
-            AppendViewProjection(sb, domain, view, sources, dbNames, names, tokenName, "    ",
+            AppendViewProjection(sb, domain, view, sources, projectionNames[domain.Domain.Name], dbNames, names, tokenName, "    ",
                 ViewNotFoundProblem(domain.Domain, view, routeFailures: null));
             sb.AppendLine("});");
             sb.AppendLine();
@@ -980,7 +991,7 @@ public static class WorkspaceCSharpGenerator {
                             sb.AppendLine("    }");
                         }
                     }
-                    AppendViewProjection(sb, domain, responseView, responseSources, dbNames, names, tokenNameAction, "    ",
+                    AppendViewProjection(sb, domain, responseView, responseSources, projectionNames[domain.Domain.Name], dbNames, names, tokenNameAction, "    ",
                         ViewNotFoundProblem(domain.Domain, responseView, routed.Route.Failures),
                         transactionName, transactionDbName,
                         (projection, indent, resultExpression) => AppendHubNoticeCalls(
@@ -1860,11 +1871,172 @@ public static class WorkspaceCSharpGenerator {
         }
     }
 
+    private sealed record ViewSourceProjectionNames(
+        string ExpressionName,
+        string ExtensionName,
+        string? PartTypeName,
+        IReadOnlyList<(ViewField Field, string PropertyName)> Properties);
+
+    private sealed record DomainViewProjectionNames(
+        string ProjectionsClass,
+        string ExtensionsClass,
+        IReadOnlyDictionary<(string View, string Source), ViewSourceProjectionNames> Sources);
+
+    private static DomainViewProjectionNames BuildViewProjectionNames(DomainEntry domain) {
+        var projectionsClass = Escape(domain.Domain.Name) + "Projections";
+        var extensionsClass = Escape(domain.Domain.Name) + "ProjectionExtensions";
+        var used = new HashSet<string>(
+            domain.Domain.Views.Select(view => Escape(view.Name)), StringComparer.Ordinal);
+        string Allocate(string preferred) {
+            var candidate = preferred;
+            for (var suffix = 2; !used.Add(candidate); suffix++)
+                candidate = preferred + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return candidate;
+        }
+        var sources = new Dictionary<(string View, string Source), ViewSourceProjectionNames>();
+        foreach (var view in domain.Domain.Views) {
+            if (view.Sources.Count == 0)
+                continue;
+            var multiSource = view.Sources.Count > 1;
+            foreach (var source in view.Sources) {
+                string expressionName;
+                string extensionName;
+                string? partTypeName = null;
+                if (!multiSource) {
+                    expressionName = Escape(view.Name);
+                    extensionName = "Select" + expressionName;
+                }
+                else {
+                    expressionName = Allocate(
+                        Escape(view.Name) + Escape(DomainTypeMapping.ToPascalCase(source.Name)));
+                    extensionName = "Select" + expressionName;
+                    partTypeName = Allocate(expressionName + "Part");
+                }
+                var properties = new List<(ViewField Field, string PropertyName)>();
+                var propertyNames = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var field in view.Fields.Where(field =>
+                             string.Equals(field.SourceName, source.Name, StringComparison.Ordinal))) {
+                    var baseName = DomainTypeMapping.ToPascalCase(field.Name);
+                    var propertyName = baseName;
+                    for (var suffix = 2; !propertyNames.Add(propertyName); suffix++)
+                        propertyName = baseName + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    properties.Add((field, propertyName));
+                }
+                sources[(view.Name, source.Name)] =
+                    new ViewSourceProjectionNames(expressionName, extensionName, partTypeName, properties);
+            }
+        }
+        return new DomainViewProjectionNames(projectionsClass, extensionsClass, sources);
+    }
+
+    private static (ImportedContract Contract, string TypeName, bool IsOptional) ResolveViewFieldContract(
+        Domain domain, ViewSource source, string fieldName) {
+        foreach (var candidate in domain.ImportedContracts) {
+            var surface = candidate.EntitySurfaces.FirstOrDefault(item =>
+                string.Equals(item.Entity, source.Entity, StringComparison.Ordinal));
+            var exportedField = surface?.Fields.FirstOrDefault(item =>
+                string.Equals(item.Name, fieldName, StringComparison.Ordinal));
+            if (exportedField is not null)
+                return (candidate, exportedField.TypeName, exportedField.IsOptional);
+            var key = candidate.EntityKeys.FirstOrDefault(item =>
+                string.Equals(item.Entity, source.Entity, StringComparison.Ordinal));
+            var keyField = key?.KeyFields.FirstOrDefault(item =>
+                string.Equals(item.Name, fieldName, StringComparison.Ordinal));
+            if (keyField is not null)
+                return (candidate, keyField.TypeName, false);
+        }
+        throw new InvalidOperationException(
+            $"View field '{source.Entity}.{fieldName}' cannot resolve on any imported contract.");
+    }
+
+    private static string ViewFieldClrType(Domain domain, ViewSource source, string fieldName, bool nonNullable = false) {
+        var (contract, typeName, optional) = ResolveViewFieldContract(domain, source, fieldName);
+        var head = ContractValueShape.IsBuiltInClrType(typeName)
+            ? ContractValueShape.ClrTypeName(typeName)
+            : $"global::Poly.Generated.{Escape(DomainTypeMapping.ToPascalCase(contract.SourceIdentifier))}.{Escape(ContractValueShape.ClrTypeName(typeName))}";
+        return !nonNullable && optional ? head + "?" : head;
+    }
+
+    private static string EmitCompositionProjections(DomainEntry domain, IReadOnlyList<DomainEntry> domains) {
+        var names = BuildViewProjectionNames(domain);
+        var records = new List<string>();
+        var fields = new List<string>();
+        var methods = new List<string>();
+        foreach (var view in domain.Domain.Views) {
+            if (view.Sources.Count == 0)
+                continue;
+            var dtoType = $"global::{CSharpEmit.CSharpNamespace(domain.Domain)}.{Escape(view.Name)}";
+            var multiSource = view.Sources.Count > 1;
+            foreach (var source in view.Sources) {
+                var producer = ResolveViewProducer(domain, source, domains);
+                var entityType = $"global::{producer.Namespace}.{Escape(source.Entity)}";
+                var sourceNames = names.Sources[(view.Name, source.Name)];
+                if (!multiSource) {
+                    var arguments = string.Join(", ", view.Fields.Select(field =>
+                        $"x.{Escape(DomainTypeMapping.ToPascalCase(field.FieldName))}"));
+                    fields.Add(
+                        $"    public static readonly Expression<Func<{entityType}, {dtoType}>> To{sourceNames.ExpressionName} =\n"
+                        + $"        x => new {dtoType}({arguments});");
+                    methods.Add(
+                        $"    public static IQueryable<{dtoType}> {sourceNames.ExtensionName}(this IQueryable<{entityType}> source) =>\n"
+                        + $"        source.Select({names.ProjectionsClass}.To{sourceNames.ExpressionName});");
+                    continue;
+                }
+                var partTypeName = sourceNames.PartTypeName!;
+                var partTypeRef = $"{names.ProjectionsClass}.{partTypeName}";
+                var keyProperty = Escape(DomainTypeMapping.ToPascalCase(source.KeyField));
+                if (sourceNames.Properties.Count == 0) {
+                    var keyType = ViewFieldClrType(domain.Domain, source, source.KeyField, nonNullable: true);
+                    records.Add($"    public sealed record {partTypeName}({keyType} Key);");
+                    fields.Add(
+                        $"    public static readonly Expression<Func<{entityType}, {partTypeRef}>> To{sourceNames.ExpressionName} =\n"
+                        + $"        x => new {partTypeName}(x.{keyProperty});");
+                }
+                else {
+                    var parameters = string.Join(", ", sourceNames.Properties.Select(item =>
+                        $"{ViewFieldClrType(domain.Domain, source, item.Field.FieldName)} {Escape(item.PropertyName)}"));
+                    records.Add($"    public sealed record {partTypeName}({parameters});");
+                    var arguments = string.Join(", ", sourceNames.Properties.Select(item =>
+                        $"x.{Escape(DomainTypeMapping.ToPascalCase(item.Field.FieldName))}"));
+                    fields.Add(
+                        $"    public static readonly Expression<Func<{entityType}, {partTypeRef}>> To{sourceNames.ExpressionName} =\n"
+                        + $"        x => new {partTypeName}({arguments});");
+                }
+                methods.Add(
+                    $"    public static IQueryable<{partTypeRef}> {sourceNames.ExtensionName}(this IQueryable<{entityType}> source) =>\n"
+                    + $"        source.Select({names.ProjectionsClass}.To{sourceNames.ExpressionName});");
+            }
+        }
+        var builder = new StringBuilder();
+        builder.Append("// <auto-generated/>\n");
+        builder.Append("#nullable enable\n\n");
+        builder.Append("using System;\n");
+        builder.Append("using System.Linq;\n");
+        builder.Append("using System.Linq.Expressions;\n\n");
+        builder.Append("namespace Poly.Generated.Host;\n\n");
+        builder.Append("/// <summary>\n");
+        builder.Append("/// View DTO projection expressions and select extensions. View domain projects reference only the\n");
+        builder.Append("/// contracts project, so they live in the generated Host next to the composition host.\n");
+        builder.Append("/// </summary>\n");
+        builder.Append("public static class ").Append(names.ProjectionsClass).Append(" {\n");
+        if (records.Count > 0)
+            builder.Append(string.Join("\n", records)).Append('\n');
+        if (records.Count > 0 && fields.Count > 0)
+            builder.Append('\n');
+        builder.Append(string.Join("\n\n", fields)).Append('\n');
+        builder.Append("}\n\n");
+        builder.Append("public static class ").Append(names.ExtensionsClass).Append(" {\n");
+        builder.Append(string.Join("\n\n", methods)).Append('\n');
+        builder.Append("}\n");
+        return builder.ToString();
+    }
+
     private static void AppendViewProjection(
         StringBuilder sb,
         DomainEntry domain,
         DomainView view,
         IReadOnlyList<CompositionViewSource> sources,
+        DomainViewProjectionNames projectionNames,
         IReadOnlyDictionary<string, string> dbNames,
         NameAllocator names,
         string tokenName,
@@ -1887,15 +2059,14 @@ public static class WorkspaceCSharpGenerator {
         }
         if (sources.Count == 1) {
             var source = sources[0];
+            var sourceNames = projectionNames.Sources[(view.Name, source.Source.Name)];
             var dbName = dbNames[source.Producer.Entry.Domain.Name];
             var rowName = names.Unique("row");
             var alias = names.Unique("x");
-            var arguments = string.Join(", ", view.Fields.Select(field =>
-                $"{Escape(alias)}.{Escape(DomainTypeMapping.ToPascalCase(field.FieldName))}"));
             sb.AppendLine(
                 $"{indent}var {Escape(rowName)} = await {Escape(dbName)}.Set<{source.EntityType}>().AsNoTracking()"
                 + $".Where({Escape(alias)} => {Escape(alias)}.{source.KeyProperty} == {Escape(source.ParameterName)})"
-                + $".Select({Escape(alias)} => new {dtoType}({arguments}))"
+                + $".{sourceNames.ExtensionName}()"
                 + $".SingleOrDefaultAsync({Escape(tokenName)}).ConfigureAwait(false);");
             sb.AppendLine($"{indent}if ({Escape(rowName)} is null)");
             EmitNotFound(indent + "    ");
@@ -1908,30 +2079,21 @@ public static class WorkspaceCSharpGenerator {
         var fieldTargets = new (string Row, string Property)[view.Fields.Count];
         for (var sourceIndex = 0; sourceIndex < sources.Count; sourceIndex++) {
             var source = sources[sourceIndex];
+            var sourceNames = projectionNames.Sources[(view.Name, source.Source.Name)];
             var dbName = dbNames[source.Producer.Entry.Domain.Name];
             var rowName = names.Unique("row");
             var alias = names.Unique("x");
-            var sourceFields = view.Fields
-                .Select((field, fieldIndex) => (field, fieldIndex))
-                .Where(item => string.Equals(item.field.SourceName, source.Source.Name, StringComparison.Ordinal))
-                .ToList();
-            var propertyNames = new HashSet<string>(StringComparer.Ordinal);
-            var entries = new List<string>();
-            foreach (var (field, fieldIndex) in sourceFields) {
-                var baseName = DomainTypeMapping.ToPascalCase(field.Name);
-                var propertyName = baseName;
-                for (var suffix = 2; !propertyNames.Add(propertyName); suffix++)
-                    propertyName = baseName + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                fieldTargets[fieldIndex] = (rowName, propertyName);
-                entries.Add(
-                    $"{Escape(propertyName)} = {Escape(alias)}.{Escape(DomainTypeMapping.ToPascalCase(field.FieldName))}");
+            var propertyIndex = 0;
+            for (var fieldIndex = 0; fieldIndex < view.Fields.Count; fieldIndex++) {
+                var field = view.Fields[fieldIndex];
+                if (!string.Equals(field.SourceName, source.Source.Name, StringComparison.Ordinal))
+                    continue;
+                fieldTargets[fieldIndex] = (rowName, sourceNames.Properties[propertyIndex++].PropertyName);
             }
-            if (entries.Count == 0)
-                entries.Add($"Key = {Escape(alias)}.{source.KeyProperty}");
             sb.AppendLine(
                 $"{indent}var {Escape(rowName)} = await {Escape(dbName)}.Set<{source.EntityType}>().AsNoTracking()"
                 + $".Where({Escape(alias)} => {Escape(alias)}.{source.KeyProperty} == {Escape(source.ParameterName)})"
-                + $".Select({Escape(alias)} => new {{ {string.Join(", ", entries)} }})"
+                + $".{sourceNames.ExtensionName}()"
                 + $".SingleOrDefaultAsync({Escape(tokenName)}).ConfigureAwait(false);");
             sb.AppendLine($"{indent}if ({Escape(rowName)} is null)");
             EmitNotFound(indent + "    ");

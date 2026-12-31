@@ -155,6 +155,7 @@ public sealed class EmitFileReferenceTests {
         _ when fileName.EndsWith("Handlers.cs", StringComparison.Ordinal) => GeneratedTree.Type,
         _ when fileName.EndsWith("Dtos.cs", StringComparison.Ordinal) => GeneratedTree.Type,
         _ when fileName.EndsWith("HostAccess.cs", StringComparison.Ordinal) => GeneratedTree.Type,
+        _ when fileName.EndsWith("Projections.cs", StringComparison.Ordinal) => GeneratedTree.Type,
         _ => "entity",
     };
 }

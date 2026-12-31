@@ -169,8 +169,11 @@ public partial class MinimalApiGeneratorTests {
         var program = result.Files!.Single(f => f.FileName == "Program.cs").Source;
         var dtos = result.Files!.Single(f => f.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal)).Source;
         await Assert.That(dtos).Contains("class RecordReadDto");
-        await Assert.That(program).Contains("db.Records.AsNoTracking().Select(row => new RecordReadDto(");
-        await Assert.That(program).Contains("db.Records.AsNoTracking().Where(row => row.Id == id).Select(row => new RecordReadDto(");
+        var projections = result.Files!.Single(f => f.FileName == "ParitySqlProjections.cs").Source;
+        await Assert.That(projections).Contains(
+            "ToRecordReadDto = row => new RecordReadDto(row.Id, row.Status, row.Code);");
+        await Assert.That(program).Contains("db.Records.AsNoTracking().SelectRecordReadDto().ToListAsync()");
+        await Assert.That(program).Contains("db.Records.AsNoTracking().Where(row => row.Id == id).SelectRecordReadDto().FirstOrDefaultAsync()");
         await Assert.That(program).DoesNotContain("db.Records.ToListAsync()");
         await Assert.That(program).DoesNotContain("db.Entry(");
     }
@@ -262,8 +265,10 @@ public partial class MinimalApiGeneratorTests {
         var names = dto.Properties!.Select(property => property.Name).ToList();
         await Assert.That(string.Join(",", names)).IsEqualTo("Id,Label");
         var program = generator.GenerateCompilationUnit("TDbCtx").Render();
-        await Assert.That(program).Contains("new OrderReadDto(row.Id, row.Label)");
-        await Assert.That(program).DoesNotContain("row.Price");
+        await Assert.That(program).Contains("SelectOrderReadDto()");
+        var projections = generator.GenerateHostUnits("TDbCtx").Projections.Render();
+        await Assert.That(projections).Contains("ToOrderReadDto = row => new OrderReadDto(row.Id, row.Label)");
+        await Assert.That(projections).DoesNotContain("row.Price");
     }
 
     [Test]

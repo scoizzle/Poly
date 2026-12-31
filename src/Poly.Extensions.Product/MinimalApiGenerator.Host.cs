@@ -301,6 +301,7 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
         }
         AddUnit(units.Dtos, $"{domain.Name}Dtos.cs");
         AddUnit(units.HostAccess, $"{domain.Name}HostAccess.cs");
+        AddUnit(units.Projections, $"{domain.Name}Projections.cs");
         // The HTTP status table belongs to HTTP domains only; a storage-only domain never prints it.
         if (http is not null) {
             var httpUnit = DomainFailureStatusSupport.Unit();

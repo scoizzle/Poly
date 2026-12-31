@@ -423,6 +423,24 @@ public class ParameterModifiersVmTests {
         await Assert.That(diagnostics).IsEmpty().Because(string.Join("\n", diagnostics));
     }
 
+    [Test]
+    public async Task ExtensionMethod_ThisParameter_RoundTripsAndCompiles() {
+        const string source = """
+            public static class Ext
+            {
+                public static int Identity(this int value) => value;
+            }
+            """;
+        var unit = CSharpLanguage.Read(source);
+        var method = unit.Types.Single(t => t.Name == "Ext").Methods!.Single();
+        await Assert.That(method.Parameters![0].Modifier).IsEqualTo(ParameterModifier.This);
+        var printed = CSharpLanguage.Write(unit);
+        await Assert.That(printed).Contains("this int value");
+        await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(printed))).IsEqualTo(printed);
+        var diagnostics = ExportedCSharp.CompileWithWarningsAsErrors("ExtensionThisPrinted", [("Ext.cs", printed)]);
+        await Assert.That(diagnostics).IsEmpty().Because(string.Join("\n", diagnostics));
+    }
+
     // ── refused modifiers fail closed at the reader ──────────────────────
 
     public static IEnumerable<(string Label, string ParameterSource, string? ArgumentSource)> RefusedModifiers() {
@@ -441,6 +459,12 @@ public class ParameterModifiersVmTests {
         yield return ("this",
             "public class C { void M(this int x) { } }",
             null);
+        foreach (var (label, source) in new[] {
+            ("this-not-first", "public static class C { public static int M(int a, this int b) { return b; } }"),
+            ("this-non-static-class", "public class C { public static int M(this int x) { return x; } }"),
+            ("this-local-function", "public class C { public void M() { static int F(this int x) => x; } }"),
+        })
+            yield return (label, source, null);
     }
 
     [Test]

@@ -131,8 +131,7 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(list.Contains("LoadAsync")).IsFalse();
 
         // No navigation: still a no-tracking read DTO projection, never the tracked entity set.
-        await Assert.That(program).Contains("app.MapGet(\"/api/lines\", async (TDbCtx db) => await db.Lines.AsNoTracking().Select(");
-        await Assert.That(program).Contains("new LineReadDto(");
+        await Assert.That(program).Contains("app.MapGet(\"/api/lines\", async (TDbCtx db) => await db.Lines.AsNoTracking().SelectLineReadDto()");
     }
 
     /// <summary>#594, the to-one child route: a single aggregate child is returned as the reference itself, so its own

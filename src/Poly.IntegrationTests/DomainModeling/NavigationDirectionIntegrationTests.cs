@@ -22,7 +22,9 @@ namespace Poly.IntegrationTests.DomainModeling;
 public sealed class NavigationDirectionIntegrationTests {
     private static string HostSource(HostCompilation.CompileResult result) =>
         string.Join("\n", result.Files!
-            .Where(file => file.FileName == "Program.cs" || file.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal))
+            .Where(file => file.FileName == "Program.cs"
+                || file.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal)
+                || file.FileName.EndsWith("Projections.cs", StringComparison.Ordinal))
             .Select(file => file.Source));
 
     private const string Fixture = """
@@ -516,7 +518,7 @@ public sealed class NavigationDirectionIntegrationTests {
         var program = HostSource(result);
         await Assert.That(program).Contains("IReadOnlyList<ChildReadDto> Children");
         await Assert.That(program).Contains("ParentReadDto? Parent");
-        await Assert.That(program).Contains("db.Parents.AsNoTracking().Select(row => new ParentReadDto(");
+        await Assert.That(program).Contains("db.Parents.AsNoTracking().SelectParentReadDto()");
         await Assert.That(program).DoesNotContain("Include(");
         await Assert.That(program).DoesNotContain("db.Parents.ToListAsync()");
 

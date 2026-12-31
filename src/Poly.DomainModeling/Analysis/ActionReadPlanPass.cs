@@ -1,5 +1,6 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Effects;
@@ -107,14 +108,8 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
         private readonly RelationshipLookupMetadata? _relations;
         private readonly List<Entity> _entities;
         private readonly Dictionary<string, Entity> _entityByName;
-        private readonly Dictionary<string, Entity> _entityByPascalName;
-        private readonly Dictionary<(string Entity, string Action), int> _actionDepthCache = [];
         private readonly Dictionary<(string Entity, string Name), IReadOnlyList<Action>> _actionsByName = [];
         private readonly Dictionary<(string Entity, string Name), Policy?> _policyByName = [];
-        private readonly HashSet<string> _depthVisiting = [];
-        private int? _maxNavigationDepth;
-        private int? _maxNavigationChainDepth;
-        private IReadOnlySet<string>? _referencedNames;
 
         public Planner(AnalysisContext context, Domain domain, NavigationPlanMetadata navigationPlan) {
             _analysis = context;
@@ -126,8 +121,6 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                 .Select(group => group.First())
                 .ToList();
             _entityByName = _entities.ToDictionary(entity => entity.Name, StringComparer.Ordinal);
-            _entityByPascalName = _entities.ToDictionary(
-                entity => DomainTypeMapping.ToPascalCase(entity.Name), StringComparer.Ordinal);
         }
 
         public Domain Domain { get; }
@@ -226,527 +219,8 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
             return null;
         }
 
-        public IReadOnlySet<string> ReferencedNavigationNames() {
-            if (_referencedNames is not null)
-                return _referencedNames;
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            void Add(string? name) {
-                if (!string.IsNullOrEmpty(name))
-                    names.Add(DomainTypeMapping.ToPascalCase(name));
-            }
-            void Walk(Node node) {
-                switch (node) {
-                    case RelationshipNavigation navigation:
-                        Add(navigation.RelationshipName);
-                        break;
-                    case OwnedAccess owned:
-                        Add(owned.OwnedName);
-                        break;
-                    case AnyExpr any:
-                        Add(any.RelationshipName);
-                        break;
-                    case AllExpr all:
-                        Add(all.RelationshipName);
-                        break;
-                    case NoneExpr none:
-                        Add(none.RelationshipName);
-                        break;
-                    case CountExpr count:
-                        Add(count.RelationshipName);
-                        break;
-                    case SumExpr sum:
-                        Add(sum.RelationshipName);
-                        break;
-                    case StageSubscription subscription:
-                        Add(subscription.RelationshipName);
-                        break;
-                    case ForEachEffect forEach:
-                        Add(forEach.RelationshipName);
-                        break;
-                    case ForEachInvokeEffect forEachInvoke:
-                        Add(forEachInvoke.RelationshipName);
-                        break;
-                    case InvokeActionEffect invoke:
-                        Add(invoke.TargetRelationship);
-                        break;
-                    case LinkEffect link:
-                        Add(link.RelationshipName);
-                        break;
-                    case UnlinkEffect unlink:
-                        Add(unlink.RelationshipName);
-                        break;
-                    case CreateEntityInstance create:
-                        Add(create.RelationshipName);
-                        break;
-                    case CreateEntityInRelationshipEffect createIn:
-                        Add(createIn.RelationshipName);
-                        break;
-                }
-                foreach (var child in node.Children)
-                    Walk(child);
-            }
-            Walk(Domain);
-            _referencedNames = names;
-            return names;
-        }
-
-        public IReadOnlyList<ActionReadNode> StructuralChildren(string entityName, int maxDepth) {
-            if (!_entityByName.ContainsKey(entityName) || maxDepth <= 0)
-                return [];
-            return StructuralChildrenAt(entityName, maxDepth, referencedOnly: false, depth: 0);
-        }
-
-        private List<ActionReadNode> StructuralChildrenAt(
-            string entityName, int maxDepth, bool referencedOnly, int depth) {
-            if (!_entityByName.TryGetValue(entityName, out var entity) || depth >= maxDepth)
-                return [];
-            var nodes = new List<ActionReadNode>();
-            foreach (var navigation in entity.Navigations
-                         .Where(relationship => !DirectRelationshipFacts.IsCrossDomain(Domain, relationship))
-                         .OrderBy(relationship => IsCollection(relationship) ? 0 : 1)) {
-                if (!IsEmitted(entityName, navigation))
-                    continue;
-                var target = navigation.Target.TypeName;
-                if (!_entityByName.ContainsKey(target))
-                    continue;
-                var propertyName = DomainTypeMapping.ToPascalCase(navigation.Name);
-                if (referencedOnly && !ReferencedNavigationNames().Contains(propertyName))
-                    continue;
-                var children = StructuralChildrenAt(target, maxDepth, referencedOnly, depth + 1);
-                nodes.Add(new ActionReadNode(
-                    propertyName,
-                    IsCollection(navigation),
-                    target,
-                    children,
-                    IsCollection(navigation) && children.Count > 0,
-                    []));
-            }
-            return nodes;
-        }
-
         public static bool IsCollection(Relationship relationship) =>
             relationship.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
-
-        public int MaxNavigationDepth() {
-            if (_maxNavigationDepth is not null)
-                return _maxNavigationDepth.Value;
-            var max = Math.Max(1, MaxNavigationChainDepth());
-            foreach (var entity in _entities) {
-                foreach (var action in entity.Actions)
-                    max = Math.Max(max, ActionDepth(entity.Name, action.Name));
-                foreach (var stage in entity.Stages) {
-                    foreach (var action in stage.Actions)
-                        max = Math.Max(max, ActionDepth(entity.Name, action.Name));
-                    max = Math.Max(max, GuardedEffectListDepth(entity.Name, stage.OnEntryEffects, $"stage:{entity.Name}:{stage.Name}:entry"));
-                    max = Math.Max(max, GuardedEffectListDepth(entity.Name, stage.OnExitEffects, $"stage:{entity.Name}:{stage.Name}:exit"));
-                    foreach (var subscription in stage.Subscriptions)
-                        max = Math.Max(max, SubscriptionDepth(entity.Name, subscription));
-                }
-                foreach (var subscription in entity.Subscriptions)
-                    max = Math.Max(max, SubscriptionDepth(entity.Name, subscription));
-            }
-            _maxNavigationDepth = max;
-            return max;
-        }
-
-        private int ActionDepth(string entityName, string actionName) =>
-            RunDepth(new ActionDepthTask(entityName, actionName));
-
-        private int SubscriptionDepth(string entityName, StageSubscription subscription) =>
-            Math.Max(MaxNavigationChainDepth(), 1 + EffectListDepth(entityName, subscription.Effects));
-
-        private int GuardedEffectListDepth(
-            string entityName, IReadOnlyList<Effect> effects, string key,
-            IReadOnlyDictionary<string, string>? binders = null) =>
-            RunDepth(new GuardedEffectListTask(entityName, effects, key, binders));
-
-        private int EffectListDepth(
-            string entityName, IReadOnlyList<Effect> effects,
-            IReadOnlyDictionary<string, string>? binders = null) =>
-            RunDepth(new EffectListTask(entityName, effects, binders));
-
-        private int InitialStageDepth(string entityName) =>
-            RunDepth(new InitialStageDepthTask(entityName));
-
-        private int RunDepth(DepthTask root) {
-            var stack = new Stack<DepthTask>();
-            stack.Push(root);
-            int? incoming = null;
-            while (stack.Count > 0) {
-                var task = stack.Peek();
-                var child = task.Step(this, incoming);
-                incoming = null;
-                if (child is null) {
-                    stack.Pop();
-                    incoming = task.Result;
-                }
-                else {
-                    stack.Push(child);
-                }
-            }
-            return incoming ?? 0;
-        }
-
-        private abstract class DepthTask {
-            public int Result { get; protected set; }
-            public abstract DepthTask? Step(Planner planner, int? childResult);
-        }
-
-        private sealed class ActionDepthTask(string entityName, string actionName) : DepthTask {
-            private enum Phase { Start, AwaitingEffects, Done }
-            private Phase _phase = Phase.Start;
-            private string? _visitKey;
-            private bool _addedVisiting;
-            private int _max;
-            private IReadOnlyList<Action>? _actions;
-            private int _actionIndex;
-
-            public override DepthTask? Step(Planner planner, int? childResult) {
-                if (_phase == Phase.Start) {
-                    var key = (entityName, actionName);
-                    if (planner._actionDepthCache.TryGetValue(key, out var cached)) {
-                        Result = cached;
-                        _phase = Phase.Done;
-                        return null;
-                    }
-                    _visitKey = $"action:{entityName}:{actionName}";
-                    if (!planner._depthVisiting.Add(_visitKey)) {
-                        Result = 0;
-                        _phase = Phase.Done;
-                        return null;
-                    }
-                    _addedVisiting = true;
-                    _max = Math.Max(1, planner.MaxNavigationChainDepth());
-                    _actions = planner.FindEntity(entityName) is not null
-                        ? planner.ActionsNamed(entityName, actionName)
-                        : null;
-                    _actionIndex = 0;
-                    _phase = Phase.AwaitingEffects;
-                }
-                else if (_phase == Phase.AwaitingEffects && childResult.HasValue) {
-                    _max = Math.Max(_max, childResult.Value);
-                    _actionIndex++;
-                }
-                return NextEffect(planner);
-            }
-
-            private DepthTask? NextEffect(Planner planner) {
-                if (_actions is not null && _actionIndex < _actions.Count)
-                    return new EffectListTask(entityName, _actions[_actionIndex].Effects, null);
-                planner._actionDepthCache[(entityName, actionName)] = _max;
-                if (_addedVisiting && _visitKey is not null)
-                    planner._depthVisiting.Remove(_visitKey);
-                Result = _max;
-                _phase = Phase.Done;
-                return null;
-            }
-        }
-
-        private sealed class EffectListTask(
-            string entityName, IReadOnlyList<Effect> effects,
-            IReadOnlyDictionary<string, string>? binders) : DepthTask {
-            private int _index;
-            private int _max;
-
-            public override DepthTask? Step(Planner planner, int? childResult) {
-                if (childResult.HasValue) {
-                    _max = Math.Max(_max, childResult.Value);
-                    _index++;
-                }
-                if (_index < effects.Count)
-                    return new EffectDepthTask(entityName, effects[_index], binders);
-                Result = _max;
-                return null;
-            }
-        }
-
-        private sealed class GuardedEffectListTask(
-            string entityName, IReadOnlyList<Effect> effects, string key,
-            IReadOnlyDictionary<string, string>? binders) : DepthTask {
-            private bool _started;
-            private bool _added;
-
-            public override DepthTask? Step(Planner planner, int? childResult) {
-                if (!_started) {
-                    _started = true;
-                    if (!planner._depthVisiting.Add(key)) {
-                        Result = 0;
-                        return null;
-                    }
-                    _added = true;
-                    return new EffectListTask(entityName, effects, binders);
-                }
-                if (_added)
-                    planner._depthVisiting.Remove(key);
-                Result = childResult ?? 0;
-                return null;
-            }
-        }
-
-        private sealed class InitialStageDepthTask(string entityName) : DepthTask {
-            private bool _started;
-
-            public override DepthTask? Step(Planner planner, int? childResult) {
-                if (!_started) {
-                    _started = true;
-                    if (planner.FindEntity(entityName) is not { InitialStage: { } stage } entity) {
-                        Result = 0;
-                        return null;
-                    }
-                    return new GuardedEffectListTask(
-                        entityName, stage.OnEntryEffects,
-                        $"stage:{entity.Name}:{stage.Name}:entry", null);
-                }
-                Result = childResult ?? 0;
-                return null;
-            }
-        }
-
-        private sealed class EffectDepthTask(
-            string entityName, Effect effect,
-            IReadOnlyDictionary<string, string>? binders) : DepthTask {
-            private enum Phase {
-                Start, Composite, ConditionalThen, ConditionalElse, ForEach, ForEachInvoke,
-                SameTargetInvoke, CrossTargetInvoke, StageTransition, CreateEntity, CreateIn,
-                DefaultChildren, Passthrough, Done,
-            }
-            private Phase _phase = Phase.Start;
-            private int _expressionDepth;
-            private int _max;
-            private bool _addOne;
-
-            public override DepthTask? Step(Planner planner, int? childResult) {
-                if (_phase == Phase.Start) {
-                    _expressionDepth = Math.Max(1, planner.MaxNavigationChainDepth());
-                    _max = _expressionDepth;
-                    switch (effect) {
-                        case CompositeEffect composite:
-                            _phase = Phase.Composite;
-                            return new EffectListTask(entityName, composite.Effects, binders);
-                        case ConditionalEffect conditional:
-                            _phase = Phase.ConditionalThen;
-                            return new EffectListTask(entityName, conditional.ThenEffects, binders);
-                        case ForEachEffect forEach:
-                            if (planner.RelationshipTarget(entityName, forEach.RelationshipName) is not { } forEachTarget) {
-                                Complete(_expressionDepth);
-                                return null;
-                            }
-                            var bodyBinders = new Dictionary<string, string>(
-                                binders ?? new Dictionary<string, string>(StringComparer.Ordinal),
-                                StringComparer.Ordinal) {
-                                [forEach.BinderName] = forEachTarget,
-                            };
-                            _phase = Phase.ForEach;
-                            return new EffectListTask(forEachTarget, forEach.Body, bodyBinders);
-                        case ForEachInvokeEffect forEachInvoke:
-                            if (planner.RelationshipTarget(entityName, forEachInvoke.RelationshipName) is not { } fanTarget) {
-                                Complete(_expressionDepth);
-                                return null;
-                            }
-                            _phase = Phase.ForEachInvoke;
-                            return new ActionDepthTask(fanTarget, forEachInvoke.ActionName);
-                        case InvokeActionEffect { TargetRelationship: null } sameEntityInvoke:
-                            _phase = Phase.SameTargetInvoke;
-                            return new ActionDepthTask(entityName, sameEntityInvoke.ActionName);
-                        case InvokeActionEffect crossDomainInvoke
-                            when planner._analysis.GetMetadata<CrossDomainInvokeMetadata>(crossDomainInvoke) is not null:
-                            Complete(_expressionDepth);
-                            return null;
-                        case InvokeActionEffect binderInvoke
-                            when binderInvoke.TargetRelationship is not null
-                                && binders is not null
-                                && binders.TryGetValue(binderInvoke.TargetRelationship, out var binderTarget):
-                            _phase = Phase.SameTargetInvoke;
-                            return new ActionDepthTask(binderTarget, binderInvoke.ActionName);
-                        case InvokeActionEffect crossInvoke:
-                            if (planner.RelationshipTarget(entityName, crossInvoke.TargetRelationship!) is not { } invokeTarget) {
-                                Complete(_expressionDepth);
-                                return null;
-                            }
-                            _phase = Phase.CrossTargetInvoke;
-                            return new ActionDepthTask(invokeTarget, crossInvoke.ActionName);
-                        case StageTransitionEffect transition:
-                            _phase = Phase.StageTransition;
-                            return new StageTransitionDepthTask(
-                                entityName, transition.TargetStage.StageName, _expressionDepth);
-                        case LinkEffect:
-                        case UnlinkEffect:
-                            Complete(Math.Max(_expressionDepth, 1));
-                            return null;
-                        case CreateEntityInstance create:
-                            _phase = Phase.CreateEntity;
-                            _addOne = create.RelationshipName is not null;
-                            return new InitialStageDepthTask(create.Type.TypeName);
-                        case CreateEntityInRelationshipEffect createIn: {
-                                var createInTarget = planner.RelationshipTarget(entityName, createIn.RelationshipName)
-                                    ?? createIn.ResolvedTargetType?.TypeName;
-                                _phase = Phase.CreateIn;
-                                if (createInTarget is null) {
-                                    Complete(Math.Max(_expressionDepth, 1 + Math.Max(_expressionDepth, 0)));
-                                    return null;
-                                }
-                                return new InitialStageDepthTask(createInTarget);
-                            }
-                        case AssignEffect:
-                            Complete(_expressionDepth);
-                            return null;
-                        default: {
-                                var children = effect.Children.OfType<Effect>().ToList();
-                                _phase = Phase.DefaultChildren;
-                                return new EffectListTask(entityName, children, binders);
-                            }
-                    }
-                }
-                var value = childResult ?? 0;
-                switch (_phase) {
-                    case Phase.Composite:
-                        Complete(Math.Max(_expressionDepth, value));
-                        return null;
-                    case Phase.ConditionalThen:
-                        _max = Math.Max(_max, value);
-                        if (effect is ConditionalEffect { ElseEffects: { Count: > 0 } otherwise }) {
-                            _phase = Phase.ConditionalElse;
-                            return new EffectListTask(entityName, otherwise, binders);
-                        }
-                        Complete(_max);
-                        return null;
-                    case Phase.ConditionalElse:
-                        Complete(Math.Max(_max, value));
-                        return null;
-                    case Phase.ForEach:
-                        Complete(Math.Max(_expressionDepth, 1 + Math.Max(_expressionDepth, value)));
-                        return null;
-                    case Phase.ForEachInvoke:
-                        Complete(Math.Max(_expressionDepth, 1 + Math.Max(_expressionDepth, value)));
-                        return null;
-                    case Phase.SameTargetInvoke:
-                        Complete(Math.Max(_expressionDepth, value));
-                        return null;
-                    case Phase.CrossTargetInvoke:
-                        Complete(Math.Max(_expressionDepth, 1 + value));
-                        return null;
-                    case Phase.StageTransition:
-                    case Phase.Passthrough:
-                        Complete(value);
-                        return null;
-                    case Phase.CreateEntity: {
-                            var createDepth = Math.Max(_expressionDepth, value);
-                            Complete(Math.Max(_expressionDepth, _addOne ? 1 + createDepth : createDepth));
-                            return null;
-                        }
-                    case Phase.CreateIn:
-                        Complete(Math.Max(_expressionDepth, 1 + Math.Max(_expressionDepth, value)));
-                        return null;
-                    case Phase.DefaultChildren:
-                        Complete(Math.Max(_expressionDepth, value));
-                        return null;
-                    default:
-                        return null;
-                }
-            }
-
-            private void Complete(int value) {
-                Result = value;
-                _phase = Phase.Done;
-            }
-        }
-
-        private sealed class StageTransitionDepthTask(
-            string entityName, string targetStageName, int expressionDepth) : DepthTask {
-            private bool _started;
-            private Entity? _entity;
-            private int _stageIndex;
-            private int _phase;
-            private int _max;
-
-            public override DepthTask? Step(Planner planner, int? childResult) {
-                if (!_started) {
-                    _started = true;
-                    _max = expressionDepth;
-                    _entity = planner.FindEntity(entityName);
-                    if (_entity is null) {
-                        Result = _max;
-                        return null;
-                    }
-                }
-                else {
-                    _max = Math.Max(_max, childResult ?? 0);
-                    if (_phase == 1) {
-                        if (string.Equals(_entity!.Stages[_stageIndex].Name, targetStageName, StringComparison.Ordinal)) {
-                            _phase = 2;
-                            return EntryTask();
-                        }
-                        _stageIndex++;
-                        _phase = 0;
-                    }
-                    else {
-                        _stageIndex++;
-                        _phase = 0;
-                    }
-                }
-                while (_stageIndex < _entity!.Stages.Count) {
-                    if (_phase == 0) {
-                        var stage = _entity.Stages[_stageIndex];
-                        _phase = 1;
-                        return new GuardedEffectListTask(
-                            entityName, stage.OnExitEffects,
-                            $"stage:{entityName}:{stage.Name}:exit", null);
-                    }
-                    if (string.Equals(_entity.Stages[_stageIndex].Name, targetStageName, StringComparison.Ordinal)) {
-                        _phase = 2;
-                        return EntryTask();
-                    }
-                    _stageIndex++;
-                    _phase = 0;
-                }
-                Result = _max;
-                return null;
-            }
-
-            private DepthTask EntryTask() {
-                var stage = _entity!.Stages[_stageIndex];
-                return new GuardedEffectListTask(
-                    entityName, stage.OnEntryEffects,
-                    $"stage:{entityName}:{stage.Name}:entry", null);
-            }
-        }
-
-        private int MaxNavigationChainDepth() {
-            if (_maxNavigationChainDepth is null)
-                _maxNavigationChainDepth = ComputeMaxNavigationChainDepth(Domain);
-            return _maxNavigationChainDepth.Value;
-        }
-
-        private static int ComputeMaxNavigationChainDepth(Domain domain) {
-            var max = 1;
-            void Walk(Node node) {
-                if (node is DomainExpression expression)
-                    max = Math.Max(max, NavigationChainDepth(expression));
-                foreach (var child in node.Children)
-                    Walk(child);
-            }
-            Walk(domain);
-            return max;
-        }
-
-        private static int NavigationChainDepth(DomainExpression expression) {
-            static int Nested(Node node) => node is DomainExpression nested
-                ? NavigationChainDepth(nested)
-                : node.Children.Select(Nested).DefaultIfEmpty(0).Max();
-            static int ChildrenDepth(Node node) =>
-                node.Children.Select(Nested).DefaultIfEmpty(0).Max();
-
-            return expression switch {
-                RelationshipNavigation navigation => 1 + Nested(navigation.TargetProperty),
-                OwnedAccess owned => 1 + Nested(owned.Inner),
-                AnyExpr any => 1 + Nested(any.Body),
-                AllExpr all => 1 + Nested(all.Body),
-                NoneExpr none => 1 + Nested(none.Body),
-                CountExpr count => 1 + (count.Body is null ? 0 : Nested(count.Body)),
-                SumExpr => 1,
-                _ => ChildrenDepth(expression),
-            };
-        }
 
         private sealed class Builder {
             private readonly Planner _planner;
@@ -755,6 +229,7 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
             private readonly Dictionary<string, Entity> _entities;
             private readonly Dictionary<string, MutableRoot> _roots = new(StringComparer.Ordinal);
             private readonly Dictionary<string, ScanContext> _binders = new(StringComparer.Ordinal);
+            private readonly Dictionary<string, ScanContext> _linkBinders = new(StringComparer.OrdinalIgnoreCase);
             private readonly HashSet<(string Entity, string Action, string Path, bool Guard, bool Effect)> _actions = [];
             private readonly HashSet<(string Entity, string Policy, string Path, bool Guard, bool Effect)> _policies = [];
             private readonly HashSet<(string Target, string Stage, string Subscriber, string Relationship)> _subscriptions = [];
@@ -834,22 +309,51 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
             public ActionReadPlan BuildCreate() {
                 var metadata = _planner.Analysis.RequireMetadata<EntityStructureMetadata>(_entity);
                 var slots = metadata.CreateSlots.Where(IsRequiredLink).ToList();
-                var roots = new List<ActionReadRoot> { new("this", _entity.Name, []) };
-                var createDepth = Math.Max(2, _planner.MaxNavigationDepth());
+                var root = Root("this", _entity.Name);
+                var ctx = new ScanContext(root, null, _entity.Name, "this");
                 foreach (var slot in slots) {
+                    if (!_entities.TryGetValue(slot.Type.TypeName, out var targetEntity))
+                        continue;
                     var parameter = DomainTypeMapping.ToCamelCase(slot.Name);
-                    roots.Add(new ActionReadRoot(
-                        parameter,
-                        slot.Type.TypeName,
-                        _planner.StructuralChildren(slot.Type.TypeName, createDepth)));
+                    var linkRoot = Root(parameter, targetEntity.Name);
+                    var linkCtx = new ScanContext(linkRoot, null, targetEntity.Name, parameter);
+                    _linkBinders[parameter] = linkCtx;
+                    _linkBinders[slot.Name] = linkCtx;
+                    AddBinding(parameter, linkCtx.Entity, linkCtx.Path, linkCtx);
                 }
-                return new ActionReadPlan(
-                    ActionReadPlanKind.Create,
-                    _entity.Name,
-                    "Create",
-                    roots,
-                    [],
-                    []);
+                try {
+                    // Create runs the initial stage's entry effects, then checks every stage policy
+                    // (selected by CurrentStage after entry) and each construction-invariant entity
+                    // policy the workspace lowering emits.
+                    if (_entity.InitialStage is { OnEntryEffects.Count: > 0 } initialStage)
+                        ScanEffects(_entity, initialStage.OnEntryEffects, ctx);
+                    _ignoringGuardTerms = true;
+                    try {
+                        if (DomainAccess.WorkspaceDomainApi(_domain)) {
+                            var effectiveProperties =
+                                DirectRelationshipFacts.GetProperties(_domain, _entity, _planner.Analysis);
+                            foreach (var policy in _entity.Policies) {
+                                if (!ConstructionInvariantFacts.Classify(_entity, metadata, policy, effectiveProperties).IsInvariant)
+                                    continue;
+                                ScanPolicy(_entity, policy, ctx);
+                            }
+                        }
+                        foreach (var stage in _entity.Stages)
+                            foreach (var policy in stage.Policies)
+                                ScanPolicyExpression(_entity, policy, ctx);
+                    }
+                    finally {
+                        _ignoringGuardTerms = false;
+                    }
+                }
+                finally {
+                    _linkBinders.Clear();
+                }
+                // `this` is the row being constructed: its own stored navigations (including optional
+                // links, which a create route does not supply) have no row to load. Reads through a
+                // required link were scanned onto that link's root above.
+                root.Children.Clear();
+                return Build(ActionReadPlanKind.Create, "Create", includeRelationship: true);
             }
 
             public ActionReadPlan BuildSubscriptions(
@@ -1012,6 +516,8 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                 try {
                     switch (expression) {
                         case PropertyAccess property: {
+                                if (TryGetBinder(ctx, property.Name, out _))
+                                    return;
                                 if (scope.Navigations.Any(n => string.Equals(n.Name, property.Name, StringComparison.Ordinal))) {
                                     TryAddNavigation(ctx, property.Name, out _);
                                     return;
@@ -1024,8 +530,8 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                                 return;
                             }
                         case RelationshipNavigation navigation: {
-                                if (_binders.TryGetValue(navigation.RelationshipName, out var bound)) {
-                                    ScanExpression(scope, navigation.TargetProperty, bound);
+                                if (TryGetBinder(ctx, navigation.RelationshipName, out var bound)) {
+                                    ScanExpression(EntityOf(bound.Entity), navigation.TargetProperty, bound);
                                     return;
                                 }
                                 if (TryAddNavigation(ctx, navigation.RelationshipName, out var child))
@@ -1042,27 +548,27 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                                 return;
                             }
                         case AnyExpr any: {
-                                if (TryAddNavigation(ctx, any.RelationshipName, out var child))
-                                    ScanExpression(EntityOf(ChildEntity(ctx, any.RelationshipName)), any.Body, child);
+                                if (TryResolveNavigation(ctx, any.RelationshipName, out var child))
+                                    ScanExpression(EntityOf(child.Entity), any.Body, child);
                                 return;
                             }
                         case AllExpr all: {
-                                if (TryAddNavigation(ctx, all.RelationshipName, out var child))
-                                    ScanExpression(EntityOf(ChildEntity(ctx, all.RelationshipName)), all.Body, child);
+                                if (TryResolveNavigation(ctx, all.RelationshipName, out var child))
+                                    ScanExpression(EntityOf(child.Entity), all.Body, child);
                                 return;
                             }
                         case NoneExpr none: {
-                                if (TryAddNavigation(ctx, none.RelationshipName, out var child))
-                                    ScanExpression(EntityOf(ChildEntity(ctx, none.RelationshipName)), none.Body, child);
+                                if (TryResolveNavigation(ctx, none.RelationshipName, out var child))
+                                    ScanExpression(EntityOf(child.Entity), none.Body, child);
                                 return;
                             }
                         case CountExpr count: {
-                                if (TryAddNavigation(ctx, count.RelationshipName, out var child) && count.Body is not null)
-                                    ScanExpression(EntityOf(ChildEntity(ctx, count.RelationshipName)), count.Body, child);
+                                if (TryResolveNavigation(ctx, count.RelationshipName, out var child) && count.Body is not null)
+                                    ScanExpression(EntityOf(child.Entity), count.Body, child);
                                 return;
                             }
                         case SumExpr sum: {
-                                TryAddNavigation(ctx, sum.RelationshipName, out _);
+                                TryResolveNavigation(ctx, sum.RelationshipName, out _);
                                 return;
                             }
                         case Exists exists:
@@ -1222,7 +728,7 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                         if (invoke.TargetRelationship is null) {
                             PushInvokedAction(ctx.Entity, invoke.ActionName, ctx);
                         }
-                        else if (_binders.TryGetValue(invoke.TargetRelationship, out var bound)) {
+                        else if (TryGetBinder(ctx, invoke.TargetRelationship, out var bound)) {
                             PushInvokedAction(bound.Entity, invoke.ActionName, bound);
                         }
                         else if (TryAddNavigation(ctx, invoke.TargetRelationship, out var invokeTarget)) {
@@ -1524,6 +1030,21 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                 var nav = _planner.FindNavigation(entity, relationshipName);
                 return nav is not null && Planner.IsCollection(nav);
             }
+
+            private bool TryGetBinder(ScanContext ctx, string name, out ScanContext bound) {
+                if (_binders.TryGetValue(name, out bound!))
+                    return true;
+                if (_linkBinders.TryGetValue(name, out bound!)
+                    && string.Equals(ctx.Root.Name, "this", StringComparison.Ordinal)
+                    && string.Equals(ctx.Entity, _entity.Name, StringComparison.Ordinal))
+                    return true;
+                bound = null!;
+                return false;
+            }
+
+            private bool TryResolveNavigation(ScanContext ctx, string relationshipName, out ScanContext child) =>
+                TryGetBinder(ctx, relationshipName, out child)
+                || TryAddNavigation(ctx, relationshipName, out child);
 
             private bool TryAddNavigation(ScanContext ctx, string relationshipName, out ScanContext child) {
                 var pascal = DomainTypeMapping.ToPascalCase(relationshipName);

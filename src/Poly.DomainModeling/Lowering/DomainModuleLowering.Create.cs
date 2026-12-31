@@ -1,16 +1,16 @@
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Effects;
+using Poly.Interpretation;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Syntactic = Poly.AbstractSyntax.Nodes;
-using Poly.AbstractSyntax.Analysis;
-using Poly.AbstractSyntax;
-using Poly.AbstractSyntax.Nodes;
-using Poly.DomainModeling.Compile;
-using Poly.DomainModeling.Meaning;
-using Poly.Interpretation;
 
 namespace Poly.DomainModeling.Lowering;
 
@@ -900,8 +900,10 @@ public sealed partial class DomainModuleLowering {
         // #1596: entity construction invariants hold on every new instance, after the initial values and the
         // initial stage's entry (which may have supplied action-derived state) and before any subscription or
         // parent link is written. Classification predicates and collection aggregates stay predicates.
+        var effectiveProperties = DirectRelationshipFacts.GetProperties(domain, entity, metadata);
         foreach (var policy in entity.Policies.Where(policy =>
-                     DomainAccess.WorkspaceDomainApi(domain) && IsConstructionInvariant(entity, esm, policy))) {
+                     DomainAccess.WorkspaceDomainApi(domain)
+                     && IsConstructionInvariant(entity, esm, policy, effectiveProperties))) {
             createSuccessNodes.Add(PolicyGuardBlock(
                 createdLocal, policy.Name, negated: false,
                 $"{entity.Name}.Create",
@@ -1173,7 +1175,9 @@ public sealed partial class DomainModuleLowering {
     /// classification predicates and collection aggregates stay predicates, while a construction-
     /// invariant shape reading an unsupported form fails closed at analysis (#1649).
     /// </summary>
-    internal static bool IsConstructionInvariant(Entity entity, EntityStructureMetadata structure, Policy policy) =>
-        ConstructionInvariantFacts.Classify(entity, structure, policy).IsInvariant;
+    internal static bool IsConstructionInvariant(
+        Entity entity, EntityStructureMetadata structure, Policy policy,
+        IReadOnlyList<Property> effectiveProperties) =>
+        ConstructionInvariantFacts.Classify(entity, structure, policy, effectiveProperties).IsInvariant;
 
 }

@@ -239,6 +239,48 @@ public sealed class QueryCostIntegrationTests {
         }
         """;
 
+    private const string NarrowCreateFixture = """
+        domain NarrowCreate
+        uses sqlite
+
+        Region: entity key(Id) {
+          Id: Text unique prefixed("reg_")
+          name: Text length(1, 64)
+        }
+
+        Note: entity key(Id) {
+          Id: Text unique prefixed("not_")
+          body: Text default("")
+          course: Course optional
+        }
+
+        Course: entity key(Id) {
+          Id: Text unique prefixed("crs_")
+          code: Text unique length(1, 64)
+          count: Number default(0)
+          region: Region
+          notes: many Note
+          CountNotes: action { assign count to count notes }
+        }
+
+        Section: entity key(Id) {
+          Id: Text unique prefixed("sec_")
+          code: Text unique length(1, 64)
+          label: Text default("")
+          course: Course
+          HasNorth: policy { course region name is "North" }
+          Open: stage require HasNorth {
+            entry { assign label to course region name }
+          }
+        }
+
+        UnreadSection: entity key(Id) {
+          Id: Text unique prefixed("usec_")
+          code: Text unique length(1, 64)
+          course: Course
+        }
+        """;
+
     private static object NewHandler(EfModel model, DbContext db, string name) {
         var type = model.Assembly.GetTypes().Single(t => t.Name == name);
         return Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
@@ -538,5 +580,74 @@ public sealed class QueryCostIntegrationTests {
         var duplicateCost = await MeasureDuplicateAction(model, "TenantActions", "RegisterDocumentAsync", id, "doc-1");
         await Assert.That(duplicateCost.SelectCount).IsEqualTo(1);
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM IndexedDocuments")).IsEqualTo("1");
+    }
+
+    private static async Task<string> SeedNarrowCourse(EfModel model, string code, string regionName, int notes) {
+        var region = GeneratedEntity.Create(model, "Region", ("name", regionName));
+        var course = GeneratedEntity.Create(model, "Course", ("code", code), ("region", region));
+        model.Db.Add(region);
+        model.Db.Add(course);
+        for (var i = 0; i < notes; i++) {
+            var note = GeneratedEntity.Create(model, "Note", ("body", $"note-{i}"), ("course", course));
+            model.Db.Add(note);
+        }
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+        return (string)GeneratedEntity.Property(course, "Id")!;
+    }
+
+    [Test]
+    public async Task RootCreate_UnreferencedRequiredLinkNavigations_LoadsOnlyTheLinkRow() {
+        using var model = EfModel.Create(NarrowCreateFixture, "QueryCreateNarrowUnread").EnsureSchema();
+        var courseId = await SeedNarrowCourse(model, "c1", "North", notes: 3);
+
+        var oracle = new QueryCostOracle();
+        using var context = oracle.NewContext(model);
+        var result = await InvokeHandler(model, context, "UnreadSectionActions", "CreateAsync", "u1", courseId);
+        var cost = oracle.Capture(context);
+
+        var failure = FailureShape(result);
+        await Assert.That(Succeeded(result)).IsTrue().Because($"{failure.Kind} {failure.Path} {failure.Message}");
+        await Assert.That(cost.SelectCount).IsEqualTo(1);
+        await Assert.That(cost.RowsRead).IsEqualTo(1);
+        await Assert.That(cost.Statements.Single().CommandText).DoesNotContain("Regions");
+        await Assert.That(cost.Statements.Single().CommandText).DoesNotContain("Notes");
+        await Assert.That(TrackedTypes(context)).IsEquivalentTo(new[] { "Course", "UnreadSection" });
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM UnreadSections")).IsEqualTo("1");
+    }
+
+    [Test]
+    public async Task RootCreate_StageGuardReadingThroughRequiredLink_LoadsAndEnforcesGuard() {
+        using var model = EfModel.Create(NarrowCreateFixture, "QueryCreateNarrowGuard").EnsureSchema();
+        var northCourse = await SeedNarrowCourse(model, "north", "North", notes: 2);
+        var southCourse = await SeedNarrowCourse(model, "south", "South", notes: 2);
+
+        var oracle = new QueryCostOracle();
+        using (var context = oracle.NewContext(model)) {
+            var result = await InvokeHandler(model, context, "SectionActions", "CreateAsync", "s1", northCourse);
+            var cost = oracle.Capture(context);
+            var failure = FailureShape(result);
+            await Assert.That(Succeeded(result)).IsTrue().Because($"{failure.Kind} {failure.Path} {failure.Message}");
+            await Assert.That(cost.SelectCount).IsEqualTo(1);
+            await Assert.That(cost.RowsRead).IsEqualTo(1);
+            await Assert.That(cost.Statements.Single().CommandText).Contains("Regions");
+            await Assert.That(cost.Statements.Single().CommandText).DoesNotContain("Notes");
+            var created = result.GetType().GetProperty("Value")!.GetValue(result)!;
+            await Assert.That(GeneratedEntity.Property(created, "label")).IsEqualTo("North");
+        }
+
+        var southOracle = new QueryCostOracle();
+        using (var context = southOracle.NewContext(model)) {
+            var result = await InvokeHandler(model, context, "SectionActions", "CreateAsync", "s2", southCourse);
+            var cost = southOracle.Capture(context);
+            var failure = FailureShape(result);
+            await Assert.That(Succeeded(result)).IsFalse();
+            await Assert.That(failure.Kind).IsEqualTo("Policy");
+            await Assert.That(cost.SelectCount).IsEqualTo(1);
+            await Assert.That(cost.Statements.Single().CommandText).Contains("Regions");
+            await Assert.That(cost.Statements.Single().CommandText).DoesNotContain("Notes");
+        }
+
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Sections")).IsEqualTo("1");
     }
 }

@@ -3,8 +3,8 @@ using System.Text.Json.Nodes;
 using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.Ingestion;
 using Poly.Hosting;
-using Poly.Tests.Ingestion;
 using Poly.Tests.DomainModeling.Analysis;
+using Poly.Tests.Ingestion;
 
 namespace Poly.Tests.Hosting;
 
@@ -489,6 +489,7 @@ public class ReviewCommandTests {
               course: Course
               Link: Proposal optional
               Copy: Text default("")
+              Open: stage { entry { assign Copy to course region Name } }
               Go: action {
                 invoke Link.Noop
                 assign Copy to Link.Title
@@ -1833,7 +1834,7 @@ public class ReviewCommandTests {
             <Solution><Project Path="Lib/Lib.csproj" /></Solution>
             """);
 
-        foreach (var (query, expectedKind) in ((string, string)[]) [
+        foreach (var (query, expectedKind) in ((string, string)[])[
             ("L.Box.Box(int)", "Method"),
             ("L.Box.~Box()", "Method"),
             ("L.Box.Item", "Property"),

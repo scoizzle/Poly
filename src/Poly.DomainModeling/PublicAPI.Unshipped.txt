@@ -5875,6 +5875,7 @@ override Poly.DomainModeling.Compile.CrossDomainAccessPlan.AccessMemberReference
 Poly.DomainModeling.Compile.CrossDomainAccessPlan.HasCrossDomainCalls.get -> bool
 Poly.DomainModeling.Compile.CrossDomainAccessPlan.HasCacheableReads.get -> bool
 Poly.DomainModeling.Compile.CrossDomainAccessPlan.MethodReadsCached(string! typeName, string! methodName) -> bool
+Poly.DomainModeling.Compile.CrossDomainAccessPlan.MutatingAccessInterfaces(string! typeName, string! methodName) -> System.Collections.Generic.IReadOnlyList<string!>!
 Poly.DomainModeling.Compile.CrossDomainAccessPlan.ReferencedMembers.get -> System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Compile.CrossDomainAccessPlan.AccessMemberReference!>!
 static Poly.DomainModeling.Compile.CrossDomainAccessPlan.AsyncName(string! methodName) -> string!
 static Poly.DomainModeling.Compile.CrossDomainAccessPlan.Create(Poly.DomainModeling.Ontology.Domain! domain, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! moduleTypes, System.Collections.Generic.IReadOnlySet<string!>! asyncSubscriptionInterfaces, Poly.AbstractSyntax.Analysis.AnalysisResult! moduleAnalysis) -> Poly.DomainModeling.Compile.CrossDomainAccessPlan!

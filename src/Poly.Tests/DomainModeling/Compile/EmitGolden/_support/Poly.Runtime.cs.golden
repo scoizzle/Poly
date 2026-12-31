@@ -248,6 +248,55 @@ public static class KeyCodec
     }
 }
 
+public sealed class Principal
+{
+    public Principal(string id, IReadOnlyList<string>? roles = null, System.Collections.Generic.IReadOnlyDictionary<string, string>? claims = null)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            throw new System.ArgumentException("A principal id is required.", "id");
+        }
+        this.Id = id;
+        this.Roles = Poly.Runtime.Principal.CopyRoles(roles);
+        this.Claims = Poly.Runtime.Principal.CopyClaims(claims);
+    }
+    public string Id { get; }
+    public IReadOnlyList<string> Roles { get; }
+    public System.Collections.Generic.IReadOnlyDictionary<string, string> Claims { get; }
+    private static IReadOnlyList<string> CopyRoles(IReadOnlyList<string>? roles)
+    {
+        System.Collections.Generic.List<string> copy = new System.Collections.Generic.List<string>();
+        if (roles != null)
+        {
+            foreach (var role in roles)
+            {
+                if (role == null)
+                {
+                    throw new System.ArgumentException("A role element must not be null.", "roles");
+                }
+                copy.Add(role);
+            }
+        }
+        return copy;
+    }
+    private static System.Collections.Generic.IReadOnlyDictionary<string, string> CopyClaims(System.Collections.Generic.IReadOnlyDictionary<string, string>? claims)
+    {
+        System.Collections.Generic.Dictionary<string, string> copy = new System.Collections.Generic.Dictionary<string, string>();
+        if (claims != null)
+        {
+            foreach (var claim in claims)
+            {
+                if (claim.Value == null)
+                {
+                    throw new System.ArgumentException("A claim value must not be null.", "claims");
+                }
+                copy.Add(claim.Key, claim.Value);
+            }
+        }
+        return copy;
+    }
+}
+
 public static class ArithmeticOverflow
 {
     public static bool AddOverflows(long left, long right) => (right > 0L && left > long.MaxValue - right) || (right < 0L && left < long.MinValue - right);

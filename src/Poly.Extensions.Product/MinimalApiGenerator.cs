@@ -72,7 +72,7 @@ public sealed partial class MinimalApiGenerator {
         _domain = domain;
         _storageModel = models.Storage;
         _http = domain.Extensions.Contains("http", StringComparer.Ordinal);
-        _entities = domain.Types.OfType<Entity>().ToList();
+        _entities = domain.Types.OfType<Entity>().Where(entity => models.Storage.Entities.Any(store => string.Equals(store.Name, entity.Name, StringComparison.Ordinal))).ToList();
         _domainName = domain.Name;
         _storageLookup = models.StorageLookup;
         _behaviorLookup = models.BehaviorLookup;

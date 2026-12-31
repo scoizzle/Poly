@@ -42,7 +42,7 @@ public sealed class HttpFileGenerator {
         ArgumentNullException.ThrowIfNull(models);
         ArgumentNullException.ThrowIfNull(analysis);
         _domain = domain;
-        _entities = domain.Types.OfType<Entity>().ToList();
+        _entities = domain.Types.OfType<Entity>().Where(entity => models.Storage.Entities.Any(store => string.Equals(store.Name, entity.Name, StringComparison.Ordinal))).ToList();
         _baseUrl = baseUrl;
         _analysis = analysis;
         _storageLookup = models.StorageLookup;

@@ -15,6 +15,7 @@ public static class RuntimeSupport {
             DomainFailureKindSupport.Definition(),
             .. DomainResultSupport.Build(),
             .. PortSupport.Build(),
+            PrincipalSupport.Definition(),
             ArithmeticOverflowSupport.Definition(),
             DateTimeInstantSupport.Definition(),
         ]);
@@ -40,6 +41,16 @@ public static class RuntimeSupport {
         TypeReference { TypeName: "Poly.Runtime.IStoragePort" } => true,
         TypeDefinitionReference { TypeDefinition: { Namespace: "Poly.Runtime", Name: "IStoragePort" } } => true,
         OptionalTypeReference optional => IsStoragePort(optional.InnerType),
+        _ => false,
+    };
+
+    /// <summary>True when <paramref name="typeReference"/> names the support principal.</summary>
+    internal static bool IsPrincipal(Node? typeReference) => typeReference switch {
+        NamedTypeReference { FullName: "Poly.Runtime.Principal" } => true,
+        NamedTypeReference { TypeName: "Principal", Namespace: "Poly.Runtime" } => true,
+        TypeReference { TypeName: "Poly.Runtime.Principal" } => true,
+        TypeDefinitionReference { TypeDefinition: { Namespace: "Poly.Runtime", Name: "Principal" } } => true,
+        OptionalTypeReference optional => IsPrincipal(optional.InnerType),
         _ => false,
     };
 }

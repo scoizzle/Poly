@@ -850,3 +850,29 @@ Poly.Extensions.Storage.QueryLoadActionPlan.GuardHydrationNavigationPaths.get ->
 Poly.Extensions.Storage.QueryLoadActionPlan.GuardHydrationNavigationPaths.init -> void
 Poly.Extensions.Storage.SqlGuardGuardPlan.SatisfiedAtEntry.get -> bool
 Poly.Extensions.Storage.SqlGuardGuardPlan.SatisfiedAtEntry.init -> void
+Poly.Extensions.Storage.ActorStorageContract
+Poly.Extensions.Storage.ActorStorageContract.<Clone>$() -> Poly.Extensions.Storage.ActorStorageContract!
+Poly.Extensions.Storage.ActorStorageContract.ActorStorageContract(string! ActorType, Poly.DomainModeling.Ontology.ActorStorageMode Mode, string? TableName, string! PrincipalKeyProperty, System.Collections.Generic.IReadOnlyList<string!>! ClaimProperties, System.Collections.Generic.IReadOnlyList<string!>! StoredColumns, bool SharedKeyLink) -> void
+Poly.Extensions.Storage.ActorStorageContract.ActorType.get -> string!
+Poly.Extensions.Storage.ActorStorageContract.ActorType.init -> void
+Poly.Extensions.Storage.ActorStorageContract.ClaimProperties.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.ActorStorageContract.ClaimProperties.init -> void
+Poly.Extensions.Storage.ActorStorageContract.Deconstruct(out string! ActorType, out Poly.DomainModeling.Ontology.ActorStorageMode Mode, out string? TableName, out string! PrincipalKeyProperty, out System.Collections.Generic.IReadOnlyList<string!>! ClaimProperties, out System.Collections.Generic.IReadOnlyList<string!>! StoredColumns, out bool SharedKeyLink) -> void
+Poly.Extensions.Storage.ActorStorageContract.Equals(Poly.Extensions.Storage.ActorStorageContract? other) -> bool
+Poly.Extensions.Storage.ActorStorageContract.Mode.get -> Poly.DomainModeling.Ontology.ActorStorageMode
+Poly.Extensions.Storage.ActorStorageContract.Mode.init -> void
+Poly.Extensions.Storage.ActorStorageContract.PrincipalKeyProperty.get -> string!
+Poly.Extensions.Storage.ActorStorageContract.PrincipalKeyProperty.init -> void
+Poly.Extensions.Storage.ActorStorageContract.SharedKeyLink.get -> bool
+Poly.Extensions.Storage.ActorStorageContract.SharedKeyLink.init -> void
+Poly.Extensions.Storage.ActorStorageContract.StoredColumns.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.ActorStorageContract.StoredColumns.init -> void
+Poly.Extensions.Storage.ActorStorageContract.TableName.get -> string?
+Poly.Extensions.Storage.ActorStorageContract.TableName.init -> void
+Poly.Extensions.Storage.StorageModel.ActorStorage.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.ActorStorageContract!>!
+Poly.Extensions.Storage.StorageModel.ActorStorage.init -> void
+override Poly.Extensions.Storage.ActorStorageContract.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.ActorStorageContract.GetHashCode() -> int
+override Poly.Extensions.Storage.ActorStorageContract.ToString() -> string!
+static Poly.Extensions.Storage.ActorStorageContract.operator !=(Poly.Extensions.Storage.ActorStorageContract? left, Poly.Extensions.Storage.ActorStorageContract? right) -> bool
+static Poly.Extensions.Storage.ActorStorageContract.operator ==(Poly.Extensions.Storage.ActorStorageContract? left, Poly.Extensions.Storage.ActorStorageContract? right) -> bool

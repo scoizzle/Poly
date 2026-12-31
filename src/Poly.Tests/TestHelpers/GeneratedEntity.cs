@@ -11,7 +11,8 @@ public static class GeneratedEntity {
     private const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     public static Type Type(EfModel model, string entityName) =>
-        model.Assembly.GetTypes().Single(type => type.Name == entityName);
+        model.Assembly.GetTypes().Single(type => type.Name == entityName
+            && !string.Equals(type.Namespace, "Poly.Runtime", StringComparison.Ordinal));
 
     public static object Create(EfModel model, string entityName, params (string Name, object? Value)[] arguments) {
         var type = Type(model, entityName);

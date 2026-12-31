@@ -7204,3 +7204,11 @@ static Poly.DomainModeling.Ontology.ActorReference.operator !=(Poly.DomainModeli
 static Poly.DomainModeling.Ontology.ActorReference.operator ==(Poly.DomainModeling.Ontology.ActorReference? left, Poly.DomainModeling.Ontology.ActorReference? right) -> bool
 virtual Poly.DomainModeling.Dispatch.DomainExpressionDispatch<TResult>.ActorHasRole(Poly.DomainModeling.Ontology.ActorHasRole! e) -> TResult
 virtual Poly.DomainModeling.Dispatch.DomainExpressionDispatch<TResult>.ActorReference(Poly.DomainModeling.Ontology.ActorReference! e) -> TResult
+Poly.DomainModeling.Runtime.PolicyRefused.Kind.get -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Runtime.PolicyRefused.Kind.init -> void
+Poly.DomainModeling.Runtime.PolicyRefused.Code.get -> string?
+Poly.DomainModeling.Runtime.PolicyRefused.Code.init -> void
+Poly.DomainModeling.Runtime.PolicyRefused.ElementPath.get -> string?
+Poly.DomainModeling.Runtime.PolicyRefused.ElementPath.init -> void
+Poly.DomainModeling.Runtime.PolicyRefused.Guard.get -> string?
+Poly.DomainModeling.Runtime.PolicyRefused.Guard.init -> void

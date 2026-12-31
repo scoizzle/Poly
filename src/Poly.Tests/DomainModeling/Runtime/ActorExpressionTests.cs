@@ -1,3 +1,4 @@
+using System.Reflection;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
@@ -5,6 +6,9 @@ using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
 using Poly.Extensions.Dsl;
 using Poly.Tests.TestHelpers;
+using CompileMode = Poly.Compilation.CompileMode;
+using Compiler = Poly.Compilation.HostCompilation;
+using DbmsPack = Poly.Compilation.DbmsPack;
 
 namespace Poly.Tests.DomainModeling.Runtime;
 
@@ -122,6 +126,7 @@ public sealed class ActorExpressionTests {
         await Assert.That(denied.Failure!.Kind).IsEqualTo(FailureKind.Forbidden);
         await Assert.That(denied.Failure!.Guard).IsEqualTo("NotSelfApproval");
         await Assert.That(denied.Failure!.Code).IsEqualTo("ActorApproval.Order.Approve.NotSelfApproval");
+        await Assert.That(denied.FailedGuards).IsEquivalentTo(new[] { "NotSelfApproval" });
         await Assert.That(order.Bag["ReviewedById"]).IsNull();
     }
 
@@ -155,6 +160,9 @@ public sealed class ActorExpressionTests {
     public async Task ActorGuard_PrintedCSharp_AgreesWithVm() {
         var (domain, analysis, session) = StorageDomain.FromDsl(ApprovalDomain);
         var cs = new Poly.Extensions.CSharp.CSharpGenerator().Generate(session.Lower(domain, analysis.RequireClean()));
+        var warningErrors = ExportedCSharp.CompileWithWarningsAsErrors(
+            "ActorPrintedWarnings", [("ActorApproval.cs", cs)]);
+        await Assert.That(string.Join("\n", warningErrors.Select(d => d.ToString()))).IsEmpty();
         var assembly = ExportedCSharp.CompileAndLoad(cs, "ActorPrinted");
         var employeeType = assembly.GetType("Employee")!;
         var orderType = assembly.GetType("Order")!;
@@ -192,6 +200,32 @@ public sealed class ActorExpressionTests {
         await Assert.That((bool)unauth.GetType().GetProperty("IsSuccess")!.GetValue(unauth)!).IsFalse();
         var unauthError = unauth.GetType().GetProperty("Error")!.GetValue(unauth)!;
         await Assert.That(unauthError.GetType().GetProperty("Kind")!.GetValue(unauthError)!.ToString()).IsEqualTo("Unauthenticated");
+
+        object?[] ArgsFor(MethodInfo method, object? printedPrincipal, object? actor) =>
+            method.GetParameters().Select(p => {
+                if (p.ParameterType.FullName == "Poly.Runtime.Principal") return printedPrincipal;
+                if (p.Name!.StartsWith("__actor_", StringComparison.Ordinal)) return actor;
+                return null;
+            }).ToArray();
+        MethodInfo Action(string name) => orderType
+            .GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
+            .First(m => m.Name == name);
+
+        var review = Action("Review");
+        var reviewed = review.Invoke(order, ArgsFor(review, principal, employee))!;
+        await Assert.That((bool)reviewed.GetType().GetProperty("IsSuccess")!.GetValue(reviewed)!).IsTrue();
+        var reader = PrintedSupport.New(assembly, "Principal", "alice",
+            (IReadOnlyList<string>)new[] { "reader" },
+            (IReadOnlyDictionary<string, string>)new Dictionary<string, string> { ["Department"] = "ops" });
+        var deniedRole = review.Invoke(order, ArgsFor(review, reader, employee))!;
+        await Assert.That((bool)deniedRole.GetType().GetProperty("IsSuccess")!.GetValue(deniedRole)!).IsFalse();
+        await Assert.That(deniedRole.GetType().GetProperty("Error")!.GetValue(deniedRole)!
+            .GetType().GetProperty("Kind")!.GetValue(deniedRole.GetType().GetProperty("Error")!.GetValue(deniedRole))!.ToString())
+            .IsEqualTo("Forbidden");
+
+        var checkDept = Action("CheckDept");
+        var checkedDept = checkDept.Invoke(order, ArgsFor(checkDept, principal, employee))!;
+        await Assert.That((bool)checkedDept.GetType().GetProperty("IsSuccess")!.GetValue(checkedDept)!).IsTrue();
     }
 
     [Test]
@@ -267,7 +301,7 @@ public sealed class ActorExpressionTests {
 
         // A scalar stamp with actor.Id needs only the principal, never an actor row lookup.
         await Assert.That(executor.ExtraParameters("Task", "Stamp").Select(p => p.Name).ToArray())
-            .IsEquivalentTo(new[] { "principal" });
+            .IsEquivalentTo(new[] { "__principal" });
         var stamped = executor.Invoke(self, "Stamp", null, new Principal("alice"));
         await Assert.That(stamped.Succeeded).IsTrue();
         await Assert.That(self.Bag["ReviewerId"]).IsEqualTo("alice");
@@ -318,10 +352,16 @@ public sealed class ActorExpressionTests {
         await Assert.That(executor.EvaluatePolicy(ticket, "DeptFromPrincipal", principalOnly)).IsTrue();
         var refused = executor.TryEvaluatePolicy(ticket, "NameFromRow", principalOnly);
         await Assert.That(refused is PolicyRefused).IsTrue();
+        if (refused is PolicyRefused refusedActor) {
+            await Assert.That(refusedActor.Kind).IsEqualTo(FailureKind.Unauthenticated);
+            await Assert.That(refusedActor.Code).IsNotNull();
+        }
 
         // No principal fails closed for an actor policy.
         var noPrincipal = executor.TryEvaluatePolicy(ticket, "DeptFromPrincipal");
         await Assert.That(noPrincipal is PolicyRefused).IsTrue();
+        if (noPrincipal is PolicyRefused refusedNoPrincipal)
+            await Assert.That(refusedNoPrincipal.Kind).IsEqualTo(FailureKind.Unauthenticated);
     }
 
     [Test]
@@ -378,7 +418,10 @@ public sealed class ActorExpressionTests {
               Bad: policy { actor.Email == "x" }
             }
             """;
-        await Assert.That(Errors(ambiguous).Count).IsGreaterThan(0);
+        var ambiguousErrors = Errors(ambiguous);
+        await Assert.That(ambiguousErrors.Any(d =>
+            d.Code == DomainModelDiagnosticCodes.SemanticReferenceResolution
+            && d.Node.Location?.Line is > 0)).IsTrue();
 
         const string ordering = """
             domain ActorOrdering
@@ -388,7 +431,8 @@ public sealed class ActorExpressionTests {
               Bad: policy { actor < Title }
             }
             """;
-        await Assert.That(Errors(ordering).Count).IsGreaterThan(0);
+        var orderingErrors = Errors(ordering);
+        await Assert.That(orderingErrors.Any(d => d.Code == DomainModelDiagnosticCodes.SemanticTypeCompatibility)).IsTrue();
 
         const string reserved = """
             domain ActorReserved
@@ -397,7 +441,9 @@ public sealed class ActorExpressionTests {
               actor: Text
             }
             """;
-        await Assert.That(Errors(reserved).Count).IsGreaterThan(0);
+        var reservedErrors = Errors(reserved);
+        await Assert.That(reservedErrors.Any(d =>
+            d.Code == DomainModelDiagnosticCodes.ReservedMemberName)).IsTrue();
 
         const string reservedParam = """
             domain ActorReservedParam
@@ -409,7 +455,9 @@ public sealed class ActorExpressionTests {
               }
             }
             """;
-        await Assert.That(Errors(reservedParam).Count).IsGreaterThan(0);
+        var reservedParamErrors = Errors(reservedParam);
+        await Assert.That(reservedParamErrors.Any(d =>
+            d.Code == DomainModelDiagnosticCodes.ReservedMemberName)).IsTrue();
 
         const string contexts = """
             domain ActorContexts
@@ -424,7 +472,10 @@ public sealed class ActorExpressionTests {
               Spawn: action { create Child { Name: actor.Id } }
             }
             """;
-        await Assert.That(Errors(contexts).Count).IsGreaterThan(0);
+        var contextErrors = Errors(contexts);
+        await Assert.That(contextErrors.Any(d =>
+            d.Code == DomainModelDiagnosticCodes.SemanticReferenceResolution
+            && d.Node.Location?.Line is > 0)).IsTrue();
     }
 
     [Test]
@@ -450,5 +501,262 @@ public sealed class ActorExpressionTests {
         var principal = new Principal("alice", ["boss"]);
         await Assert.That(executor.EvaluatePolicy(thing, "Me", principal)).IsTrue();
         await Assert.That(executor.EvaluatePolicy(thing, "Boss", principal)).IsTrue();
+    }
+
+    [Test]
+    public async Task ActionParameterNamedPrincipal_DoesNotShadowHostPrincipal() {
+        const string poly = """
+            domain PrincipalShadow
+            Badge: entity {
+              Id: Text
+            }
+            Employee: actor {
+              Email: Text key
+            }
+            Order: entity {
+              Owner: Text
+              Go: action (principal: Badge) require actor.Id == Owner {
+                assign Owner to actor.Id
+              }
+            }
+            """;
+        var executor = Executor(poly);
+        executor.Create("Employee", new Dictionary<string, object?> { ["Email"] = "alice" });
+        executor.Create("Employee", new Dictionary<string, object?> { ["Email"] = "bob" });
+        var badge = executor.Create("Badge", new Dictionary<string, object?> { ["Id"] = "alice" }).Instance!;
+        var order = executor.Create("Order", new Dictionary<string, object?> { ["Owner"] = "alice" }).Instance!;
+
+        var forged = executor.Invoke(order, "Go", new Dictionary<string, object?> { ["principal"] = badge.Id }, new Principal("bob"));
+        await Assert.That(forged.Succeeded).IsFalse();
+        await Assert.That(forged.Failure!.Kind).IsEqualTo(FailureKind.Forbidden);
+        await Assert.That(order.Bag["Owner"]).IsEqualTo("alice");
+
+        var denied = executor.Invoke(order, "Go", new Dictionary<string, object?> { ["principal"] = badge.Id });
+        await Assert.That(denied.Succeeded).IsFalse();
+        await Assert.That(denied.Failure!.Kind).IsEqualTo(FailureKind.Unauthenticated);
+
+        var cs = StorageDomain.Printed(poly);
+        var warnings = ExportedCSharp.CompileWithWarningsAsErrors("PrincipalShadow", [("PrincipalShadow.cs", cs)]);
+        await Assert.That(string.Join("\n", warnings.Select(d => d.ToString()))).IsEmpty();
+        await Assert.That(cs).Contains("Badge principal");
+        await Assert.That(cs).Contains("Poly.Runtime.Principal? __principal");
+
+        var reserved = """
+            domain ReservedPrincipalParam
+            Order: entity {
+              Title: Text
+              Go: action (__principal: Text) { assign Title to __principal }
+            }
+            """;
+        var errors = EvolvedDomain.ErrorsOf(reserved);
+        await Assert.That(errors.Any(d => d.Code == DomainModelDiagnosticCodes.ReservedMemberName)).IsTrue();
+    }
+
+    [Test]
+    public async Task OptionalActorNavigation_IdentityComparison_IsNullSafe_AndParity() {
+        const string poly = """
+            domain NavCompare
+            Team: entity {
+              Label: Text
+            }
+            Employee: actor {
+              Email: Text key
+              Squad: Team optional
+            }
+            Task: entity {
+              Title: Text
+              Submitter: Employee optional
+              Reviewer: Employee optional
+              Same: policy { actor == Submitter }
+              Self: policy { Submitter == Reviewer }
+              AnyActor: policy { Submitter != null }
+              SquadLabel: policy { actor.Squad.Label == "x" }
+              Check: action require Same { assign Title to "same" }
+            }
+            """;
+        var (domain, analysis) = EvolvedDomain.FromDsl(poly);
+        await Assert.That(analysis.HasErrors).IsFalse();
+        var executor = Executor(poly);
+        executor.Create("Employee", new Dictionary<string, object?> { ["Email"] = "alice" });
+        var unset = executor.Create("Task", new Dictionary<string, object?> { ["Title"] = "T" }).Instance!;
+        var alice = new Principal("alice");
+        await Assert.That(executor.EvaluatePolicy(unset, "Same", alice)).IsFalse();
+        await Assert.That(executor.EvaluatePolicy(unset, "Self", alice)).IsTrue();
+        await Assert.That(executor.EvaluatePolicy(unset, "AnyActor", alice)).IsFalse();
+        var check = executor.Invoke(unset, "Check", null, alice);
+        await Assert.That(check.Succeeded).IsFalse();
+        await Assert.That(check.Failure!.Kind).IsEqualTo(FailureKind.Forbidden);
+
+        var cs = Poly.Tests.TestHelpers.StorageDomain.Printed(poly);
+        var warnings = ExportedCSharp.CompileWithWarningsAsErrors("NavCompare", [("NavCompare.cs", cs)]);
+        await Assert.That(string.Join("\n", warnings.Select(d => d.ToString()))).IsEmpty();
+        var assembly = ExportedCSharp.CompileAndLoad(cs, "NavComparePrinted");
+        var employee = ExportedCSharp.CreateEntity(assembly, "Employee", ("Email", "alice"));
+        var printedTask = ExportedCSharp.CreateEntity(assembly, "Task", ("Title", "T"));
+        var principal = PrintedSupport.New(assembly, "Principal", "alice",
+            (IReadOnlyList<string>)Array.Empty<string>(),
+            (IReadOnlyDictionary<string, string>)new Dictionary<string, string>());
+        var checkMethod = printedTask.GetType().GetMethod("Check",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+        var args = checkMethod.GetParameters().Select(p => {
+            if (p.ParameterType.FullName == "Poly.Runtime.Principal") return (object?)principal;
+            if (p.Name!.StartsWith("__actor_", StringComparison.Ordinal)) return employee;
+            return null;
+        }).ToArray();
+        var printedResult = checkMethod.Invoke(printedTask, args)!;
+        await Assert.That((bool)printedResult.GetType().GetProperty("IsSuccess")!.GetValue(printedResult)!).IsFalse();
+        var printedError = printedResult.GetType().GetProperty("Error")!.GetValue(printedResult)!;
+        await Assert.That(printedError.GetType().GetProperty("Kind")!.GetValue(printedError)!.ToString()).IsEqualTo("Forbidden");
+    }
+
+    [Test]
+    public async Task StageRequireActorPolicy_WorksWithPrincipal() {
+        const string poly = """
+            domain StageActor
+            Employee: actor { Email: Text key }
+            Order: entity {
+              Title: Text
+              Locked: policy { actor has role "admin" }
+              Open: stage require Locked {
+                Approve: action { assign Title to "ok" }
+              }
+            }
+            """;
+        var executor = Executor(poly);
+        var admin = new Principal("alice", ["admin"]);
+        var created = executor.Create("Order", new Dictionary<string, object?> { ["Title"] = "T" }, admin);
+        await Assert.That(created.Succeeded).IsTrue();
+        var refusedCreate = executor.Create("Order", new Dictionary<string, object?> { ["Title"] = "T" });
+        await Assert.That(refusedCreate.Succeeded).IsFalse();
+        await Assert.That(refusedCreate.Failure!.Kind).IsEqualTo(FailureKind.Unauthenticated);
+        var order = created.Instance!;
+        await Assert.That(executor.Invoke(order, "Approve", null, admin).Succeeded).IsTrue();
+        var denied = executor.Invoke(order, "Approve", null, new Principal("bob", ["reader"]));
+        await Assert.That(denied.Succeeded).IsFalse();
+        await Assert.That(denied.Failure!.Kind).IsEqualTo(FailureKind.Forbidden);
+        var cs = StorageDomain.Printed(poly);
+        var warnings = ExportedCSharp.CompileWithWarningsAsErrors("StageActor", [("StageActor.cs", cs)]);
+        await Assert.That(string.Join("\n", warnings.Select(d => d.ToString()))).IsEmpty();
+    }
+
+    [Test]
+    public async Task FanOutPolicy_WithActor_ThreadsThroughLoopBinder() {
+        const string poly = """
+            domain FanOutActor
+            Employee: actor { Email: Text key }
+            Line: entity {
+              Name: Text
+              Title: Text optional
+              Mine: policy { actor.Id == Name }
+              Touch: action { assign Title to "touched" }
+            }
+            Order: entity {
+              lines: many Line
+              Add: action (name: Text) { create in lines { Name: name } }
+              Go: action { for lines as l where l Mine invoke l.Touch() }
+            }
+            """;
+        var executor = Executor(poly);
+        var order = executor.Create("Order", new Dictionary<string, object?>()).Instance!;
+        await Assert.That(executor.Invoke(order, "Add", new Dictionary<string, object?> { ["name"] = "alice" }).Succeeded).IsTrue();
+        await Assert.That(executor.Invoke(order, "Add", new Dictionary<string, object?> { ["name"] = "bob" }).Succeeded).IsTrue();
+        await Assert.That(executor.Invoke(order, "Go", null, new Principal("alice")).Succeeded).IsTrue();
+        var lines = executor.Instances.Where(i => i.EntityName == "Line").ToList();
+        await Assert.That(lines.Single(l => (string)l.Bag["Name"]! == "alice").Bag["Title"]).IsEqualTo("touched");
+        await Assert.That(lines.Single(l => (string)l.Bag["Name"]! == "bob").Bag["Title"]).IsNull();
+    }
+
+    [Test]
+    public async Task ActorAsLoopBinder_IsRejected() {
+        const string poly = """
+            domain ActorBinder
+            Employee: actor {
+              Email: Text key
+              Name: Text claim
+            }
+            Line: entity { Name: Text }
+            Order: entity {
+              Title: Text
+              lines: many Line
+              Go: action { for actor in lines { assign Title to actor.Name } }
+            }
+            """;
+        var errors = EvolvedDomain.ErrorsOf(poly);
+        await Assert.That(errors.Any(d =>
+            d.Code == DomainModelDiagnosticCodes.ReservedMemberName && d.Node.Location?.Line > 0)).IsTrue();
+    }
+
+    [Test]
+    public async Task PrintedCSharp_ClaimFallbackAndPrincipalOnlyActor_AgreeWithVm() {
+        const string claimPoly = """
+            domain PrintedClaim
+            Employee: actor {
+              Email: Text key
+              Department: Text claim
+              DisplayName: Text
+            }
+            Ticket: entity {
+              Title: Text
+              Check: action require DeptFromRow { assign Title to actor.Id }
+              DeptFromRow: policy { actor.Department == "rowdept" }
+            }
+            """;
+        var claimCs = StorageDomain.Printed(claimPoly);
+        var claimWarnings = ExportedCSharp.CompileWithWarningsAsErrors("PrintedClaim", [("PrintedClaim.cs", claimCs)]);
+        await Assert.That(string.Join("\n", claimWarnings.Select(d => d.ToString()))).IsEmpty();
+        var claimAssembly = ExportedCSharp.CompileAndLoad(claimCs, "PrintedClaimAgent");
+        var employee = ExportedCSharp.CreateEntity(claimAssembly, "Employee", ("Email", "alice"), ("Department", "rowdept"), ("DisplayName", "Alice"));
+        var ticket = ExportedCSharp.CreateEntity(claimAssembly, "Ticket", ("Title", "T"));
+        var principal = PrintedSupport.New(claimAssembly, "Principal", "alice",
+            (IReadOnlyList<string>)Array.Empty<string>(), (IReadOnlyDictionary<string, string>)new Dictionary<string, string>());
+        var checkMethod = ticket.GetType().GetMethod("Check", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+        var checkArgs = checkMethod.GetParameters().Select(p => {
+            if (p.ParameterType.FullName == "Poly.Runtime.Principal") return (object?)principal;
+            if (p.Name!.StartsWith("__actor_", StringComparison.Ordinal)) return employee;
+            return null;
+        }).ToArray();
+        var claimResult = checkMethod.Invoke(ticket, checkArgs)!;
+        await Assert.That((bool)claimResult.GetType().GetProperty("IsSuccess")!.GetValue(claimResult)!).IsTrue();
+        await Assert.That(ticket.GetType().GetProperty("Title")!.GetValue(ticket)).IsEqualTo("alice");
+
+        const string principalOnlyPoly = """
+            domain PrintedPrincipalOnly
+            Auditor: actor {
+              Subject: Text key
+              Region: Text claim
+            }
+            Ticket: entity {
+              Title: Text
+              Note: Text optional
+              Stamp: action require IsAuditor { assign Note to actor.Id }
+              IsAuditor: policy { actor has role "auditor" }
+            }
+            """;
+        var poCs = StorageDomain.Printed(principalOnlyPoly);
+        var poWarnings = ExportedCSharp.CompileWithWarningsAsErrors("PrintedPrincipalOnly", [("PrintedPrincipalOnly.cs", poCs)]);
+        await Assert.That(string.Join("\n", poWarnings.Select(d => d.ToString()))).IsEmpty();
+        var poAssembly = ExportedCSharp.CompileAndLoad(poCs, "PrintedPrincipalOnlyAgent");
+        var poTicket = ExportedCSharp.CreateEntity(poAssembly, "Ticket", ("Title", "T"));
+        var auditorPrincipal = PrintedSupport.New(poAssembly, "Principal", "alice",
+            (IReadOnlyList<string>)new[] { "auditor" },
+            (IReadOnlyDictionary<string, string>)new Dictionary<string, string> { ["Region"] = "ops" });
+        var stamp = poTicket.GetType().GetMethod("Stamp", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+        var stampArgs = stamp.GetParameters().Select(p =>
+            p.ParameterType.FullName == "Poly.Runtime.Principal" ? (object?)auditorPrincipal : null).ToArray();
+        var stampResult = stamp.Invoke(poTicket, stampArgs)!;
+        await Assert.That((bool)stampResult.GetType().GetProperty("IsSuccess")!.GetValue(stampResult)!).IsTrue();
+        await Assert.That(poTicket.GetType().GetProperty("Note")!.GetValue(poTicket)).IsEqualTo("alice");
+        await Assert.That(stamp.GetParameters().Any(p => p.Name!.StartsWith("__actor_", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
+    public async Task GeneratedHttpHandler_RefusesActorGuardUntilSlice6a() {
+        var compiled = new Compiler(Poly.Extensions.Product.ProductCatalog.Create, Poly.Extensions.Product.ProductCatalog.ImplicitIds)
+            .AddHostId("http")
+            .Compile(ApprovalDomain, CompileMode.All, DbmsPack.Sqlite);
+        await Assert.That(compiled.Success).IsFalse();
+        await Assert.That(compiled.Errors!.Any(e =>
+            e.Contains("has contributed parameter '__", StringComparison.Ordinal)
+            && e.Contains("cannot supply", StringComparison.Ordinal))).IsTrue();
     }
 }

@@ -41,7 +41,9 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         // property of the same name, matching the related entity's own scope (master).
         right = AsEnumMember(cmp.Right, right, left, leftProps, parameters, enumTypes);
 
-        if (cmp.Kind is ComparisonKind.Equal or ComparisonKind.NotEqual) {
+        if (cmp.Kind is ComparisonKind.Equal or ComparisonKind.NotEqual
+            && (UseActorRoot(cmp.Left) || UseActorRoot(cmp.Right))
+            && cmp.Left is not Literal { Value: null } && cmp.Right is not Literal { Value: null }) {
             var leftActorKey = IsActorOperandType(context, left) ? EntityNamed(context, left.DomainName)?.Actor?.PrincipalKeyProperty : null;
             var rightActorKey = IsActorOperandType(context, right) ? EntityNamed(context, right.DomainName)?.Actor?.PrincipalKeyProperty : null;
             if (leftActorKey is not null || rightActorKey is not null)

@@ -13,7 +13,7 @@ public sealed partial class ModuleInstanceExecutor {
     // The simulate surface's guard list. Only structure is read: the failure kind, its element path and, for the
     // action's own policy block, its guard.
     private IReadOnlyList<string> GuardsFor(string entityName, Action action, ModuleFailure failure) {
-        if (failure.Kind == FailureKind.Policy
+        if (failure.Kind is FailureKind.Policy or FailureKind.Forbidden
             && string.Equals(failure.ElementPath, $"{entityName}.{action.Name}", StringComparison.Ordinal))
             return failure.Guard is { } guard ? [guard] : [];
         if (failure.Kind == FailureKind.Required && IsNavigationPath(failure.ElementPath))

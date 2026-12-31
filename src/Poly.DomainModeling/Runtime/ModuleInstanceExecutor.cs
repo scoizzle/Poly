@@ -453,7 +453,12 @@ public sealed partial class ModuleInstanceExecutor {
                         throw new InvalidOperationException(
                             $"Policy '{policyName}' on '{instance.EntityName}' did not return a DomainResult.");
                     if (ReadResultFailure(actorResultBag) is { } actorFailure)
-                        return new PolicyRefused(actorFailure.Message);
+                        return new PolicyRefused(actorFailure.Message) {
+                            Kind = actorFailure.Kind,
+                            Code = actorFailure.Code,
+                            ElementPath = actorFailure.ElementPath,
+                            Guard = actorFailure.Guard,
+                        };
                     return new PolicyEvaluated(ReadResultValue(actorResultBag) is true);
                 }
                 var outcome = TryCompile(instance.EntityName, $"policy:{policyName}", body, []);
@@ -1249,5 +1254,17 @@ public union PolicyEvaluationResult(PolicyEvaluated, PolicyRefused);
 /// <summary>The policy body ran and produced <paramref name="Value"/>.</summary>
 public sealed record PolicyEvaluated(bool Value);
 
-/// <summary>The policy body raised a <see cref="ConstraintFailureException"/>; <paramref name="Message"/> is its text.</summary>
-public sealed record PolicyRefused(string Message);
+/// <summary>The policy body refused: <paramref name="Kind"/> and <paramref name="Code"/> carry the typed failure (for example an actor <see cref="FailureKind.Unauthenticated"/> or <see cref="FailureKind.Forbidden"/>), with the policy's element path and guard when it has them.</summary>
+public sealed record PolicyRefused(string Message) {
+    /// <summary>The typed failure kind of the refusal; actor auth refusals carry their D7 kind.</summary>
+    public FailureKind Kind { get; init; } = FailureKind.Constraint;
+
+    /// <summary>The model-derived failure code when the refusal carries one.</summary>
+    public string? Code { get; init; }
+
+    /// <summary>The element path when the refusal names one.</summary>
+    public string? ElementPath { get; init; }
+
+    /// <summary>The guard or policy name when the refusal names one.</summary>
+    public string? Guard { get; init; }
+}

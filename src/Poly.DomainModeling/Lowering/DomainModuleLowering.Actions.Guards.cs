@@ -333,12 +333,14 @@ public sealed partial class DomainModuleLowering {
                     continue;
                 nodes.AddRange(lowered.Statements);
                 locals.AddRange(lowered.Variables);
+                var inlineUsesActor = ActorExpressionFacts.UsesActor(policy.Expression, analysis);
+                var guardFaultKind = inlineUsesActor ? FailureKind.Forbidden : FailureKind.Policy;
                 var guardFailure = FailureReturn(new FailureLowering.Spec(
-                    ActorExpressionFacts.UsesActor(policy.Expression, analysis) ? FailureKind.Forbidden : FailureKind.Policy,
+                    guardFaultKind,
                     new Constant($"'{action.Name}' blocked by guard '{guardText}'."),
                     $"{entity.Name}.{action.Name}", guardText,
                     Code: FailureCodes.Element(domain.Name, $"{entity.Name}.{action.Name}",
-                        guardCodeId ?? FailureCodes.Kind(ActorExpressionFacts.UsesActor(policy.Expression, analysis) ? FailureKind.Forbidden : FailureKind.Policy))));
+                        guardCodeId ?? FailureCodes.Kind(guardFaultKind))));
                 if (lowered.Value is Constant { Value: false }) {
                     nodes.Add(guardFailure);
                     return new Block(nodes, locals);

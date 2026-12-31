@@ -32,7 +32,8 @@ internal sealed record ActorMemberMetadata(
     string? TargetEntityName,
     ActorMemberKind Kind,
     string MemberName,
-    bool RequiresResolvedActor) : IAnalysisMetadata;
+    bool RequiresResolvedActor,
+    bool TargetCanBeNull = false) : IAnalysisMetadata;
 
 /// <summary>The actor key properties an identity comparison compares instead of object references (#1504 D4).</summary>
 internal sealed record ActorIdentityComparisonMetadata(

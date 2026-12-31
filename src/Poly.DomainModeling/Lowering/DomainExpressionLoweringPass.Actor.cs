@@ -35,10 +35,16 @@ public sealed partial class DomainExpressionLoweringPass {
             var memberName = metadata.Kind == ActorMemberKind.RelatedNavigation
                 ? ResolveName(metadata.MemberName)
                 : metadata.MemberName;
-            return new LoweredExpression(
-                target.Statements,
-                target.Variables,
-                new Member(target.Value, memberName));
+            if (!metadata.TargetCanBeNull)
+                return new LoweredExpression(target.Statements, target.Variables, new Member(target.Value, memberName));
+            var related = _names.Next("related");
+            var statements2 = new List<Node>(target.Statements) { new Assignment(related, target.Value) };
+            var variables2 = new List<Variable>(target.Variables) { related };
+            var value2 = new Conditional(
+                new Equal(related, new Constant(null)),
+                new Constant(null),
+                new Member(related, memberName));
+            return new LoweredExpression(statements2, variables2, value2);
         }
 
         var statements = new List<Node>();

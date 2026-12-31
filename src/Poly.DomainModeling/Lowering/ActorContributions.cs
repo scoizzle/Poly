@@ -17,12 +17,9 @@ internal static class ActorContributions {
             foreach (var method in type.Methods ?? []) {
                 if (method.Body is null)
                     continue;
-                var authoredPrincipal = (method.Parameters ?? []).Any(static parameter =>
-                    string.Equals(parameter.Name, ActorRuntimeNames.PrincipalParameter, StringComparison.Ordinal)
-                    && !RuntimeSupport.IsPrincipal(parameter.TypeReference));
                 var principal = false;
                 var actors = new HashSet<string>(StringComparer.Ordinal);
-                Collect(method.Body, ref principal, actors, authoredPrincipal);
+                Collect(method.Body, ref principal, actors);
                 if (!principal && actors.Count == 0)
                     continue;
                 var parameters = new List<ContributedParameter>();
@@ -48,16 +45,14 @@ internal static class ActorContributions {
         return contributions;
     }
 
-    private static void Collect(Node node, ref bool principal, HashSet<string> actors, bool authoredPrincipal) {
+    private static void Collect(Node node, ref bool principal, HashSet<string> actors) {
         if (node is Parameter parameter) {
-            if (string.Equals(parameter.Name, ActorRuntimeNames.PrincipalParameter, StringComparison.Ordinal)) {
-                if (!authoredPrincipal)
-                    principal = true;
-            }
+            if (string.Equals(parameter.Name, ActorRuntimeNames.PrincipalParameter, StringComparison.Ordinal))
+                principal = true;
             else if (ActorRuntimeNames.TryActorEntity(parameter.Name, out var actor))
                 actors.Add(actor);
         }
         foreach (var child in node.Children)
-            Collect(child, ref principal, actors, authoredPrincipal);
+            Collect(child, ref principal, actors);
     }
 }

@@ -180,9 +180,83 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
             foreach (var property in entity.Properties)
                 foreach (var constraint in property.Constraints.OfType<DefaultValueConstraint>())
                     ReportActorUsage(context, constraint.Expression, "a property default");
+            foreach (var stage in entity.Stages)
+                foreach (var action in stage.Actions)
+                    foreach (var effect in action.Effects)
+                        ReportActorBinders(context, effect);
+            foreach (var action in entity.Actions)
+                foreach (var effect in action.Effects)
+                    ReportActorBinders(context, effect);
+            foreach (var stage in entity.Stages) {
+                foreach (var effect in stage.OnEntryEffects.Concat(stage.OnExitEffects))
+                    ReportActorBinders(context, effect);
+                foreach (var subscription in stage.Subscriptions) {
+                    if (string.Equals(subscription.PeerBinding, "actor", StringComparison.Ordinal))
+                        context.ReportError(subscription,
+                            "Subscription binder 'actor' is reserved: 'actor' is the actor expression root.",
+                            DomainModelDiagnosticCodes.ReservedMemberName);
+                    foreach (var effect in subscription.Effects)
+                        ReportActorBinders(context, effect);
+                }
+            }
+            foreach (var subscription in entity.Subscriptions) {
+                if (string.Equals(subscription.PeerBinding, "actor", StringComparison.Ordinal))
+                    context.ReportError(subscription,
+                        "Subscription binder 'actor' is reserved: 'actor' is the actor expression root.",
+                        DomainModelDiagnosticCodes.ReservedMemberName);
+                foreach (var effect in subscription.Effects)
+                    ReportActorBinders(context, effect);
+            }
         }
-        foreach (var function in domain.Functions)
+        foreach (var function in domain.Functions) {
+            foreach (var parameter in function.Parameters)
+                if (string.Equals(parameter.Name, "actor", StringComparison.Ordinal))
+                    context.ReportError(parameter,
+                        "Function parameter 'actor' is reserved: 'actor' is the actor expression root.",
+                        DomainModelDiagnosticCodes.ReservedMemberName);
             ReportActorUsage(context, function.Body, "a function body");
+        }
+        foreach (var view in domain.Views) {
+            if (view.Parameters.Any(static parameter => string.Equals(parameter.Name, "actor", StringComparison.Ordinal)))
+                context.ReportError(domain,
+                    $"View '{view.Name}' parameter 'actor' is reserved: 'actor' is the actor expression root.",
+                    DomainModelDiagnosticCodes.ReservedMemberName);
+        }
+        foreach (var enumType in domain.Types.OfType<EnumType>())
+            if (enumType.MemberNames.Contains("actor", StringComparer.Ordinal))
+                context.ReportError(enumType,
+                    $"Enum member 'actor' on '{enumType.Name}' is reserved: 'actor' is the actor expression root.",
+                    DomainModelDiagnosticCodes.ReservedMemberName);
+    }
+
+    private static void ReportActorBinders(AnalysisContext context, Effect effect) {
+        switch (effect) {
+            case ForEachEffect forEach:
+                if (string.Equals(forEach.BinderName, "actor", StringComparison.Ordinal))
+                    context.ReportError(forEach,
+                        "Loop binder 'actor' is reserved: 'actor' is the actor expression root.",
+                        DomainModelDiagnosticCodes.ReservedMemberName);
+                foreach (var sub in forEach.Body)
+                    ReportActorBinders(context, sub);
+                break;
+            case ForEachInvokeEffect forEachInvoke:
+                if (string.Equals(forEachInvoke.BinderName, "actor", StringComparison.Ordinal))
+                    context.ReportError(forEachInvoke,
+                        "Loop binder 'actor' is reserved: 'actor' is the actor expression root.",
+                        DomainModelDiagnosticCodes.ReservedMemberName);
+                break;
+            case CompositeEffect composite:
+                foreach (var sub in composite.Effects)
+                    ReportActorBinders(context, sub);
+                break;
+            case ConditionalEffect conditional:
+                foreach (var sub in conditional.ThenEffects)
+                    ReportActorBinders(context, sub);
+                if (conditional.ElseEffects is not null)
+                    foreach (var sub in conditional.ElseEffects)
+                        ReportActorBinders(context, sub);
+                break;
+        }
     }
 
     private static void ReportActorInForbiddenContext(AnalysisContext context, Effect effect, bool forbiddenAll) {

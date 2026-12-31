@@ -85,6 +85,7 @@ internal sealed partial class ExpressionTypeAnalyzer {
         Entity? currentEntity = null;
         ActorMemberKind? firstKind = null;
         string? actorEntityName = null;
+        var currentCanBeNull = false;
         for (var i = 0; i < chain.Count; i++) {
             var step = chain[i];
             var memberName = step.MemberName;
@@ -125,6 +126,7 @@ internal sealed partial class ExpressionTypeAnalyzer {
                     var navigation = actor.Navigations.First(candidate =>
                         string.Equals(candidate.Name, memberName, StringComparison.Ordinal));
                     firstKind = ActorMemberKind.ActorNavigation;
+                    currentCanBeNull = !navigation.IsRequiredToOne();
                     currentEntity = EntityNamed(context, navigation.Target.TypeName);
                     type = currentEntity is null
                         ? ExprType.Unresolved
@@ -135,7 +137,8 @@ internal sealed partial class ExpressionTypeAnalyzer {
                     actor.Name,
                     firstKind.Value,
                     memberName,
-                    RequiresResolvedActor: firstKind.Value != ActorMemberKind.Claim));
+                    RequiresResolvedActor: firstKind.Value != ActorMemberKind.Claim,
+                    TargetCanBeNull: firstKind.Value == ActorMemberKind.ActorNavigation && currentCanBeNull));
                 if (i == chain.Count - 1)
                     return true;
                 if (currentEntity is null) {
@@ -159,7 +162,8 @@ internal sealed partial class ExpressionTypeAnalyzer {
                 string.Equals(candidate.Name, memberName, StringComparison.Ordinal));
             if (relatedProperty is not null) {
                 context.SetMetadata(step, new ActorMemberMetadata(
-                    actorEntityName, currentEntity.Name, ActorMemberKind.RelatedProperty, memberName, RequiresResolvedActor: true));
+                    actorEntityName, currentEntity.Name, ActorMemberKind.RelatedProperty, memberName,
+                    RequiresResolvedActor: true, TargetCanBeNull: currentCanBeNull));
                 type = ResolveName(context, relatedProperty.Type.TypeName, enumTypes)
                     .AsOptional(!EntityStructureAnalyzer.IsRequired(relatedProperty));
                 return true;
@@ -168,7 +172,9 @@ internal sealed partial class ExpressionTypeAnalyzer {
                 string.Equals(candidate.Name, memberName, StringComparison.Ordinal));
             if (relatedNav is not null) {
                 context.SetMetadata(step, new ActorMemberMetadata(
-                    actorEntityName, currentEntity.Name, ActorMemberKind.RelatedNavigation, memberName, RequiresResolvedActor: true));
+                    actorEntityName, currentEntity.Name, ActorMemberKind.RelatedNavigation, memberName,
+                    RequiresResolvedActor: true, TargetCanBeNull: currentCanBeNull));
+                currentCanBeNull = currentCanBeNull || !relatedNav.IsRequiredToOne();
                 currentEntity = EntityNamed(context, relatedNav.Target.TypeName);
                 type = currentEntity is null
                     ? ExprType.Unresolved

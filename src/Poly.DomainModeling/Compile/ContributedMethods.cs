@@ -484,7 +484,12 @@ internal static class ContributedMethods {
         // local's type is the factory's type, stated in the tree; it is the one local besides a binding that resolves.
         if (CreatedLocalType(body, variable.Name) is { } created)
             return created;
+        if (FindAssignment(body, variable.Name)?.Value is New { Type: Node createdType }
+            && ReceiverTypeName(createdType) is { Length: > 0 } constructed)
+            return constructed;
         if (FindLoop(body, variable.Name) is { } loop) {
+            if (loop.Collection is New { Type: NamedTypeReference { TypeArguments: [NamedTypeReference element] } })
+                return element.TypeName;
             if (loop.Collection is not Member { Value: ThisReference } collection)
                 return null;
             return CollectionElementType(DeclaredType(module[enclosing], collection.MemberName));

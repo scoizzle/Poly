@@ -37,14 +37,16 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
         var lookup = context.GetTypeLookup(domain);
         if (lookup is null) return;
 
+        var actorEntityReferences = ActorEntityReferences(domain, context);
         foreach (var entity in lookup.Entities) {
-            var metadata = ComputeStructure(entity, domain, lookup, context);
+            var metadata = ComputeStructure(entity, domain, lookup, context, actorEntityReferences);
             context.SetMetadata(entity, metadata);
         }
     }
 
     private static EntityStructureMetadata ComputeStructure(
-        Entity entity, Domain domain, DomainTypeLookupMetadata lookup, AnalysisContext context) {
+        Entity entity, Domain domain, DomainTypeLookupMetadata lookup, AnalysisContext context,
+        IReadOnlySet<string> actorEntityReferences) {
         var effectiveProperties = DirectRelationshipFacts.GetProperties(domain, entity, context);
 
         // ── Natural key detection ──────────────────────────────
@@ -119,7 +121,7 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
 
         var actorStorage = entity.Actor?.ClassifyStorage(
             entity,
-            ActorMetadata.IsReferencedAsEntity(entity, domain) || ActorUsedAsEntity(entity, context));
+            ActorMetadata.IsReferencedAsEntity(entity, domain) || actorEntityReferences.Contains(entity.Name));
 
         return new EntityStructureMetadata(
             isRoot, hasNaturalKey, keyPropName,
@@ -133,33 +135,25 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
     }
 
     /// <summary>
-    /// True when an analyzed expression references <paramref name="actor"/> as an entity (a bare
-    /// <c>actor</c> or a non-claim actor member read), which makes a key-and-claims actor a
-    /// principal-snapshot stored row (#1504 D3/identity storage rule).
+    /// The actor entity names analyzed expressions reference as entities (a bare <c>actor</c> or a
+    /// non-claim actor member read), which makes a key-and-claims actor a principal-snapshot stored
+    /// row (#1504 D3/identity storage rule). Collected once for the domain.
     /// </summary>
-    private static bool ActorUsedAsEntity(Entity actor, AnalysisContext context) {
-        var found = false;
+    private static IReadOnlySet<string> ActorEntityReferences(Domain domain, AnalysisContext context) {
+        var names = new HashSet<string>(StringComparer.Ordinal);
         void Visit(Node node) {
-            if (found)
-                return;
             if (node is DomainExpression expression) {
-                if (context.GetMetadata<ActorReferenceMetadata>(expression) is { } reference
-                    && string.Equals(reference.ActorEntityName, actor.Name, StringComparison.Ordinal)) {
-                    found = true;
-                    return;
-                }
+                if (context.GetMetadata<ActorReferenceMetadata>(expression) is { } reference)
+                    names.Add(reference.ActorEntityName);
                 if (context.GetMetadata<ActorMemberMetadata>(expression) is { RequiresResolvedActor: true } member
-                    && string.Equals(member.ActorEntityName, actor.Name, StringComparison.Ordinal)) {
-                    found = true;
-                    return;
-                }
+                    && member.ActorEntityName is { } actorName)
+                    names.Add(actorName);
             }
             foreach (var child in node.Children)
                 Visit(child);
         }
-        if (context.GetTypeLookup()?.Domain is { } domain)
-            Visit(domain);
-        return found;
+        Visit(domain);
+        return names;
     }
 
     /// <summary>

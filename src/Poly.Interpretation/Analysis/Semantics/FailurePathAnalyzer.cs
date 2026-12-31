@@ -489,13 +489,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         IFailurePathRules rules, FailurePathWalk walk) {
         var ranges = ContinuationRanges(context, clause, tryCatch, rules, walk);
         var continuation = ContinuationAfter(context, tryCatch, rules, walk, ranges);
-        // A call classified as always raising completes no path; its normal observation records that proven raise.
-        if (continuation.Fallthrough
-            && continuation.FallthroughObs is { Clears: true, AlwaysRaises: true }) {
-            continuation = new FailurePathFlow(false, FailurePathObservation.None, continuation.ReturnVoid,
-                continuation.ReturnValue, continuation.ReturnObs, continuation.ThrowRethrow, true,
-                continuation.Break, continuation.BreakObs, continuation.Continue, continuation.ContinueObs);
-        }
+        continuation = TreatProvenRaisesAsThrow(continuation);
         if (continuation.Fallthrough || continuation.ReturnVoid || continuation.ReturnValue
             || continuation.Break || continuation.Continue
             || !(continuation.ThrowRethrow || continuation.ThrowReplacement))
@@ -527,6 +521,29 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         _ = Evaluate(context, clause.Body, rules, ranges);
         ForgetWritten(context, tryCatch.FinallyBlock, ranges);
         return ranges;
+    }
+
+    private static FailurePathFlow TreatProvenRaisesAsThrow(FailurePathFlow flow) {
+        static bool IsProvenRaises(FailurePathObservation observation) =>
+            observation is { Clears: true, AlwaysRaises: true };
+        var fallthrough = flow.Fallthrough && !IsProvenRaises(flow.FallthroughObs);
+        var returnVoid = flow.ReturnVoid && !IsProvenRaises(flow.ReturnObs);
+        var returnValue = flow.ReturnValue && !IsProvenRaises(flow.ReturnObs);
+        var breaks = flow.Break && !IsProvenRaises(flow.BreakObs);
+        var continues = flow.Continue && !IsProvenRaises(flow.ContinueObs);
+        var replaced = flow.ThrowReplacement
+            || (flow.Fallthrough && fallthrough == false)
+            || ((flow.ReturnVoid || flow.ReturnValue) && returnVoid == false && returnValue == false)
+            || (flow.Break && !breaks)
+            || (flow.Continue && !continues);
+        if (!replaced)
+            return flow;
+        return new FailurePathFlow(
+            fallthrough, fallthrough ? flow.FallthroughObs : FailurePathObservation.None,
+            returnVoid, returnValue, returnVoid || returnValue ? flow.ReturnObs : FailurePathObservation.None,
+            flow.ThrowRethrow, true,
+            breaks, breaks ? flow.BreakObs : FailurePathObservation.None,
+            continues, continues ? flow.ContinueObs : FailurePathObservation.None);
     }
 
     private static void ForgetWritten(AnalysisContext context, Node? node, RangeEnvironment? ranges) {

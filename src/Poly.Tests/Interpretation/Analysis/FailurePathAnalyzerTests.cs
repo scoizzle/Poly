@@ -1994,6 +1994,13 @@ public class FailurePathAnalyzerTests {
                     try { decoded = F(); } catch (Exception) { decoded = -1; }
                     if (decoded != uncompressedLength) InvalidEnvelope();
                 }
+                int ParameterSentinelWithReturn(int uncompressedLength) {
+                    _ = ArrayPool<byte>.Shared.Rent(uncompressedLength);
+                    int decoded;
+                    try { decoded = F(); } catch (Exception) { decoded = -1; }
+                    if (decoded != uncompressedLength) { InvalidEnvelope(); }
+                    return decoded;
+                }
                 void UnknownSentinel(int x) {
                     int d = 0;
                     try { d = F(); } catch (Exception) { d = -1; }

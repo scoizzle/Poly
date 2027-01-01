@@ -139,6 +139,63 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
 
         ReportActorMetadata(context, domain);
         ReportActorExpressionRules(context, domain);
+        ReportQualifiedActorPolicies(context, domain);
+    }
+
+    /// <summary>
+    /// #1504 slice 5: a qualified policy reference <c>Employee.Warehouse</c> must target an actor
+    /// entity's entity-level inline policy; unknown entities, non-actor targets and stage/action
+    /// scoped policies fail closed with a positioned diagnostic.
+    /// </summary>
+    private static void ReportQualifiedActorPolicies(AnalysisContext context, Domain domain) {
+        var entities = domain.Types.OfType<Entity>()
+            .GroupBy(entity => entity.Name, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var visited = new HashSet<Node>(ReferenceEqualityComparer.Instance);
+        foreach (var entity in entities.Values) {
+            foreach (var policy in entity.Policies
+                .Concat(entity.Stages.SelectMany(stage => stage.Policies))
+                .Concat(entity.Actions.SelectMany(action => action.Policies))
+                .Concat(entity.Stages.SelectMany(stage => stage.Actions).SelectMany(action => action.Policies))) {
+                foreach (var reference in QualifiedReferences(policy.Expression)) {
+                    if (!visited.Add(reference))
+                        continue;
+                    if (!entities.TryGetValue(reference.EntityName, out var target)) {
+                        context.ReportError(reference,
+                            $"Qualified policy '{reference.EntityName}.{reference.PolicyName}' names entity '{reference.EntityName}', which is not declared in domain '{domain.Name}'.",
+                            DomainModelDiagnosticCodes.SemanticReferenceResolution);
+                        continue;
+                    }
+                    if (target.Actor is null) {
+                        context.ReportError(reference,
+                            $"Qualified policy '{reference.EntityName}.{reference.PolicyName}' must target an actor entity; '{target.Name}' is not an actor.",
+                            DomainModelDiagnosticCodes.SemanticReferenceResolution);
+                        continue;
+                    }
+                    if (!target.Policies.Any(candidate => !candidate.IsInlineGuard
+                            && string.Equals(candidate.Name, reference.PolicyName, StringComparison.Ordinal))) {
+                        var scoped = target.Stages.SelectMany(stage => stage.Policies)
+                            .Concat(target.Actions.SelectMany(action => action.Policies))
+                            .Concat(target.Stages.SelectMany(stage => stage.Actions).SelectMany(action => action.Policies))
+                            .Any(candidate => string.Equals(candidate.Name, reference.PolicyName, StringComparison.Ordinal));
+                        context.ReportError(reference, scoped
+                            ? $"Qualified policy '{reference.EntityName}.{reference.PolicyName}' must name an entity-level inline policy on actor '{target.Name}'; '{reference.PolicyName}' is stage- or action-scoped."
+                            : $"Actor '{target.Name}' declares no entity-level inline policy '{reference.PolicyName}'.",
+                            DomainModelDiagnosticCodes.SemanticReferenceResolution);
+                    }
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<QualifiedPolicyReference> QualifiedReferences(DomainExpression expression) {
+        if (expression is QualifiedPolicyReference reference) {
+            yield return reference;
+            yield break;
+        }
+        foreach (var child in expression.Children.OfType<DomainExpression>())
+            foreach (var nested in QualifiedReferences(child))
+                yield return nested;
     }
 
     /// <summary>

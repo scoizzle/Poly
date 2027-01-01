@@ -69,6 +69,15 @@ public sealed partial class DomainModuleLowering {
                     names, action, entity, into, guarded, failureReturn, domain.Name);
             }
             foreach (var policy in emitted) {
+                if (TryQualifiedPolicy(policy.Expression, out var qualified, out var qualifiedNegated)) {
+                    into.Add(QualifiedPolicyGuardBlock(
+                        qualified, qualifiedNegated,
+                        $"{entity.Name}.{name}",
+                        $"'{name}' blocked by policy '{qualified.EntityName}.{qualified.PolicyName}'." + (messageSuffix?.Invoke(stage) ?? ""),
+                        resultType, failureReturn, domain, analysis,
+                        action: action, entity: entity));
+                    continue;
+                }
                 var negated = PolicyNegation.TryGetNegated(policy.Name, out var realName);
                 if (!negated)
                     realName = policy.Name;
@@ -119,6 +128,103 @@ public sealed partial class DomainModuleLowering {
             return stage?.Policies ?? [];
         }
         return stageEnumTypeName is null ? [] : entity.Stages.SelectMany(stage => stage.Policies);
+    }
+
+    private static bool TryQualifiedPolicy(
+        DomainExpression expression, out QualifiedPolicyReference qualified, out bool negated) {
+        if (expression is QualifiedPolicyReference direct) {
+            qualified = direct;
+            negated = false;
+            return true;
+        }
+        if (expression is Poly.DomainModeling.Ontology.Not { Operand: QualifiedPolicyReference inner }) {
+            qualified = inner;
+            negated = true;
+            return true;
+        }
+        qualified = null!;
+        negated = false;
+        return false;
+    }
+
+    /// <summary>
+    /// A qualified actor policy guard (<c>require Employee.Warehouse</c> / <c>require not</c>, #1504
+    /// slice 5). A principal-only policy reads the host principal and calls the generated static
+    /// evaluator; a resource-based policy first resolves the actor (missing or ambiguous is
+    /// <see cref="FailureKind.Unauthenticated"/>) and evaluates the actor's own policy method.
+    /// A denied authenticated principal is <see cref="FailureKind.Forbidden"/> with the qualified
+    /// policy as guard and its model-derived code.
+    /// </summary>
+    private static Node QualifiedPolicyGuardBlock(
+        QualifiedPolicyReference qualified,
+        bool negated,
+        string elementPath,
+        string refusalMessage,
+        Node resultType,
+        Func<FailureLowering.Spec, Node> failureReturn,
+        Domain domain,
+        INodeMetadataProvider analysis,
+        Poly.DomainModeling.Ontology.Action? action,
+        Entity entity,
+        LocalNames? names = null) {
+        var actorEntity = domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, qualified.EntityName, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException(
+                $"Qualified policy '{qualified.EntityName}.{qualified.PolicyName}' names unknown entity '{qualified.EntityName}'.");
+        var policy = actorEntity.Policies.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, qualified.PolicyName, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException(
+                $"Actor '{actorEntity.Name}' has no policy '{qualified.PolicyName}'.");
+        var classification = analysis.GetMetadata<ActorAuthorizationMetadata>(domain)?.Policies
+            .FirstOrDefault(candidate => string.Equals(candidate.EntityName, actorEntity.Name, StringComparison.Ordinal)
+                && string.Equals(candidate.PolicyName, policy.Name, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException(
+                $"Actor policy '{actorEntity.Name}.{policy.Name}' has no authorization classification.");
+        var guardLabel = $"{qualified.EntityName}.{qualified.PolicyName}";
+        var code = FailureCodes.Element(domain.Name, elementPath, guardLabel);
+        var body = new List<Node>();
+        var variables = new List<Node>();
+
+        Node Unauthenticated(string message) => failureReturn(new FailureLowering.Spec(
+            FailureKind.Unauthenticated, new Constant(message), elementPath, guardLabel, Code: code));
+        Node Failure() => failureReturn(new FailureLowering.Spec(
+            FailureKind.Forbidden, new Constant(refusalMessage), elementPath, guardLabel, Code: code));
+
+        body.Add(new IfStatement(
+            new Equal(new Parameter(ActorRuntimeNames.PrincipalParameter), new Constant(null)),
+            new Block([Unauthenticated($"'{guardLabel}' requires an authenticated principal.")])));
+
+        if (classification.Kind == ActorPolicyKind.PrincipalOnly) {
+            var evaluator = classification.PrincipalEvaluatorMethodName
+                ?? throw new InvalidOperationException($"Principal-only actor policy '{guardLabel}' has no evaluator method.");
+            Node predicate = new Invoke(
+                new Member(new NamedTypeReference(actorEntity.Name), evaluator),
+                new Parameter(ActorRuntimeNames.PrincipalParameter));
+            body.Add(new IfStatement(
+                negated ? predicate : new Syntactic.Not(predicate),
+                new Block([Failure()])));
+            return new Block(body, variables);
+        }
+
+        var actorParameter = new Parameter(ActorRuntimeNames.ActorParameter(actorEntity.Name));
+        body.Add(new IfStatement(
+            new Equal(actorParameter, new Constant(null)),
+            new Block([Unauthenticated($"'{guardLabel}' requires a resolvable '{actorEntity.Name}' actor for the current principal.")])));
+        if (IsInfalliblePolicy(actorEntity, policy, domain, analysis)) {
+            Node predicate = new Invoke(new Member(actorParameter, policy.Name));
+            body.Add(new IfStatement(
+                negated ? predicate : new Syntactic.Not(predicate),
+                new Block([Failure()])));
+            return new Block(body, variables);
+        }
+        var result = (names ?? new LocalNames()).Next("policyResult");
+        variables.Add(result);
+        body.Add(new Assignment(result, new Invoke(new Member(actorParameter, PolicyResultMethodName(policy.Name)))));
+        body.Add(new IfStatement(new Syntactic.Not(new Member(result, "IsSuccess")),
+            new Block([FailureLowering.PropagateWithPath(resultType, result, elementPath)])));
+        Node failedViolation = negated ? new Member(result, "Value") : new Syntactic.Not(new Member(result, "Value"));
+        body.Add(new IfStatement(failedViolation, new Block([Failure()])));
+        return new Block(body, variables);
     }
 
     /// <summary>
@@ -342,6 +448,15 @@ public sealed partial class DomainModuleLowering {
         foreach (var policy in action.Policies.Where(policy => !skippedPolicyGuards.Contains(policy))) {
             EmitRequiredNavigationGuardsForPolicy(
                 policy, action, entity, analysis, guardNodes, guardedRequiredNavigations, FailureReturn, aggregateFacts, domain.Name);
+            if (TryQualifiedPolicy(policy.Expression, out var qualified, out var qualifiedNegated)) {
+                guardNodes.Add(QualifiedPolicyGuardBlock(
+                    qualified, qualifiedNegated,
+                    $"{entity.Name}.{action.Name}",
+                    $"'{action.Name}' blocked by policy '{qualified.EntityName}.{qualified.PolicyName}'.",
+                    actionResultType, FailureReturn, domain, analysis,
+                    action: action, entity: entity, names: methodNames));
+                continue;
+            }
             if (policy.IsInlineGuard) {
                 var guardText = InlineGuardLabel(policy, analysis);
                 var guardCodeId = policy.HasAuthoredName ? policy.Name : null;

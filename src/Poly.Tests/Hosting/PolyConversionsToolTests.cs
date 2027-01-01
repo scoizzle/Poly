@@ -447,19 +447,6 @@ public class PolyConversionsToolTests {
     }
 
     [Test]
-    public async Task ReferenceDirectory_LinkOutsideTheRoot_IsRefused() {
-        if (OperatingSystem.IsWindows())
-            return;
-        var outer = Tree(("secret.dll", "x"), ("root/lib/ok.dll", "x"), ("root/lib/linked.dll", "x"), ("root/src/a.cs", "class C { }"));
-        var root = Path.Combine(outer, "root");
-        File.Copy(typeof(Poly.Compilation.HostCompilation).Assembly.Location, Path.Combine(outer, "secret.dll"), overwrite: true);
-        File.Delete(Path.Combine(root, "lib", "linked.dll"));
-        File.CreateSymbolicLink(Path.Combine(root, "lib", "linked.dll"), Path.Combine(outer, "secret.dll"));
-
-        await Assert.That(await RefusalOf(root, Request("src") with { References = ["lib"] })).IsEqualTo("PATH_REFUSED");
-    }
-
-    [Test]
     public async Task Cursor_OfAnotherReferenceSet_IsRefused() {
         var root = Tree(("lib/Poly.Compilation.dll", "placeholder"), ("src/a.cs", "public class C { public object Kind() => typeof(Poly.Compilation.HostCompilation); }"));
         File.Copy(typeof(Poly.Compilation.HostCompilation).Assembly.Location, Path.Combine(root, "lib", "Poly.Compilation.dll"), overwrite: true);

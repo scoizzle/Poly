@@ -82,6 +82,10 @@ public sealed partial class DomainDslPrinter {
     /// alone is not enough. Null when the policy cannot be printed as a require.
     /// </summary>
     private static (string Name, bool Negated)? StageRequire(Entity entity, Policy policy) {
+        if (policy.Expression is QualifiedPolicyReference qualified)
+            return ($"{qualified.EntityName}.{qualified.PolicyName}", false);
+        if (policy.Expression is Not { Operand: QualifiedPolicyReference negatedQualified })
+            return ($"{negatedQualified.EntityName}.{negatedQualified.PolicyName}", true);
         var same = entity.Policies.FirstOrDefault(p =>
             string.Equals(p.Name, policy.Name, StringComparison.Ordinal)
             && ReferenceEquals(p.Expression, policy.Expression));

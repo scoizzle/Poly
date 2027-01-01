@@ -1499,10 +1499,35 @@ public sealed partial class MinimalApiGenerator {
         var missingPath = declaredKey is { Count: > 0 }
             ? $"{entity.Name}.{DomainTypeMapping.ToCamelCase(declaredKey[0].Name)}"
             : $"{entity.Name}.{key.Name}";
+        var moduleParameters = ModuleMethod(entity, policyName)?.Parameters ?? [];
+        var policyActorSeams = new List<string>();
+        string? firstPolicySeam = null;
+        foreach (var moduleParameter in moduleParameters) {
+            if (IsPrincipalSeam(moduleParameter)) {
+                firstPolicySeam ??= moduleParameter.Name;
+                continue;
+            }
+            if (TryActorSeam(moduleParameter, out var seamActor)) {
+                firstPolicySeam ??= moduleParameter.Name;
+                if (!policyActorSeams.Contains(seamActor, StringComparer.Ordinal))
+                    policyActorSeams.Add(seamActor);
+            }
+        }
+        var needsPolicyPrincipal = firstPolicySeam is not null;
+        var policyPrincipalParamName = "principal";
+        if (needsPolicyPrincipal) {
+            while (!takenNames.Add(policyPrincipalParamName))
+                policyPrincipalParamName += "Key";
+        }
         List<Parameter> parameters = [
             .. keySpecs.Select(spec => new Parameter(spec.ParamName, spec.Type)),
-            CancellationTokenParameter(),
         ];
+        if (needsPolicyPrincipal) {
+            parameters.Add(new Parameter(policyPrincipalParamName,
+                new OptionalTypeReference(new NamedTypeReference("Principal", "Poly.Runtime")),
+                new Constant(null!)));
+        }
+        parameters.Add(CancellationTokenParameter());
         var ct = new Variable("ct");
         var resultType = new NamedTypeReference("DomainResult", "Poly.Runtime",
             TypeArguments: [TypeReference.To(typeof(bool))]);
@@ -1510,6 +1535,17 @@ public sealed partial class MinimalApiGenerator {
             FailureReturnExpression("MissingTarget",
                 new Constant($"{entity.Name} not found."),
                 new Constant(missingPath)));
+        // #1504 slice 5 keeps the fail-closed refusal for an HTTP host until Slice 6a wires
+        // principal extraction and actor resolution into generated routes.
+        if (firstPolicySeam is not null && _http) {
+            RefuseUnsupportedHandlerParameter(entity, policyName, firstPolicySeam);
+            return new MethodDefinitionNode(
+                methodNameOverride ?? $"{DomainTypeMapping.ToPascalCase(policyName)}Async",
+                new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
+                parameters,
+                new Block([new Return(missing)]),
+                IsAsync: true);
+        }
         var policy = entity.Policies
             .Concat(entity.Stages.SelectMany(stage => stage.Policies))
             .FirstOrDefault(candidate => string.Equals(candidate.Name, policyName, StringComparison.Ordinal));
@@ -1523,8 +1559,13 @@ public sealed partial class MinimalApiGenerator {
         var policyLoadPlan = policy is not null
             ? QueryLoadPlans.FindPolicyPlan(entity, policy)
             : QueryLoadPlans.FindPolicyPlan(entity.Name, policyName);
-        var predicate = policyLoadPlan?.Predicate
-            ?? (policy is null ? null : GuardSqlPlan.FindPolicyPlan(entity, policy)?.Translation.Predicate);
+        var isActorPolicy = _analysis.GetMetadata<ActorAuthorizationMetadata>(_domain)?.Policies.Any(candidate =>
+            string.Equals(candidate.EntityName, entity.Name, StringComparison.Ordinal)
+            && string.Equals(candidate.PolicyName, policyName, StringComparison.Ordinal)) == true;
+        var predicate = isActorPolicy
+            ? null
+            : policyLoadPlan?.Predicate
+                ?? (policy is null ? null : GuardSqlPlan.FindPolicyPlan(entity, policy)?.Translation.Predicate);
         if (predicate is not null && !IsAsyncEntityMethod(entity.Name, policyName)) {
             _handlersNeedLinq = true;
             // One no-tracking scalar query answers both existence and the policy value: null means no
@@ -1587,7 +1628,24 @@ public sealed partial class MinimalApiGenerator {
             nodes.Add(new IfStatement(
                 new Equal(entityVar, new Constant(null!)),
                 new Block([new Return(missing)])));
-            var policyArgs = TryBuildPolicyInvokeArguments(entity, policyName, dependencies);
+            var policySeamArguments = new Dictionary<string, Node>(StringComparer.Ordinal);
+            if (needsPolicyPrincipal) {
+                var policyPrincipal = new Variable(policyPrincipalParamName);
+                policySeamArguments[ActorPrincipalSeamName] = policyPrincipal;
+                foreach (var actorName in policyActorSeams) {
+                    if (string.Equals(actorName, entity.Name, StringComparison.Ordinal) && entity.Actor is not null) {
+                        policySeamArguments[ActorSeamPrefix + actorName] = entityVar;
+                        continue;
+                    }
+                    var actorVariable = new Variable(FreshLocal(takenNames, "__actor_" + actorName + "Row")) {
+                        DeclaredType = new OptionalTypeReference(new NamedTypeReference(actorName)),
+                    };
+                    locals.Add(actorVariable);
+                    policySeamArguments[ActorSeamPrefix + actorName] = actorVariable;
+                    AddActorResolutionStatements(nodes, actorName, actorVariable, policyPrincipal, upsert: false);
+                }
+            }
+            var policyArgs = TryBuildPolicyInvokeArguments(entity, policyName, dependencies, policySeamArguments);
             var policyCall = EntityInvocation(
                 entity.Name, policyName, entityVar, policyArgs, new Variable("ct"));
             nodes.Add(new Return(new Invoke(new Member(resultType, "Success"), policyCall)));
@@ -1875,7 +1933,8 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private List<Node> TryBuildPolicyInvokeArguments(
-        Entity entity, string policyName, IReadOnlyDictionary<string, ContractDependency> dependencies) {
+        Entity entity, string policyName, IReadOnlyDictionary<string, ContractDependency> dependencies,
+        IReadOnlyDictionary<string, Node>? seamArguments = null) {
         var module = ModuleMethod(entity, policyName);
         if (module?.Parameters is not { Count: > 0 } parameters)
             return [];
@@ -1884,6 +1943,19 @@ public sealed partial class MinimalApiGenerator {
             if (string.Equals(parameter.Name, "db", StringComparison.Ordinal)
                 || IsStoragePortType(parameter.TypeReference)) {
                 arguments.Add(Db);
+                continue;
+            }
+            if (IsPrincipalSeam(parameter)) {
+                arguments.Add(seamArguments is not null && seamArguments.TryGetValue(ActorPrincipalSeamName, out var principal)
+                    ? principal
+                    : new Constant(null!));
+                continue;
+            }
+            if (TryActorSeam(parameter, out var actorEntityName)) {
+                arguments.Add(seamArguments is not null
+                    && seamArguments.TryGetValue(ActorSeamPrefix + actorEntityName, out var actor)
+                        ? actor
+                        : new Constant(null!));
                 continue;
             }
             if (ContractInterfaceName(parameter.TypeReference) is { } interfaceName

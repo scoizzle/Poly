@@ -308,90 +308,61 @@ public sealed class InlineActionGuardNarrowingTests {
     // ── soundness: weak or partial guards keep the warning ──────────────
 
     [Test]
-    public async Task LengthGuard_UpperBoundWiderThanTarget_StillWarnsDmcs003() {
-        var (domain, analysis) = Analyze("""
-            domain Repro
+    [Arguments("""
+        domain Repro
 
-            Item: entity {
-              Name: Text length(1, 1024)
+        Item: entity {
+          Name: Text length(1, 1024)
 
-              Rename(name: Text): action
-                require Length(name) > 0
-                require Length(name) <= 2048
-              {
-                assign Name to name
-              }
-            }
-            """);
+          Rename(name: Text): action
+            require Length(name) > 0
+            require Length(name) <= 2048
+          {
+            assign Name to name
+          }
+        }
+        """)]
+    [Arguments("""
+        domain Repro
 
-        var findings = ConstraintFindings(analysis);
-        await Assert.That(findings.Any(f => f.Code == DomainModelDiagnosticCodes.ConstraintUndecided
-            && f.Severity == DiagnosticSeverity.Warning)).IsTrue()
-            .Because(string.Join(" | ", findings.Select(f => f.Code + ": " + f.Message)));
-        await Assert.That(Facts(domain, analysis).Verified).IsEqualTo(0);
-    }
+        Item: entity {
+          Name: Text length(1, 1024)
 
-    [Test]
-    public async Task LengthGuard_MissingLowerBound_StillWarnsDmcs003() {
-        var (domain, analysis) = Analyze("""
-            domain Repro
+          Rename(name: Text): action
+            require Length(name) <= 1024
+          {
+            assign Name to name
+          }
+        }
+        """)]
+    [Arguments("""
+        domain Repro
 
-            Item: entity {
-              Name: Text length(1, 1024)
+        Item: entity {
+          Name: Text length(1, 1024)
 
-              Rename(name: Text): action
-                require Length(name) <= 1024
-              {
-                assign Name to name
-              }
-            }
-            """);
+          Rename(name: Text): action
+            require Length(name) > 0
+          {
+            assign Name to name
+          }
+        }
+        """)]
+    [Arguments("""
+        domain Repro
 
-        var findings = ConstraintFindings(analysis);
-        await Assert.That(findings.Any(f => f.Code == DomainModelDiagnosticCodes.ConstraintUndecided
-            && f.Severity == DiagnosticSeverity.Warning)).IsTrue()
-            .Because(string.Join(" | ", findings.Select(f => f.Code + ": " + f.Message)));
-        await Assert.That(Facts(domain, analysis).Verified).IsEqualTo(0);
-    }
+        Item: entity {
+          Name: Text length(1, 1024)
 
-    [Test]
-    public async Task LengthGuard_MissingUpperBound_StillWarnsDmcs003() {
-        var (domain, analysis) = Analyze("""
-            domain Repro
-
-            Item: entity {
-              Name: Text length(1, 1024)
-
-              Rename(name: Text): action
-                require Length(name) > 0
-              {
-                assign Name to name
-              }
-            }
-            """);
-
-        var findings = ConstraintFindings(analysis);
-        await Assert.That(findings.Any(f => f.Code == DomainModelDiagnosticCodes.ConstraintUndecided
-            && f.Severity == DiagnosticSeverity.Warning)).IsTrue()
-            .Because(string.Join(" | ", findings.Select(f => f.Code + ": " + f.Message)));
-        await Assert.That(Facts(domain, analysis).Verified).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task LengthGuard_Disjunction_DoesNotGuaranteeBounds_StillWarnsDmcs003() {
-        var (domain, analysis) = Analyze("""
-            domain Repro
-
-            Item: entity {
-              Name: Text length(1, 1024)
-
-              Rename(name: Text): action
-                require Length(name) > 0 or Length(name) <= 1024
-              {
-                assign Name to name
-              }
-            }
-            """);
+          Rename(name: Text): action
+            require Length(name) > 0 or Length(name) <= 1024
+          {
+            assign Name to name
+          }
+        }
+        """)]
+    public async Task LengthGuard_WeakOrPartialGuard_StillWarnsDmcs003(string poly) {
+        var (domain, analysis) = Analyze(poly);
 
         var findings = ConstraintFindings(analysis);
         await Assert.That(findings.Any(f => f.Code == DomainModelDiagnosticCodes.ConstraintUndecided

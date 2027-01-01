@@ -40,7 +40,7 @@ public sealed class WorkspaceOutput {
     public static WorkspaceOutputPlan Plan(IReadOnlyList<CompileResult> workspaceUnits, string outDirectory) {
         ArgumentNullException.ThrowIfNull(workspaceUnits);
         ArgumentException.ThrowIfNullOrWhiteSpace(outDirectory);
-        var directory = Path.GetFullPath(outDirectory);
+        var directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(outDirectory));
         var generated = WorkspaceCSharpGenerator.Plan(workspaceUnits);
         var names = generated.Files.Select(file => file.RelativePath).ToList();
         var manifestPath = Path.Combine(directory, ManifestFileName);
@@ -54,13 +54,29 @@ public sealed class WorkspaceOutput {
             .Select(file => (Path.Combine(directory, file.RelativePath), file.Text))
             .ToList();
         writes.Add((manifestPath, JsonSerializer.Serialize(new { version = 1, files = names }, _json) + "\n"));
-        if (writes.FirstOrDefault(write => new FileInfo(write.Item1).Directory is { } parent
-            && parent.Exists
-            && new FileInfo(write.Item1).LinkTarget is not null).Item1 is { } link) {
+        if (writes.Select(write => write.Item1).Concat(removed)
+            .Select(path => LinkProblem(directory, path))
+            .FirstOrDefault(link => link is not null) is { } link) {
             return new WorkspaceOutputRefusal(
                 $"'{link}' is a link, and writing through it would change a file outside the build. Remove it and build again.");
         }
         return new WorkspaceOutput(directory, writes, removed);
+    }
+
+    private static string? LinkProblem(string directory, string path) {
+        if (new FileInfo(path).LinkTarget is not null)
+            return path;
+        if (new DirectoryInfo(directory).LinkTarget is not null)
+            return directory;
+        var relative = Path.GetRelativePath(directory, path);
+        var segments = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+        var probe = directory;
+        for (var index = 0; index < segments.Length - 1; index++) {
+            probe = Path.Combine(probe, segments[index]);
+            if (new DirectoryInfo(probe).LinkTarget is not null)
+                return probe;
+        }
+        return null;
     }
 
     public void Write() {

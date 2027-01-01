@@ -285,11 +285,12 @@ public sealed class ProjectOutput {
             before--;
         if (before >= 0 && source[before] == '.')
             return false;
+        string? previousWord = null;
         if (before >= 0 && (char.IsLetterOrDigit(source[before]) || source[before] == '_')) {
             var wordStart = before;
             while (wordStart >= 0 && (char.IsLetterOrDigit(source[wordStart]) || source[wordStart] == '_'))
                 wordStart--;
-            var previousWord = source[(wordStart + 1)..(before + 1)];
+            previousWord = source[(wordStart + 1)..(before + 1)];
             if (previousWord is not ("public" or "private" or "internal" or "protected" or "static"
                 or "readonly" or "const" or "required" or "new" or "return" or "await" or "in"
                 or "out" or "ref" or "params" or "this" or "base" or "if" or "else" or "while"
@@ -311,8 +312,11 @@ public sealed class ProjectOutput {
         var after = end;
         while (after < source.Length && char.IsWhiteSpace(source[after]))
             after++;
-        if (after < source.Length && source[after] is '{' or '=' or ';' or '(')
+        if (after < source.Length && source[after] is '{' or '=' or ';' or '(') {
+            if (previousWord == "new" && source[after] is '(' or '{')
+                return true;
             return false;
+        }
         return true;
     }
 

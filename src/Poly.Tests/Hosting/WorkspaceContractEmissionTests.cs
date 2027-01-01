@@ -353,4 +353,56 @@ public sealed class WorkspaceContractEmissionTests {
         await Assert.That(withAction.Values).Contains("OrdersOrderRecordAsync");
         await Assert.That(withAction.Values).Contains("OrdersRefundRecordAsync");
     }
+
+    [Test]
+    public async Task DirectoryWorkspace_SymlinkedOutputSubdirectory_IsRefusedWithoutWritingOutside() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "billing.poly", Billing);
+        Write(dir, "orders.poly", Orders);
+        var outDir = Path.Combine(dir, "out");
+        var outside = Path.Combine(dir, "outside");
+        Directory.CreateDirectory(outDir);
+        Directory.CreateDirectory(outside);
+        Directory.CreateSymbolicLink(Path.Combine(outDir, "Host"), outside);
+
+        var build = Build(dir, outDir);
+
+        await Assert.That(build.Exit).IsEqualTo(1);
+        await Assert.That(build.Out + build.Err).Contains("is a link");
+        await Assert.That(Directory.EnumerateFileSystemEntries(outside).Any()).IsFalse();
+    }
+
+    [Test]
+    public async Task DirectoryWorkspace_SymlinkedOutputRoot_IsRefusedWithoutWritingOutside() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "billing.poly", Billing);
+        Write(dir, "orders.poly", Orders);
+        var outDir = Path.Combine(dir, "out");
+        var outside = Path.Combine(dir, "outside");
+        Directory.CreateDirectory(outside);
+        Directory.CreateSymbolicLink(outDir, outside);
+
+        var build = Build(dir, outDir);
+
+        await Assert.That(build.Exit).IsEqualTo(1);
+        await Assert.That(build.Out + build.Err).Contains("is a link");
+        await Assert.That(Directory.EnumerateFileSystemEntries(outside).Any()).IsFalse();
+    }
+
+    [Test]
+    public async Task DirectoryWorkspace_SymlinkedOutputRootWithTrailingSlash_IsRefusedWithoutWritingOutside() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "billing.poly", Billing);
+        Write(dir, "orders.poly", Orders);
+        var outDir = Path.Combine(dir, "out");
+        var outside = Path.Combine(dir, "outside");
+        Directory.CreateDirectory(outside);
+        Directory.CreateSymbolicLink(outDir, outside);
+
+        var build = Build(dir, outDir + Path.DirectorySeparatorChar);
+
+        await Assert.That(build.Exit).IsEqualTo(1);
+        await Assert.That(build.Out + build.Err).Contains("is a link");
+        await Assert.That(Directory.EnumerateFileSystemEntries(outside).Any()).IsFalse();
+    }
 }

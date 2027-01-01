@@ -155,4 +155,13 @@ public sealed class FailureMessageLoweringTests {
             }
         }
     }
+
+    [Test]
+    public async Task FailureMessageFacts_ReadEveryAuthoredMessageFromTheModule() {
+        var (domain, analysis) = EvolvedDomain.FromDsl(Orders);
+        var facts = FailureMessageFacts.FromModule(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
+
+        await Assert.That(string.Join("|", facts.Select(fact => $"{fact.Code}={fact.Key}:{string.Join(",", fact.Placeholders)}")))
+            .IsEqualTo("Orders.Order.Close.NotHeld=Orders.Order.Close.NotHeld:Code|Orders.Order.Pay.InvalidAmount=:amount|Orders.Order.Pay.NotHeld=:Code|Orders.Order.Ship.Ready=orders.notReady:Code");
+    }
 }

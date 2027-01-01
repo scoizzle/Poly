@@ -7443,3 +7443,23 @@ static Poly.DomainModeling.Lowering.FailureMessageCatalogLowering.BuildType(Poly
 static Poly.DomainModeling.Lowering.FailureMessageCatalogLowering.TypeName(Poly.DomainModeling.Ontology.Domain! domain) -> string!
 Poly.DomainModeling.Runtime.ModuleInstanceExecutor.LocalizeFailure(Poly.DomainModeling.Runtime.ModuleFailure! failure, System.Globalization.CultureInfo! culture) -> string!
 static Poly.DomainModeling.Lowering.FailureMessageCatalogLowering.HasAuthoredMessages(Poly.DomainModeling.Ontology.Domain! domain) -> bool
+Poly.DomainModeling.Lowering.AuthoredFailureMessage
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.<Clone>$() -> Poly.DomainModeling.Lowering.AuthoredFailureMessage!
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.AuthoredFailureMessage(string! Code, string? Key, string! Template, System.Collections.Generic.IReadOnlyList<string!>! Placeholders) -> void
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Code.get -> string!
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Code.init -> void
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Deconstruct(out string! Code, out string? Key, out string! Template, out System.Collections.Generic.IReadOnlyList<string!>! Placeholders) -> void
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Equals(Poly.DomainModeling.Lowering.AuthoredFailureMessage? other) -> bool
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Key.get -> string?
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Key.init -> void
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Placeholders.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Placeholders.init -> void
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Template.get -> string!
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Template.init -> void
+Poly.DomainModeling.Lowering.FailureMessageFacts
+override Poly.DomainModeling.Lowering.AuthoredFailureMessage.Equals(object? obj) -> bool
+override Poly.DomainModeling.Lowering.AuthoredFailureMessage.GetHashCode() -> int
+override Poly.DomainModeling.Lowering.AuthoredFailureMessage.ToString() -> string!
+static Poly.DomainModeling.Lowering.AuthoredFailureMessage.operator !=(Poly.DomainModeling.Lowering.AuthoredFailureMessage? left, Poly.DomainModeling.Lowering.AuthoredFailureMessage? right) -> bool
+static Poly.DomainModeling.Lowering.AuthoredFailureMessage.operator ==(Poly.DomainModeling.Lowering.AuthoredFailureMessage? left, Poly.DomainModeling.Lowering.AuthoredFailureMessage? right) -> bool
+static Poly.DomainModeling.Lowering.FailureMessageFacts.FromModule(System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! module) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Lowering.AuthoredFailureMessage!>!

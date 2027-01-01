@@ -72,7 +72,9 @@ public sealed partial class MinimalApiGenerator {
         _domain = domain;
         _storageModel = models.Storage;
         _http = domain.Extensions.Contains("http", StringComparer.Ordinal);
-        _entities = domain.Types.OfType<Entity>().Where(entity => models.Storage.Entities.Any(store => string.Equals(store.Name, entity.Name, StringComparison.Ordinal))).ToList();
+        _entities = domain.Types.OfType<Entity>()
+            .Where(entity => models.Storage.Entities.Any(store => string.Equals(store.Name, entity.Name, StringComparison.Ordinal)))
+            .ToList();
         _domainName = domain.Name;
         _storageLookup = models.StorageLookup;
         _behaviorLookup = models.BehaviorLookup;
@@ -89,7 +91,7 @@ public sealed partial class MinimalApiGenerator {
 
     internal IReadOnlyList<ApiRoute> Routes => _routes.Value;
 
-    private bool Exposed(Entity entity) => !_http || entity.Visibility == Visibility.Public;
+    private bool Exposed(Entity entity) => entity.Actor is null && (!_http || entity.Visibility == Visibility.Public);
 
     private bool ActionExposed(string entityName, string actionName) {
         if (!_http)
@@ -613,7 +615,7 @@ public sealed partial class MinimalApiGenerator {
             TopLevelStatements: null);
 
         var projections = BuildReadDtoProjectionsUnit();
-        return new MinimalApiHostUnits(program, dtos, hostAccess, projections);
+        return new MinimalApiHostUnits(program, dtos, hostAccess, projections, GenerateAuthorizationSource());
     }
 
     /// <summary>
@@ -757,4 +759,5 @@ internal sealed record MinimalApiHostUnits(
     CompilationUnitNode Program,
     CompilationUnitNode Dtos,
     CompilationUnitNode HostAccess,
-    CompilationUnitNode Projections);
+    CompilationUnitNode Projections,
+    string? AuthorizationSource = null);

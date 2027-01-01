@@ -359,6 +359,23 @@ public sealed class CompositionViewGenerationTests {
     }
 
     [Test]
+    public async Task View_CompositionHost_ShipsTemplateLogLevels() {
+        var compiled = Compile(
+            ("authoring.poly", Authoring),
+            ("bff.poly", BffSingleView));
+        await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
+
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var settings = plan.Files.SingleOrDefault(file => file.RelativePath == "Host/appsettings.json");
+        await Assert.That(settings).IsNotNull();
+        using var document = JsonDocument.Parse(settings!.Text);
+        var levels = document.RootElement.GetProperty("Logging").GetProperty("LogLevel");
+        await Assert.That(levels.GetProperty("Default").GetString()).IsEqualTo("Information");
+        await Assert.That(levels.GetProperty("Microsoft.AspNetCore").GetString()).IsEqualTo("Warning");
+        await Assert.That(levels.GetProperty("Microsoft.EntityFrameworkCore.Database.Command").GetString()).IsEqualTo("Warning");
+    }
+
+    [Test]
     public async Task View_NoCompositionViews_StillScaffoldsExistingHost() {
         var compiled = Compile(("authoring.poly", Authoring));
         await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
@@ -371,5 +388,6 @@ public sealed class CompositionViewGenerationTests {
         await Assert.That(plan.Files.Any(file => file.RelativePath == "Host/Program.cs")).IsFalse();
         await Assert.That(plan.Files.Any(file => file.RelativePath == "Host/CompositionHost.cs")).IsFalse();
         await Assert.That(plan.Files.Any(file => file.RelativePath == "Host/ProblemDetailsTransport.cs")).IsFalse();
+        await Assert.That(plan.Files.Any(file => file.RelativePath == "Host/appsettings.json")).IsFalse();
     }
 }

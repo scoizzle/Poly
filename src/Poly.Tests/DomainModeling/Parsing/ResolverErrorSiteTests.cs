@@ -27,7 +27,7 @@ public sealed class ResolverErrorSiteTests {
         ("Relationships", 0, 1, 8),
         ("Stages", 14, 10, 7),
         ("TopLevel", 16, 11, 17),
-        ("Types", 0, 1, 2),
+        ("Types", 0, 1, 1),
     ];
 
     private static readonly string[] ExemptFromLiteralCheck = [
@@ -59,7 +59,7 @@ public sealed class ResolverErrorSiteTests {
 
         await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Expect)).IsEqualTo(88);
         await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.ExpectIdentifier)).IsEqualTo(52);
-        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Throw)).IsEqualTo(103);
+        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Throw)).IsEqualTo(102);
         await Assert.That(sites.Select(s => s.Id).Distinct().Count()).IsEqualTo(sites.Count);
         await Assert.That(sites.Where(s => s.ExemptReason is not null).Select(s => s.Id)).IsEquivalentTo(ExemptFromLiteralCheck);
     }
@@ -224,12 +224,13 @@ public sealed class ResolverErrorSiteTests {
         // refusals (value-type target, name collision, duplicate) to analysis. #1518 v1.3 added ParseContractEvent (2 Expect,
         // 3 ExpectIdentifier sites; two are caller guards). PR #1722 added ParseNavLine's via-after-optional throw, shifting
         // the owned-single-part throw from #6 to #7; the new site is reached by its E row.
-        await Assert.That(all.Count).IsEqualTo(243);
+        // §4 dead-code cleanup removed ParseTypeName's unreachable switch default throw, shifting its remaining sites down one.
+        await Assert.That(all.Count).IsEqualTo(242);
         await Assert.That(bySite.Count).IsEqualTo(77);
         await Assert.That(byN.Count).IsEqualTo(94);
         await Assert.That(existing.Count).IsEqualTo(125);
         await Assert.That(byE.Count(s => !existing.Contains(s))).IsEqualTo(47);
-        await Assert.That(unreachable).IsEqualTo(71);
+        await Assert.That(unreachable).IsEqualTo(70);
         await Assert.That(ResolverErrorSiteScanner.TableLabels.Count).IsEqualTo(3);
         await Assert.That(existing.Union(byE).Count() + unreachable).IsEqualTo(all.Count);
     }

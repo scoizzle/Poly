@@ -1717,7 +1717,7 @@ code is the default key:
 
 <!-- poly-verify: valid -->
 ```poly
-domain Orders
+domain Shop
 
 Order: entity {
   Code: Text
@@ -1743,7 +1743,7 @@ Messages: messages {
 ```
 
 `or Messages.orders.held` picks a key; `or Messages` on a named guard, or on an action's `require Policy`, keys the
-catalog by that one failure code (`Orders.Order.Pay.NotHeld: "…"`). A policy declaration or a stage require fails under
+catalog by that one failure code (`Shop.Order.Pay.NotHeld: "…"`). A policy declaration or a stage require fails under
 one code per action, so it names a key. A key belongs to one catalog. `title <Kind>: "…"` localizes the ProblemDetails
 `title` for that failure kind. Culture tags are matched by canonical case (`"fr-ca"` is `fr-CA`); a culture falls back
 to its parent culture (`fr-CA` → `fr`), then to the catalog `locale`. A placeholder format must fit its value:

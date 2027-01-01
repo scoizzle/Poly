@@ -305,9 +305,9 @@ public class DomainResultSupportTests {
 
     [Test]
     public async Task RecordToString_FollowsTheRecordSemantics_OnBothSides() {
-        const string failureText = "DomainFailure { Kind = Range, Message = qty out of range, ElementPath = Reservation.Qty, Guard = QtyInRange, Code = Range }";
-        const string resultText = "DomainResult { IsSuccess = False, Error = DomainFailure { Kind = Range, Message = qty out of range, ElementPath = Reservation.Qty, Guard = QtyInRange, Code = Range } }";
-        const string voidText = "DomainResult { IsSuccess = False, Error = DomainFailure { Kind = Constraint, Message = flat, ElementPath = , Guard = , Code = Constraint }, ErrorMessage = flat }";
+        const string failureText = "DomainFailure { Kind = Range, Message = qty out of range, ElementPath = Reservation.Qty, Guard = QtyInRange, Code = Range, MessageKey = , MessageTemplate = , Arguments =  }";
+        const string resultText = "DomainResult { IsSuccess = False, Error = DomainFailure { Kind = Range, Message = qty out of range, ElementPath = Reservation.Qty, Guard = QtyInRange, Code = Range, MessageKey = , MessageTemplate = , Arguments =  } }";
+        const string voidText = "DomainResult { IsSuccess = False, Error = DomainFailure { Kind = Constraint, Message = flat, ElementPath = , Guard = , Code = Constraint, MessageKey = , MessageTemplate = , Arguments =  }, ErrorMessage = flat }";
         const string successText = "DomainResult { IsSuccess = True, Value = ok }";
         var run = SupportSides.Start();
         foreach (var side in new[] { run.A, run.B }) {

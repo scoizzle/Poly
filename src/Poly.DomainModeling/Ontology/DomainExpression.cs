@@ -159,6 +159,24 @@ public sealed record ParameterAccess(string Name) : DomainExpression {
 }
 
 /// <summary>
+/// The reserved <c>actor</c> expression root (#1504 D4): the resolved actor entity reference.
+/// It is host context, never an entity property; analysis infers its actor entity type from
+/// context and lowering compares it by actor key.
+/// </summary>
+public sealed record ActorReference() : DomainExpression {
+    public sealed override IEnumerable<Node> Children => [];
+    public override DomainExpression MapChildren(Func<DomainExpression, DomainExpression> map) => this;
+}
+
+/// <summary>
+/// <c>actor has role "X"</c> (#1504 D4): reads the host principal's roles, never a stored row.
+/// </summary>
+public sealed record ActorHasRole(string Role) : DomainExpression {
+    public sealed override IEnumerable<Node> Children => [];
+    public override DomainExpression MapChildren(Func<DomainExpression, DomainExpression> map) => this;
+}
+
+/// <summary>
 /// Reads a member of a value (for example a bound event payload parameter:
 /// <c>request.completed</c>). The target lowers in the enclosing scope; the member is
 /// a declared property of the target value type.

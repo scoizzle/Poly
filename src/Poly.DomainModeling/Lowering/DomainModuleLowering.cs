@@ -101,6 +101,9 @@ public sealed partial class DomainModuleLowering {
         // ── Relationships ─────────────────────────────────────────
         AddNavigationMembers(entity, domain, domainRelationships, metadata, subscriberSubs,
             props, fields, methods);
+        AddActorStampMethods(entity, domain, domainRelationships, methods);
+        AddActorInverseMethods(entity, domain, domainRelationships, methods);
+        AddActorRowMethods(entity, domain, metadata, esm, methods);
         if (NeedsCreatedChildCapture(entity, metadata.GetModuleMetadata<NavigationPlanMetadata>()))
             AddCreatedChildCaptureMembers(fields, methods);
         var subscriptionHooks = SubscriptionHooksForEntity(domain, entity);
@@ -204,6 +207,8 @@ public sealed partial class DomainModuleLowering {
 
     private static bool IsInfallibleExpression(
         DomainExpression expression, Domain domain, INodeMetadataProvider analysis, HashSet<Policy> visiting) {
+        if (ActorExpressionFacts.ContainsActorNode(expression))
+            return false;
         if (analysis.GetMetadata<CrossDomainMemberReadMetadata>(expression) is not null)
             return false;
         if (expression is Poly.DomainModeling.Ontology.Add

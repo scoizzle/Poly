@@ -18,7 +18,8 @@ public sealed partial class ModuleInstanceExecutor {
     /// stage checks and effects are the module body's own. A failure rolls everything back.
     /// </summary>
     public ModuleOutcome Invoke(
-        ModuleInstance target, string actionName, IReadOnlyDictionary<string, object?>? args = null) {
+        ModuleInstance target, string actionName, IReadOnlyDictionary<string, object?>? args = null,
+        Principal? principal = null) {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentException.ThrowIfNullOrEmpty(actionName);
         using var span = PolyTracing.Start("simulate.invoke");
@@ -26,6 +27,7 @@ public sealed partial class ModuleInstanceExecutor {
         span?.SetTag("entity", target.EntityName);
         span?.SetTag("action", actionName);
         lock (_gate) {
+            return WithPrincipal(principal, () => {
             var outcome = TracedOperation("invoke", target.EntityName, actionName, () => {
                 SyncSubscriptionBodies();
                 _born.Clear();
@@ -78,6 +80,7 @@ public sealed partial class ModuleInstanceExecutor {
             }, constraintThrows: true, keepConstraintMutations: true, affected: target);
             span?.SetTag("succeeded", outcome.Succeeded);
             return outcome;
+            });
         }
     }
 
@@ -87,7 +90,8 @@ public sealed partial class ModuleInstanceExecutor {
     /// use the executor's journaled port, and a failure rolls the instance back.
     /// </summary>
     public ModuleOutcome InvokeModuleMethod(
-        ModuleInstance target, string methodName, IReadOnlyDictionary<string, object?>? args = null) {
+        ModuleInstance target, string methodName, IReadOnlyDictionary<string, object?>? args = null,
+        Principal? principal = null) {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentException.ThrowIfNullOrEmpty(methodName);
         using var span = PolyTracing.Start("simulate.invoke");
@@ -95,6 +99,7 @@ public sealed partial class ModuleInstanceExecutor {
         span?.SetTag("entity", target.EntityName);
         span?.SetTag("action", methodName);
         lock (_gate) {
+            return WithPrincipal(principal, () => {
             var outcome = TracedOperation("module", target.EntityName, methodName, () => {
                 SyncSubscriptionBodies();
                 _born.Clear();
@@ -126,6 +131,7 @@ public sealed partial class ModuleInstanceExecutor {
             });
             span?.SetTag("succeeded", outcome.Succeeded);
             return outcome;
+            });
         }
     }
 
@@ -143,6 +149,16 @@ public sealed partial class ModuleInstanceExecutor {
                     && IsRecognizedStoragePort(given)
                     ? given
                     : _port;
+                continue;
+            }
+            if (RuntimeSupport.IsPrincipal(parameter.TypeReference)) {
+                known.Add(parameter.Name);
+                callArgs[i] = PrincipalArgument();
+                continue;
+            }
+            if (ActorRuntimeNames.TryActorEntity(parameter.Name, out var actorEntity)) {
+                known.Add(parameter.Name);
+                callArgs[i] = ResolveActor(actorEntity).Instance?.Bag;
                 continue;
             }
             known.Add(parameter.Name);
@@ -173,7 +189,8 @@ public sealed partial class ModuleInstanceExecutor {
     /// the named action is not stateless, so a stateful handler can never run against a missing row.
     /// </summary>
     public ModuleOutcome InvokeStateless(
-        string entityName, string actionName, IReadOnlyDictionary<string, object?>? args = null) {
+        string entityName, string actionName, IReadOnlyDictionary<string, object?>? args = null,
+        Principal? principal = null) {
         ArgumentException.ThrowIfNullOrEmpty(entityName);
         ArgumentException.ThrowIfNullOrEmpty(actionName);
         using var span = PolyTracing.Start("simulate.invoke");
@@ -181,6 +198,7 @@ public sealed partial class ModuleInstanceExecutor {
         span?.SetTag("entity", entityName);
         span?.SetTag("action", actionName);
         lock (_gate) {
+            return WithPrincipal(principal, () => {
             var outcome = TracedOperation("invoke", entityName, actionName, () => {
                 SyncSubscriptionBodies();
                 _born.Clear();
@@ -221,6 +239,7 @@ public sealed partial class ModuleInstanceExecutor {
             }, constraintThrows: true, keepConstraintMutations: true);
             span?.SetTag("succeeded", outcome.Succeeded);
             return outcome;
+            });
         }
     }
 
@@ -238,6 +257,19 @@ public sealed partial class ModuleInstanceExecutor {
                     && IsRecognizedStoragePort(given)
                     ? given
                     : _port;
+                continue;
+            }
+            if (RuntimeSupport.IsPrincipal(parameter.TypeReference)) {
+                known.Add(parameter.Name);
+                callArgs[i] = PrincipalArgument();
+                continue;
+            }
+            if (ActorRuntimeNames.TryActorEntity(parameter.Name, out var actorEntity)) {
+                known.Add(parameter.Name);
+                var resolution = StampsActorNavigation(entityName, action, actorEntity)
+                    ? ResolveActorForOperation(actorEntity)
+                    : ResolveActor(actorEntity);
+                callArgs[i] = resolution.Instance?.Bag;
                 continue;
             }
             known.Add(parameter.Name);

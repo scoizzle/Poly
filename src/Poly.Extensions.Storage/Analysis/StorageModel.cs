@@ -31,7 +31,34 @@ public sealed record StorageModel(
     /// data plus parent optimistic concurrency.
     /// </summary>
     public IReadOnlyList<ScopedUniqueIndex> ScopedUniqueIndexes { get; init; } = [];
+
+    /// <summary>
+    /// The actor-row storage contract for each actor entity (#1504): no row for a
+    /// principal-only actor, a full profile table for a profile actor, and a minimal
+    /// key/claim-snapshot row for a principal-snapshot actor. Stored rows share their
+    /// primary key one-to-one with the generated identity principal row in the .NET
+    /// lowering (<see cref="ActorStorageContract.SharedKeyLink"/>).
+    /// </summary>
+    public IReadOnlyList<ActorStorageContract> ActorStorage { get; init; } = [];
 }
+
+/// <summary>
+/// What the store keeps for one actor entity (#1504 slice 2). A principal-only actor stores
+/// no row (<see cref="TableName"/> is null and <see cref="StoredColumns"/> is empty); a
+/// profile actor stores its own table's columns; a principal-snapshot actor stores only its
+/// principal key and claim snapshot columns. Every stored actor row is shared-key linked to
+/// the generated identity user in the .NET lowering, so its primary key is also a one-to-one
+/// foreign key to that user.
+/// </summary>
+public sealed record ActorStorageContract(
+    string ActorType,
+    ActorStorageMode Mode,
+    string? TableName,
+    string PrincipalKeyProperty,
+    IReadOnlyList<string> ClaimProperties,
+    IReadOnlyList<string> StoredColumns,
+    bool SharedKeyLink
+);
 
 /// <summary>A composite unique index over a child entity's scoped key and owning foreign key.</summary>
 public sealed record ScopedUniqueIndex(

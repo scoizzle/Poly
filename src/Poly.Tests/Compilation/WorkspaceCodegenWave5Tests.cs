@@ -229,6 +229,7 @@ public sealed class WorkspaceCodegenWave5Tests {
             using System.Reflection;
             using Mcp;
             using Poly.Runtime;
+            using Principal = Mcp.Principal;
 
             namespace Wave5Probe;
             public static class Probe
@@ -371,6 +372,7 @@ public sealed class WorkspaceCodegenWave5Tests {
             using System.Reflection;
             using Mcp;
             using Poly.Runtime;
+            using Principal = Mcp.Principal;
 
             namespace Wave5Probe;
             public static class Probe

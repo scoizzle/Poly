@@ -126,8 +126,11 @@ public sealed class StorageAnalyzer {
         var storageEntities = new List<StorageEntity>();
         var foreignKeyProofs = BuildProvenForeignKeys();
 
-        foreach (var entity in _entities)
+        foreach (var entity in _entities) {
+            if (ActorStorageModeOf(entity) == ActorStorageMode.PrincipalOnly)
+                continue;
             storageEntities.Add(BuildStorageEntity(entity, aggLookup, topology, foreignKeyProofs));
+        }
 
         var scopedUniqueIndexes = DeriveScopedUniqueIndexes(storageEntities);
 
@@ -135,7 +138,42 @@ public sealed class StorageAnalyzer {
         return new StorageModel(_domain.Name, storageEntities, rels) {
             Dialect = _dialect,
             ScopedUniqueIndexes = scopedUniqueIndexes,
+            ActorStorage = BuildActorStorageContracts(storageEntities),
         };
+    }
+
+    private ActorStorageMode? ActorStorageModeOf(Entity entity) {
+        if (entity.Actor is not { } actor)
+            return null;
+        return StructureOf(entity)?.ActorStorage
+            ?? actor.ClassifyStorage(entity, ActorMetadata.IsReferencedAsEntity(entity, _domain));
+    }
+
+    private IReadOnlyList<ActorStorageContract> BuildActorStorageContracts(
+        IReadOnlyList<StorageEntity> storageEntities) {
+        var stores = storageEntities.ToDictionary(store => store.Name, StringComparer.Ordinal);
+        var contracts = new List<ActorStorageContract>();
+        foreach (var entity in _entities) {
+            if (entity.Actor is not { } actor)
+                continue;
+            var meta = StructureOf(entity);
+            var mode = meta?.ActorStorage
+                ?? actor.ClassifyStorage(entity, ActorMetadata.IsReferencedAsEntity(entity, _domain));
+            if (mode == ActorStorageMode.PrincipalOnly) {
+                contracts.Add(new ActorStorageContract(
+                    entity.Name, mode, TableName: null, actor.PrincipalKeyProperty,
+                    actor.ClaimProperties, [], SharedKeyLink: false));
+                continue;
+            }
+            var store = stores[entity.Name];
+            IReadOnlyList<string> columns = mode == ActorStorageMode.PrincipalSnapshot
+                ? [actor.PrincipalKeyProperty, .. actor.ClaimProperties]
+                : [.. store.Columns.Select(column => column.Name)];
+            contracts.Add(new ActorStorageContract(
+                entity.Name, mode, store.TableName, actor.PrincipalKeyProperty,
+                actor.ClaimProperties, columns, SharedKeyLink: true));
+        }
+        return contracts;
     }
 
     private sealed record ForeignKeyProof(string ForeignKeyPropertyName, string PrincipalKeyPropertyName);
@@ -419,17 +457,25 @@ public sealed class StorageAnalyzer {
         string? stageEnumTypeName = null;
 
         if (meta is not null) {
-            keyProperty = meta.KeyPropertyName is not null
-                && TryGetEffectiveProperty(entity, meta.KeyPropertyName, out var foundKey)
-                    ? foundKey
-                    : null;
-            keyName = meta.KeyPropertyName is not null
-                ? DomainTypeMapping.ToCamelCase(meta.KeyPropertyName) : "id";
+            // A stored actor is keyed by its principal key property (the shared-key link of
+            // #1504 slice 2): that property is the table's primary key, not a synthetic one.
+            var actorKeyName = entity.Actor?.PrincipalKeyProperty;
+            keyProperty = actorKeyName is not null
+                && TryGetEffectiveProperty(entity, actorKeyName, out var foundActorKey)
+                    ? foundActorKey
+                    : meta.KeyPropertyName is not null
+                        && TryGetEffectiveProperty(entity, meta.KeyPropertyName, out var foundKey)
+                        ? foundKey
+                        : null;
+            keyName = actorKeyName is not null
+                ? DomainTypeMapping.ToCamelCase(actorKeyName)
+                : meta.KeyPropertyName is not null
+                    ? DomainTypeMapping.ToCamelCase(meta.KeyPropertyName) : "id";
             // The storage key's CLR type is this registry's answer: it owns the target spelling and
             // the no-target host fallback, so it cannot disagree with the column types in the same model.
             keyClrType = keyProperty is not null
                 ? _typeMaps.ToClrTypeName(keyProperty.Type.TypeName)
-                : "int";
+                : actorKeyName is not null ? _typeMaps.ToClrTypeName("Text") : "int";
             // The aggregate resolves ownership cross-entity; when it exists it is the
             // truth (a parentless entity is a root there). Structure alone cannot know.
             isRoot = agg?.IsRoot ?? meta.IsRoot;
@@ -946,18 +992,24 @@ public sealed class StorageAnalyzer {
                 columns = [column.ColumnName];
                 return true;
             }
-            var shadow = reference.PropertyName + ShadowKeyName(parent, parentStore);
+            var shadow = reference.PropertyName + ForeignKeyPrincipalName(parent, parentStore);
             properties = [shadow];
             columns = [shadow];
             return true;
         }
         if (!navigation.ConfiguresForeignKey || navigation.OnDelete is null)
             return false;
-        var unidirectionalShadow = parent.Name + ShadowKeyName(parent, parentStore);
+        var unidirectionalShadow = parent.Name + ForeignKeyPrincipalName(parent, parentStore);
         properties = [unidirectionalShadow];
         columns = [unidirectionalShadow];
         return true;
     }
+
+    private string ForeignKeyPrincipalName(Entity entity, StorageEntity store) =>
+        entity.Actor is { } actor
+        && store.Columns.Any(column => string.Equals(column.Name, actor.PrincipalKeyProperty, StringComparison.Ordinal))
+            ? actor.PrincipalKeyProperty
+            : ShadowKeyName(entity, store);
 
     private string ShadowKeyName(Entity entity, StorageEntity store) {
         var taken = EffectiveProperties(entity).Any(property => string.Equals(property.Name, "Id", StringComparison.Ordinal))

@@ -48,14 +48,17 @@ public sealed record ActorMetadata(
     /// Classifies the actor's storage mode: stored state makes it a profile actor, a referenced
     /// key-and-claims actor is a principal snapshot, and an unreferenced one is principal-only.
     /// </summary>
-    internal ActorStorageMode ClassifyStorage(Entity entity, bool referencedAsEntity) {
+    public ActorStorageMode ClassifyStorage(Entity entity, bool referencedAsEntity) {
         ArgumentNullException.ThrowIfNull(entity);
         if (DeclaresProfile(entity))
             return ActorStorageMode.Profile;
         return referencedAsEntity ? ActorStorageMode.PrincipalSnapshot : ActorStorageMode.PrincipalOnly;
     }
 
-    internal static bool IsReferencedAsEntity(Entity actor, Domain domain) {
+    /// <summary>True when another entity references <paramref name="actor"/> as an entity (navigation or property type).</summary>
+    public static bool IsReferencedAsEntity(Entity actor, Domain domain) {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(domain);
         foreach (var entity in domain.Types.OfType<Entity>()) {
             if (entity.Navigations.Any(n => string.Equals(n.Target.TypeName, actor.Name, StringComparison.Ordinal)))
                 return true;

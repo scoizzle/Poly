@@ -888,6 +888,7 @@ Poly.Interpretation.RecordClrBoundaryException.RecordType.get -> string!
 static Poly.Interpretation.Interpreter.TryCompile(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, Poly.Introspection.ITypeSystem! typeSystem, System.Action<Poly.AbstractSyntax.Analysis.AnalysisContext!>? setup, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>! rootParameters, Poly.Interpretation.Vm.VmStaticScope! staticScope, System.Collections.Generic.IReadOnlyList<string!>! usings) -> Poly.Interpretation.CompileResult
 Poly.Interpretation.SyntaxBagTypes
 static Poly.Interpretation.SyntaxBagTypes.IsStoragePort(object? instance) -> bool
+static Poly.Interpretation.SyntaxBagTypes.CreateBag(Poly.AbstractSyntax.Analysis.AstTypeDefinition! type, System.Collections.Generic.IReadOnlyDictionary<string!, object?>! members) -> System.Collections.Generic.IDictionary<string!, object?>!
 static Poly.Interpretation.SyntaxBagTypes.TypeOf(object? instance) -> Poly.AbstractSyntax.Analysis.AstTypeDefinition?
 Poly.Interpretation.Vm.VmTracer
 static Poly.Interpretation.Vm.VmTracer.Source.get -> System.Diagnostics.ActivitySource!

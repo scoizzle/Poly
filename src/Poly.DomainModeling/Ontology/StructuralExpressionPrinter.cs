@@ -202,6 +202,9 @@ public static class StructuralExpressionPrinter {
 
         protected override string PropertyAccess(PropertyAccess p) => p.Name;
         protected override string ParameterAccess(ParameterAccess p) => p.Name;
+        protected override string ActorReference(ActorReference a) => "actor";
+        protected override string ActorHasRole(ActorHasRole a) =>
+            $"actor has role \"{EscapeStringLiteral(a.Role)}\"";
         protected override string MemberAccess(MemberAccess m) => $"{Route(m.Target)}.{m.MemberName}";
         protected override string Literal(Literal l) => PrintLiteral(l);
 

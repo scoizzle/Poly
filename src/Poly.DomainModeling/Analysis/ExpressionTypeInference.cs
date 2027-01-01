@@ -100,6 +100,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
 
         return expr switch {
             PropertyAccess pa => InferPropertyAccess(context, pa, props, parameters, enumTypes),
+            ActorReference actor => ActorReferenceType(context, actor, props, parameters, enumTypes),
+            ActorHasRole => BooleanFamily,
             ParameterAccess pa => parameters?.TryGetValue(pa.Name, out var pt) == true
                 ? ResolveName(context, pt, enumTypes)
                 : ExprType.Unresolved,
@@ -133,6 +135,10 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     private ExprType InferMemberAccess(
         AnalysisContext context, MemberAccess member,
         Dictionary<string, string>? props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
+        if (UseActorRoot(member)) {
+            TryHandleActorMemberAccess(context, member, props, parameters, enumTypes, reportErrors: false, out var actorType);
+            return actorType;
+        }
         if (context.GetMetadata<CrossDomainMemberReadMetadata>(member) is { } crossRead)
             return crossRead.Field is { } readField
                 ? ResolveName(context, readField.TypeName, enumTypes)
@@ -169,6 +175,17 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     /// named <c>require</c> already does), then the parameter, the <c>Guid</c> keyword, and an entity reference.
     /// A policy reference is stamped on the node so lowering lowers it to a method call without re-deciding.
     /// </summary>
+    private ExprType ActorReferenceType(
+        AnalysisContext context, ActorReference actor,
+        Dictionary<string, string>? props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
+        if (context.GetMetadata<ActorReferenceMetadata>(actor) is { } cached)
+            return ResolveName(context, cached.ActorEntityName, enumTypes);
+        var actors = ActorEntities(context);
+        return actors.Count == 1
+            ? ResolveName(context, actors[0].Name, enumTypes)
+            : ExprType.Unresolved;
+    }
+
     private ExprType InferPropertyAccess(
         AnalysisContext context, PropertyAccess pa,
         Dictionary<string, string>? props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {

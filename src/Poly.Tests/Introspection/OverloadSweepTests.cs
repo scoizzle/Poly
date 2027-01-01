@@ -255,7 +255,22 @@ public class OverloadSweepTests {
     /// from the run AND from the baseline, so every other line of every entry is still compared and a changed winner anywhere
     /// else still fails. Pinned below.
     /// </summary>
-    private static readonly (string Identity, string Why)[] ExplainedSites = [];
+    private static readonly (string Identity, string Why)[] ExplainedSites = [
+        ("System.String.IsNullOrWhiteSpace(System.String)",
+         "#1504 slice 2: the generated Poly.Runtime.Principal constructor validates its id at a new support-scaffold site."),
+        ("System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor()",
+         "#1504 slice 2: Poly.Runtime.Principal.CopyRoles copies roles into a new List<string>."),
+        ("System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Add(System.String)",
+         "#1504 slice 2: Poly.Runtime.Principal.CopyRoles adds each role to its copied list."),
+        ("System.Collections.Generic.Dictionary`2[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor()",
+         "#1504 slice 2: Poly.Runtime.Principal.CopyClaims copies claims into a new Dictionary<string,string>."),
+        ("System.Collections.Generic.Dictionary`2[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Add(System.String,System.String)",
+         "#1504 slice 2: Poly.Runtime.Principal.CopyClaims adds each claim to its copied dictionary."),
+        ("System.Collections.Generic.KeyValuePair`2[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Key()",
+         "#1504 slice 2: Poly.Runtime.Principal.CopyClaims reads each claim key while copying."),
+        ("System.Collections.Generic.KeyValuePair`2[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
+         "#1504 slice 2: Poly.Runtime.Principal.CopyClaims reads each claim value while validating and copying."),
+    ];
 
     /// <summary>
     /// Identities of the create-time deferral queue that #1553 stops emitting for entities whose initial stage has no

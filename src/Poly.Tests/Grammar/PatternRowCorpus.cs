@@ -52,6 +52,23 @@ internal static class PatternRowCorpus {
               IsRecent: policy { DueDate > Today - 3 Months }
             }
             """),
+        ("actor-expressions", """
+            domain ActorRows
+            Employee: actor {
+              Email: Text key
+              Department: Text claim
+            }
+            Ticket: entity {
+              Title: Text
+              Submitter: Text
+              Mine: policy { actor != Submitter }
+              Boss: policy { actor has role "boss" }
+              Dept: policy { actor.Department == "ops" }
+              Who: action require Mine {
+                assign Submitter to actor.Id
+              }
+            }
+            """),
         ("internal-visibility", """
             domain VisibilityRows
 

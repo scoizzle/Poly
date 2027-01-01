@@ -223,8 +223,8 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(dbContext).DoesNotContain("SaveChanges(");
         await Assert.That(dbContext).DoesNotContain("SaveChangesAsync(");
         await Assert.That(runtime).Contains("public abstract class PolyDbContext");
-        await Assert.That(runtime).Contains("private void BumpVersions()");
-        await Assert.That(runtime).Contains("private bool BeforeSave()");
+        await Assert.That(runtime).Contains("private static void BumpVersions(Microsoft.EntityFrameworkCore.DbContext context, string versionPropertyName)");
+        await Assert.That(runtime).Contains("public static bool BeforeSave(Microsoft.EntityFrameworkCore.DbContext context, string versionPropertyName)");
         await Assert.That(runtime.Split("public abstract class PolyDbContext").Length - 1).IsEqualTo(1);
     }
 
@@ -259,7 +259,7 @@ public sealed class WorkspaceCodegenQualityTests {
         var runtime = plan.Files.Single(file => file.RelativePath == "Poly.Runtime/Poly.Runtime.cs").Text;
         await Assert.That(runtime.Split("public abstract class PolyDbContext").Length - 1).IsEqualTo(1);
         await Assert.That(runtime).Contains("public override int SaveChanges(bool acceptAllChangesOnSuccess)");
-        await Assert.That(runtime).Contains("private void BumpVersions()");
+        await Assert.That(runtime).Contains("private static void BumpVersions(Microsoft.EntityFrameworkCore.DbContext context, string versionPropertyName)");
     }
 
     [Test]

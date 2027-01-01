@@ -114,7 +114,7 @@ public sealed class WorkspaceCodegenWave11RouteKeyTests {
         await Assert.That(program).Contains("app.MapGet(\"/api/accts/{id}\"");
         await Assert.That(program).Contains("app.MapPost(\"/api/accts/{id}/change\"");
         await Assert.That(dtos).Contains("public string? PlanId { get; init; }");
-        await Assert.That(program).Contains("var result = await actions.ChangeAsync(id, dto.PlanId).ConfigureAwait(false);");
+        await Assert.That(program).Contains("var result = await actions.HttpRouteChangeAsync(id, dto.PlanId).ConfigureAwait(false);");
         await Assert.That(program).DoesNotContain("Convert.ToInt32");
         await Assert.That(program).DoesNotContain("EF.Property<int>(entity, \"PolyId\")");
         await Assert.That(handlers).Contains("ChangeAsync(string id, string? planId, CancellationToken ct = default)");

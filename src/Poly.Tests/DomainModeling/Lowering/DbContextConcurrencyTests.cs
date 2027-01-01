@@ -523,9 +523,10 @@ public class DbContextConcurrencyTests {
         await Assert.That(declaredMethods).DoesNotContain("BumpVersions");
         await Assert.That(contextType.GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
             .Any(field => field.Name == "_versionProperties")).IsFalse();
-        await Assert.That(baseType.GetMethod("BeforeSave", BindingFlags.Instance | BindingFlags.NonPublic)).IsNotNull();
-        await Assert.That(baseType.GetMethod("VersionProperty", BindingFlags.Instance | BindingFlags.NonPublic)).IsNotNull();
-        await Assert.That(baseType.GetMethod("BumpVersions", BindingFlags.Instance | BindingFlags.NonPublic)).IsNotNull();
+        var runtimeType = model.Assembly.GetTypes().Single(type => type.Name == "PolyDbContextRuntime");
+        await Assert.That(runtimeType.GetMethod("BeforeSave", BindingFlags.Static | BindingFlags.Public)).IsNotNull();
+        await Assert.That(runtimeType.GetMethod("VersionProperty", BindingFlags.Static | BindingFlags.NonPublic)).IsNotNull();
+        await Assert.That(runtimeType.GetMethod("BumpVersions", BindingFlags.Static | BindingFlags.NonPublic)).IsNotNull();
         await Assert.That(baseType.GetMethod("SaveChanges", [typeof(bool)])).IsNotNull();
         await Assert.That(baseType.GetMethod("SaveChangesAsync", [typeof(bool), typeof(System.Threading.CancellationToken)])).IsNotNull();
     }

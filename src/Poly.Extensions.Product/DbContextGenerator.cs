@@ -41,6 +41,7 @@ public sealed partial class DbContextGenerator {
     private readonly Dictionary<string, List<SubscriptionWatcher>> _watchersByTarget;
     private readonly Dictionary<string, List<SubscriptionWatcher>> _oneWayWatchersBySubscriber;
     private readonly IReadOnlyList<SubscriptionWatcher> _watchers;
+    private readonly bool _usesIdentity;
 
     private sealed record SubscriptionWatcher(
         Entity Subscriber,
@@ -64,6 +65,7 @@ public sealed partial class DbContextGenerator {
         _storageModel = storageModel;
         _dialect = _storageModel.Dialect;
         _storageLookup = _storageModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
+        _usesIdentity = _entities.Any(entity => entity.Actor is not null);
         _versionProperty = VersionPropertyName();
         var entitiesByName = _entities.ToDictionary(entity => entity.Name, StringComparer.Ordinal);
         var groups = new Dictionary<(string Subscriber, string Relationship, string Target),
@@ -219,6 +221,9 @@ public sealed partial class DbContextGenerator {
 
         // OnModelCreating body
         var modelBuilderParam = new Parameter("modelBuilder", new TypeReference("ModelBuilder"));
+        if (_usesIdentity)
+            entityConfigMethods.Insert(0, new Invoke(
+                new Member(new BaseConstructorInvocationNode([]), "OnModelCreating"), modelBuilderParam));
         var onModelCreatingBody = new Block(
             expressions: entityConfigMethods,
             variables: []
@@ -244,7 +249,7 @@ public sealed partial class DbContextGenerator {
             && _dialect.Name is "sqlite" or "sqlserver"
             ? _dialect.Name
             : null;
-        if (sharedTransactionVendor is not null)
+        if (sharedTransactionVendor is not null && !_usesIdentity)
             methods.Add(BuildCanJoinSharedTransactionMethod(sharedTransactionVendor));
         var fields = new List<FieldDefinitionNode>();
         foreach (var nonNullable in new[] { true, false }) {
@@ -277,6 +282,8 @@ public sealed partial class DbContextGenerator {
             "Microsoft.EntityFrameworkCore",
             "Poly.Runtime",
         };
+        if (_usesIdentity)
+            usings.Add("Microsoft.AspNetCore.Identity.EntityFrameworkCore");
         if (_watchers.Any(w => w.TrackedFieldName is not null))
             usings.Add("System.Collections.Generic");
         if (_entities.Any(e => _storageLookup.TryGetValue(e.Name, out var store)
@@ -289,6 +296,8 @@ public sealed partial class DbContextGenerator {
         if (trackedMethod is not null)
             usings.Add("Microsoft.EntityFrameworkCore.ChangeTracking");
         var interfaceList = new List<Node>();
+        if (_usesIdentity)
+            interfaceList.Add(new NamedTypeReference("IPolyDbContext", "Poly.Runtime"));
         if (implementsUnitOfWork)
             interfaceList.Add(new NamedTypeReference("Poly.@Generated.Contracts.IStorageUnitOfWork"));
         if (_implementsStoragePort) {
@@ -301,15 +310,71 @@ public sealed partial class DbContextGenerator {
         usings = usings.Distinct(StringComparer.Ordinal).ToList();
 
         var baseOptions = new List<Expression> { new Parameter("options") };
-        if (!string.Equals(_versionProperty, VersionProperty, StringComparison.Ordinal))
+        if (!_usesIdentity && !string.Equals(_versionProperty, VersionProperty, StringComparison.Ordinal))
             baseOptions.Add(new Constant(_versionProperty));
+        Node contextBase;
+        Node? ctorBody;
+        if (_usesIdentity) {
+            contextBase = new NamedTypeReference("IdentityDbContext", "Microsoft.AspNetCore.Identity.EntityFrameworkCore",
+                TypeArguments: [new NamedTypeReference("ApplicationUser")]);
+            fields.Add(new FieldDefinitionNode(
+                "_versionPropertyName",
+                TypeReference.To(typeof(string)),
+                IsReadOnly: true,
+                AccessModifier: AccessModifier.Private));
+            var ctorNodes = new List<Node>();
+            if (trackedMethod is not null && SubscribeTrackedHandler() is Block trackedBlock)
+                ctorNodes.AddRange(trackedBlock.Nodes);
+            ctorNodes.Add(new Assignment(new Variable("_versionPropertyName"), new Constant(_versionProperty)));
+            ctorBody = new Block(ctorNodes, []);
+            props.Add(new PropertyDefinitionNode(
+                "AllowMintedIdRetry",
+                TypeReference.To(typeof(bool)),
+                Getter: new PropertyGetterDefinitionNode(),
+                Setter: new PropertySetterDefinitionNode(AccessModifier: AccessModifier.Private),
+                Initializer: new PropertyInitializerDefinitionNode(new Constant(true))));
+            methods.Add(new MethodDefinitionNode(
+                "DisableMintedIdRetry",
+                new TypeReference("void"),
+                [],
+                new Block([new Assignment(
+                    new Member(new ThisReference(), "AllowMintedIdRetry"), new Constant(false))])));
+            if (sharedTransactionVendor is not null) {
+                methods.Add(BuildCanJoinSharedTransactionMethod(sharedTransactionVendor, isOverride: false));
+            }
+            else {
+                var transactionParam = new Parameter("transaction",
+                    new NamedTypeReference("DbTransaction", "System.Data.Common"));
+                Node connection = new Conditional(
+                    new Equal(transactionParam, new Constant(null)),
+                    new Constant(null),
+                    new Member(transactionParam, "Connection"));
+                methods.Add(new MethodDefinitionNode(
+                    "CanJoinSharedTransaction",
+                    TypeReference.To(typeof(bool)),
+                    [transactionParam],
+                    new Block([new Return(new Invoke(
+                        new Member(new NamedTypeReference("System.Object"), "ReferenceEquals"),
+                        new Invoke(new Member(
+                            new NamedTypeReference("Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions"),
+                            "GetDbConnection"),
+                            new Member(new ThisReference(), "Database")),
+                        connection))])));
+            }
+            methods.Add(IdentitySaveMethod("SaveChanges", isAsync: false));
+            methods.Add(IdentitySaveMethod("SaveChangesAsync", isAsync: true));
+        }
+        else {
+            contextBase = new NamedTypeReference("PolyDbContext", "Poly.Runtime");
+            ctorBody = trackedMethod is null ? null : SubscribeTrackedHandler();
+        }
         var contextType = new TypeDefinitionNode(
             _contextName,
-            BaseType: new NamedTypeReference("PolyDbContext", "Poly.Runtime"),
+            BaseType: contextBase,
             Constructors: [
                 new ConstructorDefinitionNode(
                     Parameters: [optionsParam],
-                    Body: trackedMethod is null ? null : SubscribeTrackedHandler()
+                    Body: ctorBody
                 ) {
                     BaseConstructorInvocation = new BaseConstructorInvocationNode(baseOptions)
                 }
@@ -322,10 +387,30 @@ public sealed partial class DbContextGenerator {
                 _domain, _entities.Select(e => e.Name))
         );
 
+        var types = new List<TypeDefinitionNode>();
+        if (_usesIdentity) {
+            var userPrincipal = new Parameter("principal", new NamedTypeReference("Principal", "Poly.Runtime"));
+            types.Add(new TypeDefinitionNode(
+                "ApplicationUser",
+                BaseType: new NamedTypeReference("IdentityUser", "Microsoft.AspNetCore.Identity"),
+                Constructors: [
+                    new ConstructorDefinitionNode(),
+                    new ConstructorDefinitionNode(
+                        Parameters: [userPrincipal],
+                        Body: new Block([
+                            new Assignment(new Member(new ThisReference(), "Id"), new Member(new Variable("principal"), "Id")),
+                            new Assignment(new Member(new ThisReference(), "UserName"), new Member(new Variable("principal"), "Id")),
+                            new Assignment(new Member(new ThisReference(), "NormalizedUserName"),
+                                new Invoke(new Member(new Member(new Variable("principal"), "Id"), "ToUpperInvariant"))),
+                        ]))
+                ],
+                AccessModifier: AccessModifier.Public) { IsSealed = true });
+        }
+        types.Insert(0, contextType);
         var unit = new CompilationUnitNode(
             Usings: usings,
             Namespace: @namespace,
-            Types: [contextType],
+            Types: types,
             TopLevelStatements: null
         );
 
@@ -334,7 +419,41 @@ public sealed partial class DbContextGenerator {
 
     // ── Helpers ────────────────────────────────────────────────
 
-    private MethodDefinitionNode BuildCanJoinSharedTransactionMethod(string vendor) {
+    private MethodDefinitionNode IdentitySaveMethod(string name, bool isAsync) {
+        var accept = new Parameter("acceptAllChangesOnSuccess", TypeReference.To(typeof(bool)));
+        var parameters = new List<Parameter> { accept };
+        if (isAsync)
+            parameters.Add(new Parameter("cancellationToken", new NamedTypeReference("CancellationToken"), new Default()));
+        var autoDetect = new Variable("autoDetect");
+        var before = new Invoke(
+            new Member(new NamedTypeReference("PolyDbContextRuntime", "Poly.Runtime"), "BeforeSave"),
+            new ThisReference(), new Variable("_versionPropertyName"));
+        Node invoke = isAsync
+            ? new Invoke(new Member(new BaseConstructorInvocationNode([]), name),
+                new Variable("acceptAllChangesOnSuccess"), new Variable("cancellationToken"))
+            : new Invoke(new Member(new BaseConstructorInvocationNode([]), name),
+                new Variable("acceptAllChangesOnSuccess"));
+        if (isAsync)
+            invoke = new Invoke(new Member(invoke, "ConfigureAwait"), new Constant(false));
+        Node saveExpr = isAsync ? new Await(invoke) : invoke;
+        var body = new Block([
+            new Assignment(autoDetect, before),
+            new TryCatchFinally(
+                new Block([new Return(saveExpr)]),
+                FinallyBlock: new Block([new Assignment(
+                    new Member(new Member(new ThisReference(), "ChangeTracker"), "AutoDetectChangesEnabled"),
+                    autoDetect)]))
+        ], [autoDetect]);
+        return new MethodDefinitionNode(
+            name,
+            isAsync ? new NamedTypeReference("Task", TypeArguments: [TypeReference.To(typeof(int))]) : TypeReference.To(typeof(int)),
+            parameters,
+            body,
+            IsAsync: isAsync,
+            IsOverride: true);
+    }
+
+    private MethodDefinitionNode BuildCanJoinSharedTransactionMethod(string vendor, bool isOverride = true) {
         var transactionName = "transaction";
         var transactionParam = new Parameter(transactionName,
             new NamedTypeReference("DbTransaction", "System.Data.Common"));
@@ -350,7 +469,7 @@ public sealed partial class DbContextGenerator {
             TypeReference.To(typeof(bool)),
             Parameters: [transactionParam],
             Body: new Block([new Return(sameTarget)]),
-            IsOverride: true,
+            IsOverride: isOverride,
             AccessModifier: AccessModifier.Public);
     }
 

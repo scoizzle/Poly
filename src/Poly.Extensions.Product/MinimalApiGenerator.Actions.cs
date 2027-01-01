@@ -26,8 +26,10 @@ public sealed partial class MinimalApiGenerator {
             // against cycles, is loaded before the action. Shape-only generation has no catalog metadata, so
             // only the one-hop floor below loads.
             var reads = _catalog is null ? null : ReadsOf(entity, ia);
+            var needsPrincipal = ActionNeedsPrincipal(entity, ia.Name);
 
             var actionRoute = RouteFor(ApiRouteKind.Action, entity, ia.Name).Template;
+            var useRouteHandler = parentCtx is null;
             string routeKeyName;
             Node? handlerKeyExpression = null;
             List<Parameter> actionParams = [];
@@ -118,13 +120,13 @@ public sealed partial class MinimalApiGenerator {
                 if (ia.Parameters.Count > 0)
                     actionParams.Add(new Parameter("dto", new TypeReference(GetActionDtoName(entity, ia.Name))));
                 actionParams.Add(new Parameter("db", new TypeReference(dbContextName)));
-
-                preActionNodes.Add(Init("entity",
-                    LoadByRouteKey(pluralName, store, new Variable(keyName))));
-                preActionNodes.Add(new IfStatement(new Equal(new Variable("entity"), new Constant(null!)),
-                    new Block(new Return(ProblemResponse(404, "Not Found", $"{entity.Name} not found", ApiRouteTable.NotFoundCode(_domainName, entity.Name))))));
             }
 
+            if (needsPrincipal) {
+                actionParams.Add(new Parameter("user", new NamedTypeReference("ClaimsPrincipal")));
+                actionParams.Add(new Parameter("__principalMapper",
+                    new NamedTypeReference("IPolyPrincipalMapper", Poly.Extensions.CSharp.CSharpEmit.CSharpNamespace(_domain))));
+            }
             var handlerParamName = "actions";
             while (actionParams.Any(p => string.Equals(p.Name, handlerParamName, StringComparison.Ordinal)))
                 handlerParamName += "2";
@@ -145,7 +147,7 @@ public sealed partial class MinimalApiGenerator {
                     Node given = new Member(new Variable("dto"), ActionDtoPropertyName(param));
                     // An absent key for a required reference is no target: 404 before the handler, whose
                     // own null-key answer is the action's typed Required failure.
-                    if (param.IsRequired) {
+                    if (param.IsRequired && !useRouteHandler) {
                         tryBody.Add(new IfStatement(new Equal(given, new Constant(null!)),
                             new Block(new Return(ProblemResponse(404, "Not Found", $"{param.DomainType} not found", ApiRouteTable.NotFoundCode(_domainName, param.DomainType))))));
                     }
@@ -161,19 +163,32 @@ public sealed partial class MinimalApiGenerator {
                         handlerRoots.Add(param.Name);
                 RequireEveryRootLoaded(reads, handlerRoots);
             }
+            List<Node> handlerArgs = [handlerKeyExpression ?? new Variable(routeKeyName), .. invokeArgs];
+            if (needsPrincipal)
+                handlerArgs.Add(new Variable("__principal"));
             var handlerCall = new Invoke(
-                new Member(new Variable(handlerParamName), $"{DomainTypeMapping.ToPascalCase(ia.Name)}Async"),
-                [handlerKeyExpression ?? new Variable(routeKeyName), .. invokeArgs]);
+                new Member(new Variable(handlerParamName), useRouteHandler
+                    ? ActionRouteMethodName(entity, ia.Name)
+                    : $"{DomainTypeMapping.ToPascalCase(ia.Name)}Async"),
+                [.. handlerArgs]);
             tryBody.Add(Init("result", ConfiguredAwait(handlerCall)));
 
             var failureNodes = new List<Node>();
-            if (ia.Parameters.Any(param => param.IsEntityRef)) {
+            var hasEntityRef = ia.Parameters.Any(param => param.IsEntityRef);
+            if (hasEntityRef || useRouteHandler) {
                 // A key that names no row is the host's 404, not the generic 500 for MissingTarget.
                 var resultError = new NullForgiving(new Member(new Variable("result"), "Error"));
+                Node missing = new Equal(
+                    new Member(resultError, "Kind"),
+                    new Member(new NamedTypeReference("DomainFailureKind", "Poly.Runtime"), "MissingTarget"));
+                if (!hasEntityRef) {
+                    // A body/action MissingTarget still follows the domain status table; only the route's own
+                    // missing-record 404 code is remapped here.
+                    missing = new Poly.AbstractSyntax.Nodes.And(missing,
+                        new Equal(new Member(resultError, "Code"), new Constant(ApiRouteTable.NotFoundCode(_domainName, entity.Name))));
+                }
                 failureNodes.Add(new IfStatement(
-                    new Equal(
-                        new Member(resultError, "Kind"),
-                        new Member(new NamedTypeReference("DomainFailureKind", "Poly.Runtime"), "MissingTarget")),
+                    missing,
                     new Block([new Return(new Invoke(
                         new Variable("StatusProblem"),
                         new Constant(404),
@@ -203,15 +218,23 @@ public sealed partial class MinimalApiGenerator {
                 new Return(ProblemResponse(500, "Internal Server Error")));
 
             var bodyNodes = new List<Node>(preActionNodes);
+            if (needsPrincipal) {
+                bodyNodes.Add(Init("__principal", new Invoke(
+                    new Member(new Variable("__principalMapper"), "Map"),
+                    new Variable("user"))));
+            }
             bodyNodes.Add(new TryCatchFinally(
                 Stmts(tryBody),
                 CatchClauses: [new CatchClause(new NamedTypeReference("Exception"), "ex", catchBody)]));
 
-            statements.Add(new Invoke(
+            Node mapCall = new Invoke(
                 new Member(new TypeReference(AppVar), "MapPost"),
                 new Constant(actionRoute),
                 new Lambda([.. actionParams],
-                    Stmts(bodyNodes))));
+                    Stmts(bodyNodes)));
+            if (needsPrincipal)
+                mapCall = RequireActorAuthorization(mapCall, entity, ia.Name);
+            statements.Add(mapCall);
         }
     }
 

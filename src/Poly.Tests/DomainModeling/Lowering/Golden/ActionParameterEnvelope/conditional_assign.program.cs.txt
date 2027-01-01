@@ -61,20 +61,19 @@ app.MapPost("/api/books", async (BookDto dto, TDbCtx db, BookActions actions) =>
 });
 
 app.MapPost("/api/books/{id}/restock", async (int id, RestockDto dto, TDbCtx db, BookActions actions) => {
-    var entity = await db.Books.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Book not found", "t.book_not_found");
-    }
     try
     {
-        var result = await actions.RestockAsync(id, dto.Amount).ConfigureAwait(false);
+        var result = await actions.HttpRouteRestockAsync(id, dto.Amount).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         else
         {
+            if (result.Error!.Kind == Poly.Runtime.DomainFailureKind.MissingTarget && result.Error!.Code == "t.book_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -86,20 +85,19 @@ app.MapPost("/api/books/{id}/restock", async (int id, RestockDto dto, TDbCtx db,
 });
 
 app.MapPost("/api/books/{id}/either", async (int id, EitherDto dto, TDbCtx db, BookActions actions) => {
-    var entity = await db.Books.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Book not found", "t.book_not_found");
-    }
     try
     {
-        var result = await actions.EitherAsync(id, dto.Amount).ConfigureAwait(false);
+        var result = await actions.HttpRouteEitherAsync(id, dto.Amount).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         else
         {
+            if (result.Error!.Kind == Poly.Runtime.DomainFailureKind.MissingTarget && result.Error!.Code == "t.book_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }

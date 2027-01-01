@@ -36,7 +36,7 @@ internal sealed class FailureMessageAnalyzer : INodeAnalyzer {
         var uses = Uses(domain).ToList();
         CheckCatalogs(context, domain, uses);
         foreach (var use in uses)
-            CheckArguments(context, use);
+            CheckArguments(context, domain, use);
     }
 
     private static IEnumerable<Use> Uses(Domain domain) {
@@ -121,6 +121,12 @@ internal sealed class FailureMessageAnalyzer : INodeAnalyzer {
                     DomainModelDiagnosticCodes.FailureMessageMissingKey);
             return;
         }
+        if (use.Action is null) {
+            context.ReportError(use.Policy,
+                $"Policy '{use.Policy.Name}' fails under one code per action that requires it, so 'or {catalog.Name}' cannot key one entry; name a key: or {catalog.Name}.key.",
+                DomainModelDiagnosticCodes.FailureMessageMissingKey);
+            return;
+        }
         if (!locale.Keys.Any(slot => !slot.Title && Raises(domain, use, slot.Key)))
             context.ReportError(use.Policy,
                 $"Message catalog '{catalog.Name}' has no locale entry for the failure code of '{use.Policy.Name}'; key it by the code, or name a key: or {catalog.Name}.key.",
@@ -153,7 +159,10 @@ internal sealed class FailureMessageAnalyzer : INodeAnalyzer {
                 DomainModelDiagnosticCodes.FailureMessageCatalogNameCollision);
     }
 
-    private static void CheckArguments(AnalysisContext context, Use use) {
+    private static void CheckArguments(AnalysisContext context, Domain domain, Use use) {
+        var formats = Placeholders(domain, use)
+            .Where(static placeholder => placeholder.Format is not null)
+            .ToLookup(static placeholder => placeholder.Path, static placeholder => placeholder.Format!, StringComparer.Ordinal);
         foreach (var argument in use.Policy.Message!.Arguments) {
             var navigation = argument.Value is PropertyAccess access
                 && use.Entity.Navigations.Any(candidate => string.Equals(candidate.Name, access.Name, StringComparison.Ordinal));
@@ -163,12 +172,44 @@ internal sealed class FailureMessageAnalyzer : INodeAnalyzer {
             }
             if (context.GetMetadata<TypedExpressionMetadata>(argument.Value) is not { Type: { IsResolved: true } type })
                 continue;
-            if (type.Declared is DomainDeclaration.Enum)
+            var clr = type.Declared is null && type.Definition is { } definition && ScalarTypeNames.Contains(definition.FullName)
+                ? definition.FullName
+                : null;
+            if (type.Declared is not DomainDeclaration.Enum && clr is null) {
+                ReportNotInterpolable(context, use.Policy, argument.Name);
                 continue;
-            if (type.Declared is null && type.Definition is { } definition && ScalarTypeNames.Contains(definition.FullName))
-                continue;
-            ReportNotInterpolable(context, use.Policy, argument.Name);
+            }
+            foreach (var format in formats[argument.Name].Distinct(StringComparer.Ordinal).Where(format => !FormatFits(format, clr)))
+                context.ReportError(use.Policy,
+                    $"Message placeholder '{{{argument.Name}:{format}}}' does not fit its value: number formats take a number, date a date, datetime a date and time.",
+                    DomainModelDiagnosticCodes.FailureMessagePlaceholderNotInterpolable);
         }
+    }
+
+    private static readonly HashSet<string> NumberTypeNames = [.. new[] {
+        typeof(byte), typeof(short), typeof(int), typeof(long), typeof(float), typeof(double), typeof(decimal),
+    }.Select(static type => type.FullName!)];
+
+    private static readonly HashSet<string> DateTimeTypeNames = [typeof(DateTime).FullName!, typeof(DateTimeOffset).FullName!];
+
+    // A closed-set format renders only the value kinds it is for; an enum (no CLR scalar) takes none.
+    private static bool FormatFits(string format, string? clr) => clr is not null && (format switch {
+        "date" => DateTimeTypeNames.Contains(clr) || clr == typeof(DateOnly).FullName,
+        "datetime" => DateTimeTypeNames.Contains(clr),
+        _ => NumberTypeNames.Contains(clr),
+    });
+
+    // Every template the use can render: its inline default, or the catalog entries it raises in every culture.
+    private static IEnumerable<MessagePlaceholder> Placeholders(Domain domain, Use use) {
+        var message = use.Policy.Message!;
+        var templates = message.Template is { } inline
+            ? [inline]
+            : domain.MessageCatalogs
+                .Where(catalog => string.Equals(catalog.Name, message.Catalog, StringComparison.Ordinal))
+                .SelectMany(static catalog => catalog.Entries)
+                .Where(entry => !entry.Title && Raises(domain, use, entry.Key))
+                .Select(static entry => entry.Template);
+        return templates.SelectMany(static template => template.Parts.OfType<MessagePlaceholder>());
     }
 
     private static void ReportNotInterpolable(AnalysisContext context, Policy policy, string placeholder) =>

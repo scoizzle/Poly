@@ -212,7 +212,10 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         foreach (var argument in policy.Message?.Arguments ?? []) {
             if (walked.Contains(argument.Value, parameters, props)) continue;
             WalkExpression(context, argument.Value, props, parameters, enumTypes, walked);
-            InferType(context, argument.Value, props, parameters, enumTypes);
+            // Stamped so FailureMessageAnalyzer can check the placeholder renders (scalar, format fits its type).
+            var argumentType = InferType(context, argument.Value, props, parameters, enumTypes);
+            if (argumentType.IsResolved && context.GetMetadata<TypedExpressionMetadata>(argument.Value) is null)
+                context.SetMetadata(argument.Value, new TypedExpressionMetadata(argumentType));
         }
         if (walked.Contains(policy.Expression, parameters, props)) return;
         WalkExpression(context, policy.Expression, props, parameters, enumTypes, walked);

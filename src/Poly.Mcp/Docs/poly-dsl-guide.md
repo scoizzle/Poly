@@ -1742,9 +1742,12 @@ Messages: messages {
 }
 ```
 
-`or Messages.orders.held` picks a key; `or Messages` on a named guard or policy keys the catalog by the failure code
-(`Orders.Order.Pay.NotHeld: "…"`). `title <Kind>: "…"` localizes the ProblemDetails `title` for that failure kind.
-A culture falls back to its parent culture (`fr-CA` → `fr`), then to the catalog `locale`.
+`or Messages.orders.held` picks a key; `or Messages` on a named guard, or on an action's `require Policy`, keys the
+catalog by that one failure code (`Orders.Order.Pay.NotHeld: "…"`). A policy declaration or a stage require fails under
+one code per action, so it names a key. A key belongs to one catalog. `title <Kind>: "…"` localizes the ProblemDetails
+`title` for that failure kind. Culture tags are matched by canonical case (`"fr-ca"` is `fr-CA`); a culture falls back
+to its parent culture (`fr-CA` → `fr`), then to the catalog `locale`. A placeholder format must fit its value:
+`number` formats a number, `date` a date, `datetime` a date and time.
 
 **Checks** (analysis, fail closed): `DMMSG001` a keyed message whose key no catalog has in its `locale`;
 `DMMSG002` a key declared twice in one culture; `DMMSG003` a catalog template whose placeholders differ from the
@@ -1756,7 +1759,8 @@ culture; `poly_simulate` failures also carry `messageKey` and `messageTemplate`.
 request culture (`Accept-Language`, over the catalog cultures) and picks the `detail` in this order: a registered
 `IFailureMessageSource` (`ValueTask<string?> TryGetTemplateAsync(key, culture, cancellationToken)`, asked only on failure) → the
 route's `failure … or "…"` override → the catalog for the culture, its parent, then `locale` → the inline default →
-the generated wording. ProblemDetails also carries `messageKey` and `arguments`, and the `title` is localized.
+the generated wording. ProblemDetails also carries `messageKey` and `arguments` (every captured value, actor claims
+included, whether or not the chosen template shows it), and the `title` is localized.
 `operations.json` and OpenAPI (`x-poly-messages`) publish the templates; the typed client ships them as
 `PolyApiMessages` with `PolyApiException.Localize(culture)`. A hub failure is JSON `{status, kind, code}`, read with
 `PolyHubFailure.From(exception)`. A placeholder change is informational in the contract diff.

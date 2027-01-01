@@ -169,4 +169,42 @@ public sealed class FailureMessageAnalyzerTests {
     public async Task BooleanOr_StillWorks_WithCatalogsDeclared() =>
         await AssertClean(Doc("require amount > 0 or Held", Catalog,
             members: "Probe: action require NotHeld or Messages.orders.held { assign Held to false }"));
+
+    /// <summary>An entity or stage policy fails under one code per action that requires it, so a tail keyed by
+    /// the code cannot name one entry; it must name a key. Refused even when one action's code has an entry.</summary>
+    [Test]
+    public async Task CodeKeyedTail_OnAnEntityPolicy_IsMissingKey() =>
+        await AssertReports(Doc("require Payable", """
+            Messages: messages {
+              locale "en"
+              Orders.Order.Pay.Payable: "Order {Code} cannot be paid"
+            }
+            """, members: "Payable: policy { Amount >= 0 } or Messages"), DomainModelDiagnosticCodes.FailureMessageMissingKey);
+
+    /// <summary>A number format on text, or a date format on a number, cannot render: refused, never a runtime throw.</summary>
+    [Test]
+    [Arguments("{Code:number}")]
+    [Arguments("{amount:date}")]
+    [Arguments("{Held:number(2)}")]
+    public async Task PlaceholderFormat_ThatDoesNotFitTheValueType_IsNotInterpolable(string placeholder) =>
+        await AssertReports(Doc($"require Ok: amount > 0 or \"Got {placeholder}\""), DomainModelDiagnosticCodes.FailureMessagePlaceholderNotInterpolable);
+
+    [Test]
+    public async Task PlaceholderFormat_ThatFitsTheValueType_IsClean() =>
+        await AssertClean(Doc("require Ok: amount > 0 or \"Got {amount:number(2)} for {Code}\""));
+
+    [Test]
+    public async Task ValueTypePlaceholder_IsNotInterpolable() =>
+        await AssertReports("""
+            domain Orders
+            Money: value { Amount: Number }
+            Order: entity {
+              Total: Number default(0)
+              Pay: action (price: Money)
+                require Positive: price.Amount > 0 or "Bad price {price}"
+              {
+                assign Total to price.Amount
+              }
+            }
+            """, DomainModelDiagnosticCodes.FailureMessagePlaceholderNotInterpolable);
 }

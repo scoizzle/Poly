@@ -3213,8 +3213,8 @@ Order: entity {
     transition to Active
   }
 }
-##### guide/valid/domain Orders #2	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	24681010
-domain Orders
+##### guide/valid/domain Shop #2	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	D464F2F2
+domain Shop
 
 Order: entity {
   Code: Text
@@ -3364,7 +3364,7 @@ Cart: entity {
     assign Name to newName
   }
 }
-##### guide/valid/domain Orders #3	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	E8D44342
+##### guide/valid/domain Orders #2	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	E8D44342
 domain Orders
 
 Customer: entity {

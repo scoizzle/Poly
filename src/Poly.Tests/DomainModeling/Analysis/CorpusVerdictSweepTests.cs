@@ -179,7 +179,7 @@ guide fence // Not product: -> Number from assign alone (analysis error) = skip 
 guide fence PlaceOrder: action { = ok
 guide fence invoke Validate                              # self-only = DSL0001
 guide fence PositiveTotal: policy { Total > 0 } = ok
-guide fence domain Orders (2) = ok
+guide fence domain Shop (2) = ok
 guide fence Pending: stage { = ok
 guide fence // Notification-only — peer values not needed = skip (illustration)
 guide fence IsAdult: policy { Age >= 18 } = ok
@@ -192,7 +192,7 @@ guide fence domain Board = DMEFF020
 guide fence Add: function (a: Number, b: Number) -> Number = a + b = ok
 guide fence Cart: entity { = ok
 guide fence SetName: action (newName: Text) { = ok
-guide fence domain Orders (3) = ok
+guide fence domain Orders (2) = ok
 demo sample Catalog = ok
 demo sample Orders = DMLIB001
 demo sample Smoke = ok

@@ -12,13 +12,13 @@ namespace Poly.DomainModeling.Analysis;
 
 /// <summary>
 /// Validates realtime hub declarations: composition-only (non-persistent, <c>uses http</c>), unique
-/// hub/group/method names, group-key and notice-field bindings, notice producer actions, and the
-/// generated presence shape. Auth is deliberately absent until native actor policies land.
+/// hub/group/method names, group-key and notice-field bindings, notice producer actions, the
+/// generated presence shape, and modeled principal-only actor policy requirements (#1504 slice 6b).
 /// </summary>
 internal sealed class HubAnalyzer : INodeAnalyzer {
     public const string Id = "DomainHubAnalyzer";
     public string PassName => Id;
-    public IReadOnlyList<Type> Requires => [typeof(EntityStructureMetadata)];
+    public IReadOnlyList<Type> Requires => [typeof(EntityStructureMetadata), typeof(ActorAuthorizationMetadata)];
     public IReadOnlyList<Type> Produces => [];
 
     public void Analyze(AnalysisContext context, Node node) {
@@ -49,6 +49,12 @@ internal sealed class HubAnalyzer : INodeAnalyzer {
             else if (!hubPaths.TryAdd(hub.Path, hub.Name))
                 Report(context, domain, $"Hub '{hub.Name}' repeats hub path '{hub.Path}' already mapped by hub '{hubPaths[hub.Path]}'.", DomainModelDiagnosticCodes.HubInvalid);
 
+            if (hub.Requires.Count > 1)
+                Report(context, hub.Requires[1],
+                    $"Hub '{hub.Name}' declares more than one hub-level require; declare one hub-level policy and put additional policies on the subscribe/unsubscribe or presence statement.",
+                    DomainModelDiagnosticCodes.HubInvalidPolicy);
+            ValidateHubRequires(context, domain, hub.Name, "hub", hub.Requires);
+
             var groups = new Dictionary<string, HubGroup>(StringComparer.Ordinal);
             foreach (var group in hub.Groups) {
                 if (!groups.TryAdd(group.Name, group))
@@ -64,6 +70,7 @@ internal sealed class HubAnalyzer : INodeAnalyzer {
                 if (!methodNames.Add(subscription.Name))
                     Report(context, domain, $"Hub '{hub.Name}' declares hub method '{subscription.Name}' more than once.", DomainModelDiagnosticCodes.HubInvalid);
                 ValidateFieldList(context, domain, hub, $"method '{subscription.Name}'", subscription.Parameters);
+                ValidateHubRequires(context, domain, hub.Name, $"method '{subscription.Name}'", subscription.Requires);
                 if (!groups.TryGetValue(subscription.GroupName, out var group)) {
                     Report(context, domain, $"Hub '{hub.Name}' method '{subscription.Name}' targets undeclared group '{subscription.GroupName}'.", DomainModelDiagnosticCodes.HubUnknownGroup);
                 }
@@ -102,6 +109,64 @@ internal sealed class HubAnalyzer : INodeAnalyzer {
                 else
                     ValidateGroupKey(context, domain, hub, presence.GroupName, group, presence.KeyField, presence.Fields);
                 ValidatePresenceShape(context, domain, hub, presence);
+                ValidateHubRequires(context, domain, hub.Name, $"presence '{presence.Name}'", presence.Requires);
+            }
+        }
+    }
+
+    private static void ValidateHubRequires(
+        AnalysisContext context,
+        Domain domain,
+        string hubName,
+        string owner,
+        IReadOnlyList<QualifiedPolicyReference> requires) {
+        if (requires.Count == 0)
+            return;
+        var entities = domain.Types.OfType<Entity>()
+            .GroupBy(entity => entity.Name, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var classifications = context.GetMetadata<ActorAuthorizationMetadata>(domain)?.Policies ?? [];
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var reference in requires) {
+            var label = $"{reference.EntityName}.{reference.PolicyName}";
+            if (!seen.Add(label)) {
+                Report(context, reference,
+                    $"Hub '{hubName}' {owner} repeats required policy '{label}'.",
+                    DomainModelDiagnosticCodes.HubInvalidPolicy);
+                continue;
+            }
+            if (!entities.TryGetValue(reference.EntityName, out var target)) {
+                Report(context, reference,
+                    $"Hub '{hubName}' {owner} requires '{label}', which names no entity in domain '{domain.Name}'.",
+                    DomainModelDiagnosticCodes.HubInvalidPolicy);
+                continue;
+            }
+            if (target.Actor is null) {
+                Report(context, reference,
+                    $"Hub '{hubName}' {owner} requires '{label}', but '{target.Name}' is not an actor.",
+                    DomainModelDiagnosticCodes.HubInvalidPolicy);
+                continue;
+            }
+            if (!target.Policies.Any(candidate => !candidate.IsInlineGuard
+                    && string.Equals(candidate.Name, reference.PolicyName, StringComparison.Ordinal))) {
+                Report(context, reference,
+                    $"Hub '{hubName}' {owner} requires '{label}', which is not an entity-level inline policy on actor '{target.Name}'.",
+                    DomainModelDiagnosticCodes.HubInvalidPolicy);
+                continue;
+            }
+            var classification = classifications.FirstOrDefault(candidate =>
+                string.Equals(candidate.EntityName, reference.EntityName, StringComparison.Ordinal)
+                && string.Equals(candidate.PolicyName, reference.PolicyName, StringComparison.Ordinal));
+            if (classification is null) {
+                Report(context, reference,
+                    $"Hub '{hubName}' {owner} requires '{label}', which is not an actor policy: it never reads 'actor'.",
+                    DomainModelDiagnosticCodes.HubInvalidPolicy);
+                continue;
+            }
+            if (classification.Kind != ActorPolicyKind.PrincipalOnly) {
+                Report(context, reference,
+                    $"Hub '{hubName}' {owner} requires '{label}', which reads entity state; hub requirements must be principal-only policies (roles, claims, actor.Id).",
+                    DomainModelDiagnosticCodes.HubInvalidPolicy);
             }
         }
     }
@@ -296,4 +361,7 @@ internal sealed class HubAnalyzer : INodeAnalyzer {
 
     private static void Report(AnalysisContext context, Domain domain, string message, string code) =>
         context.ReportError(domain, message, code);
+
+    private static void Report(AnalysisContext context, Node node, string message, string code) =>
+        context.ReportError(node, message, code);
 }

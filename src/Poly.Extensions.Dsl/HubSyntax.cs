@@ -31,6 +31,7 @@ public sealed partial class DomainResolver {
         var subscriptions = new List<HubSubscription>();
         var notices = new List<HubNotice>();
         HubPresence? presence = null;
+        var requires = ParseHubRequireClauses();
 
         Expect(TokenKind.LBrace);
         while (Current.Kind != TokenKind.RBrace && Current.Kind != TokenKind.EndOfFile) {
@@ -62,7 +63,9 @@ public sealed partial class DomainResolver {
         Expect(TokenKind.RBrace);
 
         changes.Add(new AddHubChange(new DomainHub(
-            name, path, groups, subscriptions, notices, presence, visibility)));
+            name, path, groups, subscriptions, notices, presence, visibility) {
+            Requires = requires,
+        }));
     }
 
     private HubGroup ParseHubGroup() {
@@ -85,7 +88,10 @@ public sealed partial class DomainResolver {
         Expect(TokenKind.LParen);
         var keyField = ExpectIdentifier(TokenKind.Identifier, "group key field");
         Expect(TokenKind.RParen);
-        return new HubSubscription(methodName, subscribe, parameters, groupName, keyField);
+        var requires = ParseHubRequireClauses();
+        return new HubSubscription(methodName, subscribe, parameters, groupName, keyField) {
+            Requires = requires,
+        };
     }
 
     private HubNotice ParseHubNotice() {
@@ -113,7 +119,43 @@ public sealed partial class DomainResolver {
         Expect(TokenKind.LParen);
         var keyField = ExpectIdentifier(TokenKind.Identifier, "group key field");
         Expect(TokenKind.RParen);
-        return new HubPresence(presenceName, fields, groupName, keyField);
+        var requires = ParseHubRequireClauses();
+        return new HubPresence(presenceName, fields, groupName, keyField) {
+            Requires = requires,
+        };
+    }
+
+    /// <summary>
+    /// Zero or more <c>require Actor.Policy</c> clauses (comma-separated lists allowed). Each
+    /// reference is a qualified entity-level actor policy; analysis validates that the entity is an
+    /// actor and the policy is principal-only.
+    /// </summary>
+    private List<QualifiedPolicyReference> ParseHubRequireClauses() {
+        var requires = new List<QualifiedPolicyReference>();
+        while (Current.Kind == TokenKind.Require) {
+            Advance(); // 'require'
+            while (true) {
+                var entityToken = Current;
+                var entity = ExpectIdentifier(TokenKind.Identifier, "required actor entity");
+                if (Current.Kind != TokenKind.Dot)
+                    throw GrammarError.Error(
+                        $"Hub require '{entity}' must name a qualified actor policy 'Actor.Policy'.",
+                        entityToken.Line, entityToken.Col);
+                Advance(); // '.'
+                var policy = ExpectIdentifier(TokenKind.Identifier, "required actor policy");
+                if (Current.Kind == TokenKind.Dot)
+                    throw GrammarError.Error(
+                        $"Hub require '{entity}.{policy}' has too many segments; name 'Actor.Policy'.",
+                        Current.Line, Current.Col);
+                requires.Add(new QualifiedPolicyReference(entity, policy) {
+                    Location = DslExpressionParser.LocationOf(entityToken),
+                });
+                if (Current.Kind != TokenKind.Comma)
+                    break;
+                Advance(); // ','
+            }
+        }
+        return requires;
     }
 
     private List<HubField> ParseHubFields(string what) {

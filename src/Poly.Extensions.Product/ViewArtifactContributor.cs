@@ -484,6 +484,7 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
 
         var hubs = new List<HttpContractHub>();
         foreach (var hub in domain.Hubs.Where(hub => hub.Visibility == Visibility.Public)) {
+            var hubUsesActor = HubAuthorizationFacts.UsesActor(hub);
             var methods = new List<HttpContractHubMethod>();
             foreach (var subscription in hub.Subscriptions) {
                 var methodParameters = new List<HttpContractParameter>();
@@ -492,8 +493,16 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
                     methodParameters.Add(new HttpContractParameter(field.Name, type));
                     Enqueue(null, field.Type.TypeName);
                 }
+                var subscriptionCodes = HubAuthorizationFacts.RequirementCodes(
+                    domain, $"{hub.Name}.{subscription.Name}", subscription.Requires);
+                var subscriptionSingle = subscription.Requires.Count == 1 ? subscriptionCodes[0] : null;
                 methods.Add(new HttpContractHubMethod(
-                    subscription.Name, subscription.Subscribe ? "subscribe" : "unsubscribe", methodParameters));
+                    subscription.Name, subscription.Subscribe ? "subscribe" : "unsubscribe", methodParameters) {
+                    Policies = HubAuthorizationFacts.PolicyNames(domain, subscription.Requires),
+                    FailureCodes = subscriptionCodes,
+                    UnauthenticatedCode = subscriptionSingle,
+                    ForbiddenCode = subscriptionSingle,
+                });
             }
             var messages = new List<HttpContractHubMessage>();
             foreach (var notice in hub.Notices) {
@@ -522,27 +531,83 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
                             HttpHubFieldType(domain, field.Type.TypeName)))
                         .Append(new HttpContractProperty("connectionId", "string"))],
                     []));
+                var presenceCodes = HubAuthorizationFacts.RequirementCodes(
+                    domain, $"{hub.Name}.{presence.Name}", presence.Requires);
+                var presencePolicies = HubAuthorizationFacts.PolicyNames(domain, presence.Requires);
+                string? presenceSingle = presence.Requires.Count == 1 ? presenceCodes[0] : null;
+                string? presenceUnauthenticated = presenceSingle;
+                string? presenceForbidden = presenceSingle;
+                var joinCodes = presenceCodes;
+                string? joinUnauthenticated = presenceSingle;
+                if (hubUsesActor && presence.Requires.Count == 0) {
+                    var connectCode = HubAuthorizationFacts.ConnectUnauthenticatedCode(domain, hub);
+                    joinCodes = [connectCode];
+                    joinUnauthenticated = connectCode;
+                }
+                // An actor-backed hub derives the presence actor identity from the authenticated
+                // principal, so the client no longer supplies actorName on Join (#1504 slice 6b).
+                var joinFields = hubUsesActor
+                    ? presence.Fields.Where(field => !string.Equals(field.Name, "actorName", StringComparison.Ordinal))
+                    : presence.Fields;
                 methods.Add(new HttpContractHubMethod(
                     "Join", "presence",
                     [
-                        .. presence.Fields.Select(field => new HttpContractParameter(
+                        .. joinFields.Select(field => new HttpContractParameter(
                             field.Name, HttpHubFieldType(domain, field.Type.TypeName))),
-                    ]));
+                    ]) {
+                    Policies = presencePolicies,
+                    FailureCodes = joinCodes,
+                    UnauthenticatedCode = joinUnauthenticated,
+                    ForbiddenCode = presenceForbidden,
+                });
                 methods.Add(new HttpContractHubMethod(
                     "SetProposing", "presence",
                     [new HttpContractParameter(presence.KeyField, keyType),
-                     new HttpContractParameter(proposing.Name, proposingType)]));
+                     new HttpContractParameter(proposing.Name, proposingType)]) {
+                    Policies = presencePolicies,
+                    FailureCodes = presenceCodes,
+                    UnauthenticatedCode = presenceUnauthenticated,
+                    ForbiddenCode = presenceForbidden,
+                });
                 methods.Add(new HttpContractHubMethod(
-                    "Leave", "presence", [new HttpContractParameter(presence.KeyField, keyType)]));
+                    "Leave", "presence", [new HttpContractParameter(presence.KeyField, keyType)]) {
+                    Policies = presencePolicies,
+                    FailureCodes = presenceCodes,
+                    UnauthenticatedCode = presenceUnauthenticated,
+                    ForbiddenCode = presenceForbidden,
+                });
                 methods.Add(new HttpContractHubMethod(
                     "GetPresence", "presence", [new HttpContractParameter(presence.KeyField, keyType)],
-                    presence.Name + "[]"));
+                    presence.Name + "[]") {
+                    Policies = presencePolicies,
+                    FailureCodes = presenceCodes,
+                    UnauthenticatedCode = presenceUnauthenticated,
+                    ForbiddenCode = presenceForbidden,
+                });
                 messages.Add(new HttpContractHubMessage(
                     "Presence",
                     [new HttpContractParameter(presence.KeyField, keyType),
                      new HttpContractParameter("entries", presence.Name + "[]")]));
             }
-            hubs.Add(new HttpContractHub(hub.Name, hub.Path, methods, messages));
+            var hubCodes = HubAuthorizationFacts.RequirementCodes(domain, hub.Name, hub.Requires);
+            if (hubUsesActor) {
+                var allCodes = new SortedSet<string>(StringComparer.Ordinal);
+                if (hubCodes.Count == 0)
+                    allCodes.Add(HubAuthorizationFacts.ConnectUnauthenticatedCode(domain, hub));
+                foreach (var code in hubCodes)
+                    allCodes.Add(code);
+                foreach (var method in methods)
+                    foreach (var code in method.FailureCodes)
+                        allCodes.Add(code);
+                hubCodes = [.. allCodes];
+            }
+            hubs.Add(new HttpContractHub(hub.Name, hub.Path, methods, messages) {
+                RequiresAuthentication = hubUsesActor,
+                Policies = HubAuthorizationFacts.PolicyNames(domain, hub.Requires),
+                FailureCodes = hubCodes,
+                UnauthenticatedCode = hubUsesActor ? HubAuthorizationFacts.ConnectUnauthenticatedCode(domain, hub) : null,
+                ForbiddenCode = hubUsesActor ? HubAuthorizationFacts.ConnectForbiddenCode(domain, hub) : null,
+            });
         }
 
         // Walk view field and request payload types into manifest schema records/enums.

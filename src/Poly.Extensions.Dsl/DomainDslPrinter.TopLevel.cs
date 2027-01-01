@@ -78,7 +78,9 @@ public sealed partial class DomainDslPrinter {
         _sb.Append(hub.Name);
         _sb.Append(hub.Visibility switch { Visibility.Public => ": public hub \"", Visibility.Internal => ": internal hub \"", _ => ": hub \"" });
         _sb.Append(EscapeStringLiteral(hub.Path));
-        _sb.AppendLine("\" {");
+        _sb.Append('"');
+        PrintHubRequires(hub.Requires);
+        _sb.AppendLine(" {");
         foreach (var group in hub.Groups) {
             _sb.AppendLine($"  group {group.Name}({group.KeyField}: {PrintTypeName(group.KeyType)})");
         }
@@ -88,6 +90,7 @@ public sealed partial class DomainDslPrinter {
             _sb.Append('(');
             PrintHubFields(subscription.Parameters);
             _sb.Append($") on {subscription.GroupName}({subscription.KeyField})");
+            PrintHubRequires(subscription.Requires);
             _sb.AppendLine();
         }
         foreach (var notice in hub.Notices) {
@@ -104,9 +107,21 @@ public sealed partial class DomainDslPrinter {
             _sb.Append('(');
             PrintHubFields(presence.Fields);
             _sb.Append($") on {presence.GroupName}({presence.KeyField})");
+            PrintHubRequires(presence.Requires);
             _sb.AppendLine();
         }
         _sb.AppendLine("}");
+    }
+
+    private void PrintHubRequires(IReadOnlyList<QualifiedPolicyReference> requires) {
+        if (requires.Count == 0)
+            return;
+        _sb.Append(" require ");
+        for (var i = 0; i < requires.Count; i++) {
+            if (i > 0)
+                _sb.Append(", ");
+            _sb.Append(requires[i].EntityName).Append('.').Append(requires[i].PolicyName);
+        }
     }
 
     private void PrintSeed(DomainSeed seed) {

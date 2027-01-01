@@ -195,13 +195,22 @@ not an endpoint bind; cost is contract payload and exposure rules leaking into p
 
 ## Amendment 2026-12-31: Native actor v1 and ASP.NET Core Identity (#1504)
 
-**Implemented status (Slice 6a).** Slices 1–6a are implemented, including generated HTTP host
+**Implemented status (Slices 1–6b).** Slices 1–6b are implemented, including generated HTTP host
 Identity storage (`ApplicationUser : IdentityUser<string>`, one shared-key one-to-one FK table per
 stored actor type), JwtBearer configured from deploy config with an overridable principal mapper,
 route `RequireAuthorization`, D7 ProblemDetails 401/403 result handling carrying model codes, and
 first-use stored-row upsert with concurrent unique-violation retry inside the action transaction.
-Sign-in remains external only (no `MapIdentityApi`, passwords or Identity UI). Hub auth is Slice 6b
-and actor in create/entry/exit/subscriptions is Slice 7.
+Sign-in remains external only (no `MapIdentityApi`, passwords or Identity UI). SignalR hub auth
+(Slice 6b) is implemented: hubs, subscribe/unsubscribe methods and presence statements carry
+`require Actor.Policy` principal-only actor policies; `MapHub` requires authorization with D7 401/403
+ProblemDetails codes; hub methods and presence operations authorize through the same named ASP.NET
+Core policies via `IAuthorizationService` before mutating group/presence state (denial throws a
+`HubException` carrying the D7 status/kind/model code and mutates nothing); principal-derived presence
+`actorName` (the mapped principal's subject id) replaces the client parameter; a hub-level head
+declares at most one `require` while method/presence statements may list several; JwtBearer reads
+`access_token` from the query string only for actor-backed hub paths; and hub auth metadata
+(`requiresAuthentication`, `policies`, `failureCodes`, `unauthenticatedCode`, `forbiddenCode`) is
+carried in `operations.json`, OpenAPI `x-poly-hubs` and the typed client. Actor in create/entry/exit/subscriptions is Slice 7.
 
 Owner decisions recorded from
 [#1504 decisions](https://github.com/scoizzle/Poly/issues/1504#issuecomment-8262741534),

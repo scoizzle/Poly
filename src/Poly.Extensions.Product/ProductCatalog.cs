@@ -64,13 +64,16 @@ public static class ProductCatalog {
 
     private static LibraryCatalog Build(bool wired) {
         var facets = new StorageFacetLibrary();
-        return new LibraryCatalog()
+        var catalog = new LibraryCatalog()
             .With(new TemporalLibrary())
             .With(facets)
             .With(new PersistenceEmitLibrary(wired ? new DbContextArtifactContributor() : null))
             .With(new TestsLibrary())
             .WithArtifactContributor(new DocumentExportArtifactContributor())
-            .WithArtifactContributor(new ViewArtifactContributor())
+            .WithArtifactContributor(new ViewArtifactContributor());
+        if (wired)
+            catalog = catalog.WithArtifactContributor(new ActorAuthorizationArtifactContributor());
+        return catalog
             .With(new SqliteLibrary(wired ? new DbContextArtifactContributor() : null))
             .With(new SqlServerLibrary(wired ? new DbContextArtifactContributor() : null))
             .With(new HttpLibrary(wired ? new MinimalApiHostArtifactContributor() : null))

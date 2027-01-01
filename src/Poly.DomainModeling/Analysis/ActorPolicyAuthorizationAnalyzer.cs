@@ -15,7 +15,7 @@ internal sealed class ActorPolicyAuthorizationAnalyzer : INodeAnalyzer {
     public const string Id = "DomainActorPolicyAuthorization";
     public string PassName => Id;
     public IReadOnlyList<Type> Requires => [typeof(DomainTypeLookupMetadata), typeof(PolicyReferenceMetadata)];
-    public IReadOnlyList<Type> Produces => [];
+    public IReadOnlyList<Type> Produces => [typeof(ActorAuthorizationMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is not Domain domain)

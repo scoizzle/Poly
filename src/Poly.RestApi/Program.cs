@@ -180,18 +180,9 @@ app.MapGet("/api/patrons/{email}/fines/{id}", async (string email, int id, Libra
 });
 
 app.MapPost("/api/patrons/{email}/checkout", async (string email, CheckOutDto dto, LibraryDbContext db, PatronActions actions) => {
-    var entity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Patron not found", "library.patron_not_found");
-    }
     try
     {
-        if (dto.BookId == null)
-        {
-            return StatusProblem(404, "Not Found", "Book not found", "library.book_not_found");
-        }
-        var result = await actions.CheckOutAsync(email, dto.BookId).ConfigureAwait(false);
+        var result = await actions.HttpRouteCheckOutAsync(email, dto.BookId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.Ok(result.Value);
@@ -212,19 +203,18 @@ app.MapPost("/api/patrons/{email}/checkout", async (string email, CheckOutDto dt
 });
 
 app.MapPost("/api/patrons/{email}/suspend", async (string email, LibraryDbContext db, PatronActions actions) => {
-    var entity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Patron not found", "library.patron_not_found");
-    }
     try
     {
-        var result = await actions.SuspendAsync(email).ConfigureAwait(false);
+        var result = await actions.HttpRouteSuspendAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget && result.Error!.Code == "library.patron_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -236,19 +226,18 @@ app.MapPost("/api/patrons/{email}/suspend", async (string email, LibraryDbContex
 });
 
 app.MapPost("/api/patrons/{email}/closeaccount", async (string email, LibraryDbContext db, PatronActions actions) => {
-    var entity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Patron not found", "library.patron_not_found");
-    }
     try
     {
-        var result = await actions.CloseAccountAsync(email).ConfigureAwait(false);
+        var result = await actions.HttpRouteCloseAccountAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget && result.Error!.Code == "library.patron_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -260,19 +249,18 @@ app.MapPost("/api/patrons/{email}/closeaccount", async (string email, LibraryDbC
 });
 
 app.MapPost("/api/patrons/{email}/reinstate", async (string email, LibraryDbContext db, PatronActions actions) => {
-    var entity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Patron not found", "library.patron_not_found");
-    }
     try
     {
-        var result = await actions.ReinstateAsync(email).ConfigureAwait(false);
+        var result = await actions.HttpRouteReinstateAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget && result.Error!.Code == "library.patron_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }

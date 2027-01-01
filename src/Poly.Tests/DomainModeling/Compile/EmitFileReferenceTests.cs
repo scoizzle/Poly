@@ -12,8 +12,8 @@ namespace Poly.Tests.DomainModeling.Compile;
 /// <see cref="AllowedWithoutTreeReference"/> is the only exception.
 /// </summary>
 public sealed class EmitFileReferenceTests {
-    /// <summary>Printed file names allowed to have no tree reference. demo.http only.</summary>
-    private static readonly string[] AllowedWithoutTreeReference = ["demo.http"];
+    /// <summary>Printed file names allowed to have no tree reference: demo.http and appsettings.json.</summary>
+    private static readonly string[] AllowedWithoutTreeReference = ["demo.http", "appsettings.json"];
 
     private const string Parking = """
         domain Parking
@@ -77,7 +77,7 @@ public sealed class EmitFileReferenceTests {
 
     [Test]
     public async Task Compile_EveryPrintedFile_ReferencesItsTree_ExceptDemoHttp() {
-        await Assert.That(AllowedWithoutTreeReference).IsEquivalentTo(["demo.http"]);
+        await Assert.That(AllowedWithoutTreeReference).IsEquivalentTo(["demo.http", "appsettings.json"]);
 
         var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(Hosted, CompileMode.Entities, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue().Because(
@@ -88,6 +88,7 @@ public sealed class EmitFileReferenceTests {
         await Assert.That(files.Select(ContributedFile.FileName).ToList()).Contains("Poly.Types.cs");
         await Assert.That(files.Select(ContributedFile.FileName).ToList()).Contains("Program.cs");
         await Assert.That(files.Select(ContributedFile.FileName).ToList()).Contains("demo.http");
+        await Assert.That(files.Select(ContributedFile.FileName).ToList()).Contains("appsettings.json");
         await Assert.That(files.Any(f => ContributedFile.FileName(f).EndsWith("DbContext.cs", StringComparison.Ordinal)))
             .IsTrue();
 

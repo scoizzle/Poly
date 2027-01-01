@@ -310,7 +310,7 @@ public class ContributedMethodTests {
         var source = string.Join("\n", generator.GenerateHostFiles("LabDbContext"));
         var handlers = generator.RenderHandlers("LabDbContext");
 
-        await Assert.That(source.Contains("actions.IssueAsync(id, dto.Code)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(source.Contains("actions.HttpRouteIssueAsync(id, dto.Code)", StringComparison.Ordinal)).IsTrue();
         await Assert.That(handlers.Contains("Issue(code, _db)", StringComparison.Ordinal)).IsTrue();
         await Assert.That(source.Contains("entity.Touch(dto.Label, db)", StringComparison.Ordinal)).IsFalse();
         // The action route takes the port, so the host must register it.

@@ -185,7 +185,8 @@ public sealed partial class DomainSession {
     /// <summary>
     /// Returns a session with the same language tables, contributions, domain and cached
     /// analysis, carrying the workspace's producer-side subscription hooks and async interface
-    /// names. The hooks are lowering/emit inputs, not analysis inputs; the same session is
+    /// names. Analysis already saw the principal-carrying hooks (the workspace compiler analyzes
+    /// with them) and the rest are lowering/emit inputs, so the cached analysis stays valid; the same session is
     /// returned when both sets are unchanged. Only the session already bound to
     /// <paramref name="domain"/> may attach hooks, and it rebinds the same cached analysis.
     /// </summary>

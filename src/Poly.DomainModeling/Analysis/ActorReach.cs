@@ -128,8 +128,10 @@ internal sealed class ActorReach {
         var hooks = RuntimeAnalysisCache.BoundSession(_domain)?.Options.SubscriptionHooks ?? [];
         foreach (var hook in hooks) {
             if (hook.CarriesPrincipal
+                && hook.ObservableKind == SubscriptionObservableKind.Stage
                 && string.Equals(hook.ProducerDomainName, _domain.Name, StringComparison.Ordinal)
-                && _entities.ContainsKey(hook.ProducerEntityName))
+                && _entities.TryGetValue(hook.ProducerEntityName, out var producer)
+                && producer.Stages.Any(stage => string.Equals(stage.Name, hook.ObservableName, StringComparison.Ordinal)))
                 _direct[NotifyKey(hook.ProducerEntityName, hook.ObservableName)] = true;
         }
     }

@@ -263,6 +263,34 @@ public sealed class ActorEverywhereTests {
     }
 
     [Test]
+    public async Task FailedCreate_AfterEntryStamp_RollsBackActorUpsert() {
+        const string guarded = """
+            domain ActorCreateRollback
+
+            Employee: actor {
+              Email: Text key
+            }
+
+            Doc: entity {
+              Title: Text
+              owner: Employee optional
+              Admins: policy { actor has role "admin" }
+              Draft: stage require Admins {
+                entry { assign owner to actor }
+              }
+            }
+            """;
+        var executor = new ModuleInstanceExecutor(StorageDomain.Lowered(guarded));
+        var denied = executor.Create("Doc", new Dictionary<string, object?> { ["Title"] = "D" }, Alice);
+        await Assert.That(denied.Failure?.Kind).IsEqualTo(FailureKind.Forbidden);
+        await Assert.That(executor.Instances.Any(instance => instance.EntityName is "Employee" or "Doc")).IsFalse();
+
+        var admitted = executor.Create("Doc", new Dictionary<string, object?> { ["Title"] = "D" }, new Principal("alice", ["admin"]));
+        await Assert.That(admitted.Error).IsNull();
+        await Assert.That(executor.Instances.Count(instance => instance.EntityName == "Employee")).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task GeneratedHttpCreateRoute_ThreadsPrincipalAndRequiresAuthorization() {
         var compiled = new Compiler(Poly.Extensions.Product.ProductCatalog.Create, Poly.Extensions.Product.ProductCatalog.ImplicitIds)
             .AddHostId("http")

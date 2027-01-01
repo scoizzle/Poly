@@ -150,6 +150,8 @@ public sealed partial class DomainModuleLowering {
         bool IsRequireUse(Policy policy) =>
             policy.IsInlineGuard
             || PolicyNegation.IsMarker(policy)
+            || policy.Expression is QualifiedPolicyReference
+            || policy.Expression is Poly.DomainModeling.Ontology.Not { Operand: QualifiedPolicyReference }
             || (definedPolicies.TryGetValue(policy.Name, out var existing)
                 && ReferenceEquals(existing.Expression, policy.Expression));
 
@@ -165,6 +167,50 @@ public sealed partial class DomainModuleLowering {
                     AddPolicyMethod(policy);
         if (quantifierHelpers is null)
             methods.AddRange(helperSink.Methods);
+
+        // #1504 slice 5: a principal-only actor policy gets a static, principal-only evaluator the
+        // .NET authorization lowering and qualified guards call, so one lowered body is the single
+        // source of truth and no entity row is needed before load.
+        if (metadata.GetMetadata<ActorAuthorizationMetadata>(domain) is { } authorization) {
+            foreach (var item in authorization.Policies) {
+                if (!string.Equals(item.EntityName, entity.Name, StringComparison.Ordinal)
+                    || item.Kind != ActorPolicyKind.PrincipalOnly
+                    || item.PrincipalEvaluatorMethodName is not { } evaluatorName)
+                    continue;
+                var policy = entity.Policies.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, item.PolicyName, StringComparison.Ordinal));
+                if (policy is null)
+                    continue;
+                var principal = new Parameter(ActorRuntimeNames.PrincipalParameter,
+                    new OptionalTypeReference(new NamedTypeReference("Principal", "Poly.Runtime")));
+                var lowered = LowerExpressionToMethodBody(policy.Expression, entity, domain, metadata, policyName: policy.Name);
+                var nodes = new List<Node> {
+                    new IfStatement(
+                        new Equal(new Parameter(ActorRuntimeNames.PrincipalParameter), new Constant(null)),
+                        new Block([new Return(new Constant(false))])),
+                };
+                if (lowered is Block loweredBlock) {
+                    nodes.AddRange(loweredBlock.Nodes);
+                    methods.Add(new MethodDefinitionNode(
+                        evaluatorName,
+                        TypeReference.To(typeof(bool)),
+                        [principal],
+                        new Block(nodes, loweredBlock.Variables),
+                        IsStatic: true,
+                        AccessModifier: AccessModifier.Internal));
+                }
+                else if (lowered is not null) {
+                    nodes.Add(lowered);
+                    methods.Add(new MethodDefinitionNode(
+                        evaluatorName,
+                        TypeReference.To(typeof(bool)),
+                        [principal],
+                        new Block(nodes),
+                        IsStatic: true,
+                        AccessModifier: AccessModifier.Internal));
+                }
+            }
+        }
     }
     // ── Declared entity keys ────────────────────────────────────────────────
 

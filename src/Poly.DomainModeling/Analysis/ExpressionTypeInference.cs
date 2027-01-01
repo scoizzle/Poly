@@ -102,6 +102,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             PropertyAccess pa => InferPropertyAccess(context, pa, props, parameters, enumTypes),
             ActorReference actor => ActorReferenceType(context, actor, props, parameters, enumTypes),
             ActorHasRole => BooleanFamily,
+            QualifiedPolicyReference => BooleanFamily,
             ParameterAccess pa => parameters?.TryGetValue(pa.Name, out var pt) == true
                 ? ResolveName(context, pt, enumTypes)
                 : ExprType.Unresolved,

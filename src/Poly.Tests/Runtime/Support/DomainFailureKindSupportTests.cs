@@ -25,6 +25,8 @@ public class DomainFailureKindSupportTests {
         ("Constraint", 13),
         ("MissingHandler", 14),
         ("MissingTarget", 15),
+        ("Unauthenticated", 16),
+        ("Forbidden", 17),
     ];
 
     [Test]

@@ -72,6 +72,14 @@ public static class DomainFailureStatus
         {
             return 500;
         }
+        if (kind == DomainFailureKind.Unauthenticated)
+        {
+            return 401;
+        }
+        if (kind == DomainFailureKind.Forbidden)
+        {
+            return 403;
+        }
         throw new System.ArgumentOutOfRangeException("kind", kind, "No HTTP status is defined for this domain failure kind.");
     }
     public static int Http(DomainFailureKind kind, int? statusOverride) => statusOverride ?? DomainFailureStatus.Http(kind);

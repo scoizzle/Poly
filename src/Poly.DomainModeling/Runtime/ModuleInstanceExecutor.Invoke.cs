@@ -156,6 +156,11 @@ public sealed partial class ModuleInstanceExecutor {
                 callArgs[i] = PrincipalArgument();
                 continue;
             }
+            if (ActorRuntimeNames.TryActorEntity(parameter.Name, out var actorEntity)) {
+                known.Add(parameter.Name);
+                callArgs[i] = ResolveActor(actorEntity).Instance?.Bag;
+                continue;
+            }
             known.Add(parameter.Name);
             if (!TryValue(supplied, parameter.Name, out var raw)) {
                 if (parameter.TypeReference is OptionalTypeReference || parameter.DefaultValue is not null)
@@ -257,6 +262,11 @@ public sealed partial class ModuleInstanceExecutor {
             if (RuntimeSupport.IsPrincipal(parameter.TypeReference)) {
                 known.Add(parameter.Name);
                 callArgs[i] = PrincipalArgument();
+                continue;
+            }
+            if (ActorRuntimeNames.TryActorEntity(parameter.Name, out var actorEntity)) {
+                known.Add(parameter.Name);
+                callArgs[i] = ResolveActor(actorEntity).Instance?.Bag;
                 continue;
             }
             known.Add(parameter.Name);

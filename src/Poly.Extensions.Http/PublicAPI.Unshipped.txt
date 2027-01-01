@@ -22,3 +22,4 @@ Poly.Extensions.Http.HttpSurfacePass.Requires.get -> System.Collections.Generic.
 Poly.Extensions.Http.HostAppSettings
 const Poly.Extensions.Http.HostAppSettings.FileName = "appsettings.json" -> string!
 static Poly.Extensions.Http.HostAppSettings.TemplateLogLevels.get -> string!
+static Poly.Extensions.Http.HostAppSettings.For(bool includeAuthenticationSection) -> string!

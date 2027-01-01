@@ -93,6 +93,12 @@ public sealed partial class MinimalApiGenerator {
 
     private bool Exposed(Entity entity) => entity.Actor is null && (!_http || entity.Visibility == Visibility.Public);
 
+    /// <summary>True when the domain declares any actor entity, so generated hosts wire principal auth (#1504 slice 6a).</summary>
+    private bool NeedsActorAuth => _domain.Types.OfType<Entity>().Any(entity => entity.Actor is not null);
+
+    /// <summary>True when at least one actor stores a row, so the host needs the Identity store and ApplicationUser.</summary>
+    private bool UsesIdentityStore => _entities.Any(entity => entity.Actor is not null);
+
     private bool ActionExposed(string entityName, string actionName) {
         if (!_http)
             return true;
@@ -483,6 +489,9 @@ public sealed partial class MinimalApiGenerator {
             });
         }
 
+        if (NeedsActorAuth)
+            AppendAuthenticationStatements(topLevelStatements);
+
         // ── Build + seed ──
         topLevelStatements.Add(Init(AppVar,
             new Invoke(new Member(new TypeReference(BuilderVar), "Build"))));
@@ -527,6 +536,11 @@ public sealed partial class MinimalApiGenerator {
                     new Member(new TypeReference(AppVar), "Services"),
                     "CreateScope"))),
             new Block(scopeBody, [.. scopeVariables])));
+
+        if (NeedsActorAuth) {
+            topLevelStatements.Add(new Invoke(new Member(new TypeReference(AppVar), "UseAuthentication")));
+            topLevelStatements.Add(new Invoke(new Member(new TypeReference(AppVar), "UseAuthorization")));
+        }
 
         // ── Endpoints ──
         foreach (var entity in _entities.Where(e => GetStorageEntity(e).IsRoot && Exposed(e))) {
@@ -590,12 +604,17 @@ public sealed partial class MinimalApiGenerator {
         // ── app.Run() ──
         topLevelStatements.Add(new Invoke(new Member(new TypeReference(AppVar), "Run")));
 
+        List<string> programUsings = [
+            "System", "System.Linq", "System.Text.Json", "System.Text.Json.Serialization",
+            "Microsoft.AspNetCore.Builder", "Microsoft.AspNetCore.Http", "Microsoft.EntityFrameworkCore",
+            "Microsoft.Extensions.Configuration", "Microsoft.Extensions.DependencyInjection", "Microsoft.Extensions.Logging",
+            CSharpEmit.CSharpNamespace(_domain)];
+        if (NeedsActorAuth) {
+            programUsings.Add("System.Security.Claims");
+            programUsings.Add("Microsoft.AspNetCore.Authentication.JwtBearer");
+        }
         var program = new CompilationUnitNode(
-            Usings: [
-                "System", "System.Linq", "System.Text.Json", "System.Text.Json.Serialization",
-                "Microsoft.AspNetCore.Builder", "Microsoft.AspNetCore.Http", "Microsoft.EntityFrameworkCore",
-                "Microsoft.Extensions.Configuration", "Microsoft.Extensions.DependencyInjection", "Microsoft.Extensions.Logging",
-                CSharpEmit.CSharpNamespace(_domain)],
+            Usings: programUsings,
             Namespace: null,
             Types: [],
             TopLevelStatements: topLevelStatements
@@ -616,6 +635,45 @@ public sealed partial class MinimalApiGenerator {
 
         var projections = BuildReadDtoProjectionsUnit();
         return new MinimalApiHostUnits(program, dtos, hostAccess, projections, GenerateAuthorizationSource());
+    }
+
+    /// <summary>
+    /// Registers the slice 5 authorization policies/handlers and the generated JwtBearer scheme
+    /// driven by deploy configuration (<c>Authentication:JwtBearer:*</c>, environment-safe). No
+    /// secrets are stored or generated (#1504 D6/slice 6a).
+    /// </summary>
+    private void AppendAuthenticationStatements(List<Node> statements) {
+        statements.Add(new Invoke(
+            new Member(
+                new Member(new TypeReference(BuilderVar), "Services"),
+                "AddActorAuthorization")));
+        statements.Add(new Invoke(
+            new Member(new Member(new TypeReference(BuilderVar), "Services"), "AddSingleton")) {
+            TypeArguments = [
+                new NamedTypeReference("IPolyPrincipalMapper", CSharpEmit.CSharpNamespace(_domain)),
+                new NamedTypeReference("DefaultPolyPrincipalMapper", CSharpEmit.CSharpNamespace(_domain)),
+            ]
+        });
+        var options = new Parameter("options");
+        var config = new Member(new TypeReference(BuilderVar), "Configuration");
+        Node Config(string key) => new IndexAccess(config, new Constant($"Authentication:JwtBearer:{key}"));
+        var optionsBody = new Block([
+            new Assignment(new Member(options, "Authority"), Config("Authority")),
+            new Assignment(new Member(options, "Audience"), Config("Audience")),
+            new Assignment(new Member(new Member(options, "TokenValidationParameters"), "ValidIssuer"), Config("Issuer")),
+            new Assignment(new Member(options, "RequireHttpsMetadata"), new Poly.AbstractSyntax.Nodes.Not(new Invoke(
+                new Member(new TypeReference("string"), "Equals"),
+                [Config("RequireHttpsMetadata"), new Constant("false"),
+                 new Member(new NamedTypeReference("StringComparison"), "OrdinalIgnoreCase")]))),
+        ]);
+        var authentication = new Invoke(
+            new Member(
+                new Member(new TypeReference(BuilderVar), "Services"),
+                "AddAuthentication"),
+            new Member(new NamedTypeReference("JwtBearerDefaults"), "AuthenticationScheme"));
+        statements.Add(new Invoke(
+            new Member(authentication, "AddJwtBearer"),
+            new Lambda([options], optionsBody)));
     }
 
     /// <summary>

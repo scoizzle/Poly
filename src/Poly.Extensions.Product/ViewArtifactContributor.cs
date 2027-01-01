@@ -401,6 +401,7 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
                 responseType = notFoundNull is null ? view.Name : view.Name + "?";
             }
             AddFailureMappings(actionCodes, actionFailures, routed.Route.Failures);
+            AddActorAuthorizationCodes(domain, action, actionCodes);
             var operationId = $"{DomainStem(domain.Name)}{routed.Entity.Name}{DomainTypeMapping.ToPascalCase(action.Name)}Async";
             operations.Add(new HttpContractOperation(
                 operationId,
@@ -653,6 +654,44 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
         ContractValueShape.IsBuiltInClrType(typeName)
             ? ContractValueShape.ClrTypeName(typeName)
             : typeName;
+
+    /// <summary>
+    /// Adds the model-derived auth failure codes of actor-using producer actions invoked by a
+    /// routed composition action so 401/403 ProblemDetails codes match the manifest/OpenAPI (#1504 slice 6a).
+    /// </summary>
+    private static void AddActorAuthorizationCodes(Domain domain, Action action, ISet<string> codes) {
+        var invoked = new HashSet<string>(StringComparer.Ordinal);
+        void Walk(Effect effect) {
+            if (effect is InvokeActionEffect invoke)
+                invoked.Add(invoke.ActionName);
+            foreach (var child in effect.Children)
+                if (child is Effect nested)
+                    Walk(nested);
+        }
+        foreach (var effect in action.Effects)
+            Walk(effect);
+        if (invoked.Count == 0)
+            return;
+        foreach (var contract in domain.ImportedContracts) {
+            var producer = string.IsNullOrWhiteSpace(contract.SourceIdentifier)
+                ? contract.Name
+                : contract.SourceIdentifier;
+            foreach (var surface in contract.EntitySurfaces) {
+                foreach (var candidate in surface.Actions) {
+                    if (!candidate.UsesActor || !invoked.Contains(candidate.Name))
+                        continue;
+                    var actionPath = $"{surface.Entity}.{candidate.Name}";
+                    codes.Add(FailureCodes.At(producer, actionPath, FailureKind.Unauthenticated));
+                    foreach (var precondition in candidate.Preconditions) {
+                        var name = PolicyNegation.TryGetNegated(precondition.Name, out var real)
+                            ? real
+                            : precondition.Name;
+                        codes.Add(FailureCodes.Element(producer, actionPath, name));
+                    }
+                }
+            }
+        }
+    }
 
     private static void AddFailureMappings(
         SortedSet<string> codes,

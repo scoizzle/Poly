@@ -68,6 +68,8 @@ public sealed partial class DbContextGenerator {
         var entityByName = _entities.ToDictionary(entity => entity.Name, StringComparer.Ordinal);
         var storeByName = _storageLookup;
 
+        if (_usesIdentity)
+            lines.Add("identity ApplicationUser AspNetUsers");
         foreach (var store in _storageModel.Entities) {
             var table = store.TableName;
             AddTable(table);

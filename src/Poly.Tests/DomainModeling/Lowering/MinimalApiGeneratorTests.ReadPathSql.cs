@@ -328,11 +328,11 @@ public partial class MinimalApiGeneratorTests {
         var runtime = compiled.Files!.Single(f => f.FileName == "Poly.Runtime.cs").Source;
         await Assert.That(context).Contains(": PolyDbContext");
         await Assert.That(context).DoesNotContain("BumpVersions");
-        await Assert.That(runtime).Contains("private void BumpVersions()");
-        await Assert.That(runtime).Contains("entityType.FindProperty(this.VersionPropertyName)");
+        await Assert.That(runtime).Contains("private static void BumpVersions(Microsoft.EntityFrameworkCore.DbContext context, string versionPropertyName)");
+        await Assert.That(runtime).Contains("entityType.FindProperty(versionPropertyName)");
         await Assert.That(runtime).DoesNotContain("_versionProperties");
         await Assert.That(runtime).DoesNotContain("ContainsKey(entityType)");
-        var bump = MethodSource(runtime, "private void BumpVersions()", "\n    }\n");
+        var bump = MethodSource(runtime, "private static void BumpVersions(Microsoft.EntityFrameworkCore.DbContext context, string versionPropertyName)", "\n            }\n\n            private static");
         await Assert.That(bump).Contains("entry.Property(versionProperty).CurrentValue");
         await Assert.That(bump).DoesNotContain("entry.Property(\"Version\")");
     }

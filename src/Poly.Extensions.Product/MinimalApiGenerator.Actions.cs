@@ -26,6 +26,7 @@ public sealed partial class MinimalApiGenerator {
             // against cycles, is loaded before the action. Shape-only generation has no catalog metadata, so
             // only the one-hop floor below loads.
             var reads = _catalog is null ? null : ReadsOf(entity, ia);
+            var needsPrincipal = ActionNeedsPrincipal(entity, ia.Name);
 
             var actionRoute = RouteFor(ApiRouteKind.Action, entity, ia.Name).Template;
             var useRouteHandler = parentCtx is null;
@@ -121,6 +122,11 @@ public sealed partial class MinimalApiGenerator {
                 actionParams.Add(new Parameter("db", new TypeReference(dbContextName)));
             }
 
+            if (needsPrincipal) {
+                actionParams.Add(new Parameter("user", new NamedTypeReference("ClaimsPrincipal")));
+                actionParams.Add(new Parameter("__principalMapper",
+                    new NamedTypeReference("IPolyPrincipalMapper", Poly.Extensions.CSharp.CSharpEmit.CSharpNamespace(_domain))));
+            }
             var handlerParamName = "actions";
             while (actionParams.Any(p => string.Equals(p.Name, handlerParamName, StringComparison.Ordinal)))
                 handlerParamName += "2";
@@ -157,11 +163,14 @@ public sealed partial class MinimalApiGenerator {
                         handlerRoots.Add(param.Name);
                 RequireEveryRootLoaded(reads, handlerRoots);
             }
+            List<Node> handlerArgs = [handlerKeyExpression ?? new Variable(routeKeyName), .. invokeArgs];
+            if (needsPrincipal)
+                handlerArgs.Add(new Variable("__principal"));
             var handlerCall = new Invoke(
                 new Member(new Variable(handlerParamName), useRouteHandler
                     ? ActionRouteMethodName(entity, ia.Name)
                     : $"{DomainTypeMapping.ToPascalCase(ia.Name)}Async"),
-                [handlerKeyExpression ?? new Variable(routeKeyName), .. invokeArgs]);
+                [.. handlerArgs]);
             tryBody.Add(Init("result", ConfiguredAwait(handlerCall)));
 
             var failureNodes = new List<Node>();
@@ -209,15 +218,23 @@ public sealed partial class MinimalApiGenerator {
                 new Return(ProblemResponse(500, "Internal Server Error")));
 
             var bodyNodes = new List<Node>(preActionNodes);
+            if (needsPrincipal) {
+                bodyNodes.Add(Init("__principal", new Invoke(
+                    new Member(new Variable("__principalMapper"), "Map"),
+                    new Variable("user"))));
+            }
             bodyNodes.Add(new TryCatchFinally(
                 Stmts(tryBody),
                 CatchClauses: [new CatchClause(new NamedTypeReference("Exception"), "ex", catchBody)]));
 
-            statements.Add(new Invoke(
+            Node mapCall = new Invoke(
                 new Member(new TypeReference(AppVar), "MapPost"),
                 new Constant(actionRoute),
                 new Lambda([.. actionParams],
-                    Stmts(bodyNodes))));
+                    Stmts(bodyNodes)));
+            if (needsPrincipal)
+                mapCall = RequireActorAuthorization(mapCall, entity, ia.Name);
+            statements.Add(mapCall);
         }
     }
 

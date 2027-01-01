@@ -20,6 +20,13 @@ public sealed record ContractEntityAction(
     /// stage subscription can find the actions whose commit-time guarantees enter the watched stage.
     /// </summary>
     public IReadOnlyList<string> TransitionTargets { get; init; } = [];
+
+    /// <summary>
+    /// True when the action's guards, policies or effects read the host actor/principal, so a
+    /// cross-domain direct call must thread the host principal to the producer (#1504 slice 6a).
+    /// Neutral host fact: no target-specific name enters the contract surface or its fingerprint.
+    /// </summary>
+    public bool UsesActor { get; init; }
 }
 
 /// <summary>One effective scalar property exported as a readable field of a public producer entity.</summary>

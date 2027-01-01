@@ -22,4 +22,30 @@ public static class HostAppSettings {
         }
 
         """;
+
+    /// <summary>
+    /// The template log levels, plus the deploy-config JwtBearer placeholders when generated host
+    /// authentication is wired (#1504 D6). No secrets are emitted.
+    /// </summary>
+    public static string For(bool includeAuthenticationSection) => includeAuthenticationSection
+        ? """
+        {
+          "Logging": {
+            "LogLevel": {
+              "Default": "Information",
+              "Microsoft.AspNetCore": "Warning",
+              "Microsoft.EntityFrameworkCore.Database.Command": "Warning"
+            }
+          },
+          "Authentication": {
+            "JwtBearer": {
+              "Authority": "",
+              "Audience": "",
+              "Issuer": ""
+            }
+          }
+        }
+
+        """
+        : TemplateLogLevels;
 }

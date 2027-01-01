@@ -195,6 +195,14 @@ not an endpoint bind; cost is contract payload and exposure rules leaking into p
 
 ## Amendment 2026-12-31: Native actor v1 and ASP.NET Core Identity (#1504)
 
+**Implemented status (Slice 6a).** Slices 1–6a are implemented, including generated HTTP host
+Identity storage (`ApplicationUser : IdentityUser<string>`, one shared-key one-to-one FK table per
+stored actor type), JwtBearer configured from deploy config with an overridable principal mapper,
+route `RequireAuthorization`, D7 ProblemDetails 401/403 result handling carrying model codes, and
+first-use stored-row upsert with concurrent unique-violation retry inside the action transaction.
+Sign-in remains external only (no `MapIdentityApi`, passwords or Identity UI). Hub auth is Slice 6b
+and actor in create/entry/exit/subscriptions is Slice 7.
+
 Owner decisions recorded from
 [#1504 decisions](https://github.com/scoizzle/Poly/issues/1504#issuecomment-8262741534),
 [Identity direction](https://github.com/scoizzle/Poly/issues/1504#issuecomment-8262874034), and
@@ -207,7 +215,9 @@ declaration in Slice 1.
 ### What stays, what is deferred
 
 - **Old D1 stands as amended.** The principal is host-supplied and typed in `Poly.Runtime` with a
-  subject id, issuer, roles and claims. `Poly.Runtime` is not a project or package (see
+  subject id, roles and claims. v1 is single-issuer (one configured authority), so `Principal` keeps
+  `(Id, Roles, Claims)` and the subject id is unique under that issuer; multi-issuer support adds an
+  `Issuer` dimension later. `Poly.Runtime` is not a project or package (see
   [`2026-12-17-module-split.md`](2026-12-17-module-split.md)): `Principal` is generated into each app's
   `<app>/Poly.Runtime.cs` from `RuntimeSupport` as BCL-only source, analyzed in both the VM and the
   printed C# host. Host entry points (`Create`/`Invoke`/`EvaluatePolicy`, MCP and simulator) accept an

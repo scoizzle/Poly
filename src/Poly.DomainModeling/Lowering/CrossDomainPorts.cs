@@ -143,6 +143,10 @@ public static class CrossDomainPorts {
             var parameters = MethodParameters(key, action.Parameters)
                 .Select(parameter => new Parameter(parameter.Name, MapType(parameter.TypeName, domain, metadata)))
                 .ToList();
+            if (action.UsesActor)
+                parameters.Add(new Parameter(ActorRuntimeNames.PrincipalParameter,
+                    new OptionalTypeReference(new NamedTypeReference("Principal", "Poly.Runtime")),
+                    new Constant(null!)));
             Node returnType = action.ResultType is { } resultType
                 ? ResultOfType(MapType(resultType, domain, metadata))
                 : new NamedTypeReference("DomainResult");

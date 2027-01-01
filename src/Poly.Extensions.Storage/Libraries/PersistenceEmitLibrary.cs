@@ -20,7 +20,7 @@ public sealed class PersistenceEmitLibrary : IDomainLibrary, ILibrarySelectionRu
     public const string LibraryId = "persistence";
 
     /// <summary>The EF Core release the generated DbContext compiles against, whichever provider is used.</summary>
-    public const string EntityFrameworkCoreVersion = "11.0.0";
+    public const string EntityFrameworkCoreVersion = "11.0.1";
 
     public string Id => LibraryId;
 

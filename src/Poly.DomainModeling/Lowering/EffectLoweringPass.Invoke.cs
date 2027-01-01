@@ -108,6 +108,8 @@ public sealed partial class EffectLoweringPass {
             actionArguments.Add(lowered.Value);
         }
 
+        if (metadata.Action.UsesActor)
+            actionArguments.Add(new Parameter(ActorRuntimeNames.PrincipalParameter));
         var resultVar = _names.Next("invoke");
         var call = new Invoke(
             new Member(port, CrossDomainPorts.ActionMethodName(metadata.Action.Name)),

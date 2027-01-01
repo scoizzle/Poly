@@ -186,6 +186,9 @@ public sealed partial class DbContextGenerator {
             bodyNodes.Add(BuildNavigationConfigNode(bParam, nav));
         }
 
+        if (_usesIdentity && UsesSharedActorKey(entity, store))
+            bodyNodes.Add(BuildActorIdentityLink(bParam, entity, store));
+
         // modelBuilder.Entity<EntityName>(b => { ... })
         var lambdaBody = new Block(expressions: bodyNodes, variables: []);
 
@@ -256,6 +259,25 @@ public sealed partial class DbContextGenerator {
         && !MapsAsSkipNavigation(nav)
         && IsPrintedInternal(entity, nav)
         && RelationshipConfigMapsNavigation(nav);
+
+    /// <summary>
+    /// Stored actor tables share their primary key one-to-one with the generated identity user
+    /// (the shared-key link of #1504): the actor key property is a foreign key to ApplicationUser.Id.
+    /// </summary>
+    private Node BuildActorIdentityLink(Parameter bParam, Entity entity, StorageEntity store) {
+        var keyProperty = entity.Actor!.PrincipalKeyProperty;
+        var eParam = new Parameter("e");
+        Node chain = new Invoke(new Member(bParam, "HasOne")) {
+            TypeArguments = [new NamedTypeReference("ApplicationUser")]
+        };
+        chain = new Invoke(new Member(chain, "WithOne"));
+        chain = new Invoke(new Member(chain, "HasForeignKey"),
+            new Lambda([eParam], new Member(new Variable(eParam.Name), keyProperty))) {
+            TypeArguments = [new TypeReference(entity.Name)]
+        };
+        return new Invoke(new Member(chain, "OnDelete"),
+            new Member(new NamedTypeReference("DeleteBehavior"), "Cascade"));
+    }
 
     private Node BuildRelationshipConfig(Entity entity, StorageNavigation nav, StorageDeleteBehavior onDelete) {
         var inverse = FindStorageNavigationOfRelationship(nav);

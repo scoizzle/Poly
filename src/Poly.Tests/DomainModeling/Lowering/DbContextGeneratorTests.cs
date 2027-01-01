@@ -817,11 +817,11 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).DoesNotContain("_versionProperties");
         await Assert.That(rendered).DoesNotContain("SaveChanges");
         await Assert.That(runtime).Contains("public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext");
-        await Assert.That(runtime).Contains("private bool BeforeSave()");
-        await Assert.That(runtime).Contains("private void BumpVersions()");
-        await Assert.That(runtime).Contains("private Microsoft.EntityFrameworkCore.Metadata.IProperty? VersionProperty(");
+        await Assert.That(runtime).Contains("public static bool BeforeSave(Microsoft.EntityFrameworkCore.DbContext context, string versionPropertyName)");
+        await Assert.That(runtime).Contains("private static void BumpVersions(Microsoft.EntityFrameworkCore.DbContext context, string versionPropertyName)");
+        await Assert.That(runtime).Contains("private static Microsoft.EntityFrameworkCore.Metadata.IProperty? VersionProperty(");
         await Assert.That(runtime).Contains("""entry.Property(versionProperty).CurrentValue""");
-        await Assert.That(runtime).Contains("this.ChangeTracker.DetectChanges();");
+        await Assert.That(runtime).Contains("context.ChangeTracker.DetectChanges();");
         await Assert.That(runtime.Split("public abstract class PolyDbContext").Length - 1).IsEqualTo(1);
     }
 
@@ -849,16 +849,16 @@ public class DbContextGeneratorTests {
         await Assert.That(runtime).Contains("public override async Task<int> SaveChangesAsync(");
         await Assert.That(runtime).Contains("return base.SaveChanges(acceptAllChangesOnSuccess);");
         await Assert.That(runtime).Contains("return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);");
-        await Assert.That(runtime).Contains("private bool BeforeSave()");
-        await Assert.That(runtime).Contains("private void BumpVersions()");
+        await Assert.That(runtime).Contains("public static bool BeforeSave(Microsoft.EntityFrameworkCore.DbContext context, string versionPropertyName)");
+        await Assert.That(runtime).Contains("private static void BumpVersions(Microsoft.EntityFrameworkCore.DbContext context, string versionPropertyName)");
         await Assert.That(runtime).DoesNotContain("BumpVersionsCore");
-        await Assert.That(runtime).Contains("this.BumpVersions();");
-        await Assert.That(runtime).Contains("entityType.FindProperty(this.VersionPropertyName)");
+        await Assert.That(runtime).Contains("BumpVersions(context, versionPropertyName);");
+        await Assert.That(runtime).Contains("entityType.FindProperty(versionPropertyName)");
         await Assert.That(runtime).DoesNotContain("_versionProperties");
         await Assert.That(runtime).DoesNotContain("ContainsKey(entityType)");
         await Assert.That(runtime).Contains("""entry.Property(versionProperty).CurrentValue""");
         await Assert.That(runtime.Split("OriginalValue! + 1L", StringSplitOptions.None).Length - 1).IsEqualTo(1);
-        await Assert.That(runtime).Contains("this.ChangeTracker.DetectChanges();");
+        await Assert.That(runtime).Contains("context.ChangeTracker.DetectChanges();");
         await Assert.That(rendered).DoesNotContain("ActionScope");
         await Assert.That(rendered).DoesNotContain("_reservedKeys");
         await Assert.That(rendered).DoesNotContain("ClearTouchedMarkers");
@@ -942,7 +942,7 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).DoesNotContain("VersionProperty");
         await Assert.That(runtime).Contains("string versionPropertyName = \"Version\"");
         await Assert.That(runtime).Contains("protected virtual string VersionPropertyName => _versionPropertyName;");
-        await Assert.That(runtime).Contains("entityType.FindProperty(this.VersionPropertyName)");
+        await Assert.That(runtime).Contains("entityType.FindProperty(versionPropertyName)");
         await Assert.That(runtime).Contains("""entry.Property(versionProperty).CurrentValue""");
     }
 

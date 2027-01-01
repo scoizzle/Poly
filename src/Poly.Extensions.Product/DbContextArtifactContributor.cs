@@ -96,6 +96,15 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
                 nameof(DbContextArtifactContributor),
                 [handlerTree.Descriptor.Id]));
         }
+        if (domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Any(entity => entity.Actor is not null)
+            && apiGenerator.GenerateAuthorizationSource() is { } authorizationSource) {
+            var authorizationFile = $"{domain.Name}Authorization.cs";
+            artifacts.Add(ContributedFile.Create(
+                domain,
+                authorizationFile,
+                authorizationSource,
+                nameof(DbContextArtifactContributor)));
+        }
         return ArtifactContribution.From(artifacts);
     }
 }

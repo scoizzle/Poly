@@ -666,14 +666,10 @@ public sealed partial class MinimalApiGenerator {
                     actorSeams.Add(seamActor);
             }
         }
-        // #1504 slice 4: the EF handler resolves and upserts actor rows and takes the host
-        // principal. The HTTP route's principal extraction stays in slice 6a, so an http host
-        // still refuses an action whose lowered signature needs the host principal.
-        if (firstSeam is not null && _http) {
-            RefuseUnsupportedHandlerParameter(entity, action.Name, firstSeam);
-            return null;
-        }
         var needsPrincipal = firstSeam is not null;
+        var actorUpsertSeams = actorSeams
+            .Where(actorName => ActionStampsActorNavigation(entity, action, actorName))
+            .ToList();
         var keySpecs = new List<(string ParamName, Node Type, Property? Property)>();
         if (declaredKey is { Count: > 0 }) {
             foreach (var keyProperty in declaredKey) {
@@ -770,7 +766,8 @@ public sealed partial class MinimalApiGenerator {
         var entityVar = new Variable("entity");
         var crossMutates = MayMutateAcrossDomain(entity.Name, action.Name);
         var sharesTransaction = DomainModuleLowering.ActionDispatchesSubscriptionHook(_domain, entity, action.Name)
-            || crossMutates;
+            || crossMutates
+            || actorUpsertSeams.Count > 0;
         var actionNodes = new List<Node>();
         var actionLocals = new List<Node>();
         var readsCrossDomainCache = false;
@@ -959,15 +956,27 @@ public sealed partial class MinimalApiGenerator {
             var seamLocals = sharesTransaction ? actionLocals : locals;
             var principalVariable = new Variable(principalParamName);
             seamArguments[ActorPrincipalSeamName] = principalVariable;
+            var resolutionNodes = new List<Node>();
+            var actorVariables = new Dictionary<string, Variable>(StringComparer.Ordinal);
             foreach (var actorName in actorSeams) {
                 var actorVariable = new Variable(FreshLocal(takenNames, "__actor_" + actorName + "Row")) {
                     DeclaredType = new OptionalTypeReference(new NamedTypeReference(actorName)),
                 };
                 seamLocals.Add(actorVariable);
+                actorVariables[actorName] = actorVariable;
                 seamArguments[ActorSeamPrefix + actorName] = actorVariable;
                 AddActorResolutionStatements(
-                    seamNodes, actorName, actorVariable, principalVariable,
-                    upsert: ActionStampsActorNavigation(entity, action, actorName));
+                    resolutionNodes, actorName, actorVariable, principalVariable,
+                    upsert: actorUpsertSeams.Contains(actorName, StringComparer.Ordinal));
+            }
+            if (actorUpsertSeams.Count > 0) {
+                AddActorUpsertPersistenceStatements(
+                    seamNodes, seamLocals, takenNames, resolutionNodes, actorSeams,
+                    actorUpsertSeams.Select(name => actorVariables[name]).ToList(),
+                    principalVariable, new Variable("ct"));
+            }
+            else {
+                seamNodes.AddRange(resolutionNodes);
             }
         }
         var invokeArgs = factPlan is not null
@@ -1537,17 +1546,6 @@ public sealed partial class MinimalApiGenerator {
             FailureReturnExpression("MissingTarget",
                 new Constant($"{entity.Name} not found."),
                 new Constant(missingPath)));
-        // #1504 slice 5 keeps the fail-closed refusal for an HTTP host until Slice 6a wires
-        // principal extraction and actor resolution into generated routes.
-        if (firstPolicySeam is not null && _http) {
-            RefuseUnsupportedHandlerParameter(entity, policyName, firstPolicySeam);
-            return new MethodDefinitionNode(
-                methodNameOverride ?? $"{DomainTypeMapping.ToPascalCase(policyName)}Async",
-                new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
-                parameters,
-                new Block([new Return(missing)]),
-                IsAsync: true);
-        }
         var policy = entity.Policies
             .Concat(entity.Stages.SelectMany(stage => stage.Policies))
             .FirstOrDefault(candidate => string.Equals(candidate.Name, policyName, StringComparison.Ordinal));
@@ -1749,6 +1747,96 @@ public sealed partial class MinimalApiGenerator {
         }
         actorEntityName = "";
         return false;
+    }
+
+    /// <summary>
+    /// Persists the first-use identity user and actor rows inside the action's transaction before
+    /// the action runs, retrying a concurrent first-use unique violation by re-reading the winner's
+    /// rows (#1959). The retry loop re-runs resolution from scratch with all pending added rows
+    /// detached, so both simultaneous first requests succeed.
+    /// </summary>
+    private void AddActorUpsertPersistenceStatements(
+        List<Node> sink, List<Node> scopeLocals, HashSet<string> takenNames,
+        List<Node> resolutionNodes, IReadOnlyList<string> allActorNames,
+        IReadOnlyList<Variable> upsertedActorVariables, Variable principalVariable, Variable ctVariable) {
+        var attempt = new Variable(FreshLocal(takenNames, "__actorAttempt")) {
+            DeclaredType = TypeReference.To(typeof(int)),
+        };
+        scopeLocals.Add(attempt);
+        sink.Add(new Assignment(attempt, new Constant(0)));
+        // identity user ensure only when an actor row was newly added
+        var userVar = new Variable(FreshLocal(takenNames, "__identityUser")) {
+            DeclaredType = new OptionalTypeReference(new NamedTypeReference("ApplicationUser")),
+        };
+        Node? needsUser = null;
+        foreach (var actorVar in upsertedActorVariables) {
+            Node added = new Poly.AbstractSyntax.Nodes.And(
+                new NotEqual(actorVar, new Constant(null)),
+                new Equal(
+                    new Member(new Invoke(new Member(Db, "Entry"), actorVar), "State"),
+                    new Member(new NamedTypeReference("EntityState"), "Added")));
+            needsUser = needsUser is null ? added : new Poly.AbstractSyntax.Nodes.Or(needsUser, added);
+        }
+        if (needsUser is not null && UsesIdentityStore) {
+            var principalKey = new Member(new NullForgiving(principalVariable), "Id");
+            var userSet = new Invoke(new Member(Db, "Set")) { TypeArguments = [new NamedTypeReference("ApplicationUser")] };
+            var x = new Variable("x");
+            var lookup = ConfiguredAwait(new Invoke(
+                new Member(userSet, "SingleOrDefaultAsync"),
+                new Lambda([new Parameter("x")], new Equal(new Member(x, "Id"), principalKey)),
+                ctVariable));
+            var loginType = new NamedTypeReference("IdentityUserLogin", "Microsoft.AspNetCore.Identity",
+                TypeArguments: [TypeReference.To(typeof(string))]);
+            var loginVar = new Variable(FreshLocal(takenNames, "__externalLogin")) {
+                DeclaredType = new OptionalTypeReference(loginType),
+            };
+            var loginSet = new Invoke(new Member(Db, "Set")) { TypeArguments = [loginType] };
+            resolutionNodes.Add(new IfStatement(
+                needsUser,
+                new Block([
+                    new Assignment(userVar, lookup),
+                    new IfStatement(
+                        new Equal(userVar, new Constant(null)),
+                        new Block([
+                            new Assignment(userVar, new New(new NamedTypeReference("ApplicationUser"), new NullForgiving(principalVariable))),
+                            new Invoke(new Member(userSet, "Add"), new NullForgiving(userVar)),
+                            new Assignment(loginVar, new New(loginType)),
+                            new Assignment(new Member(new NullForgiving(loginVar), "LoginProvider"), new Constant("external")),
+                            new Assignment(new Member(new NullForgiving(loginVar), "ProviderKey"), principalKey),
+                            new Assignment(new Member(new NullForgiving(loginVar), "UserId"), principalKey),
+                            new Invoke(new Member(loginSet, "Add"), new NullForgiving(loginVar)),
+                        ])),
+                ], [userVar, loginVar])));
+        }
+        resolutionNodes.Add(ConfiguredAwait(new Invoke(new Member(Db, "SaveChangesAsync"), ctVariable)));
+        var exVariable = new Variable("__ex");
+        var detachArgs = new List<Node> { Db };
+        if (UsesIdentityStore) {
+            detachArgs.Add(new Constant("ApplicationUser"));
+            detachArgs.Add(new Constant("IdentityUserLogin`1"));
+        }
+        foreach (var actorName in allActorNames.Distinct(StringComparer.Ordinal))
+            detachArgs.Add(new Constant(actorName));
+        var catchBody = new Block([
+            new Invoke(
+                new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "DetachPending"),
+                [.. detachArgs]),
+            new Assignment(attempt, new Poly.AbstractSyntax.Nodes.Add(attempt, new Constant(1))),
+        ]);
+        var catchClause = new CatchClause(
+            new NamedTypeReference("DbUpdateException"), "__ex", catchBody) {
+            Filter = new Poly.AbstractSyntax.Nodes.And(
+                new Invoke(
+                    new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "IsUniqueViolation"),
+                    exVariable),
+                new LessThan(attempt, new Constant(2))),
+        };
+        var tryBody = new Block(resolutionNodes, [.. resolutionNodes.OfType<Variable>()]);
+        tryBody = new Block([.. resolutionNodes, new BreakStatement()], []);
+        // locals used inside the loop body were declared in the enclosing action scope; only metrics stay inside.
+        sink.Add(new WhileLoop(new Constant(true), new Block([
+            new TryCatchFinally(tryBody, [catchClause]),
+        ])));
     }
 
     /// <summary>

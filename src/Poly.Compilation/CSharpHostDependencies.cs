@@ -1,6 +1,7 @@
 using System.Text;
 
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Ontology;
 
 namespace Poly.Compilation;
 
@@ -19,15 +20,15 @@ public static class CSharpHostDependencies {
     public static bool HasHost(DomainSession session) => Host(session) is not null;
 
     /// <summary>What a project needs to compile the C# <paramref name="session"/> emits, as a noun phrase.</summary>
-    public static string Requirement(DomainSession session) => Requirement(session, HasHost(session));
+    public static string Requirement(DomainSession session, Domain? domain = null) => Requirement(session, HasHost(session), domain);
 
     /// <summary>
     /// What a project needs to compile the C# <paramref name="session"/> emits, as a noun phrase, for a
     /// caller that knows whether the planned output is a host (<paramref name="asHost"/>) or a library.
     /// </summary>
-    public static string Requirement(DomainSession session, bool asHost) {
+    public static string Requirement(DomainSession session, bool asHost, Domain? domain = null) {
         ArgumentNullException.ThrowIfNull(session);
-        var packages = Packages(session, asHost);
+        var packages = Packages(session, asHost, domain);
         return $"a {TargetFramework} {(asHost ? "web project" : "project")}"
             + (packages.Count == 0 ? "" : $" (+ {string.Join(" and ", packages.Select(package => package.Id))})");
     }
@@ -41,7 +42,8 @@ public static class CSharpHostDependencies {
     internal static string ProjectFile(
         DomainSession session,
         IReadOnlyList<string>? projectReferences = null,
-        bool asLibrary = false) {
+        bool asLibrary = false,
+        Domain? domain = null) {
         var host = asLibrary ? null : Host(session);
         var hasHost = host is not null;
         var text = new StringBuilder()
@@ -55,9 +57,11 @@ public static class CSharpHostDependencies {
             .Append("  </PropertyGroup>\n\n")
             .Append("  <ItemGroup>\n")
             .Append("    <PackageReference Remove=\"@(PackageReference->WithMetadataValue('Version', ''))\" />\n");
-        foreach (var package in Packages(session, hasHost))
+        foreach (var package in Packages(session, hasHost, domain))
             text.Append($"    <PackageReference Include=\"{package.Id}\" Version=\"{package.Version}\" />\n");
         text.Append("  </ItemGroup>\n");
+        if (HasStoredActor(session, domain) && !hasHost)
+            text.Append("\n  <ItemGroup>\n    <FrameworkReference Include=\"Microsoft.AspNetCore.App\" />\n  </ItemGroup>\n");
         if (projectReferences is { Count: > 0 }) {
             text.Append("\n  <ItemGroup>\n");
             foreach (var reference in projectReferences)
@@ -74,10 +78,36 @@ public static class CSharpHostDependencies {
         return session.SessionExtensions.Of<HostProjectRequirement>().FirstOrDefault();
     }
 
-    private static List<PackageRequirement> Packages(DomainSession session, bool hasHost) {
-        return [.. session.SessionExtensions.Of<PackageRequirement>()
+    private static List<PackageRequirement> Packages(DomainSession session, bool hasHost, Domain? domain = null) {
+        var packages = session.SessionExtensions.Of<PackageRequirement>()
             .Where(package => hasHost || !package.HostOnly)
             .Distinct()
-            .OrderBy(package => package.Id, StringComparer.Ordinal)];
+            .OrderBy(package => package.Id, StringComparer.Ordinal)
+            .ToList();
+        if ((domain ?? session.Domain) is { } resolvedDomain) {
+            if (HasStoredActor(resolvedDomain) && !packages.Any(package =>
+                    string.Equals(package.Id, "Microsoft.AspNetCore.Identity.EntityFrameworkCore", StringComparison.Ordinal)))
+                packages.Add(new PackageRequirement("Microsoft.AspNetCore.Identity.EntityFrameworkCore", "11.0.1"));
+            if (hasHost && HasActor(resolvedDomain)) {
+                if (!packages.Any(package =>
+                        string.Equals(package.Id, "Microsoft.AspNetCore.Authentication.JwtBearer", StringComparison.Ordinal)))
+                    packages.Add(new PackageRequirement("Microsoft.AspNetCore.Authentication.JwtBearer", "11.0.1", HostOnly: true));
+                if (!packages.Any(package =>
+                        string.Equals(package.Id, "Microsoft.Bcl.Cryptography", StringComparison.Ordinal)))
+                    packages.Add(new PackageRequirement("Microsoft.Bcl.Cryptography", "11.0.1"));
+            }
+            packages = [.. packages.OrderBy(package => package.Id, StringComparer.Ordinal)];
+        }
+        return packages;
     }
+
+    private static bool HasActor(Domain domain) =>
+        domain.Types.OfType<Entity>().Any(entity => entity.Actor is not null);
+
+    private static bool HasStoredActor(DomainSession session, Domain? domain = null) =>
+        (domain ?? session.Domain) is { } resolvedDomain && HasStoredActor(resolvedDomain);
+
+    private static bool HasStoredActor(Domain domain) =>
+        domain.Types.OfType<Entity>().Any(entity => entity.Actor is { } actor
+            && actor.ClassifyStorage(entity, ActorMetadata.IsReferencedAsEntity(entity, domain)) != ActorStorageMode.PrincipalOnly);
 }

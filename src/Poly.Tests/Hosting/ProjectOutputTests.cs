@@ -39,11 +39,11 @@ public class ProjectOutputTests {
         .Select(reference => $"{reference.Attribute("Include")!.Value} {reference.Attribute("Version")!.Value}"));
 
     [Test]
-    [Arguments("uses sqlite\nuses http\n", "Microsoft.NET.Sdk.Web", "Microsoft.EntityFrameworkCore.Sqlite 11.0.0,SQLitePCLRaw.lib.e_sqlite3 2.1.13")]
-    [Arguments("uses sqlserver\nuses http\n", "Microsoft.NET.Sdk.Web", "Microsoft.EntityFrameworkCore.SqlServer 11.0.0")]
-    [Arguments("uses persistence\nuses http\n", "Microsoft.NET.Sdk.Web", "Microsoft.EntityFrameworkCore.InMemory 11.0.0,Microsoft.EntityFrameworkCore.Relational 11.0.0")]
-    [Arguments("uses sqlite\n", "Microsoft.NET.Sdk", "Microsoft.EntityFrameworkCore.Sqlite 11.0.0,SQLitePCLRaw.lib.e_sqlite3 2.1.13")]
-    [Arguments("", "Microsoft.NET.Sdk", "Microsoft.EntityFrameworkCore.Relational 11.0.0")]
+    [Arguments("uses sqlite\nuses http\n", "Microsoft.NET.Sdk.Web", "Microsoft.EntityFrameworkCore.Sqlite 11.0.1,SQLitePCLRaw.lib.e_sqlite3 2.1.13")]
+    [Arguments("uses sqlserver\nuses http\n", "Microsoft.NET.Sdk.Web", "Microsoft.EntityFrameworkCore.SqlServer 11.0.1")]
+    [Arguments("uses persistence\nuses http\n", "Microsoft.NET.Sdk.Web", "Microsoft.EntityFrameworkCore.InMemory 11.0.1,Microsoft.EntityFrameworkCore.Relational 11.0.1")]
+    [Arguments("uses sqlite\n", "Microsoft.NET.Sdk", "Microsoft.EntityFrameworkCore.Sqlite 11.0.1,SQLitePCLRaw.lib.e_sqlite3 2.1.13")]
+    [Arguments("", "Microsoft.NET.Sdk", "Microsoft.EntityFrameworkCore.Relational 11.0.1")]
     [Arguments("uses temporal\n", "Microsoft.NET.Sdk", "")]
     public async Task Project_FollowsTheLoadedLibraries(string uses, string sdk, string packages) {
         var dir = HostingTestSupport.TempDir();

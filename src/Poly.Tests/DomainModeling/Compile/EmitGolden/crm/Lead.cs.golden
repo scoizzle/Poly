@@ -45,6 +45,28 @@ public class Lead
                 return DomainResult.Failure(DomainFailure.Policy("'Convert' blocked by policy 'HasAccount'.", "Lead.Convert", "HasAccount", "Crm.Lead.Convert.HasAccount"));
             }
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfConvert();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfConvert()
+    {
         this.CurrentStage = LeadStage.Converted;
         return DomainResult.Success();
     }
@@ -54,6 +76,28 @@ public class Lead
         {
             return DomainResult.Failure(DomainFailure.Stage("'Disqualify' requires stage 'New' on entity 'Lead'.", "Lead.Disqualify", "New", "Crm.Lead.Disqualify.Stage.New"));
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfDisqualify();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfDisqualify()
+    {
         this.CurrentStage = LeadStage.Dead;
         return DomainResult.Success();
     }
@@ -78,4 +122,18 @@ public class Lead
         }
         return DomainResult<Lead>.Success(new Lead(name, email, company, account));
     }
+    internal __LeadActionState CaptureActionState() => new __LeadActionState(this.CurrentStage);
+    internal void RestoreActionState(__LeadActionState state)
+    {
+        this.CurrentStage = state.F0;
+    }
+}
+
+internal sealed class __LeadActionState
+{
+    internal __LeadActionState(LeadStage p0)
+    {
+        this.F0 = p0;
+    }
+    public LeadStage F0 { get; private set; }
 }

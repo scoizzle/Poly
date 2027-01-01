@@ -309,7 +309,27 @@ public sealed partial class DomainModuleLowering {
     /// Returns a <see cref="Block"/> with at least an empty body — never null —
     /// so the C# generator emits <c>{ }</c> rather than an invalid semicolon.
     /// </summary>
+    private sealed record ActionBodyParts(
+        List<Node> GuardNodes, List<Node> GuardLocals, Block EffectsBody);
+
     private static Block BuildActionBodyWithGuards(
+        Action action, Entity entity, Node? effectsBody,
+        Domain domain, string? sourceStageName, string? stageEnumTypeName,
+        bool isVoid, INodeMetadataProvider analysis, string? policyStageName = null,
+        Node? methodResultType = null, LocalNames? names = null,
+        QuantifierHelperSink? quantifierHelpers = null,
+        IReadOnlySet<string>? valuePayloadGuardFields = null,
+        ActionArgumentValidationPlan? argumentValidation = null,
+        IReadOnlyDictionary<DomainExpression, Node>? aggregateFacts = null) {
+        var parts = BuildActionBodyParts(action, entity, effectsBody, domain, sourceStageName, stageEnumTypeName,
+            isVoid, analysis, policyStageName, methodResultType, names, quantifierHelpers,
+            valuePayloadGuardFields, argumentValidation, aggregateFacts);
+        return new Block(
+            [.. parts.GuardNodes, .. parts.EffectsBody.Nodes],
+            [.. parts.GuardLocals, .. parts.EffectsBody.Variables]);
+    }
+
+    private static ActionBodyParts BuildActionBodyParts(
         Action action, Entity entity, Node? effectsBody,
         Domain domain, string? sourceStageName, string? stageEnumTypeName,
         bool isVoid, INodeMetadataProvider analysis, string? policyStageName = null,
@@ -353,14 +373,14 @@ public sealed partial class DomainModuleLowering {
                 : null;
 
         // Collect all nodes: require guards first, then effects
-        var nodes = new List<Node>();
-        var locals = new List<Node>();
+        var guardNodes = new List<Node>();
+        var guardLocals = new List<Node>();
         var guardedRequiredNavigations = new HashSet<string>(StringComparer.Ordinal);
 
         // A value-type payload is checked where it enters the action (#612/#571): the same
         // ConstraintCheckWriter checks a create runs, so both hosts refuse the same members.
         if (argumentValidation is null) {
-            nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, action, domain, analysis, actionResultType, valuePayloadGuardFields));
+            guardNodes.AddRange(ValuePayloadGuardWriter.Guards(entity, action, domain, analysis, actionResultType, valuePayloadGuardFields));
 
             // A required reference parameter is guarded where it enters the action too, so passing null
             // returns a Required DomainFailure instead of dereferencing null in a guard or effect.
@@ -369,7 +389,7 @@ public sealed partial class DomainModuleLowering {
             foreach (var parameter in action.Parameters) {
                 if (!entryPlan.RequiredReferenceParameterNames.Contains(parameter.Name, StringComparer.Ordinal))
                     continue;
-                nodes.Add(new IfStatement(
+                guardNodes.Add(new IfStatement(
                     new Equal(new Parameter(parameter.Name), new Constant(null)),
                     new Block([FailureReturn(new FailureLowering.Spec(
                         FailureKind.Required,
@@ -380,17 +400,17 @@ public sealed partial class DomainModuleLowering {
             }
         }
         else {
-            AddArgumentValidationCall(nodes, locals, methodNames, entity, action, actionResultType, argumentValidation, domain, analysis);
+            AddArgumentValidationCall(guardNodes, guardLocals, methodNames, entity, action, actionResultType, argumentValidation, domain, analysis);
         }
 
         // Loop-guard backstop shares NoteAutomaticStage with the simulator.
         if (EffectHelpers.HasAutomaticTransitions(entity))
-            nodes.Add(new Invoke(new Member(new ThisReference(), "ClearAutomaticStageChain")));
+            guardNodes.Add(new Invoke(new Member(new ThisReference(), "ClearAutomaticStageChain")));
 
         // Emit stage guard for stage-scoped actions.
         // Returns DomainResult[<T>].Failure(DomainFailure.Stage("'CheckOut' requires stage 'Active' on entity 'Patron'.", "Patron.CheckOut", "Active"))
         if (sourceStageName is not null && stageEnumTypeName is not null) {
-            nodes.Add(new IfStatement(
+            guardNodes.Add(new IfStatement(
                 new NotEqual(
                     new Member(new ThisReference(), "CurrentStage"),
                     new Member(
@@ -427,9 +447,9 @@ public sealed partial class DomainModuleLowering {
         }
         foreach (var policy in action.Policies.Where(policy => !skippedPolicyGuards.Contains(policy))) {
             EmitRequiredNavigationGuardsForPolicy(
-                policy, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn, aggregateFacts, domain.Name);
+                policy, action, entity, analysis, guardNodes, guardedRequiredNavigations, FailureReturn, aggregateFacts, domain.Name);
             if (TryQualifiedPolicy(policy.Expression, out var qualified, out var qualifiedNegated)) {
-                nodes.Add(QualifiedPolicyGuardBlock(
+                guardNodes.Add(QualifiedPolicyGuardBlock(
                     qualified, qualifiedNegated,
                     $"{entity.Name}.{action.Name}",
                     $"'{action.Name}' blocked by policy '{qualified.EntityName}.{qualified.PolicyName}'.",
@@ -446,8 +466,8 @@ public sealed partial class DomainModuleLowering {
                 lowered = SimplifyEstablishedNullGuards(lowered, establishedNullGuards);
                 if (lowered.Value is Constant { Value: true })
                     continue;
-                nodes.AddRange(lowered.Statements);
-                locals.AddRange(lowered.Variables);
+                guardNodes.AddRange(lowered.Statements);
+                guardLocals.AddRange(lowered.Variables);
                 var inlineUsesActor = ActorExpressionFacts.UsesActor(policy.Expression, analysis);
                 var guardFaultKind = inlineUsesActor ? FailureKind.Forbidden : FailureKind.Policy;
                 var guardFailure = FailureReturn(new FailureLowering.Spec(
@@ -457,10 +477,10 @@ public sealed partial class DomainModuleLowering {
                     Code: FailureCodes.Element(domain.Name, $"{entity.Name}.{action.Name}",
                         guardCodeId ?? FailureCodes.Kind(guardFaultKind))));
                 if (lowered.Value is Constant { Value: false }) {
-                    nodes.Add(guardFailure);
-                    return new Block(nodes, locals);
+                    guardNodes.Add(guardFailure);
+                    return new ActionBodyParts(guardNodes, guardLocals, new Block([], []));
                 }
-                nodes.Add(new IfStatement(
+                guardNodes.Add(new IfStatement(
                     new Syntactic.Not(lowered.Value),
                     new Block([guardFailure])));
                 continue;
@@ -470,7 +490,7 @@ public sealed partial class DomainModuleLowering {
                 realName = policy.Name;
             var policyDefinition = entity.Policies.FirstOrDefault(p =>
                 string.Equals(p.Name, realName, StringComparison.Ordinal)) ?? policy;
-            nodes.Add(PolicyGuardBlock(
+            guardNodes.Add(PolicyGuardBlock(
                 new ThisReference(), realName, negated,
                 $"{entity.Name}.{action.Name}",
                 $"'{action.Name}' blocked by policy '{realName}'.",
@@ -480,7 +500,7 @@ public sealed partial class DomainModuleLowering {
                 usesActor: ActorExpressionFacts.UsesActor(policyDefinition.Expression, analysis)));
         }
 
-        EmitStagePolicyGuards(action, entity, policyStageName, stageEnumTypeName, nodes, actionResultType, FailureReturn, domain, analysis,
+        EmitStagePolicyGuards(action, entity, policyStageName, stageEnumTypeName, guardNodes, actionResultType, FailureReturn, domain, analysis,
             InlinePolicy);
 
         // Wave 4: a require the earlier requires made vacuous, which the effects can falsify, is enforced on the
@@ -493,7 +513,7 @@ public sealed partial class DomainModuleLowering {
             if (postcondition.Hoisted is not { } hoisted)
                 continue;
             EmitRequiredNavigationGuardsForPolicy(
-                postcondition.Require, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn, aggregateFacts, domain.Name);
+                postcondition.Require, action, entity, analysis, guardNodes, guardedRequiredNavigations, FailureReturn, aggregateFacts, domain.Name);
             var guardName = PostconditionGuardName(postcondition.Require, analysis);
             var guardCodeId = PostconditionGuardCodeId(postcondition.Require);
             var lowered = LowerInlineGuard(
@@ -501,18 +521,20 @@ public sealed partial class DomainModuleLowering {
                 aggregateFacts, guardCodeId);
             if (lowered.Value is Constant { Value: true })
                 continue;
-            nodes.AddRange(lowered.Statements);
-            locals.AddRange(lowered.Variables);
+            guardNodes.AddRange(lowered.Statements);
+            guardLocals.AddRange(lowered.Variables);
             var failure = FailureReturn(PostconditionFailure(action, entity, guardName, domain.Name, guardCodeId,
                 ActorExpressionFacts.UsesActor(postcondition.Require.Expression, analysis)));
             if (lowered.Value is Constant { Value: false }) {
-                nodes.Add(failure);
-                return new Block(nodes, locals);
+                guardNodes.Add(failure);
+                return new ActionBodyParts(guardNodes, guardLocals, new Block([], []));
             }
-            nodes.Add(new IfStatement(new Syntactic.Not(lowered.Value), new Block([failure])));
+            guardNodes.Add(new IfStatement(new Syntactic.Not(lowered.Value), new Block([failure])));
         }
 
         // Append the effects body
+        var nodes = new List<Node>();
+        var locals = new List<Node>();
         if (effectsBody is Block block) {
             nodes.AddRange(block.Nodes);
             locals.AddRange(block.Variables);
@@ -613,7 +635,7 @@ public sealed partial class DomainModuleLowering {
         }
 
         // Block is a sequence; an empty action body is an empty block.
-        return new Block(nodes, locals);
+        return new ActionBodyParts(guardNodes, guardLocals, new Block(nodes, locals));
     }
 
     /// <summary>The guard name a post-condition refusal reports: the real policy name (never the <c>not_P</c>

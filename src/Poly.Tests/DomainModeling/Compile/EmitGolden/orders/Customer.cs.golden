@@ -31,6 +31,43 @@ public class Customer
     }
     public DomainResult ShipAll()
     {
+        int __restoreIndex0 = default(int);
+        var __savedCollection0 = this.Orders;
+        int __savedCount0 = 0;
+        Order[] __savedTargets0 = new Order[__savedCollection0.Count];
+        __OrderActionState_1[] __savedTargetStates0 = new __OrderActionState_1[__savedCollection0.Count];
+        foreach (var __savedTarget0 in __savedCollection0)
+        {
+            __savedTargets0[__savedCount0] = __savedTarget0;
+            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_1();
+            __savedCount0++;
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfShipAll();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __restoreIndex0 = 0;
+                while (__restoreIndex0 < __savedCount0)
+                {
+                    __savedTargets0[__restoreIndex0].RestoreActionState_1(__savedTargetStates0[__restoreIndex0]);
+                    __restoreIndex0++;
+                }
+            }
+        }
+    }
+    private DomainResult __BodyOfShipAll()
+    {
         foreach (var __target0 in new List<Order>(this.Orders))
         {
             if (!__target0.IsPaid())
@@ -46,6 +83,47 @@ public class Customer
         return DomainResult.Success();
     }
     public DomainResult CancelPending()
+    {
+        int __restoreIndex0 = default(int);
+        var __savedCollection0 = this.Orders;
+        int __savedCount0 = 0;
+        Order[] __savedTargets0 = new Order[__savedCollection0.Count];
+        __OrderActionState[] __savedTargetStates0 = new __OrderActionState[__savedCollection0.Count];
+        foreach (var __savedTarget0 in __savedCollection0)
+        {
+            if (__savedTarget0.CurrentStage != OrderStage.Pending)
+            {
+                continue;
+            }
+            __savedTargets0[__savedCount0] = __savedTarget0;
+            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState();
+            __savedCount0++;
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCancelPending();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __restoreIndex0 = 0;
+                while (__restoreIndex0 < __savedCount0)
+                {
+                    __savedTargets0[__restoreIndex0].RestoreActionState(__savedTargetStates0[__restoreIndex0]);
+                    __restoreIndex0++;
+                }
+            }
+        }
+    }
+    private DomainResult __BodyOfCancelPending()
     {
         foreach (var __target0 in new List<Order>(this.Orders))
         {
@@ -82,4 +160,28 @@ public class Customer
         var __tier = tier ?? "standard";
         return DomainResult<Customer>.Success(new Customer(email, name, __tier));
     }
+    internal __CustomerActionState CaptureActionState() => new __CustomerActionState(this._orders.Count);
+    internal void RestoreActionState(__CustomerActionState state)
+    {
+        if (state.F0 == 0)
+        {
+            this._orders.Clear();
+        }
+        else
+        {
+            while (this._orders.Count > state.F0)
+            {
+                this._orders.RemoveAt(this._orders.Count - 1);
+            }
+        }
+    }
+}
+
+internal sealed class __CustomerActionState
+{
+    internal __CustomerActionState(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
 }

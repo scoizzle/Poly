@@ -36,10 +36,66 @@ public class Ticket
         {
             return DomainResult.Failure(DomainFailure.Stage("'Work' requires stage 'New' on entity 'Ticket'.", "Ticket.Work", "New", "Crm.Ticket.Work.Stage.New"));
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfWork();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfWork()
+    {
         this.CurrentStage = TicketStage.Working;
         return DomainResult.Success();
     }
     public DomainResult Close()
+    {
+        if (this.CurrentStage == TicketStage.New || this.CurrentStage == TicketStage.Working)
+        {
+            if (this.CurrentStage == TicketStage.New || this.CurrentStage == TicketStage.Working)
+            { }
+        }
+        else
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Close' is not valid for the current stage on entity 'Ticket'.", "Ticket.Close", null, "Crm.Ticket.Close.Stage"));
+        }
+        var __savedThisState = this.CaptureActionState_1();
+        var __savedTarget0 = this.Account;
+        __AccountActionState __savedTargetState0 = __savedTarget0.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfClose();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState(__savedTargetState0);
+                this.RestoreActionState_1(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfClose()
     {
         if (this.CurrentStage == TicketStage.New || this.CurrentStage == TicketStage.Working)
         {
@@ -88,8 +144,22 @@ public class Ticket
             return DomainResult<Ticket>.Failure(DomainFailure.Required("'account' is required.", "Ticket.account", null, "Crm.Ticket.account.Required"));
         }
         var __created = new Ticket(subject, account);
-        account.AttachTickets(__created);
-        return DomainResult<Ticket>.Success(__created);
+        var __savedTarget0 = account;
+        __AccountActionState_7 __savedTargetState0 = __savedTarget0.CaptureActionState_7();
+        var __succeeded = false;
+        try
+        {
+            account.AttachTickets(__created);
+            __succeeded = true;
+            return DomainResult<Ticket>.Success(__created);
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState_7(__savedTargetState0);
+            }
+        }
     }
     private int EnterNotifyCascade()
     {
@@ -104,4 +174,35 @@ public class Ticket
     {
         this._notifyDepth = depth;
     }
+    internal __TicketActionState CaptureActionState() => new __TicketActionState(this.CurrentStage);
+    internal void RestoreActionState(__TicketActionState state)
+    {
+        this.CurrentStage = state.F0;
+    }
+    internal __TicketActionState_1 CaptureActionState_1() => new __TicketActionState_1(this.CurrentStage, this._notifyDepth);
+    internal void RestoreActionState_1(__TicketActionState_1 state)
+    {
+        this.CurrentStage = state.F0;
+        this._notifyDepth = state.F1;
+    }
+}
+
+internal sealed class __TicketActionState
+{
+    internal __TicketActionState(TicketStage p0)
+    {
+        this.F0 = p0;
+    }
+    public TicketStage F0 { get; private set; }
+}
+
+internal sealed class __TicketActionState_1
+{
+    internal __TicketActionState_1(TicketStage p0, int p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public TicketStage F0 { get; private set; }
+    public int F1 { get; private set; }
 }

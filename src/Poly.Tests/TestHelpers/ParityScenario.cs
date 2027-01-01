@@ -188,28 +188,16 @@ public sealed partial class ParityScenario {
         return simulate;
     }
 
-    /// <summary>One line per semantic difference between the sides; empty when they agree. Post-failure in-memory
-    /// state and graph are excluded: the simulator rolls its bag back, while generated plain POCOs leave mutations
-    /// to be discarded by the scoped DbContext at the unit-of-work boundary (HandlerUnitOfWorkIntegrationTests).</summary>
+    /// <summary>One line per semantic difference between the sides; empty when they agree. State and graph are
+    /// compared on every step, including a failed step: both hosts roll a failed action back.</summary>
     public static List<string> Differences(IReadOnlyList<ParityOutcome> simulate, IReadOnlyList<ParityOutcome> printed) =>
         [.. SemanticDifferenceSet(simulate, printed).Select(difference => difference.ToString())];
 
-    /// <summary>The difference set used for parity agreement: state and graph are compared for every successful
-    /// step and failure outcome fields for every step, but a failed step's in-memory state/graph is not compared
-    /// across hosts because the simulator rolls back and the plain POCO does not.</summary>
+    /// <summary>The difference set used for parity agreement: state, graph and failure outcome fields are compared
+    /// for every step, including a failed step whose partial mutation both hosts restore.</summary>
     public static IReadOnlyList<ParityDifference> SemanticDifferenceSet(
-        IReadOnlyList<ParityOutcome> simulate, IReadOnlyList<ParityOutcome> printed) {
-        var differences = DifferenceSet(simulate, printed);
-        return [.. differences.Where(difference => {
-            if (difference.Index < 0
-                || difference.Index >= Math.Min(simulate.Count, printed.Count))
-                return true;
-            if (simulate[difference.Index].Success || printed[difference.Index].Success)
-                return true;
-            return difference.Field != "graph"
-                && !difference.Field.StartsWith("state:", StringComparison.Ordinal);
-        })];
-    }
+        IReadOnlyList<ParityOutcome> simulate, IReadOnlyList<ParityOutcome> printed) =>
+        DifferenceSet(simulate, printed);
 
     /// <summary>
     /// The differences as records, so a ledger entry can match an exact set of

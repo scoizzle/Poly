@@ -25,7 +25,21 @@ public class CampaignMember
             return DomainResult<CampaignMember>.Failure(DomainFailure.Required("'campaign' is required.", "CampaignMember.campaign", null, "Crm.CampaignMember.campaign.Required"));
         }
         var __created = new CampaignMember(contact);
-        campaign.AttachMembers(__created);
-        return DomainResult<CampaignMember>.Success(__created);
+        var __savedTarget0 = campaign;
+        __CampaignActionState_1 __savedTargetState0 = __savedTarget0.CaptureActionState_1();
+        var __succeeded = false;
+        try
+        {
+            campaign.AttachMembers(__created);
+            __succeeded = true;
+            return DomainResult<CampaignMember>.Success(__created);
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState_1(__savedTargetState0);
+            }
+        }
     }
 }

@@ -45,7 +45,21 @@ public class Line
             return DomainResult<Line>.Failure(DomainFailure.Required("'opportunity' is required.", "Line.opportunity", null, "Crm.Line.opportunity.Required"));
         }
         var __created = new Line(qty, unitPrice, product);
-        opportunity.AttachLines(__created);
-        return DomainResult<Line>.Success(__created);
+        var __savedTarget0 = opportunity;
+        __OpportunityActionState_4 __savedTargetState0 = __savedTarget0.CaptureActionState_4();
+        var __succeeded = false;
+        try
+        {
+            opportunity.AttachLines(__created);
+            __succeeded = true;
+            return DomainResult<Line>.Success(__created);
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState_4(__savedTargetState0);
+            }
+        }
     }
 }

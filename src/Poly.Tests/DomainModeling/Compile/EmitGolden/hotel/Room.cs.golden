@@ -62,6 +62,28 @@ public class Room
                 return DomainResult.Failure(DomainFailure.Policy("'TakeOutOfService' blocked by policy 'IsVacant'.", "Room.TakeOutOfService", "IsVacant", "Hotel.Room.TakeOutOfService.IsVacant"));
             }
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfTakeOutOfService();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfTakeOutOfService()
+    {
         this.Offline = true;
         this.CurrentStage = RoomStage.OutOfService;
         return DomainResult.Success();
@@ -81,6 +103,28 @@ public class Room
         {
             return DomainResult.Failure(DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Room'.", "Room.ReturnToService", "OutOfService", "Hotel.Room.ReturnToService.Stage.OutOfService"));
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReturnToService();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReturnToService()
+    {
         this.Offline = false;
         this.CurrentStage = RoomStage.InService;
         return DomainResult.Success();
@@ -163,4 +207,76 @@ public class Room
         }
         return DomainResult<Room>.Success(new Room(number, floor, nightlyRate, maxOccupancy, __occupied, __dirty, __offline, property, roomType));
     }
+    internal __RoomActionState CaptureActionState() => new __RoomActionState(this.Offline, this.CurrentStage);
+    internal void RestoreActionState(__RoomActionState state)
+    {
+        this.Offline = state.F0;
+        this.CurrentStage = state.F1;
+    }
+    internal __RoomActionState_1 CaptureActionState_1() => new __RoomActionState_1(this.Occupied, this.Dirty);
+    internal void RestoreActionState_1(__RoomActionState_1 state)
+    {
+        this.Occupied = state.F0;
+        this.Dirty = state.F1;
+    }
+    internal __RoomActionState_2 CaptureActionState_2() => new __RoomActionState_2(this.Occupied);
+    internal void RestoreActionState_2(__RoomActionState_2 state)
+    {
+        this.Occupied = state.F0;
+    }
+    internal __RoomActionState_3 CaptureActionState_3() => new __RoomActionState_3(this._stays.Count);
+    internal void RestoreActionState_3(__RoomActionState_3 state)
+    {
+        if (state.F0 == 0)
+        {
+            this._stays.Clear();
+        }
+        else
+        {
+            while (this._stays.Count > state.F0)
+            {
+                this._stays.RemoveAt(this._stays.Count - 1);
+            }
+        }
+    }
+}
+
+internal sealed class __RoomActionState
+{
+    internal __RoomActionState(bool p0, RoomStage p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public bool F0 { get; private set; }
+    public RoomStage F1 { get; private set; }
+}
+
+internal sealed class __RoomActionState_1
+{
+    internal __RoomActionState_1(bool p0, bool p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public bool F0 { get; private set; }
+    public bool F1 { get; private set; }
+}
+
+internal sealed class __RoomActionState_2
+{
+    internal __RoomActionState_2(bool p0)
+    {
+        this.F0 = p0;
+    }
+    public bool F0 { get; private set; }
+}
+
+internal sealed class __RoomActionState_3
+{
+    internal __RoomActionState_3(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
 }

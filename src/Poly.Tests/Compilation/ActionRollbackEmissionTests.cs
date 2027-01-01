@@ -12,10 +12,10 @@ using Poly.Tests.TestHelpers;
 namespace Poly.Tests.Compilation;
 
 /// <summary>
-/// Plain generated actions (no in-memory rollback): failed actions return DomainFailure and keep their
-/// in-memory mutation; the caller discards the scoped DbContext/transaction so nothing persists.
-/// No CaptureActionState/RestoreActionState helpers, __*ActionState snapshot types or rollback try/finally
-/// wrappers are emitted. The simulator keeps its module/executor snapshot atomicity.
+/// Action rollback emission: generated entity actions are all-or-nothing on failure. A failed action
+/// restores scalar fields, collections, stage, subscription version and related entities it mutated,
+/// matching the simulator. Snapshots are typed, emitted only for post-mutation fallible actions, taken
+/// after validation, and related targets are captured only when the action actually mutates them.
 /// </summary>
 public sealed class ActionRollbackEmissionTests {
     private const string Rollback = """
@@ -73,6 +73,7 @@ public sealed class ActionRollbackEmissionTests {
           Active: Boolean default(true)
           Label: Text default("")
           kids: many Child
+          KidCount: policy { count kids >= 0 }
         }
 
         Child: entity key(Id) {
@@ -363,7 +364,7 @@ public sealed class ActionRollbackEmissionTests {
     }
 
     [Test]
-    public async Task PlainActionFailure_ReturnsDomainFailure_LeavesInMemoryMutation_AndSimulatorRollsBack() {
+    public async Task InPlaceChildMutationRollback_RestoresChildren_AndSimulatorAgrees() {
         var compiled = Compile(("rollback.poly", Rollback));
         const string probe = """
             using System;
@@ -386,33 +387,31 @@ public sealed class ActionRollbackEmissionTests {
                     var failed = bag.MutateKids(next: 42);
                     if (failed.IsSuccess)
                         return "mutate succeeded";
-                    if (failed.Error?.Kind != DomainFailureKind.Policy)
-                        return $"wrong failure kind: {failed.Error?.Kind}";
-                    // Plain action: in-memory writes remain; the caller discards the scoped DbContext/transaction.
-                    if (!bag.Flag)
-                        return "plain action did not retain the Flag write";
+                    if (bag.Flag)
+                        return "failed mutate left Flag";
                     if (bag.Kids.Count != 2)
-                        return "plain action changed kids count=" + bag.Kids.Count;
-                    if (bag.Kids.Any(kid => kid.Value != 42))
-                        return "plain action did not retain child writes: " + string.Join(",", bag.Kids.Select(kid => kid.Value));
+                        return "failed mutate changed kids count=" + bag.Kids.Count;
+                    if (bag.Kids.Any(kid => kid.Value != 0))
+                        return "failed mutate left child value dirty: " + string.Join(",", bag.Kids.Select(kid => kid.Value));
                     return "ok";
                 }
             }
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        // The snapshot is typed: no object-slot array, no boxing, and no full collection copy.
         var bag = files["Rollback/Bag.cs"];
-        await Assert.That(bag).DoesNotContain("CaptureActionState");
-        await Assert.That(bag).DoesNotContain("RestoreActionState");
-        await Assert.That(bag).DoesNotContain("ActionState");
-        await Assert.That(bag).DoesNotContain("__succeeded");
-        await Assert.That(files["Rollback/Poly.Types.cs"]).DoesNotContain("ActionState");
+        await Assert.That(bag).Contains("CaptureActionState_");
+        await Assert.That(bag).DoesNotContain("object?[]");
+        await Assert.That(bag).DoesNotContain("new object");
+        await Assert.That(bag).DoesNotContain("ToArray");
+        await Assert.That(bag).Contains("this._kids.Count");
+        // MutateKids mutates only the derived Flag and the kids' Value slots.
         var mutateKids = MethodSlice(bag, "public DomainResult MutateKids(");
-        await Assert.That(mutateKids).DoesNotContain("try");
-        await Assert.That(mutateKids).DoesNotContain("finally");
+        await Assert.That(mutateKids).Contains("this.CaptureActionState()");
+        await Assert.That(bag).Contains("CaptureActionState() => new __BagActionState(this.Flag)");
         var kid = files["Rollback/Kid.cs"];
-        await Assert.That(kid).DoesNotContain("CaptureActionState");
-        await Assert.That(kid).DoesNotContain("RestoreActionState");
+        await Assert.That(kid).Contains("CaptureActionState() => new __KidActionState(this.Value)");
 
         var simulator = new WorkspaceSimulator(compiled);
         var created = simulator.Create("rollback", "Bag");
@@ -431,8 +430,9 @@ public sealed class ActionRollbackEmissionTests {
         await Assert.That(kids.Count).IsEqualTo(2);
         await Assert.That(kids.All(kid => Convert.ToInt64(Property(kid.Properties, "value")) == 0L)).IsTrue();
     }
+
     [Test]
-    public async Task AppendOnlyCollectionMutation_IsPlainInMemory_AndEmitsNoSnapshotHelpers() {
+    public async Task AppendOnlyCollectionSnapshot_RestoresAppendedMembership_PreservingListIdentity() {
         var compiled = Compile(("rollback.poly", Rollback));
         const string probe = """
             using System;
@@ -463,10 +463,9 @@ public sealed class ActionRollbackEmissionTests {
                         return "append-and-fail succeeded";
                     if (!ReferenceEquals(list, field.GetValue(bag)))
                         return "collection identity changed";
-                    if (bag.Kids.Count != originalIds.Count + 1)
-                        return $"plain action did not retain the appended child: {bag.Kids.Count}";
-                    if (!bag.Kids.Take(originalIds.Count).Select(kid => kid.Id).SequenceEqual(originalIds))
-                        return "existing membership changed";
+                    var restoredIds = bag.Kids.Select(kid => kid.Id).ToList();
+                    if (!restoredIds.SequenceEqual(originalIds))
+                        return "membership not restored: " + string.Join(",", restoredIds) + " vs " + string.Join(",", originalIds);
                     return "ok";
                 }
             }
@@ -474,16 +473,14 @@ public sealed class ActionRollbackEmissionTests {
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
         var bag = files["Rollback/Bag.cs"];
-        await Assert.That(bag).DoesNotContain("CaptureActionState");
-        await Assert.That(bag).DoesNotContain("RestoreActionState");
-        await Assert.That(bag).DoesNotContain("ActionState");
         await Assert.That(bag).DoesNotContain("ToArray");
-        await Assert.That(bag).DoesNotContain("this._kids.Clear()");
-        await Assert.That(bag).DoesNotContain("RemoveAt");
-        await Assert.That(files["Rollback/Poly.Types.cs"]).DoesNotContain("ActionState");
+        await Assert.That(bag).Contains("this._kids.Count");
+        await Assert.That(bag).Contains("this._kids.Clear()");
+        await Assert.That(bag).Contains("this._kids.RemoveAt(this._kids.Count - 1)");
     }
+
     [Test]
-    public async Task StageTransitionAction_EmitsNoStateSnapshotOrWrapper() {
+    public async Task SelectiveSnapshot_SkipsUnmutatedSelfAndFiltersUntouchedChildren() {
         const string selective = """
             domain Selective
 
@@ -513,20 +510,16 @@ public sealed class ActionRollbackEmissionTests {
         var (_, files) = CompileWorkspaceAssembly(compiled, probe);
         var project = files["Selective/Project.cs"];
         var finishOpen = MethodSlice(project, "public DomainResult FinishOpen(");
-        await Assert.That(finishOpen).DoesNotContain("CaptureActionState");
-        await Assert.That(finishOpen).DoesNotContain("RestoreActionState");
-        await Assert.That(finishOpen).DoesNotContain("__succeeded");
-        await Assert.That(finishOpen).DoesNotContain("try");
+        await Assert.That(finishOpen).DoesNotContain("this.CaptureActionState");
         await Assert.That(finishOpen).Contains("TaskStage.Open");
         var task = files["Selective/Task.cs"];
-        await Assert.That(task).DoesNotContain("CaptureActionState");
-        await Assert.That(task).DoesNotContain("RestoreActionState");
-        await Assert.That(task).Contains("public DomainResult Done()");
-        await Assert.That(project).DoesNotContain("CaptureActionState");
-        await Assert.That(files["Selective/Poly.Types.cs"]).DoesNotContain("ActionState");
+        await Assert.That(task).Contains("CaptureActionState() => new __TaskActionState(this.CurrentStage)");
+        await Assert.That(task).DoesNotContain("ToArray");
+        await Assert.That(project).DoesNotContain("ToArray");
     }
+
     [Test]
-    public async Task PlainActionParameterTarget_IsNotCaptured_AndNoStateTypes() {
+    public async Task ReadOnlyParameterTarget_IsNotCaptured_AndLinkedPeerIs() {
         var compiled = Compile(("params.poly", ReadOnlyParameter));
         const string probe = """
             using Params;
@@ -535,25 +528,24 @@ public sealed class ActionRollbackEmissionTests {
             """;
         var (_, files) = CompileWorkspaceAssembly(compiled, probe);
         var holder = files["Params/Holder.cs"];
-        await Assert.That(holder).DoesNotContain("CaptureActionState");
-        await Assert.That(holder).DoesNotContain("RestoreActionState");
-        await Assert.That(holder).DoesNotContain("ActionState");
-        await Assert.That(holder).DoesNotContain("__savedTarget");
-        await Assert.That(holder).DoesNotContain("__succeeded");
-        await Assert.That(holder).DoesNotContain("__BodyOf");
-        await Assert.That(files["Params/Poly.Types.cs"]).DoesNotContain("ActionState");
+        await Assert.That(holder).Contains("CaptureActionState_");
+        // ReadOnlyParam never mutates peer: only this entity's state is captured (no related target locals).
         var readOnly = MethodSlice(holder, "public DomainResult ReadOnlyParam(");
-        await Assert.That(readOnly).Contains("this.Flag = true;");
+        await Assert.That(readOnly).Contains("this.CaptureActionState_");
         await Assert.That(readOnly).DoesNotContain("__savedTarget");
+        // LinkPeer wires peer into a created child, so the peer inverse collection is a real mutation target.
         var linker = MethodSlice(holder, "public DomainResult LinkPeer(");
-        await Assert.That(linker).Contains("Child.Create(peer)");
-        await Assert.That(linker).DoesNotContain("__savedTargetState0");
+        await Assert.That(linker).Contains("__savedTargetState0");
+        // LinkPeer writes only Count on this and appends to the peer's kids collection.
+        await Assert.That(linker).Contains("this.CaptureActionState()");
+        await Assert.That(holder).Contains("CaptureActionState() => new __HolderActionState(this.Count)");
         await Assert.That(holder).DoesNotContain("object?[]");
         await Assert.That(holder).DoesNotContain("new object");
         await Assert.That(holder).DoesNotContain("ToArray");
     }
+
     [Test]
-    public async Task GuardRejectedCall_ReturnsFailureBeforeMutation_AndPlainActionsEmitNoRollbackWrappers() {
+    public async Task NoWrapperForInfallibleAssigns_GuardRunsBeforeCapture() {
         var compiled = Compile(("rollback.poly", Rollback));
         const string probe = """
             using System;
@@ -591,13 +583,13 @@ public sealed class ActionRollbackEmissionTests {
         await Assert.That(safe).DoesNotContain("CaptureActionState");
         await Assert.That(safe).DoesNotContain("__BodyOfSafe");
         var risky = MethodSlice(bag, "public DomainResult Risky(");
-        await Assert.That(risky).DoesNotContain("CaptureActionState");
-        await Assert.That(risky).DoesNotContain("__BodyOfRisky");
+        await Assert.That(risky).Contains("CaptureActionState_");
         var guardedWrite = MethodSlice(bag, "public DomainResult GuardedWrite(");
-        await Assert.That(guardedWrite).DoesNotContain("CaptureActionState");
-        await Assert.That(guardedWrite).DoesNotContain("__succeeded");
-        await Assert.That(bag).DoesNotContain("__BodyOf");
-        await Assert.That(bag).DoesNotContain("ActionState");
+        var guardPos = guardedWrite.IndexOf("__ValidateGuardedWrite", StringComparison.Ordinal);
+        var capturePos = guardedWrite.IndexOf("this.CaptureActionState_", StringComparison.Ordinal);
+        await Assert.That(guardPos).IsGreaterThanOrEqualTo(0);
+        await Assert.That(capturePos).IsGreaterThan(guardPos)
+            .Because("validation runs before the rollback snapshot is captured");
 
     }
 
@@ -645,7 +637,7 @@ public sealed class ActionRollbackEmissionTests {
     }
 
     [Test]
-    public async Task NestedParameterTargetFailure_ReturnsFailurePlainly_AndSimulatorRollsBack() {
+    public async Task NestedRollbackParameterTarget_RebindsToCallerArgument_AndRestoresChildAndPeer() {
         var compiled = Compile(("paramnested.poly", ParameterizedNested));
         const string probe = """
             using System;
@@ -667,34 +659,26 @@ public sealed class ActionRollbackEmissionTests {
                     var failed = shop.Submit(product);
                     if (failed.IsSuccess)
                         return "submit succeeded";
-                    if (failed.Error?.Kind != DomainFailureKind.Policy)
-                        return $"wrong failure kind: {failed.Error?.Kind}";
-                    if (shop.Total != 2)
-                        return $"plain action did not retain Total={shop.Total}";
+                    if (shop.Total != 0)
+                        return $"failed submit left Total={shop.Total}";
                     if (shop.Carts.Count != 2)
-                        return $"plain action changed cart count={shop.Carts.Count}";
+                        return $"failed submit changed cart count={shop.Carts.Count}";
                     foreach (var cart in shop.Carts) {
-                        if (cart.Count != 1)
-                            return $"plain action did not retain cart count={cart.Count}";
-                        if (cart.Lines.Count != 1)
-                            return $"plain action did not retain {cart.Lines.Count} lines";
+                        if (cart.Count != 0)
+                            return $"failed submit left cart count={cart.Count}";
+                        if (cart.Lines.Count != 0)
+                            return $"failed submit left {cart.Lines.Count} lines";
                     }
-                    var soldLines = shop.Carts.SelectMany(cart => cart.Lines).ToList();
-                    if (soldLines.Count != 2)
-                        return $"plain action did not retain {soldLines.Count} sold lines";
-                    if (soldLines.Any(line => !ReferenceEquals(line.Product, product)))
-                        return "plain action did not retain the sold lines' product link";
-                    if (typeof(Product).GetProperty("Sold",
-                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic) is not null)
-                        return "unread Product.sold navigation was not dropped";
                     return "ok";
                 }
             }
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
-        await Assert.That(files["ParamNested/Shop.cs"]).DoesNotContain("CaptureActionState");
-        await Assert.That(files["ParamNested/Cart.cs"]).DoesNotContain("CaptureActionState");
+        await Assert.That(files["ParamNested/Shop.cs"]).Contains("CaptureActionState");
+        await Assert.That(files["ParamNested/Shop.cs"]).Contains("__ShopActionState");
+        await Assert.That(files["ParamNested/Cart.cs"]).Contains("CaptureActionState");
+        await Assert.That(files["ParamNested/Cart.cs"]).Contains("__CartActionState");
         await Assert.That(files["ParamNested/Poly.Types.cs"]).DoesNotContain("ActionState");
 
         static object? Property(IReadOnlyDictionary<string, object?> properties, string name) =>
@@ -718,8 +702,9 @@ public sealed class ActionRollbackEmissionTests {
         await Assert.That(carts.All(cart => Convert.ToInt64(Property(cart.Properties, "Count")) == 0L)).IsTrue();
         await Assert.That(simulator.Instances("paramnested").Count(instance => instance.EntityName == "Line")).IsEqualTo(0);
     }
+
     [Test]
-    public async Task NestedWhereFilterFailure_ReturnsFailurePlainly_AndSimulatorRollsBack() {
+    public async Task NestedRollbackWhereFilter_RebindsToCallerArgument_AndRestoresChildAndLeaf() {
         var compiled = Compile(("wherenested.poly", WhereNested));
         const string probe = """
             using System;
@@ -744,23 +729,24 @@ public sealed class ActionRollbackEmissionTests {
                     var failed = top.Go(5);
                     if (failed.IsSuccess)
                         return "go succeeded";
-                    if (failed.Error?.Kind != DomainFailureKind.Policy)
-                        return $"wrong failure kind: {failed.Error?.Kind}";
-                    if (top.N != 5)
-                        return $"plain action did not retain N={top.N}";
-                    if (mid.M != 5)
-                        return $"plain action did not retain M={mid.M}";
-                    if (leaf.Qty != 5)
-                        return $"plain action did not retain Qty={leaf.Qty}";
+                    if (top.N != 0)
+                        return $"failed go left N={top.N}";
+                    if (mid.M != 0)
+                        return $"failed go left M={mid.M}";
+                    if (leaf.Qty != 10)
+                        return $"failed go left Qty={leaf.Qty}";
                     return "ok";
                 }
             }
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
-        await Assert.That(files["WhereNested/Top.cs"]).DoesNotContain("CaptureActionState");
-        await Assert.That(files["WhereNested/Mid.cs"]).DoesNotContain("CaptureActionState");
-        await Assert.That(files["WhereNested/Leaf.cs"]).DoesNotContain("CaptureActionState");
+        await Assert.That(files["WhereNested/Top.cs"]).Contains("CaptureActionState");
+        await Assert.That(files["WhereNested/Top.cs"]).Contains("__TopActionState");
+        await Assert.That(files["WhereNested/Mid.cs"]).Contains("CaptureActionState");
+        await Assert.That(files["WhereNested/Mid.cs"]).Contains("__MidActionState");
+        await Assert.That(files["WhereNested/Leaf.cs"]).Contains("CaptureActionState");
+        await Assert.That(files["WhereNested/Leaf.cs"]).Contains("__LeafActionState");
         await Assert.That(files["WhereNested/Poly.Types.cs"]).DoesNotContain("ActionState");
 
         static object? Property(IReadOnlyDictionary<string, object?> properties, string name) =>
@@ -783,8 +769,9 @@ public sealed class ActionRollbackEmissionTests {
         await Assert.That(Convert.ToInt64(Property(midAfter.Properties, "M"))).IsEqualTo(0L);
         await Assert.That(Convert.ToInt64(Property(leafAfter.Properties, "Qty"))).IsEqualTo(10L);
     }
+
     [Test]
-    public async Task PlainActions_EmitNoRollbackWrappersOrSnapshots() {
+    public async Task FallibleActions_RollBackOnFailure_AndSelectionEmitsRollbackWrappers() {
         var compiled = Compile(("selection.poly", RollbackSelection));
         const string probe = """
             using System;
@@ -811,8 +798,8 @@ public sealed class ActionRollbackEmissionTests {
                         return "fail child succeeded";
                     if (failed.Error?.Kind != DomainFailureKind.Policy)
                         return $"wrong failure kind: {failed.Error?.Kind}";
-                    if (parent.Children.Count != 2)
-                        return $"plain action did not retain the failed create-in: {parent.Children.Count}";
+                    if (parent.Children.Count != 1)
+                        return $"failed create-in was not rolled back: {parent.Children.Count}";
                     var closed = parent.Close();
                     if (!closed.IsSuccess || parent.Phase != Phase.Closed || !parent.Flag)
                         return "close did not apply";
@@ -829,7 +816,6 @@ public sealed class ActionRollbackEmissionTests {
         var parent = files["RollbackSelection/Parent.cs"];
         foreach (var method in new[] {
             "public DomainResult<Child> AddChild(",
-            "public DomainResult Close(",
             "public DomainResult Renew(",
             "public DomainResult SetLabel(",
             "public DomainResult FailChild(",
@@ -838,15 +824,15 @@ public sealed class ActionRollbackEmissionTests {
             "public DomainResult RiskyEnumParam(",
         }) {
             var slice = MethodSlice(parent, method);
-            await Assert.That(slice).DoesNotContain("CaptureActionState");
-            await Assert.That(slice).DoesNotContain("RestoreActionState");
-            await Assert.That(slice).DoesNotContain("__BodyOf");
-            await Assert.That(slice).DoesNotContain("__succeeded");
+            await Assert.That(slice).Contains("CaptureActionState");
+            await Assert.That(slice).Contains("RestoreActionState");
+            await Assert.That(slice).Contains("__BodyOf");
+            await Assert.That(slice).Contains("__succeeded");
         }
-        await Assert.That(parent).DoesNotContain("ActionState");
+        await Assert.That(parent).Contains("ActionState");
+        await Assert.That(parent).Contains("__ParentActionState");
         var types = files["RollbackSelection/Poly.Types.cs"];
         await Assert.That(types).DoesNotContain("ActionState");
-        await Assert.That(parent).DoesNotContain("if (!__succeeded)\n        {\n        }");
 
         var detachedCompiled = Compile(("detached.poly", DetachedCreate));
         const string detachedProbe = """
@@ -865,7 +851,7 @@ public sealed class ActionRollbackEmissionTests {
         await Assert.That(detachedFiles["Detached/Poly.Types.cs"]).DoesNotContain("ActionState");
     }
     [Test]
-    public async Task WidePlainAction_ReturnsFailure_WithoutSnapshotType() {
+    public async Task WideRollbackAction_RestoresEveryScalarFromTypedSnapshot() {
         var compiled = Compile(("wide.poly", WideSnapshot));
         const string probe = """
             using System;
@@ -887,18 +873,287 @@ public sealed class ActionRollbackEmissionTests {
                         return "risky succeeded";
                     if (failed.Error?.Kind != DomainFailureKind.Policy)
                         return $"wrong failure kind: {failed.Error?.Kind}";
-                    if (thing.A != 1 || thing.H != 8 || thing.I != 1)
-                        return $"plain action left a={thing.A} h={thing.H} i={thing.I}";
+                    if (thing.A != 0 || thing.H != 0 || thing.I != 0)
+                        return $"failed action left a={thing.A} h={thing.H} i={thing.I}";
                     return "ok";
                 }
             }
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
-        await Assert.That(files["Wide/Thing.cs"]).DoesNotContain("CaptureActionState");
-        await Assert.That(files["Wide/Thing.cs"]).DoesNotContain("RestoreActionState");
+        await Assert.That(files["Wide/Thing.cs"]).Contains("CaptureActionState");
+        await Assert.That(files["Wide/Thing.cs"]).Contains("RestoreActionState");
+        await Assert.That(files["Wide/Thing.cs"]).Contains("ActionState");
+        await Assert.That(files["Wide/Thing.cs"]).Contains("ThingActionState");
         var types = files["Wide/Poly.Types.cs"];
         await Assert.That(types).DoesNotContain("ActionState");
-        await Assert.That(types).DoesNotContain("ThingActionState");
+    }
+    private const string FilterReadsChangedState = """
+        domain FilterState
+
+        Line: entity key(Id) {
+          Id: Text unique prefixed("line_")
+          Qty: Number default(0)
+          Marks: Number default(0)
+          invoice: Invoice
+          Mark: action { assign Marks to Marks + 1 }
+        }
+
+        Invoice: entity key(Id) {
+          Id: Text unique prefixed("invoice_")
+          Threshold: Number default(10)
+          Cap: Number range(0, 5) default(0)
+          lines: many Line
+
+          Add: action (qty: Number) -> Line {
+            create in lines { Qty: qty }
+          }
+          Touch: action (cap: Number) {
+            assign Threshold to 0
+            for line in lines where line Qty > Threshold { invoke line.Mark }
+            assign Cap to cap
+          }
+        }
+        """;
+
+    private const string LoopDependentInvoke = """
+        domain LoopArg
+
+        Line: entity key(Id) {
+          Id: Text unique prefixed("line_")
+          Qty: Number default(0)
+          Marks: Number default(0)
+          invoice: Invoice
+          Mark: action { assign Marks to Marks + 1 }
+        }
+
+        Invoice: entity key(Id) {
+          Id: Text unique prefixed("invoice_")
+          Total: Number default(0)
+          Cap: Number range(0, 5) default(0)
+          lines: many Line
+
+          Add: action (qty: Number) -> Line {
+            create in lines { Qty: qty }
+          }
+          Bump: action (min: Number) {
+            for line in lines where line Qty > min { invoke line.Mark }
+            assign Total to Total + 1
+          }
+          Touch: action {
+            for line in lines { invoke Bump(min: line Qty) }
+          }
+          TouchFail: action (cap: Number) {
+            for line in lines { invoke Bump(min: line Qty) }
+            assign Cap to cap
+          }
+        }
+        """;
+
+    private static object? SimulatorProperty(IReadOnlyDictionary<string, object?> properties, string name) =>
+        properties.FirstOrDefault(pair => string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+
+    [Test]
+    public async Task WhereFilterReadingStateChangedEarlier_CapturesEveryMutatedRecord_AndSimulatorAgrees() {
+        var compiled = Compile(("filterstate.poly", FilterReadsChangedState));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using FilterState;
+            using Poly.Runtime;
+
+            namespace RollbackProbe;
+            public static class Probe {
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+                public static string Run() {
+                    var invoice = Must(Invoice.Create());
+                    if (!invoice.Add(5).IsSuccess)
+                        return "add failed";
+                    var failed = invoice.Touch(99);
+                    if (failed.IsSuccess)
+                        return "touch succeeded";
+                    if (invoice.Threshold != 10)
+                        return $"Threshold={invoice.Threshold}";
+                    if (invoice.Cap != 0)
+                        return $"Cap={invoice.Cap}";
+                    var marks = invoice.Lines.Single().Marks;
+                    if (marks != 0)
+                        return $"Marks={marks}";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(files["FilterState/Invoice.cs"]).Contains("CaptureActionState");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var invoiceStep = simulator.Create("filterstate", "Invoice");
+        await Assert.That(invoiceStep.Succeeded).IsTrue().Because(invoiceStep.Message ?? "");
+        var add = simulator.Invoke("filterstate", invoiceStep.InstanceId!, "Add",
+            new Dictionary<string, object?> { ["qty"] = 5L });
+        await Assert.That(add.Succeeded).IsTrue().Because(add.Message ?? "");
+        var touch = simulator.Invoke("filterstate", invoiceStep.InstanceId!, "Touch",
+            new Dictionary<string, object?> { ["cap"] = 99L });
+        await Assert.That(touch.Succeeded).IsFalse();
+        var invoiceAfter = simulator.FindInstance("filterstate", invoiceStep.InstanceId!)!;
+        var lineAfter = simulator.Instances("filterstate").Single(instance => instance.EntityName == "Line");
+        await Assert.That(Convert.ToInt64(SimulatorProperty(invoiceAfter.Properties, "Threshold"))).IsEqualTo(10L);
+        await Assert.That(Convert.ToInt64(SimulatorProperty(invoiceAfter.Properties, "Cap"))).IsEqualTo(0L);
+        await Assert.That(Convert.ToInt64(SimulatorProperty(lineAfter.Properties, "Marks"))).IsEqualTo(0L);
+    }
+
+    [Test]
+    public async Task SelfInvokeInsideLoopWithLoopDependentArgument_RunsAndRollsBack_AndSimulatorAgrees() {
+        var compiled = Compile(("looparg.poly", LoopDependentInvoke));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using LoopArg;
+            using Poly.Runtime;
+
+            namespace RollbackProbe;
+            public static class Probe {
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+                public static string Run() {
+                    var ok = Must(Invoice.Create());
+                    if (!ok.Add(1).IsSuccess || !ok.Add(2).IsSuccess)
+                        return "add failed";
+                    var touch = ok.Touch();
+                    if (!touch.IsSuccess)
+                        return "touch failed: " + touch.ErrorMessage;
+                    if (ok.Total != 2)
+                        return $"Total={ok.Total}";
+                    var marks = ok.Lines.Single(line => line.Qty == 2).Marks;
+                    if (marks != 1)
+                        return $"Marks={marks}";
+                    if (ok.Lines.Single(line => line.Qty == 1).Marks != 0)
+                        return "unexpected mark on line 1";
+
+                    var failedInvoice = Must(Invoice.Create());
+                    if (!failedInvoice.Add(1).IsSuccess || !failedInvoice.Add(2).IsSuccess)
+                        return "add failed (rollback)";
+                    var failed = failedInvoice.TouchFail(99);
+                    if (failed.IsSuccess)
+                        return "touchfail succeeded";
+                    if (failedInvoice.Total != 0)
+                        return $"failed Total={failedInvoice.Total}";
+                    if (failedInvoice.Cap != 0)
+                        return $"failed Cap={failedInvoice.Cap}";
+                    if (failedInvoice.Lines.Any(line => line.Marks != 0))
+                        return "failed TouchFail left marks";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(files["LoopArg/Invoice.cs"]).Contains("CaptureActionState");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var okStep = simulator.Create("looparg", "Invoice");
+        await Assert.That(okStep.Succeeded).IsTrue().Because(okStep.Message ?? "");
+        var add1 = simulator.Invoke("looparg", okStep.InstanceId!, "Add",
+            new Dictionary<string, object?> { ["qty"] = 1L });
+        var add2 = simulator.Invoke("looparg", okStep.InstanceId!, "Add",
+            new Dictionary<string, object?> { ["qty"] = 2L });
+        await Assert.That(add1.Succeeded && add2.Succeeded).IsTrue().Because($"{add1.Message} {add2.Message}");
+        var touch = simulator.Invoke("looparg", okStep.InstanceId!, "Touch", new Dictionary<string, object?>());
+        await Assert.That(touch.Succeeded).IsTrue().Because(touch.Message ?? "");
+        var okAfter = simulator.FindInstance("looparg", okStep.InstanceId!)!;
+        await Assert.That(Convert.ToInt64(SimulatorProperty(okAfter.Properties, "Total"))).IsEqualTo(2L);
+        var lines = simulator.Instances("looparg").Where(instance => instance.EntityName == "Line").ToList();
+        await Assert.That(lines.Count).IsEqualTo(2);
+        await Assert.That(lines.Count(line => Convert.ToInt64(SimulatorProperty(line.Properties, "Marks")) == 1L)).IsEqualTo(1);
+
+        var okLineIds = simulator.Instances("looparg")
+            .Where(instance => instance.EntityName == "Line")
+            .Select(instance => instance.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var failStep = simulator.Create("looparg", "Invoice");
+        await Assert.That(failStep.Succeeded).IsTrue().Because(failStep.Message ?? "");
+        await Assert.That(simulator.Invoke("looparg", failStep.InstanceId!, "Add",
+            new Dictionary<string, object?> { ["qty"] = 1L }).Succeeded).IsTrue();
+        await Assert.That(simulator.Invoke("looparg", failStep.InstanceId!, "Add",
+            new Dictionary<string, object?> { ["qty"] = 2L }).Succeeded).IsTrue();
+        var failedTouch = simulator.Invoke("looparg", failStep.InstanceId!, "TouchFail",
+            new Dictionary<string, object?> { ["cap"] = 99L });
+        await Assert.That(failedTouch.Succeeded).IsFalse();
+        var failAfter = simulator.FindInstance("looparg", failStep.InstanceId!)!;
+        await Assert.That(Convert.ToInt64(SimulatorProperty(failAfter.Properties, "Total"))).IsEqualTo(0L);
+        await Assert.That(Convert.ToInt64(SimulatorProperty(failAfter.Properties, "Cap"))).IsEqualTo(0L);
+        var failLines = simulator.Instances("looparg")
+            .Where(instance => instance.EntityName == "Line" && !okLineIds.Contains(instance.Id))
+            .ToList();
+        await Assert.That(failLines.Count).IsEqualTo(2);
+        await Assert.That(failLines.All(line => Convert.ToInt64(SimulatorProperty(line.Properties, "Marks")) == 0L)).IsTrue();
+    }
+
+    [Test]
+    public async Task LoopDependentEntityArgument_CapturesLoopCollection_AndRollsBack_AndSimulatorAgrees() {
+        const string dsl = """
+            domain PeerLoop
+            Peer: entity key(Id) {
+              Id: Text unique prefixed("peer_")
+              kids: many Child
+              KidCount: policy { count kids >= 0 }
+            }
+            Child: entity key(Id) {
+              Id: Text unique prefixed("child_")
+              peer: Peer
+            }
+            Holder: entity key(Id) {
+              Id: Text unique prefixed("holder_")
+              Cap: Number range(0, 5) default(0)
+              peers: many Peer
+              AddPeer: action () -> Peer { create in peers { } }
+              AddChild: action (peer: Peer) {
+                create Child { peer: peer }
+              }
+              Touch: action (cap: Number) {
+                for p in peers { invoke AddChild(peer: p) }
+                assign Cap to cap
+              }
+            }
+            """;
+        var compiled = Compile(("peerloop.poly", dsl));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using PeerLoop;
+            using Poly.Runtime;
+            namespace RollbackProbe;
+            public static class Probe {
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+                public static string Run() {
+                    var holder = Must(Holder.Create());
+                    if (!holder.AddPeer().IsSuccess)
+                        return "add peer failed";
+                    var failed = holder.Touch(99);
+                    if (failed.IsSuccess)
+                        return "touch succeeded";
+                    var peer = holder.Peers.Single();
+                    if (peer.Kids.Count != 0)
+                        return $"failed touch left Kids={peer.Kids.Count}";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(files["PeerLoop/Holder.cs"]).Contains("CaptureActionState");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var holderStep = simulator.Create("peerloop", "Holder");
+        await Assert.That(holderStep.Succeeded).IsTrue().Because(holderStep.Message ?? "");
+        var addPeer = simulator.Invoke("peerloop", holderStep.InstanceId!, "AddPeer", new Dictionary<string, object?>());
+        await Assert.That(addPeer.Succeeded).IsTrue().Because(addPeer.Message ?? "");
+        var touch = simulator.Invoke("peerloop", holderStep.InstanceId!, "Touch",
+            new Dictionary<string, object?> { ["cap"] = 99L });
+        await Assert.That(touch.Succeeded).IsFalse();
+        await Assert.That(simulator.Instances("peerloop").Count(instance => instance.EntityName == "Child")).IsEqualTo(0);
     }
 }

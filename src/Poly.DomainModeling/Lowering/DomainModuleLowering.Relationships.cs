@@ -335,6 +335,21 @@ public sealed partial class DomainModuleLowering {
         return false;
     }
 
+    /// <summary>True when <paramref name="fieldName"/> is the collection field of an actor stamp inverse.</summary>
+    internal static bool IsActorStampInverseField(Entity entity, string fieldName, Domain domain) {
+        foreach (var navigation in entity.Navigations) {
+            if (!CreateInWiring.IsCollection(navigation)
+                || !string.Equals(
+                    "_" + DomainTypeMapping.ToCamelCase(ToPascalCase(navigation.Name)),
+                    fieldName,
+                    StringComparison.Ordinal))
+                continue;
+            if (IsActorStampInverse(entity, navigation, domain))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>True when <paramref name="entity"/> has a stampable actor navigation named <paramref name="name"/>.</summary>
     internal static Relationship? FindActorStampNavigation(Entity entity, Domain domain, string name) =>
         entity.Navigations.FirstOrDefault(rel =>
@@ -536,7 +551,8 @@ public sealed partial class DomainModuleLowering {
         Entity entity, Domain domain, IReadOnlyList<Relationship> domainRelationships,
         INodeMetadataProvider metadata, List<SubscriptionInfo>? subscriberSubs,
         List<PropertyDefinitionNode> props, List<FieldDefinitionNode> fields,
-        List<MethodDefinitionNode> methods) {
+        List<MethodDefinitionNode> methods,
+        ActionRollbackCatalog? rollbackCatalog = null) {
         var navigationPlan = metadata.GetModuleMetadata<NavigationPlanMetadata>();
         // ── Navigation properties (PascalCase; IReadOnlyList for collections) ──
         foreach (var rel in domainRelationships) {
@@ -551,9 +567,9 @@ public sealed partial class DomainModuleLowering {
             var createsIn = EffectHelpers.CreatesIn(entity, rel.Name);
             if (!emitted) {
                 if (createsIn && isMany)
-                    AddCreateNavMethod(entity, rel, domain, subscriberSubs, fieldName: null, methods, metadata);
+                    AddCreateNavMethod(entity, rel, domain, subscriberSubs, fieldName: null, methods, metadata, rollbackCatalog);
                 else if (createsIn)
-                    AddCreateSingularNavMethod(entity, rel, domain, subscriberSubs, methods, metadata);
+                    AddCreateSingularNavMethod(entity, rel, domain, subscriberSubs, methods, metadata, rollbackCatalog);
                 continue;
             }
             var targetType = new NamedTypeReference(rel.Target.TypeName);
@@ -600,7 +616,7 @@ public sealed partial class DomainModuleLowering {
                 // Create{Nav} is the typed create-in. A relationship with no create-in
                 // on this entity does not get a factory (Order.CreateCustomer).
                 if (createsIn)
-                    AddCreateNavMethod(entity, rel, domain, subscriberSubs, fieldName, methods, metadata);
+                    AddCreateNavMethod(entity, rel, domain, subscriberSubs, fieldName, methods, metadata, rollbackCatalog);
                 var attachChildEntity = domain.Types.OfType<Entity>()
                     .FirstOrDefault(e => string.Equals(e.Name, rel.Target.TypeName, StringComparison.Ordinal));
                 var attachInverse = attachChildEntity is null ? null : CreateInWiring.Inverse(entity, rel, attachChildEntity);
@@ -619,7 +635,7 @@ public sealed partial class DomainModuleLowering {
                 // nullable because an unlinked hop can be absent (#936, #1600).
                 var required = rel.IsRequiredToOne();
                 if (createsIn)
-                    AddCreateSingularNavMethod(entity, rel, domain, subscriberSubs, methods, metadata);
+                    AddCreateSingularNavMethod(entity, rel, domain, subscriberSubs, methods, metadata, rollbackCatalog);
                 var singularTarget = domain.Types.OfType<Entity>()
                     .FirstOrDefault(e => string.Equals(e.Name, rel.Target.TypeName, StringComparison.Ordinal));
                 var singularInverse = singularTarget is null ? null : CreateInWiring.Inverse(entity, rel, singularTarget);

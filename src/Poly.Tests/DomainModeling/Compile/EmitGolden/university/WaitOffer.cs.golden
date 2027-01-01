@@ -36,6 +36,31 @@ public class WaitOffer
         {
             return DomainResult.Failure(DomainFailure.Stage("'Seat' requires stage 'Queued' on entity 'WaitOffer'.", "WaitOffer.Seat", "Queued", "University.WaitOffer.Seat.Stage.Queued"));
         }
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Section;
+        __SectionActionState_1 __savedTargetState0 = __savedTarget0.CaptureActionState_1();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfSeat();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState_1(__savedTargetState0);
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfSeat()
+    {
         this.CurrentStage = WaitOfferStage.Offered;
         var __notify0 = this.NotifyOfferedSubscribers();
         if (!__notify0.IsSuccess)
@@ -45,6 +70,40 @@ public class WaitOffer
         return DomainResult.Success();
     }
     public DomainResult Cancel()
+    {
+        if (this.CurrentStage == WaitOfferStage.Queued || this.CurrentStage == WaitOfferStage.Offered)
+        {
+            if (this.CurrentStage == WaitOfferStage.Queued || this.CurrentStage == WaitOfferStage.Offered)
+            { }
+        }
+        else
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'WaitOffer'.", "WaitOffer.Cancel", null, "University.WaitOffer.Cancel.Stage"));
+        }
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Section;
+        __SectionActionState_3 __savedTargetState0 = __savedTarget0.CaptureActionState_3();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCancel();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState_3(__savedTargetState0);
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfCancel()
     {
         if (this.CurrentStage == WaitOfferStage.Queued || this.CurrentStage == WaitOfferStage.Offered)
         {
@@ -118,8 +177,22 @@ public class WaitOffer
             return DomainResult<WaitOffer>.Failure(DomainFailure.Required("'section' is required.", "WaitOffer.section", null, "University.WaitOffer.section.Required"));
         }
         var __created = new WaitOffer(student, section);
-        section.AttachWaitlist(__created);
-        return DomainResult<WaitOffer>.Success(__created);
+        var __savedTarget0 = section;
+        __SectionActionState_5 __savedTargetState0 = __savedTarget0.CaptureActionState_5();
+        var __succeeded = false;
+        try
+        {
+            section.AttachWaitlist(__created);
+            __succeeded = true;
+            return DomainResult<WaitOffer>.Success(__created);
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState_5(__savedTargetState0);
+            }
+        }
     }
     private int EnterNotifyCascade()
     {
@@ -134,4 +207,21 @@ public class WaitOffer
     {
         this._notifyDepth = depth;
     }
+    internal __WaitOfferActionState CaptureActionState() => new __WaitOfferActionState(this.CurrentStage, this._notifyDepth);
+    internal void RestoreActionState(__WaitOfferActionState state)
+    {
+        this.CurrentStage = state.F0;
+        this._notifyDepth = state.F1;
+    }
+}
+
+internal sealed class __WaitOfferActionState
+{
+    internal __WaitOfferActionState(WaitOfferStage p0, int p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public WaitOfferStage F0 { get; private set; }
+    public int F1 { get; private set; }
 }

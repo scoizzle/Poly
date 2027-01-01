@@ -125,9 +125,9 @@ public sealed class NameScopeTests {
     }
 
     [Test]
-    public async Task EmitterParity_PlainActionsEmitNoInternalBodyOrSnapshotMembers() {
-        // Plain actions emit no internal `__` members; a new `__` name must be added here deliberately,
-        // with the prefix rule already covering it.
+    public async Task EmitterParity_ActionScopeSurface_IsClosedOverSnapshotRestoreAndActionBodies() {
+        // Every emitted member beginning `__` is the internal action body of an authored action;
+        // a new `__` name must be added here deliberately, with the prefix rule already covering it.
         var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser("""
                 domain Parity
@@ -158,10 +158,10 @@ public sealed class NameScopeTests {
             emitted.AddRange(typeDef.Methods?.Select(m => m.Name) ?? []);
             emitted.AddRange(typeDef.Fields?.Select(f => f.Name) ?? []);
             var scopeNames = emitted.Where(ReservedNames.IsGeneratedMemberName).Order(StringComparer.Ordinal);
-            // Group.Add has a required parameter, so it carries the one shared validation helper;
-            // plain actions still emit no internal body or snapshot `__` members.
-            var expectedScopeNames = typeDef.Name == "Group" ? "__ValidateAdd" : "";
-            await Assert.That(string.Join(",", scopeNames)).IsEqualTo(expectedScopeNames);
+            var allowedScopeNames = typeDef.Name == "Group"
+                ? new[] { "__BodyOfAdd", "__BodyOfCreateItems", "__ValidateAdd" }
+                : [];
+            await Assert.That(scopeNames).IsEquivalentTo(allowedScopeNames, StringComparer.Ordinal);
         }
     }
 
@@ -463,9 +463,13 @@ public sealed class NameScopeTests {
         emitted.AddRange(typeDef.Methods?.Select(m => m.Name) ?? Enumerable.Empty<string>());
         emitted.AddRange(typeDef.Fields?.Select(f => f.Name) ?? Enumerable.Empty<string>());
 
+        static bool IsActionStatePlanHelper(string name) =>
+            name.StartsWith(DomainModuleLowering.CaptureActionStateMethodName, StringComparison.Ordinal)
+            || name.StartsWith(DomainModuleLowering.RestoreActionStateMethodName, StringComparison.Ordinal);
         var unexplained = emitted
             .Where(name => !authored.Contains(name) && !reserved.Contains(name) && !subscriptionGap.Contains(name)
-                && !IsBodyOfAuthoredAction(name, actionNames, reserved))
+                && !IsBodyOfAuthoredAction(name, actionNames, reserved)
+                && !IsActionStatePlanHelper(name))
             .ToList();
         await Assert.That(string.Join(",", unexplained)).IsEqualTo("");
 

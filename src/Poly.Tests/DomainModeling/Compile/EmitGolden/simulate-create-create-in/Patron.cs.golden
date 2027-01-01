@@ -20,7 +20,29 @@ public class Patron
     {
         get => this._finesView ?? (this._finesView = this._fines.AsReadOnly());
     }
-    internal DomainResult<Fine> CreateFines(long amount, string reason) => Fine.Create(amount, reason, this);
+    internal DomainResult<Fine> CreateFines(long amount, string reason)
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCreateFines(amount, reason);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Fine> __BodyOfCreateFines(long amount, string reason) => Fine.Create(amount, reason, this);
     internal void AttachFines(Fine child)
     {
         this._fines.Add(child);
@@ -35,6 +57,28 @@ public class Patron
         return __create0;
     }
     public DomainResult<Fine> AssessByRel()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfAssessByRel();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Fine> __BodyOfAssessByRel()
     {
         var __create0 = this.CreateFines(7L, "CreateIn");
         if (!__create0.IsSuccess)
@@ -54,4 +98,28 @@ public class Patron
         }
         return DomainResult<Patron>.Success(new Patron(name));
     }
+    internal __PatronActionState CaptureActionState() => new __PatronActionState(this._fines.Count);
+    internal void RestoreActionState(__PatronActionState state)
+    {
+        if (state.F0 == 0)
+        {
+            this._fines.Clear();
+        }
+        else
+        {
+            while (this._fines.Count > state.F0)
+            {
+                this._fines.RemoveAt(this._fines.Count - 1);
+            }
+        }
+    }
+}
+
+internal sealed class __PatronActionState
+{
+    internal __PatronActionState(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
 }

@@ -31,27 +31,22 @@ public class AtomicityParityTests {
 
     internal delegate void Steps(ParitySide side, Action<string, (string Name, object? Value)[]> fail);
 
-    /// <summary>The failure outcome parity assertions. Earlier steps compare whole outcomes; on the failing
-    /// final step the simulator still rolls its bag back, while the printed plain POCO keeps in-memory partial
-    /// mutations (the caller discards its scoped DbContext, proven in HandlerUnitOfWorkIntegrationTests).</summary>
+    /// <summary>The failure outcome parity assertions: both hosts agree on every step, including the failing
+    /// step's whole graph and state, and the failed action leaves no trace on either host.</summary>
     internal static async Task<(IReadOnlyList<ParityOutcome> Simulate, IReadOnlyList<ParityOutcome> Printed)> AssertRollsBack(
         string dsl, string assemblyName, Steps steps) {
         var scenario = ParityScenario.FromDsl(dsl, assemblyName, recordGraph: true);
         var run = scenario.Run(side => steps(side, (action, args) => side.Invoke(action, args)));
-        var last = run.Simulate.Count - 1;
         var differences = string.Join("\n", ParityScenario.DifferenceSet(run.Simulate, run.Printed)
-            .Where(difference => !(difference.Index == last
-                && (difference.Field == "graph" || difference.Field.StartsWith("state:", StringComparison.Ordinal))))
             .Select(difference => difference.ToString()));
         await Assert.That(differences.Length == 0).IsTrue()
-            .Because($"the hosts agree on failure outcomes and earlier steps:\n{differences}");
+            .Because($"the hosts agree on failure outcomes and every step:\n{differences}");
         foreach (var (host, outcomes) in new[] { ("simulate", run.Simulate), ("printed", run.Printed) }) {
             var failed = outcomes[^1];
             await Assert.That(failed.Success).IsFalse().Because($"{host}: the last step is the failing one");
+            await Assert.That(failed.GraphAfter == failed.GraphBefore).IsTrue()
+                .Because($"{host}: the failed step '{failed.Step}' left no trace:\nbefore:\n{failed.GraphBefore}after:\n{failed.GraphAfter}");
         }
-        var simulatedFailed = run.Simulate[^1];
-        await Assert.That(simulatedFailed.GraphAfter == simulatedFailed.GraphBefore).IsTrue()
-            .Because($"simulate: the failed step '{simulatedFailed.Step}' left no trace:\nbefore:\n{simulatedFailed.GraphBefore}after:\n{simulatedFailed.GraphAfter}");
         return run;
     }
 
@@ -576,7 +571,7 @@ public class AtomicityParityTests {
         """;
 
     [Test]
-    public async Task RollbackLink_WhenLendBreaksLendCountRange_SimulatorRestoresAndPlainActionRetainsPhantomLoan() {
+    public async Task RollbackLink_WhenLendBreaksLendCountRange_RestoresFeaturedBookLoansOnBothHosts() {
         var (simulate, printed) = await AssertRollsBack(RollbackLinkDsl, "AtomicityRollbackLink", (side, fail) => {
             var book = side.Create("Book");
             side.Create("Library", ("featured", book));
@@ -587,19 +582,13 @@ public class AtomicityParityTests {
         foreach (var (host, outcome) in new[] { ("simulate", simulate[^1]), ("printed", printed[^1]) }) {
             await Assert.That(outcome.FailureKind).IsEqualTo("Range").Because(host);
         }
-        await Assert.That(simulate[^1].GraphAfter == simulate[^1].GraphBefore).IsTrue()
-            .Because($"simulate: the failed Lend left the Book or Library dirty:\nbefore:\n{simulate[^1].GraphBefore}after:\n{simulate[^1].GraphAfter}");
-        // Plain generated action: the in-memory mutation remains for the caller to discard with its DbContext.
-        await Assert.That(printed[^1].GraphAfter == printed[^1].GraphBefore).IsFalse()
-            .Because("plain action keeps its in-memory create-in until the caller discards the scoped DbContext");
-        await Assert.That(printed[^1].GraphAfter).Contains(GraphState.Orphan);
-        await Assert.That(printed[^1].GraphParity).IsNotEqualTo(simulate[^1].GraphParity);
+        await Assert.That(printed[^1].GraphParity).IsEqualTo(simulate[^1].GraphParity);
         await Assert.That(simulate[^1].State["lendCount"]).IsEqualTo("1");
         await Assert.That(printed[^1].State["lendCount"]).IsEqualTo("1");
     }
 
     [Test]
-    public async Task RollbackLink_FailedLend_KeepsBookLoansAndLeavesPhantomLoanOnGeneratedCSharp() {
+    public async Task RollbackLink_FailedLend_LeavesFeaturedBookLoansUnchangedOnGeneratedCSharp() {
         var (_, assembly) = Print(RollbackLinkDsl, "AtomicityRollbackLinkDirect");
         var book = ExportedCSharp.CreateEntity(assembly, "Book");
         var library = ExportedCSharp.CreateEntity(assembly, "Library", ("featured", book));
@@ -614,14 +603,14 @@ public class AtomicityParityTests {
 
         var second = lend.Invoke(library, [])!;
         await Assert.That((bool)second.GetType().GetProperty("IsSuccess")!.GetValue(second)!).IsFalse();
-        await Assert.That(LibraryLoans().Count).IsEqualTo(2)
-            .Because("the plain action keeps its in-memory create-in until the caller discards the scoped DbContext");
-        await Assert.That(BookLoans().Count).IsEqualTo(2)
-            .Because("the plain action also keeps the child in the featured Book's canonical collection");
+        await Assert.That(LibraryLoans().Count).IsEqualTo(1)
+            .Because("the failed Lend must trim its phantom Loan from the Library's collection");
+        await Assert.That(BookLoans().Count).IsEqualTo(1)
+            .Because("the failed Lend must trim its phantom Loan from the featured Book's inverse collection");
     }
 
     [Test]
-    public async Task RollbackLink_FailedLend_WithDroppedBookLoans_LeavesUnreadBookLoansDroppedAndLibraryLoansAppendedOnGeneratedCSharp() {
+    public async Task RollbackLink_FailedLend_WithDroppedBookLoans_LeavesUnreadBookLoansDroppedAndLibraryLoansRestoredOnGeneratedCSharp() {
         var (_, assembly) = Print(DroppedRollbackLinkDsl, "AtomicityRollbackLinkDroppedDirect");
         var book = ExportedCSharp.CreateEntity(assembly, "Book");
         var library = ExportedCSharp.CreateEntity(assembly, "Library", ("featured", book));
@@ -635,8 +624,8 @@ public class AtomicityParityTests {
 
         var second = lend.Invoke(library, [])!;
         await Assert.That((bool)second.GetType().GetProperty("IsSuccess")!.GetValue(second)!).IsFalse();
-        await Assert.That(LibraryLoans().Count).IsEqualTo(2)
-            .Because("the plain action keeps its in-memory create-in until the caller discards the scoped DbContext");
+        await Assert.That(LibraryLoans().Count).IsEqualTo(1)
+            .Because("the failed Lend must trim its phantom Loan from the Library's collection");
     }
 
     // A4: the new child subscribes to an existing entity, which records it in a subscriber registry; the later failure
@@ -787,10 +776,10 @@ public class AtomicityParityTests {
         }
         """;
 
-    // Plain generated action: create emits no unique probe, and the assign-time unique-port probe plus first
-    // assignment stay in memory when the later range assignment fails; the caller discards the scoped context.
+    // The generated action is all-or-nothing on failure, so the first assignment is restored when the later
+    // range assignment fails; the unique-port probe still runs before the write.
     [Test]
-    public async Task Unique_WhenLaterAssignFails_ReturnsFailure_AndLeavesPlainMutation() {
+    public async Task Unique_WhenLaterAssignFails_RestoresEarlierAssignment() {
         var (_, assembly) = Print(UniqueDsl, "AtomicityUnique");
         var port = new RecordingStoragePort();
         var type = assembly.GetType("Tag")!;
@@ -807,8 +796,8 @@ public class AtomicityParityTests {
         await Assert.That(result.GetType().GetProperty("Error")!.GetValue(result)!.GetType()
             .GetProperty("Kind")!.GetValue(result.GetType().GetProperty("Error")!.GetValue(result)!)!.ToString())
             .IsEqualTo("Range");
-        // The plain action keeps the earlier unique assignment in memory; the caller discards the context.
-        await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("new");
+        // The failed action restores the earlier unique assignment as well as the scalar state.
+        await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("old");
         await Assert.That(port.ExistsCalls).Contains(("U.Tag", "Code", "new"));
         await Assert.That(port.HoldsKey("U.Tag", "Code", "old")).IsFalse();
         await Assert.That(port.HoldsKey("U.Tag", "Code", "new")).IsFalse();
@@ -876,12 +865,12 @@ public class AtomicityParityTests {
         }
         """;
 
-    // Host code calling `Owner.CreateItems()` has no action rollback: the child's initial-stage handler fails after the
-    // child was added to the owner's collection, and the generated factory keeps it in memory for the caller to discard
-    // with its scoped DbContext. The simulator has no bare `Create{Nav}` door, so its half is the same document's `Add`
-    // action (a `create in items`), which the executor's transaction rolls back.
+    // Host code calling `Owner.CreateItems()` opens the child factory's rollback scope: the child's initial-stage
+    // handler fails after the child was added to the owner's collection, and the factory takes it out again. The
+    // simulator has no bare `Create{Nav}` door, so its half is the same document's `Add` action (a `create in items`),
+    // which the executor's transaction rolls back.
     [Test]
-    public async Task BareCreateNav_WhenTheChildsHandlerFails_SimulatorRestoresAndPlainActionKeepsChild() {
+    public async Task BareCreateNav_WhenTheChildsHandlerFails_TakesTheChildOutOfTheCollection() {
         var (_, assembly) = Print(BareCreateNavDsl, "AtomicityBareCreateNav");
         var owner = ExportedCSharp.CreateEntity(assembly, "Owner");
         var create = owner.GetType().GetMethods(PrintedMembers.Any).Single(m => m.Name == "CreateItems");
@@ -889,16 +878,15 @@ public class AtomicityParityTests {
         var result = create.Invoke(owner, [])!;
 
         await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsFalse();
-        // A bare Create{Nav} factory has no action rollback; its caller discards the scoped context on failure.
         var items = (IList)owner.GetType().GetProperty("Items", PrintedMembers.Any)!.GetValue(owner)!;
-        await Assert.That(items.Count).IsEqualTo(1);
+        await Assert.That(items.Count).IsEqualTo(0);
 
         var (simulate, printed) = await AssertRollsBack(BareCreateNavDsl, "AtomicityBareCreateNavAdd", (side, fail) => {
             side.Create("Owner");
             fail("Add", []);
         });
         await Assert.That(simulate[^1].State["items"]).IsEqualTo("0");
-        await Assert.That(printed[^1].State["items"]).IsEqualTo("1");
+        await Assert.That(printed[^1].State["items"]).IsEqualTo("0");
     }
 
     // ── F3 probe (X-04's territory): an entry that ASSIGNS a unique property, then fails ──────────

@@ -46,6 +46,28 @@ public class StockItem
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'ReservedInRange'.", "StockItem.Reserve", "ReservedInRange", "Fulfillment.StockItem.Reserve.ReservedInRange"));
             }
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReserve(quantity);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReserve(long quantity)
+    {
         var __arithLeft0 = this.Available;
         var __arithRight1 = quantity;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
@@ -95,6 +117,28 @@ public class StockItem
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'ReservedInRange'.", "StockItem.Release", "ReservedInRange", "Fulfillment.StockItem.Release.ReservedInRange"));
             }
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfRelease(quantity);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfRelease(long quantity)
+    {
         var __arithLeft0 = this.Reserved;
         var __arithRight1 = quantity;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
@@ -144,6 +188,28 @@ public class StockItem
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'.", "StockItem.Withdraw", "ReservedInRange", "Fulfillment.StockItem.Withdraw.ReservedInRange"));
             }
         }
+        var __savedThisState = this.CaptureActionState_1();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfWithdraw(quantity);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState_1(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfWithdraw(long quantity)
+    {
         var __arithLeft0 = this.Reserved;
         var __arithRight1 = quantity;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
@@ -225,4 +291,35 @@ public class StockItem
         }
         return DomainResult<StockItem>.Success(__created);
     }
+    internal __StockItemActionState CaptureActionState() => new __StockItemActionState(this.Available, this.Reserved);
+    internal void RestoreActionState(__StockItemActionState state)
+    {
+        this.Available = state.F0;
+        this.Reserved = state.F1;
+    }
+    internal __StockItemActionState_1 CaptureActionState_1() => new __StockItemActionState_1(this.Reserved);
+    internal void RestoreActionState_1(__StockItemActionState_1 state)
+    {
+        this.Reserved = state.F0;
+    }
+}
+
+internal sealed class __StockItemActionState
+{
+    internal __StockItemActionState(long p0, long p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public long F0 { get; private set; }
+    public long F1 { get; private set; }
+}
+
+internal sealed class __StockItemActionState_1
+{
+    internal __StockItemActionState_1(long p0)
+    {
+        this.F0 = p0;
+    }
+    public long F0 { get; private set; }
 }

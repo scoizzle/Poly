@@ -34,7 +34,21 @@ public class Fine
             return DomainResult<Fine>.Failure(DomainFailure.Required("'patron' is required.", "Fine.patron", null, "SimulateCreateIn.Fine.patron.Required"));
         }
         var __created = new Fine(amount, reason);
-        patron.AttachFines(__created);
-        return DomainResult<Fine>.Success(__created);
+        var __savedTarget0 = patron;
+        __PatronActionState __savedTargetState0 = __savedTarget0.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            patron.AttachFines(__created);
+            __succeeded = true;
+            return DomainResult<Fine>.Success(__created);
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState(__savedTargetState0);
+            }
+        }
     }
 }

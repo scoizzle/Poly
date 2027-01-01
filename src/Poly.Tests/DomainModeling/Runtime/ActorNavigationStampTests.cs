@@ -60,6 +60,23 @@ public sealed class ActorNavigationStampTests {
         }
         """;
 
+    private const string SingularInverseDomain = """
+        domain ActorSingularInverseStamp
+        Employee: actor {
+          Email: Text key
+          reviewed: Ticket optional
+        }
+        Ticket: entity {
+          Title: Text
+          Reviewer: Employee optional
+          State: Number default(0) range(0, 5)
+          Review: action {
+            assign Reviewer to actor
+            assign State to State + 1
+          }
+        }
+        """;
+
     [Test]
     public async Task NavigationStamp_MaintainsInverse_ReplacesActor_AndRollsBack() {
         var (_, analysis) = EvolvedDomain.FromDsl(InverseDomain);
@@ -94,6 +111,38 @@ public sealed class ActorNavigationStampTests {
     }
 
     [Test]
+    public async Task NavigationStamp_SingularInverse_RollsBackPriorSourceAndBothActors() {
+        var executor = Executor(SingularInverseDomain);
+        var first = executor.Create("Ticket", new Dictionary<string, object?> { ["Title"] = "one" }).Instance!;
+        var second = executor.Create("Ticket", new Dictionary<string, object?> { ["Title"] = "two" }).Instance!;
+        var alice = new Principal("alice");
+        var bob = new Principal("bob");
+
+        await Assert.That(executor.Invoke(first, "Review", null, alice).Succeeded).IsTrue();
+        var aliceRow = executor.ResolveActor("Employee", alice).Instance!;
+        await Assert.That(ReferenceEquals(aliceRow.Bag["Reviewed"], first.Bag)).IsTrue();
+        await Assert.That(ReferenceEquals(first.Bag["Reviewer"], aliceRow.Bag)).IsTrue();
+
+        for (var i = 0; i < 5; i++)
+            await Assert.That(executor.Invoke(second, "Review", null, bob).Succeeded).IsTrue();
+        var bobRow = executor.ResolveActor("Employee", bob).Instance!;
+        await Assert.That(ReferenceEquals(second.Bag["Reviewer"], bobRow.Bag)).IsTrue();
+        await Assert.That(ReferenceEquals(bobRow.Bag["Reviewed"], second.Bag)).IsTrue();
+        await Assert.That(ReferenceEquals(first.Bag["Reviewer"], aliceRow.Bag)).IsTrue();
+        await Assert.That(ReferenceEquals(aliceRow.Bag["Reviewed"], first.Bag)).IsTrue();
+
+        // Stamping the second ticket back to alice changes both actors and clears alice's prior ticket
+        // before the state range guard fails; rollback restores every side.
+        var failed = executor.Invoke(second, "Review", null, alice);
+        await Assert.That(failed.Succeeded).IsFalse();
+        await Assert.That(ReferenceEquals(second.Bag["Reviewer"], bobRow.Bag)).IsTrue();
+        await Assert.That(ReferenceEquals(bobRow.Bag["Reviewed"], second.Bag)).IsTrue();
+        await Assert.That(ReferenceEquals(first.Bag["Reviewer"], aliceRow.Bag)).IsTrue();
+        await Assert.That(ReferenceEquals(aliceRow.Bag["Reviewed"], first.Bag)).IsTrue();
+        await Assert.That(Convert.ToInt64(second.Bag["State"])).IsEqualTo(5L);
+    }
+
+    [Test]
     public async Task PrintedCSharp_NavigationStamp_AgreesWithVm() {
         var cs = StorageDomain.Printed(InverseDomain);
         var warnings = ExportedCSharp.CompileWithWarningsAsErrors(
@@ -109,18 +158,41 @@ public sealed class ActorNavigationStampTests {
         var actor = ExportedCSharp.CreateEntity(actorType, ("Email", "alice"));
         var review = ticketType.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
             .Single(m => m.Name == "Review");
-        var args = review.GetParameters().Select(p => {
-            if (p.ParameterType.FullName == "Poly.Runtime.Principal") return (object?)principal;
-            if (p.Name!.StartsWith("__actor_", StringComparison.Ordinal)) return actor;
-            return null;
-        }).ToArray();
-        var result = review.Invoke(ticket, args)!;
-        await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsTrue();
-        await Assert.That(ReferenceEquals(ticketType.GetProperty("Reviewer")!.GetValue(ticket), actor)).IsTrue();
-        var inverse = (System.Collections.IEnumerable)actorType
-            .GetProperty("Tickets", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
-            .GetValue(actor)!;
-        await Assert.That(inverse.Cast<object>().Single()).IsSameReferenceAs(ticket);
+        object? InvokeReview(object actorRow, object principalValue) {
+            var args = review.GetParameters().Select(p => {
+                if (p.ParameterType.FullName == "Poly.Runtime.Principal") return principalValue;
+                if (p.Name!.StartsWith("__actor_", StringComparison.Ordinal)) return actorRow;
+                return null;
+            }).ToArray();
+            var invoked = review.Invoke(ticket, args)!;
+            return invoked.GetType().GetProperty("IsSuccess")!.GetValue(invoked);
+        }
+        IEnumerable<object> Inverse(object actorRow) =>
+            ((System.Collections.IEnumerable)actorType
+                .GetProperty("Tickets", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+                .GetValue(actorRow)!).Cast<object>();
+        object? Reviewer() => ticketType.GetProperty("Reviewer")!.GetValue(ticket);
+
+        await Assert.That((bool)InvokeReview(actor, principal)!).IsTrue();
+        await Assert.That(ReferenceEquals(Reviewer(), actor)).IsTrue();
+        await Assert.That(Inverse(actor).Single()).IsSameReferenceAs(ticket);
+
+        // A second principal replaces the stamp and moves the inverse; the next call fails on the
+        // state range guard after stamping, and rollback restores the reviewer and both inverse sides.
+        var bobPrincipal = PrintedSupport.New(assembly, "Principal", "bob",
+            (IReadOnlyList<string>)Array.Empty<string>(),
+            (IReadOnlyDictionary<string, string>)new Dictionary<string, string>());
+        var bob = ExportedCSharp.CreateEntity(actorType, ("Email", "bob"));
+        await Assert.That((bool)InvokeReview(bob, bobPrincipal)!).IsTrue();
+        await Assert.That(ReferenceEquals(Reviewer(), bob)).IsTrue();
+        await Assert.That(Inverse(bob).Single()).IsSameReferenceAs(ticket);
+        await Assert.That(Inverse(actor)).IsEmpty();
+
+        var failed = InvokeReview(actor, principal);
+        await Assert.That((bool)failed!).IsFalse();
+        await Assert.That(ReferenceEquals(Reviewer(), bob)).IsTrue();
+        await Assert.That(Inverse(bob).Single()).IsSameReferenceAs(ticket);
+        await Assert.That(Inverse(actor)).IsEmpty();
     }
 
     [Test]

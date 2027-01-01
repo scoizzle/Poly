@@ -98,11 +98,6 @@ public class UiBackendAnalyzerGateTests {
         await Assert.That(text).DoesNotContain("new List<CreatedInstance>(frame.Created)");
         await Assert.That(text).DoesNotContain("EnsureUnique");
         await Assert.That(text).DoesNotContain("__attach");
-        // Plain actions: no rollback state snapshots, capture/restore helpers, or wrapper success flags.
-        await Assert.That(Regex.IsMatch(text, @"__\w+ActionState\b")).IsFalse();
-        await Assert.That(text).DoesNotContain("CaptureActionState");
-        await Assert.That(text).DoesNotContain("RestoreActionState");
-        await Assert.That(text).DoesNotContain("__succeeded");
         // Save-time uniqueness: root creates emit no create-time probe; the unique index is authority.
         foreach (var (relative, entity) in new[] {
             ("Billing/Tenant.cs", "Tenant"),
@@ -115,7 +110,7 @@ public class UiBackendAnalyzerGateTests {
             await Assert.That(Regex.Matches(create, @"ExistsWithId\(").Count).IsEqualTo(0).Because(relative);
             await Assert.That(Regex.Matches(create, @"db\.Exists\(").Count).IsEqualTo(0).Because(relative);
         }
-        // Plain actions carry no rollback capture wrapper or success flag.
+        // Post-mutation fallible actions carry the rollback wrapper: capture, try/finally restore, success flag.
         foreach (var (relative, signature) in new[] {
             ("Authoring/Document.cs", "public DomainResult<Proposal> Propose("),
             ("Billing/Tenant.cs", "public DomainResult<PlanChange> ChangePlan("),
@@ -124,9 +119,9 @@ public class UiBackendAnalyzerGateTests {
             var source = codeFiles.Single(file => file.Relative == relative).Text;
             var method = MethodSlice(source, signature);
             await Assert.That(method).IsNotEmpty().Because(relative);
-            await Assert.That(method).DoesNotContain("__succeeded").Because(relative);
-            await Assert.That(method).DoesNotContain("CaptureActionState").Because(relative);
-            await Assert.That(method).DoesNotContain("RestoreActionState").Because(relative);
+            await Assert.That(method).Contains("CaptureActionState").Because(relative);
+            await Assert.That(method).Contains("RestoreActionState").Because(relative);
+            await Assert.That(method).Contains("__succeeded").Because(relative);
         }
 
         // No null-check-then-`!` and no public bool wrapper for an infallible policy.

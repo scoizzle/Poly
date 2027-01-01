@@ -29,13 +29,57 @@ public class Patron
     {
         get => this._finesView ?? (this._finesView = this._fines.AsReadOnly());
     }
-    internal DomainResult<Loan> CreateLoans(Book book, long? amount = default) => Loan.Create(book, this, amount);
+    internal DomainResult<Loan> CreateLoans(Book book, long? amount = default)
+    {
+        var __savedThisState = this.CaptureActionState_1();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCreateLoans(book, amount);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState_1(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Loan> __BodyOfCreateLoans(Book book, long? amount) => Loan.Create(book, this, amount);
     internal void AttachLoans(Loan child)
     {
         this._loans.Add(child);
         child.AttachPatron(this);
     }
     internal DomainResult<Fine> CreateFines(string reason, long? amount = default)
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCreateFines(reason, amount);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Fine> __BodyOfCreateFines(string reason, long? amount)
     {
         var __fineResult = Fine.Create(reason, amount);
         if (!__fineResult.IsSuccess)
@@ -67,6 +111,28 @@ public class Patron
                 return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding", "Library.Patron.CheckOut.GoodStanding"));
             }
         }
+        var __savedThisState = this.CaptureActionState_1();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCheckOut(book);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState_1(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Loan> __BodyOfCheckOut(Book book)
+    {
         var __create0 = this.CreateLoans(book);
         if (!__create0.IsSuccess)
         {
@@ -93,4 +159,52 @@ public class Patron
         var __status = status ?? "Active";
         return DomainResult<Patron>.Success(new Patron(name, __status));
     }
+    internal __PatronActionState CaptureActionState() => new __PatronActionState(this._fines.Count);
+    internal void RestoreActionState(__PatronActionState state)
+    {
+        if (state.F0 == 0)
+        {
+            this._fines.Clear();
+        }
+        else
+        {
+            while (this._fines.Count > state.F0)
+            {
+                this._fines.RemoveAt(this._fines.Count - 1);
+            }
+        }
+    }
+    internal __PatronActionState_1 CaptureActionState_1() => new __PatronActionState_1(this._loans.Count);
+    internal void RestoreActionState_1(__PatronActionState_1 state)
+    {
+        if (state.F0 == 0)
+        {
+            this._loans.Clear();
+        }
+        else
+        {
+            while (this._loans.Count > state.F0)
+            {
+                this._loans.RemoveAt(this._loans.Count - 1);
+            }
+        }
+    }
+}
+
+internal sealed class __PatronActionState
+{
+    internal __PatronActionState(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
+}
+
+internal sealed class __PatronActionState_1
+{
+    internal __PatronActionState_1(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
 }

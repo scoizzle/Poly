@@ -443,13 +443,14 @@ public class Opportunity
         }
         return __create0;
     }
-    public DomainResult Commit()
+    public DomainResult Commit() => this.__CommitWithFacts(new OpportunityCommitFacts(this.Lines.Count > 0));
+    internal DomainResult __CommitWithFacts(OpportunityCommitFacts facts)
     {
         var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
-            var __result = this.__BodyOfCommit();
+            var __result = this.__BodyOf__CommitWithFacts(facts);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -465,8 +466,7 @@ public class Opportunity
             }
         }
     }
-    private DomainResult __BodyOfCommit() => this.__CommitWithFacts(new OpportunityCommitFacts(this.Lines.Count > 0));
-    internal DomainResult __CommitWithFacts(OpportunityCommitFacts facts)
+    private DomainResult __BodyOf__CommitWithFacts(OpportunityCommitFacts facts)
     {
         if (this.CurrentStage != OpportunityStage.Propose)
         {

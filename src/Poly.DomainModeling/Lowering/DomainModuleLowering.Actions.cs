@@ -201,13 +201,13 @@ public sealed partial class DomainModuleLowering {
             AddScopedActionMethods(methods, methodName, returnType, mappedParameters, wrapper,
                 DomainAccess.Demote(
                     access ?? DomainAccess.ForAction(domain, action), domain,
-                    [.. action.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType, .. ActorSeamTypes(body)]),
-                rollback: rollbackPlan);
+                    [.. action.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType, .. ActorSeamTypes(body)]));
             AddScopedActionMethods(methods, factsMethodName, returnType, factsMethodParameters, body,
                 AccessModifier.Internal,
                 prologue: dispatch.Prologue,
                 success: dispatch.Success,
-                extraLocals: dispatch.Locals);
+                extraLocals: dispatch.Locals,
+                rollback: rollbackPlan);
             return;
         }
         AddScopedActionMethods(methods, methodName, returnType,

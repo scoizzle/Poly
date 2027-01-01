@@ -267,13 +267,14 @@ public class Patron
         this.Status = PatronStatus.Closed;
         return DomainResult.Success();
     }
-    public DomainResult Reinstate()
+    public DomainResult Reinstate() => this.__ReinstateWithFacts(new PatronReinstateFacts(this.__AnyLoans0()));
+    internal DomainResult __ReinstateWithFacts(PatronReinstateFacts facts)
     {
         var __savedThisState = this.CaptureActionState_3();
         var __succeeded = false;
         try
         {
-            var __result = this.__BodyOfReinstate();
+            var __result = this.__BodyOf__ReinstateWithFacts(facts);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -289,8 +290,7 @@ public class Patron
             }
         }
     }
-    private DomainResult __BodyOfReinstate() => this.__ReinstateWithFacts(new PatronReinstateFacts(this.__AnyLoans0()));
-    internal DomainResult __ReinstateWithFacts(PatronReinstateFacts facts)
+    private DomainResult __BodyOf__ReinstateWithFacts(PatronReinstateFacts facts)
     {
         if (this.CurrentStage != PatronStage.Suspended)
         {

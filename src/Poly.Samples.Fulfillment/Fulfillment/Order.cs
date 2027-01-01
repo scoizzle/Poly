@@ -314,7 +314,8 @@ public class Order
         }
         return DomainResult.Success();
     }
-    public DomainResult Submit()
+    public DomainResult Submit() => this.__SubmitWithFacts(new OrderSubmitFacts(this.Lines.Count > 0));
+    internal DomainResult __SubmitWithFacts(OrderSubmitFacts facts)
     {
         int __restoreIndex1 = default(int);
         var __savedThisState = this.CaptureActionState();
@@ -333,7 +334,7 @@ public class Order
         var __succeeded = false;
         try
         {
-            var __result = this.__BodyOfSubmit();
+            var __result = this.__BodyOf__SubmitWithFacts(facts);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -356,8 +357,7 @@ public class Order
             }
         }
     }
-    private DomainResult __BodyOfSubmit() => this.__SubmitWithFacts(new OrderSubmitFacts(this.Lines.Count > 0));
-    internal DomainResult __SubmitWithFacts(OrderSubmitFacts facts)
+    private DomainResult __BodyOf__SubmitWithFacts(OrderSubmitFacts facts)
     {
         if (this.CurrentStage != OrderStage.Draft)
         {

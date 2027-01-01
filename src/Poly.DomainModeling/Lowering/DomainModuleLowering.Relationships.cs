@@ -305,6 +305,229 @@ public sealed partial class DomainModuleLowering {
             AccessModifier: AccessModifier.Internal));
     }
 
+    /// <summary>The generated helper that stamps an actor navigation (#1504 D5).</summary>
+    internal static string ActorStampMethodName(Relationship relationship) =>
+        "__Stamp" + ToPascalCase(relationship.Name);
+
+    /// <summary>True when <paramref name="relationship"/> is a to-one non-owned navigation to an actor entity.</summary>
+    internal static bool IsActorStampNavigation(Relationship relationship, Domain domain) =>
+        ActorStampFacts.IsStampShape(relationship, domain);
+
+    /// <summary>True when an action actually stamps <paramref name="relationship"/> with <c>assign Nav to actor</c>.</summary>
+    internal static bool IsStampedActorNavigation(Relationship relationship, Domain domain) =>
+        ActorStampFacts.IsStamped(relationship, domain);
+
+    /// <summary>True when <paramref name="inverse"/> on an actor is the paired inverse of an actor stamp navigation.</summary>
+    private static bool IsActorStampInverse(Entity actorEntity, Relationship inverse, Domain domain) {
+        if (actorEntity.Actor is null)
+            return false;
+        foreach (var stamp in domain.Types.OfType<Entity>().SelectMany(entity => entity.Navigations)) {
+            if (!string.Equals(stamp.Target.TypeName, actorEntity.Name, StringComparison.Ordinal)
+                || !IsStampedActorNavigation(stamp, domain))
+                continue;
+            var source = domain.Types.OfType<Entity>().FirstOrDefault(entity =>
+                string.Equals(entity.Name, stamp.Source.TypeName, StringComparison.Ordinal));
+            if (source is not null
+                && ActorStampFacts.Inverse(source, stamp, domain) is { } paired
+                && ReferenceEquals(paired, inverse))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>True when <paramref name="entity"/> has a stampable actor navigation named <paramref name="name"/>.</summary>
+    internal static Relationship? FindActorStampNavigation(Entity entity, Domain domain, string name) =>
+        entity.Navigations.FirstOrDefault(rel =>
+            string.Equals(rel.Name, name, StringComparison.Ordinal)
+            && IsActorStampNavigation(rel, domain));
+
+    private static string ActorInverseAddMethod(Entity source, Relationship relationship) =>
+        "__Add" + source.Name + ToPascalCase(relationship.Name);
+
+    private static string ActorInverseRemoveMethod(Entity source, Relationship relationship) =>
+        "__Remove" + source.Name + ToPascalCase(relationship.Name);
+
+    private static string ActorInverseSetMethod(Entity source, Relationship relationship) =>
+        "__Set" + source.Name + ToPascalCase(relationship.Name);
+
+    /// <summary>
+    /// Emits the stamp helpers (#1504 D5): on the source entity <c>__Stamp{Nav}(actor)</c> sets the
+    /// navigation and keeps the paired inverse in step; on the target actor entity the inverse
+    /// add/remove (collection) or set (singular) helpers do the other half. One body runs on both
+    /// the VM and the printed C#.
+    /// </summary>
+    private static void AddActorStampMethods(
+        Entity entity, Domain domain, IReadOnlyList<Relationship> domainRelationships,
+        List<MethodDefinitionNode> methods) {
+        var entityLookup = domain.Types.OfType<Entity>().ToDictionary(e => e.Name, StringComparer.Ordinal);
+        foreach (var rel in domainRelationships) {
+            if (!string.Equals(rel.Source.TypeName, entity.Name, StringComparison.Ordinal)
+                || !IsStampedActorNavigation(rel, domain)
+                || !entityLookup.TryGetValue(rel.Target.TypeName, out var target))
+                continue;
+            var propertyName = ToPascalCase(rel.Name);
+            var actor = new Parameter("actor", new OptionalTypeReference(new NamedTypeReference(target.Name)));
+            var old = new Variable("old");
+            var variables = new List<Node> { old };
+            var inverse = ActorStampFacts.Inverse(entity, rel, domain);
+            var inverseIsCollection = inverse is not null && CreateInWiring.IsCollection(inverse);
+            var body = new List<Node>();
+            body.Add(new Assignment(old, new Member(new ThisReference(), propertyName)));
+            body.Add(new IfStatement(
+                new Invoke(
+                    new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                    [old, actor]),
+                new Block([new Return(null)])));
+            if (inverse is not null) {
+                if (inverseIsCollection) {
+                    body.Add(new IfStatement(
+                        new Syntactic.Not(new Invoke(
+                            new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                            [old, new Constant(null)])),
+                        new Block([new Invoke(
+                            new Member(old, ActorInverseRemoveMethod(entity, rel)),
+                            [new ThisReference()])])));
+                }
+                else {
+                    // A singular inverse is one-to-one: clear the old actor's back-reference.
+                    body.Add(new IfStatement(
+                        new Syntactic.Not(new Invoke(
+                            new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                            [old, new Constant(null)])),
+                        new Block([new Invoke(
+                            new Member(old, ActorInverseSetMethod(entity, rel)),
+                            [new Constant(null!)])])));
+                    // The new actor may already point at another source; clear that source's stamp.
+                    var prior = new Variable("prior");
+                    variables.Add(prior);
+                    body.Add(new IfStatement(
+                        new Syntactic.Not(new Invoke(
+                            new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                            [actor, new Constant(null!)])),
+                        new Block([
+                            new Assignment(prior, new Member(actor, ToPascalCase(inverse.Name))),
+                            new IfStatement(
+                                new Syntactic.And(
+                                    new Syntactic.Not(new Invoke(
+                                        new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                                        [prior, new Constant(null)])),
+                                    new Syntactic.Not(new Invoke(
+                                        new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                                        [prior, new ThisReference()]))),
+                                new Block([new Invoke(
+                                    new Member(prior, ActorStampMethodName(rel)),
+                                    [new Constant(null!)])])),
+                        ])));
+                }
+            }
+            Node assignedActor = rel.IsRequiredToOne() ? new NullForgiving(actor) : actor;
+            body.Add(new Assignment(new Member(new ThisReference(), propertyName), assignedActor));
+            if (inverse is not null) {
+                var add = inverseIsCollection
+                    ? ActorInverseAddMethod(entity, rel)
+                    : ActorInverseSetMethod(entity, rel);
+                body.Add(new IfStatement(
+                    new Syntactic.Not(new Invoke(
+                        new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                        [actor, new Constant(null!)])),
+                    new Block([new Invoke(new Member(actor, add), [new ThisReference()])])));
+            }
+            methods.Add(new MethodDefinitionNode(
+                ActorStampMethodName(rel),
+                new TypeReference("void"),
+                Parameters: [actor],
+                Body: new Block(body, variables),
+                AccessModifier: AccessModifier.Internal));
+        }
+    }
+
+    /// <summary>
+    /// Emits on the actor target entity the inverse helpers its sources' stamp methods call:
+    /// add/remove on a paired collection, or set on a paired singular navigation.
+    /// </summary>
+    private static void AddActorInverseMethods(
+        Entity target, Domain domain, IReadOnlyList<Relationship> domainRelationships,
+        List<MethodDefinitionNode> methods) {
+        if (target.Actor is null)
+            return;
+        var entityLookup = domain.Types.OfType<Entity>().ToDictionary(e => e.Name, StringComparer.Ordinal);
+        var emitted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var stamp in domainRelationships) {
+            if (!string.Equals(stamp.Target.TypeName, target.Name, StringComparison.Ordinal)
+                || !IsStampedActorNavigation(stamp, domain)
+                || !entityLookup.TryGetValue(stamp.Source.TypeName, out var source))
+                continue;
+            var inverse = ActorStampFacts.Inverse(source, stamp, domain);
+            if (inverse is null
+                || !emitted.Add(ActorInverseSetMethod(source, stamp) + "|" + CreateInWiring.IsCollection(inverse)))
+                continue;
+            AddActorInverseMethods(source, stamp, inverse, methods);
+        }
+    }
+
+    private static void AddActorInverseMethods(
+        Entity source, Relationship stamp, Relationship inverse,
+        List<MethodDefinitionNode> methods) {
+        var sourceType = new NamedTypeReference(source.Name);
+        if (CreateInWiring.IsCollection(inverse)) {
+            var fieldName = "_" + DomainTypeMapping.ToCamelCase(ToPascalCase(inverse.Name));
+            Member Field() => new(new ThisReference(), fieldName);
+            var addParam = new Parameter("source", sourceType);
+            methods.Add(new MethodDefinitionNode(
+                ActorInverseAddMethod(source, stamp),
+                new TypeReference("void"),
+                Parameters: [addParam],
+                Body: new Block([
+                    new ForEachLoop(
+                        new Variable("existing"),
+                        Field(),
+                        new IfStatement(
+                            new Invoke(
+                                new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                                [new Variable("existing"), addParam]),
+                            new Block([new Return(null)]))),
+                    new Invoke(new Member(Field(), "Add"), [addParam]),
+                ]),
+                AccessModifier: AccessModifier.Internal));
+
+            var removeParam = new Parameter("source", sourceType);
+            var kept = new Variable("kept");
+            methods.Add(new MethodDefinitionNode(
+                ActorInverseRemoveMethod(source, stamp),
+                new TypeReference("void"),
+                Parameters: [removeParam],
+                Body: new Block([
+                    new Assignment(kept, new New(new NamedTypeReference("List",
+                        TypeArguments: [sourceType]))),
+                    new ForEachLoop(
+                        new Variable("existing"),
+                        Field(),
+                        new IfStatement(
+                            new Syntactic.Not(new Invoke(
+                                new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                                [new Variable("existing"), removeParam])),
+                            new Block([new Invoke(new Member(kept, "Add"), [new Variable("existing")])]))),
+                    new Assignment(Field(), kept),
+                ], [kept]),
+                AccessModifier: AccessModifier.Internal));
+            return;
+        }
+
+        var setParam = new Parameter("source", new OptionalTypeReference(sourceType));
+        var inverseProperty = ToPascalCase(inverse.Name);
+        var value = inverse.IsRequiredToOne()
+            ? new NullForgiving(new Variable("source"))
+            : (Node)new Variable("source");
+        methods.Add(new MethodDefinitionNode(
+            ActorInverseSetMethod(source, stamp),
+            new TypeReference("void"),
+            Parameters: [setParam],
+            Body: new Block([
+                new Assignment(new Member(new ThisReference(), inverseProperty), value),
+            ]),
+            AccessModifier: AccessModifier.Internal));
+    }
+
     /// <summary>
     /// Emits the navigation properties (PascalCase; <c>IReadOnlyList</c> for collections)
     /// and the create-in / attach methods that go with a collection navigation.
@@ -356,7 +579,7 @@ public sealed partial class DomainModuleLowering {
                 fields.Add(new FieldDefinitionNode(
                     fieldName,
                     listType,
-                    IsReadOnly: true,
+                    IsReadOnly: !IsActorStampInverse(entity, rel, domain),
                     AccessModifier: AccessModifier.Private
                 ));
 
@@ -383,7 +606,8 @@ public sealed partial class DomainModuleLowering {
                 var attachInverse = attachChildEntity is null ? null : CreateInWiring.Inverse(entity, rel, attachChildEntity);
                 var attachNeedsLink = attachChildEntity is not null && attachInverse is not null
                     && !IsNavigationEmitted(metadata, attachChildEntity, attachInverse);
-                if (isUsed || rel.Cardinality == RelationshipCardinality.ManyToMany || (isWriteOnly && attachNeedsLink)) {
+                if (isUsed || rel.Cardinality == RelationshipCardinality.ManyToMany
+                    || (isWriteOnly && (attachNeedsLink || IsActorStampInverse(entity, rel, domain)))) {
                     AddAttachNavMethod(entity, rel, domain, metadata, subscriberSubs, fieldName,
                         attachChildEntity is null ? null : OwnerNavigationOf(attachChildEntity, rel, metadata), methods);
                 }
@@ -402,7 +626,7 @@ public sealed partial class DomainModuleLowering {
                 var singularNeedsLink = singularTarget is not null && singularInverse is not null
                     && !CreateInWiring.IsCollection(singularInverse)
                     && !IsNavigationEmitted(metadata, singularTarget, singularInverse);
-                if (isUsed || (isWriteOnly && singularNeedsLink))
+                if (isUsed || (isWriteOnly && (singularNeedsLink || IsActorStampInverse(entity, rel, domain))))
                     AddAttachSingularNavMethod(entity, rel, metadata, subscriberSubs, methods);
                 props.Add(new PropertyDefinitionNode(
                     pascalName, required ? targetType : new OptionalTypeReference(targetType),

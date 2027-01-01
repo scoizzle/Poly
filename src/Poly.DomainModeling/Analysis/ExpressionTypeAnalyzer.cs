@@ -338,6 +338,18 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         switch (effect) {
             case AssignEffect assign:
                 if (assign.Target is PropertyAccess target) {
+                    // A navigation stamp `assign Reviewer to actor` types the bare actor from the
+                    // navigation's actor target (#1504 D5), before the walk checks the RHS.
+                    var navTarget = EntityNamed(context, callerEntityName)?.Navigations
+                        .FirstOrDefault(nav => string.Equals(nav.Name, target.Name, StringComparison.Ordinal));
+                    if (navTarget is not null) {
+                        if (assign.Value is ActorReference actorRef
+                            && EntityNamed(context, navTarget.Target.TypeName)?.Actor is not null
+                            && context.GetMetadata<ActorReferenceMetadata>(actorRef) is null)
+                            context.SetMetadata(actorRef, new ActorReferenceMetadata(navTarget.Target.TypeName));
+                        WalkExpression(context, assign.Value, props, parameters, enumTypes);
+                        break;
+                    }
                     var targetType = ResolvePropertyType(target.Name, props, parameters);
                     if (targetType is not null) {
                         StampSite(context, assign.Value, CheckSite.Assign, targetType);

@@ -371,6 +371,17 @@ internal static class ContributedMethods {
             if (resolved is "")
                 return [];
             if (resolved is null) {
+                if (member.Value is Variable createdLocal
+                    && threadedMethods.Contains(member.MemberName)
+                    && NewLocalType(methods, enclosing, enclosingMethod, createdLocal.Name) is { } createdType
+                    && ThreadsOnlyActor(threaded, member.MemberName)) {
+                    resolved = createdType;
+                    hits = FindMethods(module, methods, resolved, member.MemberName);
+                    if (hits.Count == 0)
+                        return [];
+                    typeName = resolved;
+                    goto resolvedReceiver;
+                }
                 if (threadedMethods.Contains(member.MemberName))
                     throw new InvalidOperationException(
                         $"Cannot thread '{member.MemberName}' through {member.Value.GetType().Name} in {module[enclosing].Name}.{enclosingMethod}.");
@@ -378,6 +389,7 @@ internal static class ContributedMethods {
             }
             typeName = resolved;
             hits = FindMethods(module, methods, typeName, member.MemberName);
+        resolvedReceiver:;
         }
 
         if (hits.Count == 0)
@@ -485,6 +497,8 @@ internal static class ContributedMethods {
         if (CreatedLocalType(body, variable.Name) is { } created)
             return created;
         if (FindLoop(body, variable.Name) is { } loop) {
+            if (loop.Collection is New { Type: NamedTypeReference { TypeArguments: [NamedTypeReference element] } })
+                return element.TypeName;
             if (loop.Collection is not Member { Value: ThisReference } collection)
                 return null;
             return CollectionElementType(DeclaredType(module[enclosing], collection.MemberName));
@@ -599,6 +613,32 @@ internal static class ContributedMethods {
     }
 
     /// <summary>The type <c>T</c> of a local assigned <c>r.Value</c> where <c>r</c> is assigned <c>T.Create(…)</c>, else null.</summary>
+    /// <summary>The module type a local was assigned with (for example <c>__created = new Order(...)</c>); only actor seam parameters may thread through it.</summary>
+    private static string? NewLocalType(
+        List<List<MethodDefinitionNode>> methods, int enclosing, string enclosingMethod, string variableName) {
+        var body = methods[enclosing]
+            .FirstOrDefault(m => string.Equals(m.Name, enclosingMethod, StringComparison.Ordinal))?.Body;
+        if (body is null)
+            return null;
+        return FindAssignment(body, variableName)?.Value is New { Type: Node createdType }
+            ? ReceiverTypeName(createdType)
+            : null;
+    }
+
+    /// <summary>True when every threaded slot on the named method belongs to the actor contribution library.</summary>
+    private static bool ThreadsOnlyActor(
+        Dictionary<(int TypeIndex, string Method), List<Slot>> threaded, string methodName) {
+        var any = false;
+        foreach (var pair in threaded) {
+            if (!string.Equals(pair.Key.Method, methodName, StringComparison.Ordinal))
+                continue;
+            any = true;
+            if (pair.Value.Any(static slot => !string.Equals(slot.LibraryId, "core.actor", StringComparison.Ordinal)))
+                return false;
+        }
+        return any;
+    }
+
     private static string? CreatedLocalType(Node body, string variableName) {
         if (FindAssignment(body, variableName)?.Value is not Member { MemberName: "Value", Value: Variable result })
             return null;

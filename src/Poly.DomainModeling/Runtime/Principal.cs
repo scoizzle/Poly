@@ -41,6 +41,12 @@ public sealed class Principal {
         Claims = CopyClaims(claims);
     }
 
+    /// <summary>True when the principal carries <paramref name="role"/> (ordinal equality).</summary>
+    public bool HasRole(string role) => Roles.Contains(role, StringComparer.Ordinal);
+
+    /// <summary>The value of <paramref name="name"/> in <see cref="Claims"/>, or null when absent.</summary>
+    public string? Claim(string name) => Claims.TryGetValue(name, out var value) ? value : null;
+
     private static ReadOnlyCollection<string> CopyRoles(IReadOnlyList<string>? roles) {
         var copy = new List<string>(roles?.Count ?? 0);
         if (roles is not null) {

@@ -358,6 +358,13 @@ public static class DslGrammar {
             .Pattern("minus").Kind(DslTokenKind.Minus).Commit()
             .Pattern("duration").Value(DslTokenKind.Number, "amount").Predicate(IsDurationUnitToken, "unit").NotFollowedBy(DslTokenKind.Colon).Commit()
             .Pattern("ident").Value(DslTokenKind.Identifier).Fold(ExpressionFoldTable.Ident).Commit()
+            .Pattern("actor-role", priority: 5)
+                .Predicate(IsActorIdent, "actor")
+                .Predicate(IsHasIdent, "has")
+                .Predicate(IsRoleIdent, "roleKw")
+                .Value(DslTokenKind.StringLiteral, "roleName").Commit()
+            .Pattern("actor", priority: 4)
+                .Predicate(IsActorIdent, "actor").Commit()
             .Pattern("match", priority: 3)
                 .Predicate(IsMatchIdent, "kw").Balanced(DslTokenKind.LBrace, DslTokenKind.RBrace).Commit()
             .Pattern("call", priority: 3)
@@ -397,6 +404,18 @@ public static class DslGrammar {
                 .Value(DslTokenKind.Number, "amount").Predicate(IsDurationUnitToken, "unit").NotFollowedBy(DslTokenKind.Colon)
                 .Commit()
             .Build();
+
+    internal static bool IsActorIdent(DslToken t) =>
+        t.Kind == DslTokenKind.Identifier
+        && t.TextEquals("actor", StringComparison.Ordinal);
+
+    internal static bool IsHasIdent(DslToken t) =>
+        t.Kind == DslTokenKind.Identifier
+        && t.TextEquals("has", StringComparison.Ordinal);
+
+    internal static bool IsRoleIdent(DslToken t) =>
+        t.Kind == DslTokenKind.Identifier
+        && t.TextEquals("role", StringComparison.Ordinal);
 
     internal static bool IsMatchIdent(DslToken t) =>
         t.Kind == DslTokenKind.Identifier

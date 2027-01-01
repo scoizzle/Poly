@@ -7169,3 +7169,46 @@ Poly.DomainModeling.Runtime.ActorResolutionRequest.ClaimProperties.init -> void
 *REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.EvaluatePolicy(Poly.DomainModeling.Runtime.ModuleInstance! instance, string! policyName) -> bool
 *REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.Invoke(Poly.DomainModeling.Runtime.ModuleInstance! target, string! actionName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
 *REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.TryEvaluatePolicy(Poly.DomainModeling.Runtime.ModuleInstance! instance, string! policyName) -> Poly.DomainModeling.Runtime.PolicyEvaluationResult
+Poly.DomainModeling.Lowering.FailureKind.Forbidden = 17 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Unauthenticated = 16 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Ontology.ActorHasRole
+Poly.DomainModeling.Ontology.ActorHasRole.ActorHasRole(string! Role) -> void
+Poly.DomainModeling.Ontology.ActorHasRole.Deconstruct(out string! Role) -> void
+Poly.DomainModeling.Ontology.ActorHasRole.Equals(Poly.DomainModeling.Ontology.ActorHasRole? other) -> bool
+Poly.DomainModeling.Ontology.ActorHasRole.Role.get -> string!
+Poly.DomainModeling.Ontology.ActorHasRole.Role.init -> void
+Poly.DomainModeling.Ontology.ActorReference
+Poly.DomainModeling.Ontology.ActorReference.ActorReference() -> void
+Poly.DomainModeling.Ontology.ActorReference.Equals(Poly.DomainModeling.Ontology.ActorReference? other) -> bool
+Poly.DomainModeling.Runtime.Principal.Claim(string! name) -> string?
+Poly.DomainModeling.Runtime.Principal.HasRole(string! role) -> bool
+override Poly.DomainModeling.Lowering.DomainExpressionRewriteBase.ActorHasRole(Poly.DomainModeling.Ontology.ActorHasRole! e) -> Poly.DomainModeling.Ontology.DomainExpression!
+override Poly.DomainModeling.Lowering.DomainExpressionRewriteBase.ActorReference(Poly.DomainModeling.Ontology.ActorReference! e) -> Poly.DomainModeling.Ontology.DomainExpression!
+override Poly.DomainModeling.Ontology.ActorHasRole.<Clone>$() -> Poly.DomainModeling.Ontology.ActorHasRole!
+override Poly.DomainModeling.Ontology.ActorHasRole.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.ActorHasRole.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.ActorHasRole.MapChildren(System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>! map) -> Poly.DomainModeling.Ontology.DomainExpression!
+override Poly.DomainModeling.Ontology.ActorHasRole.ToString() -> string!
+override Poly.DomainModeling.Ontology.ActorReference.<Clone>$() -> Poly.DomainModeling.Ontology.ActorReference!
+override Poly.DomainModeling.Ontology.ActorReference.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.ActorReference.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.ActorReference.MapChildren(System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>! map) -> Poly.DomainModeling.Ontology.DomainExpression!
+override Poly.DomainModeling.Ontology.ActorReference.ToString() -> string!
+override sealed Poly.DomainModeling.Ontology.ActorHasRole.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+override sealed Poly.DomainModeling.Ontology.ActorHasRole.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
+override sealed Poly.DomainModeling.Ontology.ActorReference.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+override sealed Poly.DomainModeling.Ontology.ActorReference.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
+static Poly.DomainModeling.Ontology.ActorHasRole.operator !=(Poly.DomainModeling.Ontology.ActorHasRole? left, Poly.DomainModeling.Ontology.ActorHasRole? right) -> bool
+static Poly.DomainModeling.Ontology.ActorHasRole.operator ==(Poly.DomainModeling.Ontology.ActorHasRole? left, Poly.DomainModeling.Ontology.ActorHasRole? right) -> bool
+static Poly.DomainModeling.Ontology.ActorReference.operator !=(Poly.DomainModeling.Ontology.ActorReference? left, Poly.DomainModeling.Ontology.ActorReference? right) -> bool
+static Poly.DomainModeling.Ontology.ActorReference.operator ==(Poly.DomainModeling.Ontology.ActorReference? left, Poly.DomainModeling.Ontology.ActorReference? right) -> bool
+virtual Poly.DomainModeling.Dispatch.DomainExpressionDispatch<TResult>.ActorHasRole(Poly.DomainModeling.Ontology.ActorHasRole! e) -> TResult
+virtual Poly.DomainModeling.Dispatch.DomainExpressionDispatch<TResult>.ActorReference(Poly.DomainModeling.Ontology.ActorReference! e) -> TResult
+Poly.DomainModeling.Runtime.PolicyRefused.Kind.get -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Runtime.PolicyRefused.Kind.init -> void
+Poly.DomainModeling.Runtime.PolicyRefused.Code.get -> string?
+Poly.DomainModeling.Runtime.PolicyRefused.Code.init -> void
+Poly.DomainModeling.Runtime.PolicyRefused.ElementPath.get -> string?
+Poly.DomainModeling.Runtime.PolicyRefused.ElementPath.init -> void
+Poly.DomainModeling.Runtime.PolicyRefused.Guard.get -> string?
+Poly.DomainModeling.Runtime.PolicyRefused.Guard.init -> void

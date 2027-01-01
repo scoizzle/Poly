@@ -50,7 +50,6 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
             foreach (var policy in stage.Policies) {
                 ValidatePolicyPropertyReferences(context, lookup, policy.Expression, entity, entityPropMap, visited);
                 ValidateMessageArguments(context, lookup, policy, entity, entityPropMap, visited, null);
-            ValidateMessageArguments(context, lookup, policy, entity, entityPropMap, visited, null);
             }
         }
 

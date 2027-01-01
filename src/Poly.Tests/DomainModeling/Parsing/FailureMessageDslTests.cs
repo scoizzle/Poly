@@ -195,6 +195,22 @@ public sealed class FailureMessageDslTests {
     }
 
     [Test]
+    [Arguments("currency")]
+    [Arguments("number(10)")]
+    public async Task PlaceholderFormatOutsideTheClosedSet_IsPositionedAtThePlaceholder(string format) {
+        var error = ParseError($$"""
+            domain Lab
+            Ticket: entity {
+              A: Boolean default(false)
+              Go: action (c: Boolean) require Ok: c or "x {c:{{format}}}" { assign A to true }
+            }
+            """);
+
+        await Assert.That(error.Line).IsEqualTo(4);
+        await Assert.That(error.Column).IsEqualTo(47);
+    }
+
+    [Test]
     public async Task CodeKeyedCatalogTail_OnAnUnnamedGuard_IsRefused() {
         var error = ParseError("""
             domain Lab

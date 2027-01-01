@@ -804,7 +804,7 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine();
         sb.AppendLine($"{Escape(configureServicesName)}?.Invoke({Escape(builderName)}.Services);");
         sb.AppendLine($"var {Escape(appName)} = {Escape(builderName)}.Build();");
-        AppendFailureLocalizers(sb, producersByName.Values.Select(producer => producer.Entry.Domain)
+        AppendFailureLocalizers(sb, Escape(appName), producersByName.Values.Select(producer => producer.Entry.Domain)
             .Concat(routedActions.Select(routed => routed.Domain.Domain)));
         sb.AppendLine($"{Escape(appName)}.Use(async (context, next) =>");
         sb.AppendLine("{");
@@ -1650,7 +1650,7 @@ public static class WorkspaceCSharpGenerator {
     /// localized by its own domain's <c>FailureMessages</c>, found by the domain prefix of its code; the title
     /// is the first domain's localized title for the kind.
     /// </summary>
-    private static void AppendFailureLocalizers(StringBuilder sb, IEnumerable<Domain> domains) {
+    private static void AppendFailureLocalizers(StringBuilder sb, string app, IEnumerable<Domain> domains) {
         var localized = domains
             .DistinctBy(domain => domain.Name, StringComparer.Ordinal)
             .OrderBy(domain => domain.Name, StringComparer.Ordinal)
@@ -1668,6 +1668,19 @@ public static class WorkspaceCSharpGenerator {
         if (titled.Count > 0)
             sb.AppendLine("global::Poly.Generated.Host.ProblemDetailsTransport.Titles = static (kind, culture) => "
                 + string.Join(" ?? ", titled.Select(entry => $"{entry.TypeName}.Title(kind, culture)")) + ";");
+
+        // A request's Accept-Language picks the culture among the catalogs' cultures, the first catalog's locale
+        // the default, as the single-domain host does.
+        var cultures = new List<string>();
+        foreach (var catalog in localized.SelectMany(entry => entry.Domain.MessageCatalogs))
+            foreach (var culture in catalog.Cultures.Prepend(catalog.Locale))
+                if (!cultures.Contains(culture, StringComparer.OrdinalIgnoreCase))
+                    cultures.Add(culture);
+        if (cultures.Count > 0) {
+            var supported = string.Join(", ", cultures.Select(culture => $"\"{EscapeViewString(culture)}\""));
+            sb.AppendLine($"{app}.UseRequestLocalization(new global::Microsoft.AspNetCore.Builder.RequestLocalizationOptions()"
+                + $".SetDefaultCulture(\"{EscapeViewString(cultures[0])}\").AddSupportedCultures({supported}).AddSupportedUICultures({supported}));");
+        }
     }
 
     private static string EmitProblemDetailsTransport() => """

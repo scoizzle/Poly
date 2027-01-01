@@ -109,6 +109,30 @@ public sealed class FailureMessageLoweringTests {
         await Assert.That(exec.LocalizeFailure(failure, CultureInfo.InvariantCulture)).IsEqualTo("Order A-1 has nothing to ship");
     }
 
+    /// <summary>A culture tag is matched by its canonical casing, the name a request culture carries.</summary>
+    [Test]
+    public async Task Localize_MatchesACatalogCultureWrittenInAnyCase() {
+        var (_, _, exec) = EvolvedDomain.Executable("""
+            domain Casing
+            Order: entity {
+              Amount: Number default(0)
+              Ship: action require Ready: Amount > 0 or Messages.notReady { assign Amount to 0 }
+            }
+            Messages: messages {
+              locale "EN"
+              notReady: "Nothing to ship"
+              culture "FR-ca" {
+                notReady: "Rien à expédier"
+              }
+            }
+            """);
+        var order = exec.Create("Order", new Dictionary<string, object?>()).Instance!;
+        var failure = exec.Invoke(order, "Ship", new Dictionary<string, object?>()).Failure!;
+
+        await Assert.That(exec.LocalizeFailure(failure, CultureInfo.GetCultureInfo("fr-CA"))).IsEqualTo("Rien à expédier");
+        await Assert.That(exec.LocalizeFailure(failure, CultureInfo.GetCultureInfo("en-US"))).IsEqualTo("Nothing to ship");
+    }
+
     [Test]
     public async Task Localize_FormatsAnInlineTemplateInTheCulture() {
         var (exec, order) = Start();

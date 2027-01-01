@@ -188,7 +188,21 @@ public sealed partial class DomainResolver {
         if (!IsCultureName(culture))
             throw Error($"\"{culture}\" is not a culture name such as \"en\" or \"fr-CA\".");
         Advance();
-        return culture;
+        return CanonicalCultureName(culture);
+    }
+
+    /// <summary>The canonical casing of a culture tag (<c>fr-ca</c> → <c>fr-CA</c>, <c>zh-hans</c> → <c>zh-Hans</c>),
+    /// the form a request culture's name takes, so catalog lookups compare ordinally.</summary>
+    private static string CanonicalCultureName(string culture) {
+        var subtags = culture.Split('-');
+        subtags[0] = subtags[0].ToLowerInvariant();
+        for (var i = 1; i < subtags.Length; i++)
+            subtags[i] = subtags[i].Length switch {
+                2 when subtags[i].All(char.IsAsciiLetter) => subtags[i].ToUpperInvariant(),
+                4 when subtags[i].All(char.IsAsciiLetter) => char.ToUpperInvariant(subtags[i][0]) + subtags[i][1..].ToLowerInvariant(),
+                _ => subtags[i].ToLowerInvariant(),
+            };
+        return string.Join('-', subtags);
     }
 
     // A BCP 47-shaped tag: alphanumeric subtags of 1-8 characters joined by '-', the first alphabetic.

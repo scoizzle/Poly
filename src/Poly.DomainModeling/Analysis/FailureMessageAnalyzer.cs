@@ -60,8 +60,17 @@ internal sealed class FailureMessageAnalyzer : INodeAnalyzer {
         CheckNames(context, domain);
 
         var seen = new Dictionary<(string Culture, bool Title, string Key), string>();
+        // A failure carries its key, not its catalog, so a key belongs to one catalog whatever the cultures.
+        var owner = new Dictionary<(bool Title, string Key), string>();
         foreach (var catalog in domain.MessageCatalogs) {
             foreach (var entry in catalog.Entries) {
+                if (owner.TryGetValue((entry.Title, entry.Key), out var declaring) && declaring != catalog.Name) {
+                    context.ReportError(domain,
+                        $"Message key '{entry.Key}' is declared in catalogs '{declaring}' and '{catalog.Name}'; a key belongs to one catalog.",
+                        DomainModelDiagnosticCodes.FailureMessageDuplicateKey);
+                    continue;
+                }
+                owner[(entry.Title, entry.Key)] = catalog.Name;
                 var slot = (entry.Culture ?? catalog.Locale, entry.Title, entry.Key);
                 if (seen.TryGetValue(slot, out var first)) {
                     context.ReportError(domain,

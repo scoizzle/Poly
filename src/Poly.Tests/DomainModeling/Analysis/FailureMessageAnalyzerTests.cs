@@ -102,6 +102,18 @@ public sealed class FailureMessageAnalyzerTests {
             }
             """), DomainModelDiagnosticCodes.FailureMessageDuplicateKey);
 
+    /// <summary>A failure carries its key, not its catalog, so a key belongs to one catalog even when the
+    /// catalogs' cultures differ: otherwise a request in one catalog's culture renders the other catalog's text.</summary>
+    [Test]
+    public async Task SameKeyInTwoCatalogs_WithDifferentLocales_IsDuplicateKey() =>
+        await AssertReports(Doc("require NotHeld or Messages.orders.held", Catalog + """
+
+            More: messages {
+              locale "de"
+              orders.held: "Bestellung gesperrt"
+            }
+            """), DomainModelDiagnosticCodes.FailureMessageDuplicateKey);
+
     [Test]
     public async Task CultureEntry_UsingAPlaceholderTheLocaleEntryDoesNot_IsPlaceholderMismatch() =>
         await AssertReports(Doc("require NotHeld or Messages.orders.held", """

@@ -66,6 +66,9 @@ public sealed record MessageTemplate {
                     $"Message placeholder '{{{body}}}' must be a dotted name such as '{{amount}}' or '{{request.revision}}'.", i);
             if (format is { Length: 0 })
                 throw new MessageTemplateException($"Message placeholder '{{{body}}}' has an empty format.", i);
+            if (!FailureMessageFormats.IsKnown(format))
+                throw new MessageTemplateException(
+                    $"Message placeholder '{{{body}}}' has an unknown format; use number, number(0-9), date or datetime.", i);
             if (literal.Length > 0) {
                 parts.Add(new MessageLiteral(literal.ToString()));
                 literal.Clear();

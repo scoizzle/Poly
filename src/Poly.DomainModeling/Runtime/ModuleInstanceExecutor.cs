@@ -1243,7 +1243,25 @@ public sealed partial class ModuleInstanceExecutor {
         var code = failure.TryGetValue("Code", out var rawCode) ? rawCode as string : null;
         return new ModuleFailure(kind, message, string.IsNullOrEmpty(elementPath) ? null : elementPath, guard) {
             Code = string.IsNullOrEmpty(code) ? kind.ToString() : code,
+            MessageKey = failure.TryGetValue("MessageKey", out var rawKey) ? rawKey as string : null,
+            MessageTemplate = failure.TryGetValue("MessageTemplate", out var rawTemplate) ? rawTemplate as string : null,
+            MessageArguments = failure.TryGetValue("Arguments", out var rawArguments) ? ReadMessageArguments(rawArguments) : [],
+            Source = error,
         };
+    }
+
+    /// <summary>The VM's <c>FailureMessageArgument[]</c> as name/value pairs (#1982).</summary>
+    private static IReadOnlyList<KeyValuePair<string, object?>> ReadMessageArguments(object? raw) {
+        if (raw is not System.Collections.IEnumerable items || raw is string)
+            return [];
+        var arguments = new List<KeyValuePair<string, object?>>();
+        foreach (var item in items) {
+            if (item is not IDictionary<string, object?> argument
+                || !argument.TryGetValue("Name", out var name) || name is not string text)
+                throw new InvalidOperationException("The VM's FailureMessageArgument is not a Name/Value bag.");
+            arguments.Add(new(text, argument.TryGetValue("Value", out var value) ? value : null));
+        }
+        return arguments;
     }
 }
 

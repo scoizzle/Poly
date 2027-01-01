@@ -43,6 +43,32 @@ internal enum ModuleDepthStop {
 public sealed record ModuleFailure(FailureKind Kind, string Message, string? ElementPath, string? Guard) {
     /// <summary>The stable machine-readable code (<see cref="Lowering.FailureCodes"/>).</summary>
     public string Code { get; init; } = Kind.ToString();
+
+    /// <summary>The catalog key an authored catalog message is localized by (#1982), or null.</summary>
+    public string? MessageKey { get; init; }
+
+    /// <summary>The authored default template <see cref="Message"/> was rendered from (#1982), or null.</summary>
+    public string? MessageTemplate { get; init; }
+
+    /// <summary>The captured placeholder values of an authored message (#1982), by placeholder path.</summary>
+    public IReadOnlyList<KeyValuePair<string, object?>> MessageArguments { get; init; } = [];
+
+    /// <summary>The module's own failure value this was read from, which the domain's lowered
+    /// <c>FailureMessages.Localize</c> runs on; null for a host-raised failure. Not part of equality.</summary>
+    internal object? Source { get; init; }
+
+    public bool Equals(ModuleFailure? other) =>
+        other is not null
+        && Kind == other.Kind
+        && string.Equals(Message, other.Message, StringComparison.Ordinal)
+        && string.Equals(ElementPath, other.ElementPath, StringComparison.Ordinal)
+        && string.Equals(Guard, other.Guard, StringComparison.Ordinal)
+        && string.Equals(Code, other.Code, StringComparison.Ordinal)
+        && string.Equals(MessageKey, other.MessageKey, StringComparison.Ordinal)
+        && string.Equals(MessageTemplate, other.MessageTemplate, StringComparison.Ordinal)
+        && MessageArguments.SequenceEqual(other.MessageArguments);
+
+    public override int GetHashCode() => HashCode.Combine(Kind, Message, ElementPath, Guard, Code, MessageKey);
 }
 
 /// <summary>

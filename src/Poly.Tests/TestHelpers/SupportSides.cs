@@ -124,6 +124,9 @@ public interface ISupportSide {
     SupportOutcome<bool> ResetLogs();
     SupportOutcome<string> SnapshotLog();
     SupportOutcome<string> RestoreLog();
+
+    /// <summary><c>FailureMessageFormat.Format(template, arguments, CultureInfo.GetCultureInfo(culture))</c> (#1982).</summary>
+    SupportOutcome<string?> FormatMessage(string template, (string Name, object? Value)[] arguments, string culture);
 }
 
 /// <summary>
@@ -348,6 +351,15 @@ public static class SupportSides {
                 code is null ? Type.Missing : code,
             };
             return Capture(() => (ISupportFailure)new PrintedFailure(method.Invoke(null, args)!));
+        }
+
+        public SupportOutcome<string?> FormatMessage(string template, (string Name, object? Value)[] arguments, string culture) {
+            var argumentType = Get("FailureMessageArgument");
+            var array = Array.CreateInstance(argumentType, arguments.Length);
+            for (var i = 0; i < arguments.Length; i++)
+                array.SetValue(Activator.CreateInstance(argumentType, arguments[i].Name, arguments[i].Value), i);
+            var method = Get("FailureMessageFormat").GetMethod("Format", AnyStatic)!;
+            return Capture(() => (string?)method.Invoke(null, [template, array, CultureInfo.GetCultureInfo(culture)]));
         }
 
         public SupportOutcome<ISupportResult> ResultVoid(string factory, string? message = null, ISupportFailure? failure = null) =>
@@ -781,6 +793,22 @@ public static class SupportSides {
         public SupportOutcome<string> EnumMembers(string typeName) {
             var type = RuntimeSupport.Type(typeName);
             return SupportOutcome<string>.Ok(string.Join(",", (type.Fields ?? []).Select(static field => field.Name)));
+        }
+
+        public SupportOutcome<string?> FormatMessage(string template, (string Name, object? Value)[] arguments, string culture) {
+            var array = new Variable("arguments");
+            var nodes = new List<Node> {
+                new Assignment(array, new NewArray(T("FailureMessageArgument"), new Constant(arguments.Length))),
+            };
+            for (var i = 0; i < arguments.Length; i++) {
+                nodes.Add(new Assignment(new IndexAccess(array, new Constant(i)),
+                    CtorCall("FailureMessageArgument", new Constant(arguments[i].Name),
+                        arguments[i].Value is null ? Null : new TypeCast(new Constant(arguments[i].Value), ObjType))));
+            }
+            nodes.Add(new Invoke(new Member(TypeRef("FailureMessageFormat"), "Format"),
+                new Constant(template), array,
+                new Invoke(new Member(TypeReference.To(typeof(CultureInfo)), "GetCultureInfo"), new Constant(culture))));
+            return Eval<string?>(new Block(nodes, [array]));
         }
 
         public SupportOutcome<ISupportFailure> Failure(string factory, string? message, string? elementPath = null, string? guard = null, string? code = null) {

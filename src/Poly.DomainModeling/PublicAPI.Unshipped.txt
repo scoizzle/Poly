@@ -7432,3 +7432,14 @@ virtual Poly.DomainModeling.Ontology.MessageTemplatePart.Equals(Poly.DomainModel
 virtual Poly.DomainModeling.Ontology.MessageTemplatePart.PrintMembers(System.Text.StringBuilder! builder) -> bool
 Poly.DomainModeling.Lowering.FailureMessageKeys
 static Poly.DomainModeling.Lowering.FailureMessageKeys.CouldBeCode(string! key, string! domain, string! entity, string? action, string! id) -> bool
+Poly.DomainModeling.Runtime.ModuleFailure.MessageArguments.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, object?>>!
+Poly.DomainModeling.Runtime.ModuleFailure.MessageArguments.init -> void
+Poly.DomainModeling.Runtime.ModuleFailure.MessageKey.get -> string?
+Poly.DomainModeling.Runtime.ModuleFailure.MessageKey.init -> void
+Poly.DomainModeling.Runtime.ModuleFailure.MessageTemplate.get -> string?
+Poly.DomainModeling.Runtime.ModuleFailure.MessageTemplate.init -> void
+Poly.DomainModeling.Lowering.FailureMessageCatalogLowering
+static Poly.DomainModeling.Lowering.FailureMessageCatalogLowering.BuildType(Poly.DomainModeling.Ontology.Domain! domain) -> Poly.AbstractSyntax.Nodes.TypeDefinitionNode?
+static Poly.DomainModeling.Lowering.FailureMessageCatalogLowering.TypeName(Poly.DomainModeling.Ontology.Domain! domain) -> string!
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.LocalizeFailure(Poly.DomainModeling.Runtime.ModuleFailure! failure, System.Globalization.CultureInfo! culture) -> string!
+static Poly.DomainModeling.Lowering.FailureMessageCatalogLowering.HasAuthoredMessages(Poly.DomainModeling.Ontology.Domain! domain) -> bool

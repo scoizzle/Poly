@@ -109,7 +109,8 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
             var actionPolicyClientOnly = new List<bool>();
             foreach (var policy in action.Policies) {
                 var isClientOnly = ActionEntryPlanFacts.IsClientOnlyArgumentGuard(
-                    entity, action, domain, analysis, policy.Expression, actionParameters, enums);
+                    entity, action, domain, analysis, policy.Expression, actionParameters, enums)
+                    && ActionEntryPlanFacts.IsClientOnlyMessage(entity, action, domain, analysis, policy, actionParameters, enums);
                 if (policy.IsInlineGuard
                     && ParameterConstraintImplication.IsImpliedByParameters(action, policy.Expression, domain, entity, analysis)) {
                     satisfiedEntryGuards.Add(ActionEntryPlanFacts.PolicyGuard(
@@ -155,7 +156,8 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
                         stagePolicyGuards.Add(ActionEntryPlanFacts.PolicyGuard(
                             entity, action, policy, ActionEntryGuardKind.StagePolicy,
                             ActionEntryPlanFacts.IsClientOnlyArgumentGuard(
-                                entity, action, domain, analysis, policy.Expression, actionParameters, enums),
+                                entity, action, domain, analysis, policy.Expression, actionParameters, enums)
+                            && ActionEntryPlanFacts.IsClientOnlyMessage(entity, action, domain, analysis, policy, actionParameters, enums),
                             analysis, stage.Name));
                     }
                 }

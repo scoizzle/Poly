@@ -64,6 +64,7 @@ public class DomainChangeFailClosedTests {
         typeof(AddHubChange),
         typeof(AddPortChange),
         typeof(AddSeedChange),
+        typeof(AddMessageCatalogChange),
         typeof(AddValueTypeChange),
         typeof(AddPrimitiveTypeChange),
         typeof(SetDomainNameChange),

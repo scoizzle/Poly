@@ -218,6 +218,23 @@ internal static class ActionEntryPlanFacts {
         IReadOnlySet<string> parameters, IReadOnlyDictionary<string, EnumType> enums) =>
         IsClientOnlyArgumentExpression(entity, action, domain, analysis, expression, parameters, enums);
 
+    /// <summary>
+    /// True when the message a failing <paramref name="policy"/> renders (its own <c>or</c> tail, else its
+    /// definition's, #1982) captures only arguments too, so the guard can still run before any entity is loaded.
+    /// </summary>
+    internal static bool IsClientOnlyMessage(
+        Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, Policy policy,
+        IReadOnlySet<string> parameters, IReadOnlyDictionary<string, EnumType> enums) {
+        var message = policy.Message;
+        if (message is null && !policy.IsInlineGuard) {
+            var name = PolicyNegation.TryGetNegated(policy.Name, out var realName) ? realName : policy.Name;
+            message = entity.Policies.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, name, StringComparison.Ordinal))?.Message;
+        }
+        return message is null || message.Arguments.All(argument =>
+            IsClientOnlyArgumentExpression(entity, action, domain, analysis, argument.Value, parameters, enums));
+    }
+
     private static bool IsClientOnlyArgumentExpression(
         Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, DomainExpression expression,
         IReadOnlySet<string> parameters, IReadOnlyDictionary<string, EnumType> enums) {

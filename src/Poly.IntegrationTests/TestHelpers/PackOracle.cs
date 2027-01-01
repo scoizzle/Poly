@@ -154,6 +154,9 @@ public sealed class PackOracle : IAsyncDisposable {
 
     public string PidFilePath => _pidFilePath;
 
+    /// <summary>Every child the harness started in this run, whichever class (or none) started it.</summary>
+    public static IReadOnlyCollection<int> RecordedChildPids => [.. _recordedChildOwners.Keys];
+
     /// <summary>Every child pid a test of <paramref name="testClass"/> ever started, for that class's "no survivor"
     /// check. Scoped to the class: another class's child, live while this one ends, is not this class's survivor.</summary>
     public static IReadOnlyCollection<int> RecordedChildPidsOf(Type testClass) =>

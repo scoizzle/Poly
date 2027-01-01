@@ -29,19 +29,31 @@ internal static class CompilerServer {
             .FirstOrDefault(static path => path is not null);
         if (server is null)
             return;
-        using var shutdown = Process.Start(new ProcessStartInfo(server, ["-shutdown", $"-pipename:{Id}"]) {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        });
+        // Through the muxer, not the apphost: the apphost cannot find the runtime when DOTNET_ROOT is unset and .NET
+        // is not installed in the default location.
+        var serverDll = Path.ChangeExtension(server, ".dll");
+        var info = File.Exists(serverDll)
+            ? new ProcessStartInfo(PackOracle.LauncherPath(), [serverDll, "-shutdown", $"-pipename:{Id}"])
+            : new ProcessStartInfo(server, ["-shutdown", $"-pipename:{Id}"]);
+        info.UseShellExecute = false;
+        info.RedirectStandardOutput = true;
+        info.RedirectStandardError = true;
+        using var shutdown = Process.Start(info);
         if (shutdown is null)
             return;
+        var stdout = shutdown.StandardOutput.ReadToEndAsync();
+        var stderr = shutdown.StandardError.ReadToEndAsync();
         using var wait = new CancellationTokenSource(_shutdownWait);
         try {
             await shutdown.WaitForExitAsync(wait.Token);
         }
         catch (OperationCanceledException) {
             shutdown.Kill();
+            await Console.Error.WriteLineAsync($"compiler server {Id}: shutdown did not finish in {_shutdownWait.TotalSeconds} s");
+            return;
         }
+        if (shutdown.ExitCode != 0)
+            await Console.Error.WriteLineAsync(
+                $"compiler server {Id}: shutdown exited {shutdown.ExitCode}: {await stdout}{await stderr}");
     }
 }

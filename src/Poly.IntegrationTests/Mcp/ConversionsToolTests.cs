@@ -211,7 +211,7 @@ public class ConversionsToolTests {
         File.WriteAllText(Path.Combine(root, "A.cs"), "public class C { }");
         var restore = await PolyProcess.RunAsync(new ChildSpec("restore", [Path.Combine(root, "App.csproj"), "-nodeReuse:false"]));
         await Assert.That(restore.ExitCode).IsEqualTo(0).Because(restore.Stdout + restore.Stderr);
-        var build = await PolyProcess.RunAsync(new ChildSpec("build", [Path.Combine(referenced, "Ref.csproj"), "-nodeReuse:false"]));
+        var build = await PolyProcess.RunAsync(new ChildSpec("build", [Path.Combine(referenced, "Ref.csproj"), .. PolyProcess.IsolatedBuildSwitches]));
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
 
         using var host = await StartAsync("--code-root", root, "--allow-project-eval");

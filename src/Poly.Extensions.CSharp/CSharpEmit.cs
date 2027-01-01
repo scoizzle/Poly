@@ -2025,9 +2025,7 @@ public static class DomainSessionEmitExtensions {
 
     /// <summary>A lowered-and-printed module attempt, or the VM refusal that stopped it.</summary>
     private sealed record LowerAttempt(
-        CSharpWriter? Writer, ArtifactCatalog Catalog, IReadOnlyList<string> Errors, AnalysisResult VmAnalysis) {
-        public bool Refused => Writer is null;
-    }
+        CSharpWriter? Writer, ArtifactCatalog Catalog, IReadOnlyList<string> Errors, AnalysisResult VmAnalysis);
 
     internal static TypeDefinitionNode PrintType(TypeDefinitionNode type) =>
         PruneDeadPrivateMethods(RewriteUnwiredSubscriptionHandlers(

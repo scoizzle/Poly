@@ -188,7 +188,7 @@ public sealed partial class DomainModuleLowering {
             var factsMethodName = ActionAggregateFacts.MethodName(methodName);
             provenance?.AddMethod(entity.Name, factsMethodName, actionPath, actionLocation);
             var factsTypeName = entity.Name + DomainTypeMapping.ToPascalCase(methodName) + "Facts";
-            _ = BuildActionFactsType(factsTypeName, realizedFacts, types);
+            BuildActionFactsType(factsTypeName, realizedFacts, types);
             var handlerParameters = subHooks
                 .Select(hook => new Parameter(
                     SubscriptionHookFacts.HandlerParameterName(hook),

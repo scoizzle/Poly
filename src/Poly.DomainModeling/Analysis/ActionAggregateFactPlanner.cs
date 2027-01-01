@@ -376,11 +376,11 @@ internal static class ActionAggregateFactPlanner {
                     Consider(expression, sum.RelationshipName, body: null, actionScope, phase);
                     return;
                 case OwnedAccess owned when TryReferenceScalar(owned.OwnedName, owned.Inner, out var target, out var member, out var isPolicy):
-                    ConsiderReference(expression, owned.OwnedName, target, member, isPolicy, phase);
+                    ConsiderReference(expression, owned.OwnedName, member, isPolicy, phase);
                     return;
                 case RelationshipNavigation navigation
                     when TryReferenceScalar(navigation.RelationshipName, navigation.TargetProperty, out var navTarget, out var navMember, out var navIsPolicy):
-                    ConsiderReference(expression, navigation.RelationshipName, navTarget, navMember, navIsPolicy, phase);
+                    ConsiderReference(expression, navigation.RelationshipName, navMember, navIsPolicy, phase);
                     return;
                 case AnyExpr or NoneExpr or AllExpr or CountExpr or SumExpr or RelationshipNavigation or OwnedAccess:
                     // Another entity's reads: never a fact of this entity.
@@ -432,7 +432,7 @@ internal static class ActionAggregateFactPlanner {
             return true;
         }
 
-        private void ConsiderReference(DomainExpression expression, string navigation, Entity target,
+        private void ConsiderReference(DomainExpression expression, string navigation,
             string memberName, bool isPolicy, Phase phase) {
             var key = expression;
             if (_candidates.Add(key)) {

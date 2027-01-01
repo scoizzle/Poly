@@ -19,11 +19,6 @@ public sealed partial class DomainModuleLowering {
         metadata?.GetModuleMetadata<NavigationPlanMetadata>() is not { } plan
         || plan.IsEmitted(entity.Name, rel.Name);
 
-    /// <summary>True when the navigation is read publicly and keeps its public Attach helper.</summary>
-    internal static bool IsNavigationUsed(INodeMetadataProvider? metadata, Entity entity, Relationship rel) =>
-        metadata?.GetModuleMetadata<NavigationPlanMetadata>() is not { } plan
-        || plan.IsUsed(entity.Name, rel.Name);
-
     /// <summary>
     /// Inverse of a create-in to-one initializer: add an already-constructed child
     /// to this collection and register this entity's subscriptions on it. It touches <c>this</c> first (L-03c): the

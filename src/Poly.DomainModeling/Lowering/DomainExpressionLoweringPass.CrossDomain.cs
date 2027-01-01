@@ -13,7 +13,7 @@ public sealed partial class DomainExpressionLoweringPass {
         if (TryLowerCrossDomainKeyFieldRead(read) is { } keyRead)
             return keyRead;
         var target = read.Target;
-        var surface = target.Surface
+        _ = target.Surface
             ?? throw new InvalidOperationException(
                 $"Cross-domain read on entity '{target.Entity}' has no exported entity surface.");
         var port = CrossDomainPortParameter(target);

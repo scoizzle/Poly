@@ -141,9 +141,9 @@ public sealed class ProjectOutput {
                 var typesIndex = outputs.FindIndex(output =>
                     string.Equals(output.Name, "Poly.Types.cs", StringComparison.Ordinal));
                 if (typesIndex >= 0 && unit.Domain is { } domain
-                    && unit.Analysis is { } analysis && unit.Session is { } domainSession
+                    && unit.Analysis is { } analysis
                     && unit.Catalog is { } catalog) {
-                    var scaffoldingText = domainSession.PrintScaffoldingWithout(
+                    var scaffoldingText = session.PrintScaffoldingWithout(
                         domain, analysis, catalog, workspace.ContractOwnedTypeNames, unit.AsyncSubscriptionHookInterfaces);
                     if (string.Equals(scaffoldingText.Trim(), "#nullable enable", StringComparison.Ordinal))
                         outputs.RemoveAt(typesIndex);

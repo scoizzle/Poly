@@ -195,21 +195,6 @@ public sealed record SqlGuardActionPlan {
             : null;
     }
 
-    /// <summary>The guard decisions for this action definition.</summary>
-    public SqlGuardGuardPlan? FindGuard(DomainExpression expression, string? stageName = null, SqlGuardSiteKind? siteKind = null) {
-        ArgumentNullException.ThrowIfNull(expression);
-        foreach (var guard in Guards) {
-            if (!ReferenceEquals(guard.Expression, expression))
-                continue;
-            if (stageName is not null && !string.Equals(guard.StageName, stageName, StringComparison.Ordinal))
-                continue;
-            if (siteKind is { } kind && guard.SiteKind != kind)
-                continue;
-            return guard;
-        }
-        return null;
-    }
-
     /// <summary>The precomputed value/refusal for one aggregate-fact candidate.</summary>
     public SqlGuardFactPlan? FindFact(ActionAggregateFact fact) {
         ArgumentNullException.ThrowIfNull(fact);
@@ -243,7 +228,6 @@ public sealed record SqlGuardPolicyPlan(
     string? StageName,
     SqlGuardTranslation Translation) {
     public string PolicyName => Policy.Name;
-    public bool IsLowerable => Translation.Refusal is null && Translation.Predicate is not null;
 }
 
 /// <summary>

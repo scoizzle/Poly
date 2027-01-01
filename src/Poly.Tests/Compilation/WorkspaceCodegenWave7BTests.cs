@@ -1,5 +1,4 @@
 using Poly.Compilation;
-using Poly.DomainModeling.Lowering;
 using Poly.Extensions.Product;
 using Poly.Tests.Hosting;
 using Poly.Tests.TestHelpers;
@@ -27,50 +26,6 @@ public sealed class WorkspaceCodegenWave7BTests {
     private static string FileOf(WorkspaceCompileResult compiled, string domain, string fileName) =>
         compiled.Documents.Single(unit => unit.DomainName == domain)
             .Files.Single(file => file.FileName == fileName).Source;
-
-    private static System.Reflection.Assembly CompileWorkspaceAssembly(
-        WorkspaceCompileResult compiled, string probeSource) {
-        var directory = HostingTestSupport.TempDir();
-        var aliasesByDomain = WorkspaceCSharpGenerator.ContractAliasesByDomain(compiled.Documents);
-        var files = new List<(string FileName, string Source)>();
-        var mergedAliases = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var unit in compiled.Documents) {
-            var domainName = unit.DomainName!;
-            var aliases = aliasesByDomain[domainName];
-            foreach (var (name, target) in aliases)
-                mergedAliases.TryAdd(name, target);
-            var plan = ProjectOutput.Plan(
-                unit,
-                directory,
-                projectReferences: null,
-                workspace: new WorkspaceDomainProjection(
-                    ["../Poly.Runtime/Poly.Runtime.csproj", "../Contracts/Contracts.csproj"],
-                    aliases.Keys.ToHashSet(StringComparer.Ordinal),
-                    aliases));
-            var output = plan switch {
-                ProjectOutput planned => planned,
-                ProjectOutputRefusal refusal => throw new InvalidOperationException(refusal.Message),
-                _ => throw new InvalidOperationException("Unexpected output plan."),
-            };
-            output.Write();
-            foreach (var path in output.WrittenFiles.Where(path =>
-                path.EndsWith(".cs", StringComparison.Ordinal)
-                && !string.Equals(Path.GetFileName(path), "GlobalUsings.cs", StringComparison.Ordinal)))
-                files.Add(($"{domainName}/{Path.GetFileName(path)}", File.ReadAllText(path)));
-        }
-        if (mergedAliases.Count > 0)
-            files.Add(("GlobalUsings.cs", WorkspaceCSharpGenerator.ContractAliasSource(mergedAliases)));
-        var workspace = WorkspaceOutput.Plan(compiled.Documents, directory) switch {
-            WorkspaceOutput planned => planned,
-            WorkspaceOutputRefusal refusal => throw new InvalidOperationException(refusal.Message),
-            _ => throw new InvalidOperationException("Unexpected workspace plan."),
-        };
-        workspace.Write();
-        foreach (var path in workspace.WrittenFiles.Where(path => path.EndsWith(".cs", StringComparison.Ordinal)))
-            files.Add((Path.GetRelativePath(directory, path), File.ReadAllText(path)));
-        files.Add(("Wave7BProbe.cs", probeSource));
-        return ExportedCSharp.CompileAndLoad(files);
-    }
 
     [Test]
     public async Task WorkspaceEntity_ActionInitializedDefault_EmitsNoDeadCreateWithState() {

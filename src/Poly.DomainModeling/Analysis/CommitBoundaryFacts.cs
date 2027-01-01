@@ -25,8 +25,4 @@ internal static class CommitBoundaryFacts {
         }
         return null;
     }
-
-    /// <summary>A human label for a vendor fact in a boundary diagnostic.</summary>
-    public static string Label(string? vendor) =>
-        string.IsNullOrWhiteSpace(vendor) ? "provider-neutral persistence" : vendor;
 }

@@ -584,7 +584,6 @@ public sealed class DslOutline {
                     DslTokenKind.Action or DslTokenKind.When or DslTokenKind.Require or DslTokenKind.LBrace => "action",
                     DslTokenKind.Policy => "policy",
                     DslTokenKind.Many or DslTokenKind.One or DslTokenKind.Owned => "navigation",
-                    DslTokenKind.Text or DslTokenKind.NumberType or DslTokenKind.BooleanType => "property",
                     _ => "property",
                 };
                 return true;

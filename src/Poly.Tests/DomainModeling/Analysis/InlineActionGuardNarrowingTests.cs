@@ -25,9 +25,6 @@ public sealed class InlineActionGuardNarrowingTests {
                 or DomainModelDiagnosticCodes.ConstraintSatisfiability)
             .ToList();
 
-    private static bool HasConstraintFinding(AnalysisResult analysis) =>
-        ConstraintFindings(analysis).Count > 0;
-
     // ── #1511 repro: Length guards on an action parameter ───────────────
 
     [Test]

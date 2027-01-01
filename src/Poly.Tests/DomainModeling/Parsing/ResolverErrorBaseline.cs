@@ -123,8 +123,7 @@ internal static class ResolverErrorBaseline {
         ("TopLevel:ParseContract#9", "CallerGuard", "the loop tests `Identifier Colon value` before the call"),
         ("TopLevel:ParseContract#10", "CallerGuard", "the loop tests `Identifier Colon value` before the call"),
         ("TopLevel:ExpectWord#1", "CallerGuard", "every ExpectWord call follows a test of the same word"),
-        ("Types:ParseTypeName#1", "DefaultArm", "ParseTypeName enters the switch only for Text, NumberType or BooleanType, and each has an arm"),
-        ("Types:ParseTypeName#2", "CallerGuard", "the `Current.Kind == Identifier` test just above"),
+        ("Types:ParseTypeName#1", "CallerGuard", "the `Current.Kind == Identifier` test just above"),
     ];
 
     public static readonly Dictionary<string, (string Code, string Why)> UnreachableBySite =

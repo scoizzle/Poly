@@ -19,14 +19,14 @@ internal sealed class AuthoringSuggestionAnalyzer : INodeAnalyzer {
     public void Analyze(AnalysisContext context, Node node) {
 
         if (node is Domain domain) {
-            ValidateDomainSuggestions(context, domain);
+            ValidateDomainSuggestions(context);
             return;
         }
 
         this.AnalyzeChildren(context, node);
     }
 
-    private static void ValidateDomainSuggestions(AnalysisContext context, Domain domain) {
+    private static void ValidateDomainSuggestions(AnalysisContext context) {
         var lookup = context.GetTypeLookup();
         if (lookup is null) return;
 

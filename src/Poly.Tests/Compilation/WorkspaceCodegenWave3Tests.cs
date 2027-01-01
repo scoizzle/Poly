@@ -51,7 +51,7 @@ public sealed class WorkspaceCodegenWave3Tests {
     }
 
     private static (Assembly Assembly, Dictionary<string, string> Files) CompileWorkspaceAssembly(
-        WorkspaceCompileResult compiled, string? probeSource = null) {
+        WorkspaceCompileResult compiled) {
         var directory = HostingTestSupport.TempDir();
         var aliasesByDomain = WorkspaceCSharpGenerator.ContractAliasesByDomain(compiled.Documents);
         var mergedAliases = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -90,18 +90,11 @@ public sealed class WorkspaceCodegenWave3Tests {
         workspace.Write();
         foreach (var path in workspace.WrittenFiles.Where(path => path.EndsWith(".cs", StringComparison.Ordinal)))
             files.Add((Path.GetRelativePath(directory, path), File.ReadAllText(path)));
-        if (probeSource is not null)
-            files.Add(("Wave3Probe.cs", probeSource));
         var assembly = ExportedCSharp.CompileAndLoad(files);
         var texts = files
             .GroupBy(file => file.FileName, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Last().Source, StringComparer.Ordinal);
         return (assembly, texts);
-    }
-
-    private static string RunProbe(Assembly assembly, string typeName = "Wave3Probe.Probe") {
-        var result = assembly.GetType(typeName)!.GetMethod("Run")!.Invoke(null, null);
-        return result as string ?? "";
     }
 
     [Test]

@@ -9,12 +9,8 @@ namespace Poly.Extensions.Dsl;
 public sealed partial class DomainResolver {
     private string ParseTypeName() {
         if (IsPrimitiveType(Current.Kind)) {
-            var typeName = Current.Kind switch {
-                TokenKind.Text => "Text",
-                TokenKind.NumberType => "Number",
-                TokenKind.BooleanType => "Boolean",
-                _ => throw Error($"Unknown type '{Current.Kind}'"),
-            };
+            var typeName = Current.Kind == TokenKind.Text ? "Text"
+                : Current.Kind == TokenKind.NumberType ? "Number" : "Boolean";
             Advance();
             return typeName;
         }

@@ -27,7 +27,7 @@ public sealed class ResolverErrorSiteTests {
         ("Relationships", 0, 1, 8),
         ("Stages", 14, 10, 8),
         ("TopLevel", 16, 11, 17),
-        ("Types", 0, 1, 2),
+        ("Types", 0, 1, 1),
     ];
 
     private static readonly string[] ExemptFromLiteralCheck = [
@@ -63,7 +63,7 @@ public sealed class ResolverErrorSiteTests {
         // leading-`internal` check in Entities and Stages.
         await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Expect)).IsEqualTo(81);
         await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.ExpectIdentifier)).IsEqualTo(46);
-        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Throw)).IsEqualTo(106);
+        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Throw)).IsEqualTo(105);
         await Assert.That(sites.Select(s => s.Id).Distinct().Count()).IsEqualTo(sites.Count);
         await Assert.That(sites.Where(s => s.ExemptReason is not null).Select(s => s.Id)).IsEquivalentTo(ExemptFromLiteralCheck);
     }
@@ -230,13 +230,14 @@ public sealed class ResolverErrorSiteTests {
         // the owned-single-part throw from #6 to #7; the new site is reached by its E row.
         // #1942 moved the entity member arms into ParseEntityMemberAfterColon (10 fewer sites overall:
         // the shared name/colon checks replace one pair per arm) and added the leading-`internal`
-        // check to Entities and Stages; the pinned reach counts follow the refactored sites.
-        await Assert.That(all.Count).IsEqualTo(233);
+        // check to Entities and Stages; §4 removed ParseTypeName's unreachable switch default throw.
+        // The pinned reach counts follow the combined parser.
+        await Assert.That(all.Count).IsEqualTo(232);
         await Assert.That(bySite.Count).IsEqualTo(77);
         await Assert.That(byN.Count).IsEqualTo(94);
         await Assert.That(existing.Count).IsEqualTo(125);
         await Assert.That(byE.Count(s => !existing.Contains(s))).IsEqualTo(49);
-        await Assert.That(unreachable).IsEqualTo(59);
+        await Assert.That(unreachable).IsEqualTo(58);
         await Assert.That(ResolverErrorSiteScanner.TableLabels.Count).IsEqualTo(3);
         await Assert.That(existing.Union(byE).Count() + unreachable).IsEqualTo(all.Count);
     }

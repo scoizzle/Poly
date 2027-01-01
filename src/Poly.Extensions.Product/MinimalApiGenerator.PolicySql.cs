@@ -20,8 +20,6 @@ public sealed partial class MinimalApiGenerator {
         public Node Render(Node node, string? itemName = null) =>
             RenderSqlGuardNode(node, VariableRenames, itemName);
 
-        public Node? RenderOptional(Node? node, string? itemName = null) =>
-            node is null ? null : Render(node, itemName);
     }
 
     private SqlGuardPlan GuardSqlPlan => _analysis.RequireSqlGuardPlan(_domain);
@@ -36,11 +34,6 @@ public sealed partial class MinimalApiGenerator {
         new Invoke(
             new Member(new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Functions"), "DataLength"),
             expression);
-
-    private SqlGuardActionPlan RequireGuardSqlActionPlan(Entity entity, Action definition) =>
-        GuardSqlPlan.FindActionPlan(entity, definition)
-        ?? throw new InvalidOperationException(
-            $"SqlGuardPlanMetadata has no plan for action '{entity.Name}.{definition.Name}'.");
 
     private static SqlGuardRenderContext BuildGuardRenderContext(
         IReadOnlyList<QueryLoadNormalizedDateTimeParameter> normalizedParameters, ISet<string> usedNames) {

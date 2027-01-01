@@ -166,7 +166,6 @@ internal static class SubscriptionPlanFacts {
     public static SubscriptionObservableResolution ResolveObservable(
         Domain domain,
         SubscriptionRelationshipResolution relation,
-        Entity? consumerEntity,
         string name) {
         if (relation.StageNames.Contains(name, StringComparer.Ordinal))
             return new SubscriptionObservableResolution(
@@ -184,7 +183,7 @@ internal static class SubscriptionPlanFacts {
                 null);
 
         // The stage exists, but on another entity: wrong-entity refusal.
-        var wrongEntity = FindWrongEntity(domain, relation, consumerEntity, name);
+        var wrongEntity = FindWrongEntity(domain, relation, name);
         if (wrongEntity is not null)
             return new SubscriptionObservableResolution(
                 SubscriptionObservableStatus.WrongEntity, SubscriptionObservableKind.Stage, name, false, wrongEntity);
@@ -253,7 +252,6 @@ internal static class SubscriptionPlanFacts {
     private static string? FindWrongEntity(
         Domain domain,
         SubscriptionRelationshipResolution relation,
-        Entity? consumerEntity,
         string name) {
         if (relation.IsCrossDomain) {
             if (relation.Contract is { } contract) {

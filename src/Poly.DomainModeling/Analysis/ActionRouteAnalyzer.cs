@@ -107,9 +107,9 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
                 DomainModelDiagnosticCodes.ActionRouteInvalidRoute);
         }
 
-        var bindings = new Dictionary<string, (string TypeName, bool IsCreate, string Name)>(StringComparer.Ordinal);
+        var bindings = new Dictionary<string, string>(StringComparer.Ordinal);
         var nameByCase = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        void AddBinding(string name, string typeName, bool isCreate) {
+        void AddBinding(string name, string typeName) {
             if (!nameByCase.TryAdd(name, name)) {
                 context.ReportError(
                     action,
@@ -117,18 +117,18 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
                     DomainModelDiagnosticCodes.ActionRouteInvalidRoute);
                 return;
             }
-            bindings[name] = (typeName, isCreate, name);
+            bindings[name] = typeName;
         }
         if (context.GetStructure(entity) is { } structure) {
             foreach (var slot in structure.CreateSlots) {
                 if (slot.Kind != CreateSlotKind.Required || slot.Default is not null)
                     continue;
                 var typeName = slot.Type.TypeName;
-                AddBinding(slot.Name, typeName, isCreate: true);
+                AddBinding(slot.Name, typeName);
             }
         }
         foreach (var parameter in action.Parameters)
-            AddBinding(parameter.Name, parameter.Type.TypeName, isCreate: false);
+            AddBinding(parameter.Name, parameter.Type.TypeName);
 
         var path = route.Path;
         if (string.IsNullOrEmpty(path) || path[0] != '/') {
@@ -185,9 +185,9 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
         if (!malformed) {
             foreach (var placeholder in placeholders) {
                 if (bindings.TryGetValue(placeholder, out var bound)) {
-                    if (!IsRouteScalar(domain, bound.TypeName)) {
+                    if (!IsRouteScalar(domain, bound)) {
                         context.ReportError(action,
-                            $"Action '{owner}' route placeholder '{{{placeholder}}}' binds non-scalar type '{bound.TypeName}'; path parameters must be scalar.",
+                            $"Action '{owner}' route placeholder '{{{placeholder}}}' binds non-scalar type '{bound}'; path parameters must be scalar.",
                             DomainModelDiagnosticCodes.ActionRouteInvalidRoute);
                     }
                     continue;
@@ -323,20 +323,20 @@ internal sealed class ActionRouteAnalyzer : INodeAnalyzer {
         Action action,
         string owner,
         DomainView view,
-        Dictionary<string, (string TypeName, bool IsCreate, string Name)> bindings,
+        Dictionary<string, string> bindings,
         HashSet<string> placeholders) {
         foreach (var parameter in view.Parameters) {
             var match = placeholders.FirstOrDefault(p =>
                 string.Equals(p, parameter.Name, StringComparison.OrdinalIgnoreCase));
-            if (match is null || !bindings.TryGetValue(match, out var binding)) {
+            if (match is null || !bindings.TryGetValue(match, out var bindingType)) {
                 context.ReportError(action,
                     $"Action '{owner}' returns view '{view.Name}', whose parameter '{parameter.Name}' is not bound by the action route path.",
                     DomainModelDiagnosticCodes.ActionRouteViewMismatch);
                 continue;
             }
-            if (!TypesMatch(binding.TypeName, parameter.Type.TypeName)) {
+            if (!TypesMatch(bindingType, parameter.Type.TypeName)) {
                 context.ReportError(action,
-                    $"Action '{owner}' route binding '{match}' has type '{binding.TypeName}', which does not match view '{view.Name}' parameter '{parameter.Name}' type '{parameter.Type.TypeName}'.",
+                    $"Action '{owner}' route binding '{match}' has type '{bindingType}', which does not match view '{view.Name}' parameter '{parameter.Name}' type '{parameter.Type.TypeName}'.",
                     DomainModelDiagnosticCodes.ActionRouteViewMismatch);
             }
         }

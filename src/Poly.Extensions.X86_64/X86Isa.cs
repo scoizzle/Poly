@@ -57,7 +57,6 @@ internal enum X86OperandKind {
 
 /// <summary>A neutral register: its architectural name and width, with no backend type.</summary>
 internal sealed record X86Register(string Name, int Bits, bool IsHighByte, bool IsGpr) {
-    public bool IsLowByte => Bits == 8 && IsGpr && !IsHighByte;
 }
 
 internal sealed record X86Memory(

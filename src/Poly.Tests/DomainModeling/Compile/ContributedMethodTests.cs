@@ -744,29 +744,22 @@ public class ContributedMethodTests {
             var db = new Parameter("db", dbType);
             var failureType = new NamedTypeReference(
                 "DomainResult", TypeArguments: [new NamedTypeReference(request.Entity.Name)]);
-            Node[] statements = [
-                new IfStatement(
-                    new Invoke(
-                        new Member(new NamedTypeReference(request.Entity.Name), methodName),
-                        db,
-                        code),
-                    new Block([
-                        new Return(new Invoke(
-                            new Member(failureType, "Failure"),
-                            new Constant(
-                                $"Unique constraint violated: '{request.Property.Name}' value is already used on another '{request.Entity.Name}'.")))
-                    ])),
+            var statement = new IfStatement(
                 new Invoke(
-                    new Member(db, "Record"),
-                    new Constant(entityName),
-                    new Constant(propertyName),
-                    code)
-            ];
+                    new Member(new NamedTypeReference(request.Entity.Name), methodName),
+                    db,
+                    code),
+                new Block([
+                    new Return(new Invoke(
+                        new Member(failureType, "Failure"),
+                        new Constant(
+                            $"Unique constraint violated: '{request.Property.Name}' value is already used on another '{request.Entity.Name}'.")))
+                ]));
             return new ConstraintContribution(
                 LibraryId,
                 request.Entity.Name,
                 _anchor,
-                [statements[0]],
+                [statement],
                 [],
                 [new ImpliedParameter("db", dbType, ThreadToCallers: true)],
                 [exists]);

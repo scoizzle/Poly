@@ -172,7 +172,7 @@ public static partial class CSharpReviewQueries {
         var (compilation, trees, metadata, ledger) = Compile(request, cancellationToken);
         try {
             FailIfUnreadable(request, ledger);
-            var target = ResolveSymbol(compilation, trees, symbol.Trim(), request, cancellationToken);
+            var target = ResolveSymbol(compilation, trees, symbol.Trim(), cancellationToken);
             var hits = new List<CSharpReferenceHit>();
             var names = BindableNames(target, trees, cancellationToken);
             if (target.DeclaringSyntaxReferences.IsEmpty)
@@ -438,7 +438,7 @@ public static partial class CSharpReviewQueries {
     }
 
     private static ISymbol ResolveSymbol(
-        CSharpCompilation compilation, IReadOnlyList<SyntaxTree> trees, string query, SourcePackageRequest request,
+        CSharpCompilation compilation, IReadOnlyList<SyntaxTree> trees, string query,
         CancellationToken cancellationToken) {
         var candidates = new List<ISymbol>();
         var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);

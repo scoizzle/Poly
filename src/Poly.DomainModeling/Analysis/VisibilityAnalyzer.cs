@@ -17,8 +17,6 @@ internal sealed class VisibilityAnalyzer : INodeAnalyzer {
     public IReadOnlyList<Type> Requires => [];
     public IReadOnlyList<Type> Produces => [];
 
-    private static readonly string[] ExtensionIds = ["storage", "persistence", "sqlite", "sqlserver", "mysql"];
-
     public void Analyze(AnalysisContext context, Node node) {
         if (node is Domain domain)
             ValidateDomain(context, domain);

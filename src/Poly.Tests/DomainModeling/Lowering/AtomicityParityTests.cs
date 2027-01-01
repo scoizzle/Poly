@@ -24,7 +24,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// (<see cref="ParitySide.InvokeScopeOnly"/>), so only the module's action scope can restore what it touched.
 /// </remarks>
 public class AtomicityParityTests {
-    private static (string Cs, Assembly Assembly) Print(string dsl, string assemblyName) {
+    private static (string Cs, Assembly Assembly) Print(string dsl) {
         var module = PrintedModule.For(dsl);
         return (module.Cs, module.Assembly.Value);
     }
@@ -504,7 +504,7 @@ public class AtomicityParityTests {
 
     [Test]
     public async Task CreateIn_WithDroppedPeerCollection_StillRollsBack() {
-        var (_, assembly) = Print(DroppedPeerDsl, "AtomicityPeerDroppedPrint");
+        var (_, assembly) = Print(DroppedPeerDsl);
         await Assert.That(assembly.GetType("Shelf")!.GetProperty("Books", PrintedMembers.Any)).IsNull();
         await AssertRollsBack(DroppedPeerDsl, "AtomicityPeerDroppedRollback", (side, fail) => {
             var shelf = side.Create("Shelf", ("Label", "s"));
@@ -589,7 +589,7 @@ public class AtomicityParityTests {
 
     [Test]
     public async Task RollbackLink_FailedLend_LeavesFeaturedBookLoansUnchangedOnGeneratedCSharp() {
-        var (_, assembly) = Print(RollbackLinkDsl, "AtomicityRollbackLinkDirect");
+        var (_, assembly) = Print(RollbackLinkDsl);
         var book = ExportedCSharp.CreateEntity(assembly, "Book");
         var library = ExportedCSharp.CreateEntity(assembly, "Library", ("featured", book));
         var lend = library.GetType().GetMethods(PrintedMembers.Any).Single(m => m.Name == "Lend");
@@ -611,7 +611,7 @@ public class AtomicityParityTests {
 
     [Test]
     public async Task RollbackLink_FailedLend_WithDroppedBookLoans_LeavesUnreadBookLoansDroppedAndLibraryLoansRestoredOnGeneratedCSharp() {
-        var (_, assembly) = Print(DroppedRollbackLinkDsl, "AtomicityRollbackLinkDroppedDirect");
+        var (_, assembly) = Print(DroppedRollbackLinkDsl);
         var book = ExportedCSharp.CreateEntity(assembly, "Book");
         var library = ExportedCSharp.CreateEntity(assembly, "Library", ("featured", book));
         var lend = library.GetType().GetMethods(PrintedMembers.Any).Single(m => m.Name == "Lend");
@@ -780,7 +780,7 @@ public class AtomicityParityTests {
     // range assignment fails; the unique-port probe still runs before the write.
     [Test]
     public async Task Unique_WhenLaterAssignFails_RestoresEarlierAssignment() {
-        var (_, assembly) = Print(UniqueDsl, "AtomicityUnique");
+        var (_, assembly) = Print(UniqueDsl);
         var port = new RecordingStoragePort();
         var type = assembly.GetType("Tag")!;
         var tag = Unwrap(ExportedCSharp.InvokeCreate(type, ("code", "old")));
@@ -871,7 +871,7 @@ public class AtomicityParityTests {
     // which the executor's transaction rolls back.
     [Test]
     public async Task BareCreateNav_WhenTheChildsHandlerFails_TakesTheChildOutOfTheCollection() {
-        var (_, assembly) = Print(BareCreateNavDsl, "AtomicityBareCreateNav");
+        var (_, assembly) = Print(BareCreateNavDsl);
         var owner = ExportedCSharp.CreateEntity(assembly, "Owner");
         var create = owner.GetType().GetMethods(PrintedMembers.Any).Single(m => m.Name == "CreateItems");
 
@@ -920,7 +920,7 @@ public class AtomicityParityTests {
     // (The test above pins the other half: inside an open scope `Create` joins it and leaves the commit to the root.)
     [Test]
     public async Task BareCreateNav_WhenTheChildSucceeds_CommitsItsRootScope() {
-        var (_, assembly) = Print(BareCreateNavDsl.Replace("Never: policy { Count > 100 }", "Never: policy { Count >= 0 }"), "AtomicityBareCreateNavCommit");
+        var (_, assembly) = Print(BareCreateNavDsl.Replace("Never: policy { Count > 100 }", "Never: policy { Count >= 0 }"));
         var owner = ExportedCSharp.CreateEntity(assembly, "Owner");
         var create = owner.GetType().GetMethods(PrintedMembers.Any).Single(m => m.Name == "CreateItems");
 
@@ -935,7 +935,7 @@ public class AtomicityParityTests {
     // emits no probe/record or action scope, and the next create with the same code succeeds cleanly.
     [Test]
     public async Task Create_WhenTheEntryFails_LeavesNoPortProbeAndNextCreateSucceeds() {
-        var (cs, assembly) = Print(EntryUniqueDsl, "AtomicityCreateThrows");
+        var (cs, assembly) = Print(EntryUniqueDsl);
         var type = assembly.GetType("Kid")!;
         var create = type.GetMethods(PrintedMembers.Any)
             .Single(m => m.Name == "Create" && m.IsStatic);
@@ -979,7 +979,7 @@ public class AtomicityParityTests {
     // code succeeds on the next create on both hosts. The database unique index / simulator commit check owns save.
     [Test]
     public async Task Create_WhenTheEntryFails_ReservesNoUniqueKey() {
-        var (cs, assembly) = Print(EntryUniqueDsl, "AtomicityEntryUnique");
+        var (cs, assembly) = Print(EntryUniqueDsl);
         var type = assembly.GetType("Kid")!;
         await Assert.That(cs).DoesNotContain("ExistsWithCode");
         await Assert.That(cs).DoesNotContain("Record(");
@@ -997,16 +997,11 @@ public class AtomicityParityTests {
 
     // ── the factory records what it created (F3, amendment 8) ─────────
 
-    private const string CreatedDsl = """
-        domain C
-        Item: entity { Code: Text }
-        """;
-
     // ── the oracle itself: an orphan cannot hide (amendment 3) ────────
 
     [Test]
     public async Task GraphState_WhenAChildIsLeftInACollection_RendersAnOrphanOnBothReaders() {
-        var (_, assembly) = Print(PractDsl, "AtomicityOrphan");
+        var (_, assembly) = Print(PractDsl);
         var pract = ExportedCSharp.CreateEntity(assembly, "Pract", ("name", "Dr"));
         var table = GraphState.Table(GraphState.PrintedReader.Instance, [pract]);
         var before = GraphState.Render(GraphState.PrintedReader.Instance, table);

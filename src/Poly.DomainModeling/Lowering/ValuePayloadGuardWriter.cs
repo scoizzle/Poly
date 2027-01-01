@@ -103,30 +103,6 @@ public static class ValuePayloadGuardWriter {
         }
     }
 
-    /// <summary>
-    /// The member checks for one declared value type whose top-level member expressions are
-    /// supplied by <paramref name="sourceOf"/> (a contract-event producer's resolved payload
-    /// sources). Every declared member is checked, covering the full public payload.
-    /// </summary>
-    internal static IReadOnlyList<Node> GuardsForResolvedPayload(
-        ValueType payloadType,
-        Domain domain,
-        INodeMetadataProvider analysis,
-        Node actionResultType,
-        Func<Property, Node> sourceOf,
-        string pathPrefix) {
-        ArgumentNullException.ThrowIfNull(payloadType);
-        ArgumentNullException.ThrowIfNull(sourceOf);
-        var guards = new List<Node>();
-        var nesting = new HashSet<string>(StringComparer.Ordinal) { payloadType.Name };
-        foreach (var prop in payloadType.Properties) {
-            AppendPropertyGuards(
-                guards, prop, sourceOf(prop), domain, analysis,
-                spec => FailureLowering.Return(actionResultType, spec), pathPrefix, nesting);
-        }
-        return guards;
-    }
-
     private static List<Node> MemberGuards(
         ValueType valueType, Node value, Domain domain, INodeMetadataProvider analysis,
         Func<FailureLowering.Spec, Node> failureReturn,

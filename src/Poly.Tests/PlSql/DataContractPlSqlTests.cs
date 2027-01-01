@@ -14,15 +14,6 @@ public class DataContractPlSqlTests {
         result.ContractFields.FirstOrDefault(fact => fact.Field.Origin.Identity == identity
             && (role is null || fact.Field.Origin.Role == role));
 
-    private static string[] WriteSchema(params (string Name, string Text)[] files) {
-        var root = Directory.CreateTempSubdirectory("poly-contract-schema-").FullName;
-        return [.. files.Select(file => {
-            var path = Path.Combine(root, file.Name);
-            File.WriteAllText(path, file.Text);
-            return path;
-        })];
-    }
-
     [Test]
     [Arguments("s.sql")]
     [Arguments("s.csv")]

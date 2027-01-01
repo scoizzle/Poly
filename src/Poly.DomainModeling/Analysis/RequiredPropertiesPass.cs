@@ -80,8 +80,6 @@ internal sealed class RequiredPropertiesPass : INodeAnalyzer {
             case Exists exists:
                 CollectPropertyFromTarget(exists.Target, entityPropMap, required);
                 break;
-            case NotExists:
-                break;
             case And and:
                 CollectRequiredFromExpression(and.Left, entityPropMap, required);
                 CollectRequiredFromExpression(and.Right, entityPropMap, required);

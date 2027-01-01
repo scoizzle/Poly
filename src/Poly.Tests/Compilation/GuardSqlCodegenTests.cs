@@ -103,8 +103,6 @@ public sealed class GuardSqlCodegenTests {
         return result.Files!.Single(file => file.FileName == fileName).Source;
     }
 
-    private static string HandlerSource(string dsl, string fileName) => FileSource(dsl, fileName);
-
     private static string MethodSource(string source, string signature, string nextSignature) {
         var start = source.IndexOf(signature, StringComparison.Ordinal);
         if (start < 0)

@@ -72,7 +72,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         internal string ContentHash => _contentHash ??= Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Text)));
     }
 
-    private sealed record DocumentIdentifierIndex(string ContentHash, IReadOnlySet<string> Names, bool Complete);
+    private sealed record DocumentIdentifierIndex(string ContentHash, IReadOnlySet<string> Names);
 
     private sealed record SkippedDocument(RawDocument Document, SyntaxTree? Tree, CoverageLedgerEntry Entry);
 
@@ -306,7 +306,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         string? declaringProject = null;
         var metadataTarget = false;
         if (matches.Count == 0) {
-            var (metadataMatches, metadataProject) = ResolveMetadataSymbol(query, cancellationToken);
+            var metadataMatches = ResolveMetadataSymbol(query, cancellationToken);
             if (metadataMatches.Count == 0) {
                 if (TextMatchesUnbound(tokens, cancellationToken, out var textFile)) {
                     var coverage = CoverageFor(query, tokens, cancellationToken: cancellationToken).ToList();
@@ -334,7 +334,6 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                 };
             }
             target = collapsedMetadata ?? metadataMatches[0];
-            declaringProject = metadataProject;
             metadataTarget = true;
         }
         else {
@@ -425,7 +424,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                             var info = model.GetSymbolInfo(name, cancellationToken);
                             if (!BoundSymbols(info).Any(found => MatchesTarget(found, identity)))
                                 break;
-                            var kind = IsCallSiteFor(name, target) ? "call"
+                            var kind = CSharpReviewQueries.IsCallSite(name, target) ? "call"
                                 : CSharpReviewQueries.IsWriteSite(name, target) ? "write"
                                 : target is ITypeSymbol or INamespaceSymbol ? "type"
                                 : "reference";
@@ -516,9 +515,6 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
 
         static string? Enclosing(SemanticModel model, Location location) =>
             model.GetEnclosingSymbol(location.SourceSpan.Start)?.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat);
-
-        static bool IsCallSiteFor(SimpleNameSyntax name, ISymbol target) =>
-            CSharpReviewQueries.IsCallSite(name, target);
 
         static IEnumerable<ISymbol> BoundSymbols(SymbolInfo info) =>
             info.Symbol is { } symbol ? info.CandidateSymbols.Prepend(symbol) : info.CandidateSymbols;
@@ -742,20 +738,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return string.Join('.', parts);
     }
 
-    private static List<SyntaxTree> MatchingDocuments(
-        ProjectState state, Func<RawDocument, bool> include, CancellationToken cancellationToken) {
-        var trees = new List<SyntaxTree>();
-        foreach (var document in state.Documents) {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!include(document))
-                continue;
-            if (state.TreeByFile.TryGetValue(document.File, out var tree) && tree is not null)
-                trees.Add(tree);
-        }
-        return trees;
-    }
-
-    private (List<ISymbol> Matches, string? Project) ResolveMetadataSymbol(string query, CancellationToken cancellationToken) {
+    private List<ISymbol> ResolveMetadataSymbol(string query, CancellationToken cancellationToken) {
         CSharpCompilation? compilation;
         lock (_metadataGate) {
             if (_metadataCompilation is null) {
@@ -764,7 +747,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                     .Distinct()
                     .ToList();
                 if (references.Count == 0)
-                    return ([], null);
+                    return [];
                 _metadataCompilation = CSharpCompilation.Create(
                     "__ImpactMetadata", [], references,
                     new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
@@ -776,7 +759,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             .GroupBy(SymbolIdentity, StringComparer.Ordinal)
             .Select(static group => group.First())
             .ToList();
-        return (matches, null);
+        return matches;
     }
 
     private enum AccessKind { Private, Internal, Protected, ProtectedOrInternal, Public }
@@ -1136,7 +1119,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             var interned = new HashSet<string>(names.Count, StringComparer.Ordinal);
             foreach (var name in names)
                 interned.Add(_identifierStrings.GetOrAdd(name, name));
-            var entry = new DocumentIdentifierIndex(hash, interned, complete);
+            var entry = new DocumentIdentifierIndex(hash, interned);
             state.Identifiers[document.File] = entry;
             if (!complete)
                 MarkTooComplexCore(state, document);

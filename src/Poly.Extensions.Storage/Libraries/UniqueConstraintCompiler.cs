@@ -66,17 +66,6 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
     private static string Qualify(string? domainName, string entityName) =>
         string.IsNullOrEmpty(domainName) ? entityName : $"{domainName}.{entityName}";
 
-    private static Invoke PortCall(Node port, string method, params Node[] arguments) =>
-        new(new Member(port, method), arguments);
-
-    /// <summary>A create-minted unique identity (prefixed or <c>default(Guid)</c>) cannot collide with an
-    /// existing row, so Create neither probes the port nor calls the unique index-backed existence guard.</summary>
-    private static bool IsPolyMinted(Property property) =>
-        property.Constraints.Any(static c => c is PrefixedConstraint)
-        || (property.Type.TypeName is "Text" or "String" or "Uuid" or "Guid"
-            && property.Constraints.OfType<DefaultValueConstraint>()
-                .Any(static c => c.Expression is PropertyAccess { Name: "Guid" }));
-
     public IReadOnlyList<ConstraintContribution> AssignObligations(
         ConstraintCompileRequest request, TypeDefinitionNode type) {
         ArgumentNullException.ThrowIfNull(request);
@@ -402,28 +391,6 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
                 return new Invoke(
                     new Member(new TypeReference("System.Convert"), "ToString"), cast, invariant);
         }
-    }
-
-    private static Node KeyCastType(StorageColumn column, ConstraintCompileRequest request) {
-        if (column.IsEnum)
-            return new NamedTypeReference(column.ClrTypeName);
-        return column.ClrTypeName switch {
-            "int" => request.TypeReference(typeof(int)),
-            "long" => request.TypeReference(typeof(long)),
-            "short" => request.TypeReference(typeof(short)),
-            "byte" => request.TypeReference(typeof(byte)),
-            "decimal" => request.TypeReference(typeof(decimal)),
-            "double" => request.TypeReference(typeof(double)),
-            "float" => request.TypeReference(typeof(float)),
-            "bool" => request.TypeReference(typeof(bool)),
-            "Guid" => request.TypeReference(typeof(Guid)),
-            "DateTime" => request.TypeReference(typeof(DateTime)),
-            "DateOnly" => request.TypeReference(typeof(DateOnly)),
-            "TimeOnly" => request.TypeReference(typeof(TimeOnly)),
-            "TimeSpan" => request.TypeReference(typeof(TimeSpan)),
-            "byte[]" => request.TypeReference(typeof(byte[])),
-            _ => new NamedTypeReference(column.ClrTypeName),
-        };
     }
 
     private static string TypeNameOf(Node type) => type switch {

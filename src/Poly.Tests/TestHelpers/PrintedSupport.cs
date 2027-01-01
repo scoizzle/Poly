@@ -110,59 +110,6 @@ public static class PrintedSupport {
     }
 
 
-    private static System.Reflection.MethodInfo ScopedMethod(Type entityType, string name) {
-        var scoped = entityType.GetInterfaces().SingleOrDefault(static i => i.FullName == "Poly.Runtime.IActionScoped")
-            ?? throw new InvalidOperationException($"'{entityType.FullName}' does not implement Poly.Runtime.IActionScoped.");
-        var map = entityType.GetInterfaceMap(scoped);
-        for (var i = 0; i < map.InterfaceMethods.Length; i++)
-            if (string.Equals(map.InterfaceMethods[i].Name, name, StringComparison.Ordinal))
-                return map.TargetMethods[i];
-        throw new InvalidOperationException($"Poly.Runtime.IActionScoped has no '{name}'.");
-    }
-
-    /// <summary>Invokes a printed entity's explicit <c>IActionScoped.__Snapshot</c> method.</summary>
-    public static object? SnapshotEntity(object entity) =>
-        ScopedMethod(entity.GetType(), "__Snapshot").Invoke(entity, null);
-
-    /// <summary>Invokes a printed entity's explicit <c>IActionScoped.__Restore</c> method.</summary>
-    public static void RestoreEntity(object entity, object? state) =>
-        ScopedMethod(entity.GetType(), "__Restore").Invoke(entity, [state]);
-
-    /// <summary>Calls the printed assembly's static <c>Poly.Runtime.ActionScope.&lt;method&gt;</c>.</summary>
-    public static object? ActionScopeCall(Assembly assembly, string method, params object?[] arguments) {
-        var type = Type(assembly, "ActionScope");
-        var target = type.GetMethod(method, BindingFlags.Public | BindingFlags.Static,
-            arguments.Select(static a => a?.GetType() ?? typeof(object)).ToArray())
-            ?? type.GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .FirstOrDefault(m => m.Name == method && m.GetParameters().Length == arguments.Length)
-            ?? throw new InvalidOperationException($"Printed ActionScope has no '{method}'({arguments.Length}).");
-        try {
-            return target.Invoke(null, arguments);
-        }
-        catch (TargetInvocationException exception) when (exception.InnerException is { } inner) {
-            ExceptionDispatchInfo.Capture(inner).Throw();
-            throw;
-        }
-    }
-
-    /// <summary>The printed assembly's <c>ActionScope.CreatedInstances</c>, as (Instance, Entity) pairs.</summary>
-    public static IReadOnlyList<(object Instance, string Entity)> CreatedInstances(Assembly assembly) {
-        var value = (System.Collections.IEnumerable)Type(assembly, "ActionScope")
-            .GetProperty("CreatedInstances", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
-        var items = new List<(object, string)>();
-        foreach (var item in value) {
-            var type = item!.GetType();
-            items.Add((type.GetProperty("Instance")!.GetValue(item)!,
-                (string)type.GetProperty("Entity")!.GetValue(item)!));
-        }
-        return items;
-    }
-
-    /// <summary>True when the printed assembly's <c>ActionScope.HasOpenScope</c> is true.</summary>
-    public static bool HasOpenScope(Assembly assembly) =>
-        (bool)Type(assembly, "ActionScope")
-            .GetProperty("HasOpenScope", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
-
     /// <summary>
     /// Wraps a test's CLR <c>IStoragePort</c> double in the printed assembly's source adapter, so it can
     /// cross the reflection call boundary into the printed source-defined <c>Poly.Runtime.IStoragePort</c>.

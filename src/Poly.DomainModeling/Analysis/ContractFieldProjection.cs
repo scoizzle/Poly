@@ -58,7 +58,7 @@ internal static class ContractFieldProjection {
         Property property) {
         var scalar = new ContractScalar("poly", property.Type.TypeName, FamilyOf(property.Type.TypeName));
         var constraints = property.Constraints;
-        var bounds = BoundsOf(constraints, out var minLength);
+        var bounds = BoundsOf(constraints);
         var nullability = NullabilityOf(constraints);
         var origin = new ContractFieldOrigin(
             role,
@@ -103,11 +103,9 @@ internal static class ContractFieldProjection {
         _ => ContractScalarFamily.Other,
     };
 
-    private static ContractBounds BoundsOf(IReadOnlyList<Constraint> constraints, out int? minLength) {
-        minLength = null;
+    private static ContractBounds BoundsOf(IReadOnlyList<Constraint> constraints) {
         foreach (var constraint in constraints) {
             if (constraint is LengthConstraint length) {
-                minLength = length.MinLength;
                 return length.MaxLength < int.MaxValue && length.MaxLength > 0
                     ? new ContractBounds(Length: length.MaxLength, Unit: ContractLengthUnit.Char)
                     : new ContractBounds();

@@ -280,8 +280,7 @@ internal static class OutlineCommand {
             var normalized = StripGenericArguments(value);
             if (string.Equals(normalized, symbol, StringComparison.Ordinal)
                 || normalized.EndsWith("." + symbol, StringComparison.Ordinal)
-                || normalized.StartsWith(symbol + ".", StringComparison.Ordinal)
-                || LastSegment(normalized) == symbol)
+                || normalized.StartsWith(symbol + ".", StringComparison.Ordinal))
                 return true;
         }
         return false;
@@ -299,11 +298,6 @@ internal static class OutlineCommand {
                 result.Append(ch);
         }
         return result.ToString();
-    }
-
-    private static string LastSegment(string value) {
-        var at = value.LastIndexOf('.');
-        return at < 0 ? value : value[(at + 1)..];
     }
 
     private static string VisibilityColon(Visibility visibility, string kind) {
@@ -537,14 +531,10 @@ internal static class OutlineCommand {
             actionSignature, entityScope,
             CrossesAggregateBoundary: writeFact?.CrossesAggregateBoundary,
             CrossAggregateWrites: crossWrites is { Count: > 0 } ? crossWrites : null));
-        AddActionInner(action);
+        foreach (var policy in action.Policies.Where(p => !p.IsInlineGuard))
+            items.Add(new ReviewOutlineItem(file, null, null, null, null, "policy", policy.Name, $"policy {policy.Name}", $"{entityScope}.{action.Name}"));
         if (analysis?.GetActionEntryPlan(action) is { } entryPlan)
             AddActionEntryPlan(items, file, entityName, stageName, action, entryPlan);
-
-        void AddActionInner(Poly.DomainModeling.Ontology.Action action) {
-            foreach (var policy in action.Policies.Where(p => !p.IsInlineGuard))
-                items.Add(new ReviewOutlineItem(file, null, null, null, null, "policy", policy.Name, $"policy {policy.Name}", $"{entityScope}.{action.Name}"));
-        }
     }
 
     private static void AddActionEntryPlan(

@@ -119,7 +119,7 @@ public sealed class GeneratedTracingCodegenTests {
             """PolyRuntimeTracing.TraceActionAsync("Shop", "Item", "Create", ct, () => this.CreateAsyncCore(""");
         await Assert.That(create.ReturnType.ToString()).IsEqualTo("Task<DomainResult<Item>>");
 
-        var publish = await AssertTracedWrapperAndCore(handlers, "ItemActions", "PublishAsync",
+        await AssertTracedWrapperAndCore(handlers, "ItemActions", "PublishAsync",
             """PolyRuntimeTracing.TraceActionAsync("Shop", "Item", "Publish", ct, () => this.PublishAsyncCore(""");
         var publishCore = CSharpSyntaxTree.ParseText(handlers).GetRoot().DescendantNodes()
             .OfType<ClassDeclarationSyntax>()

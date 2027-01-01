@@ -58,7 +58,6 @@ public sealed record QueryShapeCalibration(
 public static class QueryLoadShapePlanner {
     public const int UnboundedBranchEstimate = 8;
     public const int MaxSingleQueryFanOut = 16;
-    public const int MaxSingleQueryRows = 64;
     public const int MaxSingleQueryColumnValues = 512;
 
     /// <summary>True when the load should use <c>AsSplitQuery()</c> under default calibration.</summary>
@@ -126,8 +125,6 @@ public sealed record QueryLoadCollectionInclude(
     bool IsFiltered,
     bool FromEffectCondition,
     IReadOnlyList<string> SourceNavigationPaths) {
-    /// <summary>The item parameter name the SQL guard translation uses; Product maps it to a unique local.</summary>
-    public string CanonicalItemName => ItemParameterName;
 }
 
 /// <summary>Estimated values feeding the single-vs-split decision and published for inspection.</summary>
@@ -138,8 +135,7 @@ public sealed record QueryLoadEstimates(
     long FanOut,
     long EstimatedRows,
     long EstimatedColumnValues,
-    IReadOnlyList<int?> BranchBounds,
-    IReadOnlyList<string> CollectionBranchPaths);
+    IReadOnlyList<int?> BranchBounds);
 
 /// <summary>The load shape for one root of a query (e.g. this or an entity-reference parameter).</summary>
 public sealed record QueryLoadRootPlan(

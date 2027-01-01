@@ -53,7 +53,7 @@ public sealed class SubscriptionVersionNamesTests {
 
     [Test]
     public async Task UserLowercaseSubscriptionVersionProperty_IsCaseInsensitiveColumnCollision() {
-        var run = ParseEntity("""
+        _ = ParseEntity("""
             domain D
             Run: entity key(Id) {
               Id: Text

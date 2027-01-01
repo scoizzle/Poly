@@ -1,8 +1,6 @@
 using Poly.Extensions.Ingestion;
 using Poly.Interpretation.Contracts;
 
-using AnalysisFinding = Poly.Extensions.Ingestion.AnalysisFinding;
-
 using static Poly.Tests.Ingestion.DataContractFixtures;
 
 namespace Poly.Tests.Ingestion;
@@ -10,7 +8,7 @@ namespace Poly.Tests.Ingestion;
 public class DataContractJoinTests {
     private static SourceSpan CSharpSpan(int line) => new("src/T.cs", line, 5, line, 20);
 
-    private static SourceSpan PlSqlSpan(int line, string document = "src/P.sql") => new(document, line, 3, line, 18);
+    private static SourceSpan PlSqlSpan(int line) => new("src/P.sql", line, 3, line, 18);
 
     private static string ContractEntry(string csharp, string? column = null, params string[] plsql) {
         var parts = new List<string> { $"\"csharp\":\"{csharp}\"" };

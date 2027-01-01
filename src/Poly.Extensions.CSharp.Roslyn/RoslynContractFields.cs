@@ -206,9 +206,7 @@ internal sealed partial class RoslynTypeSystem : IContractFieldRules {
         if (ranges.Count > 1 && ranges.Any(r => !RangeEquals(r, ranges[0])))
             return new AttributeFacts(new ContractBounds(), false, ConflictingAnnotationsGap, null, null, null, [], []);
         int? length = lengths.Count > 0 ? lengths[0] : null;
-        int? minLength = mins.Count > 0 && !Conflicts(mins)
-            ? (length is null || mins[0] <= length ? mins[0] : null)
-            : null;
+        int? minLength = mins.Count > 0 && !Conflicts(mins) ? mins[0] : null;
         if (mins.Count > 0 && (Conflicts(mins) || (length is not null && mins[0] > length)))
             return new AttributeFacts(new ContractBounds(), false, InvalidAnnotationGap, null, null, null, [], []);
         int? precision = precisions.Count > 0 ? precisions[0] : null;

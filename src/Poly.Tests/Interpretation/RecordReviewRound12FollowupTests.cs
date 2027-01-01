@@ -7,7 +7,6 @@ namespace Poly.Tests.Interpretation;
 /// <summary>Round-12 focused coverage for base members, lazy record helpers, fallback text and + chains.</summary>
 public class RecordReviewRound12FollowupTests {
     private const string Usings = "using System; using System.Text; using System.Collections.Generic; ";
-    private const string MasterBagText = "System.Collections.Generic.Dictionary`2[System.String,System.Object]";
 
     private static string Run(string source) {
         var unit = CSharpScript.ReadUnit(Usings + source);

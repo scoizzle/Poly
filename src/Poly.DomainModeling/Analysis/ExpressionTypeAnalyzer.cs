@@ -774,7 +774,16 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 StampPolicyReference(context, pa, props);
                 _meaning.Checks.TryCheck(context, expr, CheckScope(context, expr, props, parameters, enumTypes));
                 return;
+            case ActorReference actor:
+                EnsureActorReference(context, actor, preferred: null, reportErrors: true);
+                return;
+            case ActorHasRole:
+                return;
             case MemberAccess ma: {
+                if (UseActorRoot(ma)) {
+                    TryHandleActorMemberAccess(context, ma, props, parameters, enumTypes, reportErrors: true, out _);
+                    return;
+                }
                 if (TryHandleCrossDomainMemberAccess(
                         context, ma, props, parameters, enumTypes, reportErrors: true, out _))
                     return;

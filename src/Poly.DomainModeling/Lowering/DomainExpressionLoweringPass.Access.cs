@@ -98,6 +98,8 @@ public sealed partial class DomainExpressionLoweringPass {
             _parameters.TryGetValue(p.Name, out var param) ? param : new Parameter(p.Name));
 
     protected override LoweredExpression MemberAccess(MemberAccess m) {
+        if (_analysis.GetMetadata<ActorMemberMetadata>(m) is { } actorMember)
+            return LowerActorMember(m, actorMember);
         if (TryResolvePeerField(m, out var peerField))
             return LoweredExpression.Of(peerField);
         if (_analysis.GetMetadata<CrossDomainMemberReadMetadata>(m) is { } crossDomain)

@@ -110,7 +110,7 @@ public sealed class EmitGoldenTests {
         var produced = result.Files!.ToDictionary(f => f.FileName, f => f.Source, StringComparer.Ordinal);
         var checkedIn = Directory.GetFiles(demoDir)
             .Select(p => Path.GetFileName(p)!)
-            .Where(name => name.EndsWith(".cs", StringComparison.Ordinal) || name == "demo.http")
+            .Where(name => name.EndsWith(".cs", StringComparison.Ordinal) || name is "demo.http" or "appsettings.json")
             .Order(StringComparer.Ordinal)
             .ToArray();
         await Assert.That(checkedIn).IsEquivalentTo(produced.Keys.Order(StringComparer.Ordinal).ToArray());

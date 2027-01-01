@@ -239,6 +239,7 @@ public sealed partial class MinimalApiGenerator {
         var methods = new List<MethodDefinitionNode>();
         _actionLoadRecords.Clear();
         _actionLoadRecordNames.Clear();
+        _actionLoadRecordByAction.Clear();
         _actionLoadRecordNames.Add($"{entity.Name}Actions");
         var subscriptionEntries = SubscriptionPlanEntriesFor(entity);
         var dependencyCalls = new List<(string MethodName, IReadOnlySet<string> Authored)>(
@@ -273,6 +274,14 @@ public sealed partial class MinimalApiGenerator {
                 methods.AddRange(actionMethods);
             if (Refusal is not null)
                 return null;
+            if ((GetStorageEntity(entity).IsRoot || GetAggregateParent(entity) is null)
+                && Exposed(entity) && ActionExposed(entity.Name, action.Name)) {
+                if (BuildActionHandlerMethod(entity, action, dbContextName, dependencies,
+                        methodNameOverride: ActionRouteMethodName(entity, action.Name), routeOrder: true) is { } routeMethods)
+                    methods.AddRange(routeMethods);
+                if (Refusal is not null)
+                    return null;
+            }
         }
         var compositeKey = DeclaredCompositeKey(entity);
         if (compositeKey is { Count: > 1 }) {
@@ -643,7 +652,7 @@ public sealed partial class MinimalApiGenerator {
 
     private IReadOnlyList<MethodDefinitionNode>? BuildActionHandlerMethod(Entity entity, BehaviorAction action, string dbContextName,
         IReadOnlyDictionary<string, ContractDependency> dependencies,
-        IReadOnlyList<Property>? declaredKey = null, string? methodNameOverride = null) {
+        IReadOnlyList<Property>? declaredKey = null, string? methodNameOverride = null, bool routeOrder = false) {
         var detachedReturn = PlanDetachedCreateReturn(entity, action);
         if (Refusal is not null)
             return null;
@@ -863,87 +872,117 @@ public sealed partial class MinimalApiGenerator {
                 new Member(query, "SingleOrDefaultAsync"),
                 new Lambda([new Parameter("x")], routePredicate),
                 new Variable("ct")));
-        // The entity method checks value-type payloads first, then required references, then its
-        // other guards; the handler runs the same shared validation before any query so a bad payload
-        // never loses to a client guard or a missing row.
-        if (validationPlan is not null && actionDefinition is not null && validationPlan.PrimaryBeforeReferences)
-            AddArgumentValidationCall(nodes, locals, takenNames, returnType, entity, actionDefinition,
-                entityRefKeyParameters, validationPlan, entry: true,
-                client: !validationPlan.SeparateClientGuards, referencesResolved: false, validationParameters);
-        // Entity-reference action parameters arrive as their target's route key. Resolve each one inside
-        // this DbContext, loading the navigations the action reads through it, so the domain action always
-        // receives a tracked graph (a missing key is a typed MissingTarget, never a fabricated instance).
-        // A handler that shares the commit-group transaction joins a joinable ambient transaction before its first
-        // query, so a separate same-target connection reads the caller's uncommitted writes.
-        if (sharesTransaction)
-            nodes.Add(JoinAmbientTransactionCall());
-        foreach (var entityRef in entityRefParameters) {
-            var keyValue = new Variable(entityRef.KeyParameterName);
-            var localVar = new Variable(entityRef.Parameter.Name);
-            locals.Add(localVar);
-            if (!entityRef.IsRequired) {
-                nodes.Add(new Assignment(localVar, new Conditional(
-                    new Equal(keyValue, new Constant(null!)),
-                    new Constant(null!),
-                    BuildEntityRefLoad(entityRef, selectedPlan))));
+        Variable? loadedVar = null;
+        void AppendValidationAndReferenceLoads(bool joinBeforeReferences) {
+            // The entity method checks value-type payloads first, then required references, then its
+            // other guards; the direct handler runs the same shared validation before any query so a bad
+            // payload never loses to a client guard or a missing row. The route-ordered handler already
+            // loaded the row first (404 beats 400 on the HTTP route), then runs this same validation.
+            if (validationPlan is not null && actionDefinition is not null && validationPlan.PrimaryBeforeReferences)
+                AddArgumentValidationCall(nodes, locals, takenNames, returnType, entity, actionDefinition,
+                    entityRefKeyParameters, validationPlan, entry: true,
+                    client: !validationPlan.SeparateClientGuards, referencesResolved: false, validationParameters);
+            // Entity-reference action parameters arrive as their target's route key. Resolve each one inside
+            // this DbContext, loading the navigations the action reads through it, so the domain action always
+            // receives a tracked graph (a missing key is a typed MissingTarget, never a fabricated instance).
+            // A handler that shares the commit-group transaction joins a joinable ambient transaction before its first
+            // query, so a separate same-target connection reads the caller's uncommitted writes.
+            if (joinBeforeReferences && sharesTransaction)
+                nodes.Add(JoinAmbientTransactionCall());
+            foreach (var entityRef in entityRefParameters) {
+                var keyValue = new Variable(entityRef.KeyParameterName);
+                var localVar = new Variable(entityRef.Parameter.Name);
+                locals.Add(localVar);
+                if (!entityRef.IsRequired) {
+                    nodes.Add(new Assignment(localVar, new Conditional(
+                        new Equal(keyValue, new Constant(null!)),
+                        new Constant(null!),
+                        BuildEntityRefLoad(entityRef, selectedPlan))));
+                    nodes.Add(new IfStatement(
+                        new Poly.AbstractSyntax.Nodes.And(
+                            new NotEqual(keyValue, new Constant(null!)),
+                            new Equal(new Variable(entityRef.Parameter.Name), new Constant(null!))),
+                        new Block([FailureReturn(returnType, "MissingTarget",
+                            new Constant($"{entityRef.Target.Name} not found."),
+                            new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
+                }
+                else {
+                    nodes.Add(new Assignment(localVar, BuildEntityRefLoad(entityRef, selectedPlan)));
+                    nodes.Add(new IfStatement(
+                        new Equal(new Variable(entityRef.Parameter.Name), new Constant(null!)),
+                        new Block([FailureReturn(returnType, "MissingTarget",
+                            new Constant($"{entityRef.Target.Name} not found."),
+                            new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
+                }
+            }
+            if (validationPlan is not null && actionDefinition is not null) {
+                if (validationPlan.SeparateClientGuards)
+                    AddArgumentValidationCall(nodes, locals, takenNames, returnType, entity, actionDefinition,
+                        entityRefKeyParameters, validationPlan, entry: false, client: true, referencesResolved: true,
+                        validationParameters);
+                else if (!validationPlan.PrimaryBeforeReferences)
+                    AddArgumentValidationCall(nodes, locals, takenNames, returnType, entity, actionDefinition,
+                        entityRefKeyParameters, validationPlan, entry: true, client: true, referencesResolved: true,
+                        validationParameters);
+            }
+        }
+        void AppendNormalizedDateTimes() {
+            foreach (var normalized in normalizedGuardDateTimes) {
+                var local = new Variable(normalized.PreferredLocalName);
+                locals.Add(local);
+                nodes.Add(new Assignment(local, new Invoke(
+                    new Member(new TypeReference("Poly.Runtime.DateTimeInstant"), "ToUtc"),
+                    new Variable(normalized.ParameterName))));
+            }
+        }
+        void AppendSelfLoad(bool routeMissing) {
+            Node MissingFailure() => routeMissing
+                ? FailureReturnWithCode(returnType, "MissingTarget", new Constant($"{entity.Name} not found"),
+                    ApiRouteTable.NotFoundCode(_domainName, entity.Name))
+                : FailureReturn(returnType, "MissingTarget", new Constant($"{entity.Name} not found."),
+                    new Constant(missingPath));
+            if (factPlan is not null) {
+                // The root and every aggregate fact in one SELECT: the root stays tracked for the save, and no child
+                // row is loaded for a fact.
+                loadedVar = new Variable(FreshLocal(takenNames, "loaded"));
+                locals.Add(loadedVar);
+                nodes.Add(new Assignment(loadedVar,
+                    BuildFactProjectionLoad(query, routePredicate, AddActionLoadRecord(entity, action, factPlan), factPlan)));
                 nodes.Add(new IfStatement(
-                    new Poly.AbstractSyntax.Nodes.And(
-                        new NotEqual(keyValue, new Constant(null!)),
-                        new Equal(new Variable(entityRef.Parameter.Name), new Constant(null!))),
-                    new Block([FailureReturn(returnType, "MissingTarget",
-                        new Constant($"{entityRef.Target.Name} not found."),
-                        new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
+                    new Equal(loadedVar, new Constant(null!)),
+                    new Block([MissingFailure()])));
+                locals.Add(entityVar);
+                nodes.Add(new Assignment(entityVar, new Member(loadedVar, "Entity")));
             }
             else {
-                nodes.Add(new Assignment(localVar, BuildEntityRefLoad(entityRef, selectedPlan)));
+                locals.Add(entityVar);
+                nodes.Add(new Assignment(entityVar, BuildEntityLoad()));
                 nodes.Add(new IfStatement(
-                    new Equal(new Variable(entityRef.Parameter.Name), new Constant(null!)),
-                    new Block([FailureReturn(returnType, "MissingTarget",
-                        new Constant($"{entityRef.Target.Name} not found."),
-                        new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
+                    new Equal(entityVar, new Constant(null!)),
+                    new Block([MissingFailure()])));
             }
         }
-        if (validationPlan is not null && actionDefinition is not null) {
-            if (validationPlan.SeparateClientGuards)
-                AddArgumentValidationCall(nodes, locals, takenNames, returnType, entity, actionDefinition,
-                    entityRefKeyParameters, validationPlan, entry: false, client: true, referencesResolved: true,
-                    validationParameters);
-            else if (!validationPlan.PrimaryBeforeReferences)
-                AddArgumentValidationCall(nodes, locals, takenNames, returnType, entity, actionDefinition,
-                    entityRefKeyParameters, validationPlan, entry: true, client: true, referencesResolved: true,
-                    validationParameters);
+        void AppendRouteRequiredReferenceChecks() {
+            foreach (var entityRef in entityRefParameters.Where(reference => reference.IsRequired)) {
+                nodes.Add(new IfStatement(
+                    new Equal(new Variable(entityRef.KeyParameterName), new Constant(null!)),
+                    new Block([FailureReturnWithCode(returnType, "MissingTarget",
+                        new Constant($"{entityRef.Target.Name} not found"),
+                        ApiRouteTable.NotFoundCode(_domainName, entityRef.Target.Name))])));
+            }
         }
-        foreach (var normalized in normalizedGuardDateTimes) {
-            var local = new Variable(normalized.PreferredLocalName);
-            locals.Add(local);
-            nodes.Add(new Assignment(local, new Invoke(
-                new Member(new TypeReference("Poly.Runtime.DateTimeInstant"), "ToUtc"),
-                new Variable(normalized.ParameterName))));
-        }
-        Variable? loadedVar = null;
-        if (factPlan is not null) {
-            // The root and every aggregate fact in one SELECT: the root stays tracked for the save, and no child
-            // row is loaded for a fact.
-            loadedVar = new Variable(FreshLocal(takenNames, "loaded"));
-            locals.Add(loadedVar);
-            nodes.Add(new Assignment(loadedVar,
-                BuildFactProjectionLoad(query, routePredicate, AddActionLoadRecord(entity, action, factPlan), factPlan)));
-            nodes.Add(new IfStatement(
-                new Equal(loadedVar, new Constant(null!)),
-                new Block([FailureReturn(returnType, "MissingTarget",
-                    new Constant($"{entity.Name} not found."),
-                    new Constant(missingPath))])));
-            locals.Add(entityVar);
-            nodes.Add(new Assignment(entityVar, new Member(loadedVar, "Entity")));
+        if (routeOrder) {
+            if (sharesTransaction)
+                nodes.Add(JoinAmbientTransactionCall());
+            AppendNormalizedDateTimes();
+            AppendSelfLoad(routeMissing: true);
+            AppendRouteRequiredReferenceChecks();
+            AppendValidationAndReferenceLoads(joinBeforeReferences: false);
         }
         else {
-            locals.Add(entityVar);
-            nodes.Add(new Assignment(entityVar, BuildEntityLoad()));
-            nodes.Add(new IfStatement(
-                new Equal(entityVar, new Constant(null!)),
-                new Block([FailureReturn(returnType, "MissingTarget",
-                    new Constant($"{entity.Name} not found."),
-                    new Constant(missingPath))])));
+            AppendValidationAndReferenceLoads(joinBeforeReferences: true);
+            AppendNormalizedDateTimes();
+            AppendSelfLoad(routeMissing: false);
         }
         var actionMoves = MovesOfAction(entity, action.Name);
         var subscriptionDrains = SameDomainSubscriptionDrains(actionMoves);
@@ -2007,6 +2046,11 @@ public sealed partial class MinimalApiGenerator {
     private Node FailureReturn(Node returnType, string kind, Node message, Node? elementPath = null) =>
         new Return(new Invoke(new Member(returnType, "Failure"),
             FailureReturnExpression(kind, message, elementPath)));
+
+    private Node FailureReturnWithCode(Node returnType, string kind, Node message, string code, Node? elementPath = null) =>
+        new Return(new Invoke(new Member(returnType, "Failure"),
+            new Invoke(new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), kind),
+                [message, elementPath ?? new Constant(null!), new Constant(null!), new Constant(code)])));
 
     private sealed record UniqueColumnCandidate(
         string Entity, string Column, string Table, string DbColumn, string Violation);

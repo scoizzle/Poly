@@ -166,6 +166,21 @@ public sealed partial class MinimalApiGenerator {
     private string GetActionDtoName(Entity entity, string actionName) =>
         ApiRouteTable.ActionDtoName(_actionDtoCollisions.Value, entity, actionName);
 
+    /// <summary>The route-ordered action handler method used by the generated HTTP endpoint.</summary>
+    internal string ActionRouteMethodName(Entity entity, string actionName) {
+        var taken = new HashSet<string>(StringComparer.Ordinal) { CreateHandlerMethodName(entity) };
+        foreach (var candidate in GetBehaviorActions(entity)) {
+            var pascal = DomainTypeMapping.ToPascalCase(candidate.Name);
+            taken.Add(pascal + "Async");
+            taken.Add(pascal + "ByKeyAsync");
+        }
+        var stem = "HttpRoute" + DomainTypeMapping.ToPascalCase(actionName);
+        var name = stem + "Async";
+        for (var suffix = 2; taken.Contains(name); suffix++)
+            name = stem + suffix + "Async";
+        return name;
+    }
+
     private IReadOnlyList<BehaviorAction> GetBehaviorActions(Entity entity) =>
         _behaviorLookup.TryGetValue(entity.Name, out var beh) ? beh.Actions : [];
 

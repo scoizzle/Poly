@@ -28,6 +28,7 @@ public sealed partial class MinimalApiGenerator {
             var reads = _catalog is null ? null : ReadsOf(entity, ia);
 
             var actionRoute = RouteFor(ApiRouteKind.Action, entity, ia.Name).Template;
+            var useRouteHandler = parentCtx is null;
             string routeKeyName;
             Node? handlerKeyExpression = null;
             List<Parameter> actionParams = [];
@@ -118,11 +119,6 @@ public sealed partial class MinimalApiGenerator {
                 if (ia.Parameters.Count > 0)
                     actionParams.Add(new Parameter("dto", new TypeReference(GetActionDtoName(entity, ia.Name))));
                 actionParams.Add(new Parameter("db", new TypeReference(dbContextName)));
-
-                preActionNodes.Add(Init("entity",
-                    LoadByRouteKey(pluralName, store, new Variable(keyName))));
-                preActionNodes.Add(new IfStatement(new Equal(new Variable("entity"), new Constant(null!)),
-                    new Block(new Return(ProblemResponse(404, "Not Found", $"{entity.Name} not found", ApiRouteTable.NotFoundCode(_domainName, entity.Name))))));
             }
 
             var handlerParamName = "actions";
@@ -145,7 +141,7 @@ public sealed partial class MinimalApiGenerator {
                     Node given = new Member(new Variable("dto"), ActionDtoPropertyName(param));
                     // An absent key for a required reference is no target: 404 before the handler, whose
                     // own null-key answer is the action's typed Required failure.
-                    if (param.IsRequired) {
+                    if (param.IsRequired && !useRouteHandler) {
                         tryBody.Add(new IfStatement(new Equal(given, new Constant(null!)),
                             new Block(new Return(ProblemResponse(404, "Not Found", $"{param.DomainType} not found", ApiRouteTable.NotFoundCode(_domainName, param.DomainType))))));
                     }
@@ -162,18 +158,28 @@ public sealed partial class MinimalApiGenerator {
                 RequireEveryRootLoaded(reads, handlerRoots);
             }
             var handlerCall = new Invoke(
-                new Member(new Variable(handlerParamName), $"{DomainTypeMapping.ToPascalCase(ia.Name)}Async"),
+                new Member(new Variable(handlerParamName), useRouteHandler
+                    ? ActionRouteMethodName(entity, ia.Name)
+                    : $"{DomainTypeMapping.ToPascalCase(ia.Name)}Async"),
                 [handlerKeyExpression ?? new Variable(routeKeyName), .. invokeArgs]);
             tryBody.Add(Init("result", ConfiguredAwait(handlerCall)));
 
             var failureNodes = new List<Node>();
-            if (ia.Parameters.Any(param => param.IsEntityRef)) {
+            var hasEntityRef = ia.Parameters.Any(param => param.IsEntityRef);
+            if (hasEntityRef || useRouteHandler) {
                 // A key that names no row is the host's 404, not the generic 500 for MissingTarget.
                 var resultError = new NullForgiving(new Member(new Variable("result"), "Error"));
+                Node missing = new Equal(
+                    new Member(resultError, "Kind"),
+                    new Member(new NamedTypeReference("DomainFailureKind", "Poly.Runtime"), "MissingTarget"));
+                if (!hasEntityRef) {
+                    // A body/action MissingTarget still follows the domain status table; only the route's own
+                    // missing-record 404 code is remapped here.
+                    missing = new Poly.AbstractSyntax.Nodes.And(missing,
+                        new Equal(new Member(resultError, "Code"), new Constant(ApiRouteTable.NotFoundCode(_domainName, entity.Name))));
+                }
                 failureNodes.Add(new IfStatement(
-                    new Equal(
-                        new Member(resultError, "Kind"),
-                        new Member(new NamedTypeReference("DomainFailureKind", "Poly.Runtime"), "MissingTarget")),
+                    missing,
                     new Block([new Return(new Invoke(
                         new Variable("StatusProblem"),
                         new Constant(404),

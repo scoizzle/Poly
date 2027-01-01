@@ -19,3 +19,6 @@ static Poly.Extensions.Http.HttpSurfaceMetadata.operator ==(Poly.Extensions.Http
 Poly.Extensions.Http.HttpSurfacePass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
 Poly.Extensions.Http.HttpSurfacePass.Produces.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
 Poly.Extensions.Http.HttpSurfacePass.Requires.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Poly.Extensions.Http.HostAppSettings
+const Poly.Extensions.Http.HostAppSettings.FileName = "appsettings.json" -> string!
+static Poly.Extensions.Http.HostAppSettings.TemplateLogLevels.get -> string!

@@ -57,20 +57,19 @@ app.MapPost("/api/meters", async (MeterDto dto, TDbCtx db, MeterActions actions)
 });
 
 app.MapPost("/api/meters/{id}/bump", async (int id, BumpDto dto, TDbCtx db, MeterActions actions) => {
-    var entity = await db.Meters.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Meter not found", "t.meter_not_found");
-    }
     try
     {
-        var result = await actions.BumpAsync(id, dto.Amount).ConfigureAwait(false);
+        var result = await actions.HttpRouteBumpAsync(id, dto.Amount).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         else
         {
+            if (result.Error!.Kind == Poly.Runtime.DomainFailureKind.MissingTarget && result.Error!.Code == "t.meter_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -82,20 +81,19 @@ app.MapPost("/api/meters/{id}/bump", async (int id, BumpDto dto, TDbCtx db, Mete
 });
 
 app.MapPost("/api/meters/{id}/ship", async (int id, ShipDto dto, TDbCtx db, MeterActions actions) => {
-    var entity = await db.Meters.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Meter not found", "t.meter_not_found");
-    }
     try
     {
-        var result = await actions.ShipAsync(id, dto.Amt).ConfigureAwait(false);
+        var result = await actions.HttpRouteShipAsync(id, dto.Amt).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         else
         {
+            if (result.Error!.Kind == Poly.Runtime.DomainFailureKind.MissingTarget && result.Error!.Code == "t.meter_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }

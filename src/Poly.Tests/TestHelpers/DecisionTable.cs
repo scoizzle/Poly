@@ -100,29 +100,6 @@ public sealed class DecisionTableScenario {
 
     public RowSession OpenSession(bool traced = false) => new(Domain, _assembly, traced);
 
-    /// <summary>Runs every row on one pair of parity sides and returns each row's own outcome slice.</summary>
-    public IReadOnlyList<DecisionTableResult> RunRows(IReadOnlyList<DecisionTableRow> rows) {
-        ArgumentNullException.ThrowIfNull(rows);
-        using var session = OpenSession();
-        return [.. rows.Select(session.Run)];
-    }
-
-    /// <summary>Runs one row on its own fresh sides.</summary>
-    public DecisionTableResult RunRow(DecisionTableRow row) {
-        ArgumentNullException.ThrowIfNull(row);
-        using var session = OpenSession();
-        return session.Run(row);
-    }
-
-    /// <summary>Runs one row under a VM trace capture and requires the trace to observe a <c>vm.run</c>.</summary>
-    public DecisionTableResult RunRowTraced(DecisionTableRow row) {
-        using var session = OpenSession(traced: true);
-        var result = session.Run(row);
-        if (!session.SawVmRun)
-            throw new InvalidOperationException($"decision-table row '{row.Scenario}' produced no vm.run activity.");
-        return result;
-    }
-
     static IReadOnlyList<ParityOutcome> RunIsolated(ParitySide side, Action<ParitySide> steps) {
         var before = side.Outcomes.Count;
         try {

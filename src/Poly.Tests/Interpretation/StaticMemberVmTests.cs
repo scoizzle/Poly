@@ -62,6 +62,14 @@ public class StaticMemberVmTests {
     }
 
     [Test]
+    public async Task Invoke_GuidCreateVersion7_ReturnsVersion7Guid() {
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(
+            new Invoke(new Member(new NamedTypeReference("Guid"), "CreateVersion7"))));
+        var value = exec.GetValue<Guid>();
+        await Assert.That(value.ToString("N")[12]).IsEqualTo('7');
+    }
+
+    [Test]
     public async Task Member_Int32MaxValue_ReturnsField() {
         using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(
             new Member(new NamedTypeReference("Int32"), "MaxValue")));

@@ -23,7 +23,6 @@ internal sealed record ProjectGraphNode(
     IReadOnlyList<string> ExternalReferences,
     IReadOnlyList<string> InternalsVisibleTo,
     bool NeedsEvaluation,
-    bool EvaluationAllowed,
     IReadOnlyList<ProjectGraphFile> BuildFiles,
     IReadOnlyList<ProjectGraphDirectory> BuildDirectories,
     bool SettingsComplete);
@@ -112,7 +111,7 @@ internal static class ProjectGraphLoader {
             .Select(project => cache.TryGetValue(project, out var node)
                 ? node with { RelativePath = Relative(root, node.FullPath) }
                 : new ProjectGraphNode(project, Relative(root, project), Path.GetFileNameWithoutExtension(project), false,
-                    [], [], false, new Dictionary<string, string>(), [], [], false, allowProjectEvaluation, [], [], true))
+                    [], [], false, new Dictionary<string, string>(), [], [], false, [], [], true))
             .OrderBy(node => node.RelativePath, StringComparer.Ordinal)
             .ToList();
         var edges = nodes
@@ -143,7 +142,7 @@ internal static class ProjectGraphLoader {
                     continue;
                 if (allowedPath is not null && !allowedPath(current)) {
                     cache[current] = new ProjectGraphNode(current, Relative(root, current), Path.GetFileNameWithoutExtension(current),
-                        false, [], [], false, new Dictionary<string, string>(), [], [], false, allowProjectEvaluation, [], [], true);
+                        false, [], [], false, new Dictionary<string, string>(), [], [], false, [], [], true);
                     continue;
                 }
                 var exists = File.Exists(current);
@@ -176,12 +175,12 @@ internal static class ProjectGraphLoader {
                 else if (exists)
                     references = ReadProjectReferences(current);
                 var details = exists
-                    ? ReadProjectDetails(current, references, needsEvaluation, allowProjectEvaluation, Stamp, StampDirectory, allowedPath)
+                    ? ReadProjectDetails(current, Stamp, StampDirectory, allowedPath)
                     : Details.Empty;
                 cache[current] = new(
                     current, Relative(root, current), Path.GetFileNameWithoutExtension(current), exists, references,
                     details.Documents, details.IsTest, details.Options, details.ExternalReferences,
-                    details.InternalsVisibleTo, needsEvaluation, allowProjectEvaluation, details.BuildFiles,
+                    details.InternalsVisibleTo, needsEvaluation, details.BuildFiles,
                     directories.Values.ToList(), details.SettingsComplete);
                 foreach (var reference in references)
                     pending.Enqueue(reference);
@@ -201,7 +200,7 @@ internal static class ProjectGraphLoader {
     }
 
     private static Details ReadProjectDetails(
-        string projectPath, IReadOnlyList<string> references, bool needsEvaluation, bool allowProjectEvaluation,
+        string projectPath,
         Func<string, ProjectGraphFile> stamp, Func<string, ProjectGraphDirectory> stampDirectory, Func<string, bool>? allowedPath) {
         XDocument document;
         try {

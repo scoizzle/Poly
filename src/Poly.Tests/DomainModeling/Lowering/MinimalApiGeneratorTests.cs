@@ -1429,8 +1429,6 @@ public partial class MinimalApiGeneratorTests {
 
     internal static MinimalApiGenerator GeneratorFor(string poly) => MinimalApiGeneratorFixture.For(poly);
 
-    private static string WithoutWhitespace(string text) => new(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
-
     /// <summary>The schema id is computed from the physical schema, so a drift from the emitted DbContext must
     /// fail here: every table, column, key, foreign key, check and index the EF model of the emitted files declares
     /// must be in the hashed input, with the same shape, and the input must add nothing the model does not have.</summary>

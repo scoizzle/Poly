@@ -374,6 +374,7 @@ public static class PolyEdit {
 
         if (DslTokenReader.TryReadAll(dsl) is not TokenList { Tokens: var tokens })
             return null;
+        DslNameTokens.Normalize(tokens);
         return DslSyntaxTree.TryReadUse(tokens, 0, out var id, out _, out _) ? "uses:" + id : null;
     }
 
@@ -381,6 +382,7 @@ public static class PolyEdit {
     private static string? DeclaredName(string dsl) {
         if (DslTokenReader.TryReadAll(dsl) is not TokenList { Tokens: var tokens })
             return null;
+        DslNameTokens.Normalize(tokens);
         DslToken At(int index) => index < tokens.Count ? tokens[index] : tokens[^1];
         return At(1).Kind == DslTokenKind.Colon && IsNameToken(At(0))
             ? At(0).Name()
@@ -393,6 +395,7 @@ public static class PolyEdit {
 
     private static string TopLevelKind(string dsl) {
         if (DslTokenReader.TryReadAll(dsl) is TokenList { Tokens: var tokens }) {
+            DslNameTokens.Normalize(tokens);
             DslToken At(int index) => index < tokens.Count ? tokens[index] : tokens[^1];
             var first = At(0);
             if (first.Kind == DslTokenKind.Uses)

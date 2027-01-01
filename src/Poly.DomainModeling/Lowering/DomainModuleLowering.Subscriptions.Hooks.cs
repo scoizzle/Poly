@@ -358,10 +358,6 @@ public sealed partial class DomainModuleLowering {
         return false;
     }
 
-    internal static void CollectSubscriptionHookContributionsForTests(
-        IReadOnlyList<TypeDefinitionNode> module, Domain domain, List<MethodContribution> contributions) =>
-        AddSubscriptionHookContributions(module, domain, contributions);
-
     private static void AddSubscriptionHookContributions(
         IReadOnlyList<TypeDefinitionNode> module,
         Domain domain,

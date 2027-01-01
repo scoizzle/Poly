@@ -21,10 +21,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// </remarks>
 public class InitialEntryFailureTests {
     private static async Task AssertFailedWithNothingLeft(IReadOnlyList<ParityOutcome> simulate, IReadOnlyList<ParityOutcome> printed) {
-        var last = simulate.Count - 1;
         var differences = string.Join("\n", ParityScenario.DifferenceSet(simulate, printed)
-            .Where(difference => !(difference.Index == last
-                && (difference.Field == "graph" || difference.Field.StartsWith("state:", StringComparison.Ordinal))))
             .Select(difference => difference.ToString()));
         await Assert.That(differences.Length == 0).IsTrue().Because(differences);
         foreach (var (host, outcomes) in new[] { ("simulate", simulate), ("printed", printed) }) {
@@ -32,10 +29,9 @@ public class InitialEntryFailureTests {
             await Assert.That(failed.Success).IsFalse().Because($"{host}: the last step is the failing create");
             await Assert.That(failed.ExceptionType).IsNull().Because($"{host}: the failure is returned, never thrown");
             await Assert.That(failed.FailureKind).IsNotNull().Because($"{host}: the failure is typed");
+            await Assert.That(failed.GraphAfter == failed.GraphBefore).IsTrue()
+                .Because($"{host}: the failed create left no trace:\nbefore:\n{failed.GraphBefore}after:\n{failed.GraphAfter}");
         }
-        var simulatedFailed = simulate[^1];
-        await Assert.That(simulatedFailed.GraphAfter == simulatedFailed.GraphBefore).IsTrue()
-            .Because($"simulate: the failed create left no trace:\nbefore:\n{simulatedFailed.GraphBefore}after:\n{simulatedFailed.GraphAfter}");
     }
 
     private static async Task<(IReadOnlyList<ParityOutcome> Simulate, IReadOnlyList<ParityOutcome> Printed)> RunBare(
@@ -84,7 +80,7 @@ public class InitialEntryFailureTests {
     private const string InvokeOther = "invoke holder.Bump\nassign Score to Cap";
 
     [Test]
-    public async Task Make_WhenTheEntryChangesTheHolderThenFails_SimulatorRestoresAndPlainActionRetainsMutation() {
+    public async Task Make_WhenTheEntryChangesTheHolderThenFails_RestoresTheHolder() {
         var (simulate, printed) = await AtomicityParityTests.AssertRollsBack(
             D.Dsl(InvokeOther), "InitialEntryInvokeOtherMake", (side, fail) => {
                 side.Create("Holder");
@@ -96,17 +92,16 @@ public class InitialEntryFailureTests {
             await Assert.That(outcome.FailureKind).IsEqualTo("Range");
         }
         await Assert.That(simulate[^1].State["Total"]).IsEqualTo("0");
-        await Assert.That(printed[^1].State["Total"]).IsEqualTo("1");
+        await Assert.That(printed[^1].State["Total"]).IsEqualTo("0");
     }
 
     [Test]
-    public async Task Make_WhenTheChildEntryMutatesTheOwnerThenFails_EmitsPlainActionAndSimulatorRestores() {
+    public async Task Make_WhenTheChildEntryMutatesTheOwnerThenFails_EmitsRollbackAndRestoresOwner() {
         var dsl = D.Dsl(InvokeOther);
         var module = PrintedModule.For(dsl);
-        await Assert.That(module.Cs).DoesNotContain("CaptureActionState");
-        await Assert.That(module.Cs).DoesNotContain("RestoreActionState");
-        await Assert.That(module.Cs).DoesNotContain("ActionState");
-        await Assert.That(module.Cs).DoesNotContain("__succeeded");
+        await Assert.That(module.Cs).Contains("CaptureActionState");
+        await Assert.That(module.Cs).Contains("RestoreActionState");
+        await Assert.That(module.Cs).Contains("ActionState");
 
         var (simulate, printed) = await AtomicityParityTests.AssertRollsBack(
             dsl, "InitialEntryInvokeOtherMakeWrapperRetained", (side, fail) => {
@@ -119,7 +114,7 @@ public class InitialEntryFailureTests {
             await Assert.That(outcome.FailureKind).IsEqualTo("Range");
         }
         await Assert.That(simulate[^1].State["Total"]).IsEqualTo("0");
-        await Assert.That(printed[^1].State["Total"]).IsEqualTo("1");
+        await Assert.That(printed[^1].State["Total"]).IsEqualTo("0");
     }
 
     // The callee's wrapper commits only its own nested scope; the bare factory's root scope restores the holder.
@@ -135,7 +130,7 @@ public class InitialEntryFailureTests {
             await Assert.That(outcome.FailureKind).IsEqualTo("Range");
         }
         await Assert.That(simulate[^1].GraphAfter!).DoesNotContain("Total=");
-        await Assert.That(printed[^1].GraphAfter!).Contains("Total=1");
+        await Assert.That(printed[^1].GraphAfter!).DoesNotContain("Total=");
     }
 
     // ── create a child ────────────────────────────────────────────────
@@ -145,7 +140,7 @@ public class InitialEntryFailureTests {
     private const string CreateChild = "create Leaf { Amount: 1 owner: holder }\nassign Score to Cap";
 
     [Test]
-    public async Task Make_WhenTheEntryCreatesAChildOfTheHolderThenFails_SimulatorRestoresAndPlainActionRetainsLeaf() {
+    public async Task Make_WhenTheEntryCreatesAChildOfTheHolderThenFails_TakesTheChildOutOfTheHolder() {
         var (simulate, printed) = await AtomicityParityTests.AssertRollsBack(
             D.Dsl(CreateChild), "InitialEntryCreateChildMake", (side, fail) => {
                 side.Create("Holder");
@@ -157,7 +152,7 @@ public class InitialEntryFailureTests {
         }
         await Assert.That(simulate[^1].State["leaves"]).IsEqualTo("0");
         await Assert.That(simulate[^1].State["kids"]).IsEqualTo("0");
-        await Assert.That(printed[^1].State["leaves"]).IsEqualTo("1");
+        await Assert.That(printed[^1].State["leaves"]).IsEqualTo("0");
         await Assert.That(printed[^1].State["kids"]).IsEqualTo("0");
     }
 
@@ -169,7 +164,6 @@ public class InitialEntryFailureTests {
         });
 
         await AssertFailedWithNothingLeft(simulate, printed);
-        await Assert.That(printed[^1].GraphAfter!).Contains(GraphState.Orphan);
     }
 
     // A failing child create inside the entry is returned too (a child's own constraint, not the Kid's).

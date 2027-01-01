@@ -172,6 +172,4 @@ public class UniqueSimulatePrintAgreeTests {
     private static string? Message(object result) =>
         result.GetType().GetProperty("ErrorMessage", PrintedMembers.Any)!.GetValue(result) as string;
 
-    private static string? CodeOf(object instance) =>
-        instance.GetType().GetProperty("Code", PrintedMembers.Any)!.GetValue(instance) as string;
 }

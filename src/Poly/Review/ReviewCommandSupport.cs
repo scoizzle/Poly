@@ -162,5 +162,4 @@ internal static class ReviewCommandSupport {
     internal static ReviewOutlineItem ToReviewItem(CSharpOutlineItem item) =>
         new(item.File, item.Line, item.Column, item.EndLine, item.EndColumn, item.Kind, item.Name, item.Signature, item.Container);
 
-    internal static string PolyFileLabel(string file) => file;
 }

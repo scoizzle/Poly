@@ -970,6 +970,18 @@ public static class PolyRuntimeStorage
         object Entity,
         DomainFailure Failure);
 
+    internal static string InMemoryUniqueKey(params string?[] parts) {
+        var builder = new System.Text.StringBuilder();
+        foreach (var part in parts) {
+            if (part is null) {
+                builder.Append("-1:");
+                continue;
+            }
+            builder.Append(part.Length).Append(':').Append(part);
+        }
+        return builder.ToString();
+    }
+
     private static System.Collections.Generic.List<InMemoryCandidate> InMemoryPendingUniques(
         Microsoft.EntityFrameworkCore.DbContext db, string[] uniqueColumns, string[] uniqueIndexes,
         out DomainFailure? duplicateFailure) {
@@ -989,10 +1001,12 @@ public static class PolyRuntimeStorage
                 var indexProperties = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OfType<Microsoft.EntityFrameworkCore.Metadata.IProperty>(index.Properties));
                 var values = new object?[indexProperties.Length];
                 var usable = true;
-                var keyBuilder = new System.Text.StringBuilder();
-                keyBuilder.Append(entityType.Name).Append('|').Append(indexProperties.Length).Append('|');
+                var keyParts = new System.Collections.Generic.List<string?> {
+                    entityType.Name,
+                    indexProperties.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                };
                 foreach (var property in indexProperties)
-                    keyBuilder.Append(property.Name).Append('|');
+                    keyParts.Add(property.Name);
                 for (var i = 0; i < indexProperties.Length; i++) {
                     var value = entry.Property(indexProperties[i].Name).CurrentValue;
                     values[i] = value;
@@ -1000,12 +1014,12 @@ public static class PolyRuntimeStorage
                         usable = false;
                         break;
                     }
-                    keyBuilder.Append(System.Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)).Append('|');
+                    keyParts.Add(System.Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture));
                 }
                 if (!usable)
                     continue;
                 var failure = InMemoryFailureFor(entityType, index, uniqueColumns, uniqueIndexes);
-                var identityKey = keyBuilder.ToString();
+                var identityKey = InMemoryUniqueKey(keyParts.ToArray());
                 if (seen.TryGetValue(identityKey, out var first) && !System.Object.ReferenceEquals(first, entry.Entity)) {
                     duplicateFailure = failure;
                     return pending;

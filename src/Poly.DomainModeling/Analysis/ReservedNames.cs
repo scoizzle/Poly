@@ -100,6 +100,9 @@ internal static class ReservedNames {
         // Stages.cs:41 — the chain field the guard nulls.
         new("_automaticStageChain", ReservedKind.GeneratedMember, "the automatic-transition chain field",
             static (entity, _) => EffectHelpers.HasAutomaticTransitions(entity)),
+        // ActionState.cs — generated entity action-state rollback capture/restore members.
+        new("CaptureActionState", ReservedKind.GeneratedMember, "the action-state rollback capture member"),
+        new("RestoreActionState", ReservedKind.GeneratedMember, "the action-state rollback restore member"),
         // The Poly.Runtime result type the generated C# imports. A member of that name is
         // fine on its own; the member-scope row below covers the shapes whose generated
         // bodies call the non-generic form unqualified (probes b and b2).
@@ -161,7 +164,7 @@ internal static class ReservedNames {
     /// member of that name is CS0076. Probed. The row is fixed today; the parameter is kept so
     /// per-enum rows can land without a signature change.
     /// </summary>
-    public static IReadOnlyList<ReservedName> ForEnum(EnumType enumType) => EnumFixed;
+    public static IReadOnlyList<ReservedName> ForEnum(EnumType _) => EnumFixed;
 
     // Enum-scope rows only. Keep them out of `Fixed`: `All` is the entity/module table, and the
     // entity reserved switch reads `Language` as CS0542, which does not describe CS0076.

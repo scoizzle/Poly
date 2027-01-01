@@ -64,11 +64,11 @@ public sealed class FailureCodesTests {
         }
         """;
 
-    private static ModuleFailure InvokeSave(string dsl, long expectedRevision = 5) {
+    private static ModuleFailure InvokeSave(string dsl) {
         var (_, _, exec) = EvolvedDomain.Executable(dsl);
         var proposal = exec.Create("Proposal", new Dictionary<string, object?>()).Instance!;
         var outcome = exec.Invoke(proposal, "Save",
-            new Dictionary<string, object?> { ["expectedRevision"] = expectedRevision });
+            new Dictionary<string, object?> { ["expectedRevision"] = 5L });
         return outcome.Failure!;
     }
 

@@ -9,8 +9,6 @@ public class GuideRemovedSymbolsTests {
         "WorkspaceExecutionContext",
         "ActionScope",
         "IActionScoped",
-        "CaptureActionState",
-        "RestoreActionState",
         "TrackKey",
         "UntrackKey",
     ];

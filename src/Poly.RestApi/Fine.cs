@@ -41,6 +41,31 @@ public class Fine
         {
             return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Pay", "Unpaid", "Library.Fine.Pay.Stage.Unpaid"));
         }
+        var __savedThisState = this.CaptureActionState_1();
+        var __savedTarget0 = this.Patron;
+        __PatronActionState_4 __savedTargetState0 = __savedTarget0.CaptureActionState_4();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfPay();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState_4(__savedTargetState0);
+                this.RestoreActionState_1(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfPay()
+    {
         if (this.Amount <= 0L)
         {
             this.Paid = true;
@@ -64,6 +89,31 @@ public class Fine
         {
             return DomainResult.Failure(DomainFailure.Stage("'Waive' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Waive", "Unpaid", "Library.Fine.Waive.Stage.Unpaid"));
         }
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Patron;
+        __PatronActionState_4 __savedTargetState0 = __savedTarget0.CaptureActionState_4();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfWaive();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState_4(__savedTargetState0);
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfWaive()
+    {
         this.Amount = 0L;
         this.Paid = true;
         this.CurrentStage = FineStage.Resolved;
@@ -111,8 +161,22 @@ public class Fine
             return DomainResult<Fine>.Failure(DomainFailure.Required("'patron' is required.", "Fine.patron", null, "Library.Fine.patron.Required"));
         }
         var __created = new Fine(amount, reason, __dateIssued, patron);
-        patron.AttachFines(__created);
-        return DomainResult<Fine>.Success(__created);
+        var __savedTarget0 = patron;
+        __PatronActionState_6 __savedTargetState0 = __savedTarget0.CaptureActionState_6();
+        var __succeeded = false;
+        try
+        {
+            patron.AttachFines(__created);
+            __succeeded = true;
+            return DomainResult<Fine>.Success(__created);
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState_6(__savedTargetState0);
+            }
+        }
     }
     private int EnterNotifyCascade()
     {
@@ -127,4 +191,47 @@ public class Fine
     {
         this._notifyDepth = depth;
     }
+    internal __FineActionState CaptureActionState() => new __FineActionState(this.Amount, this.Paid, this.CurrentStage, this._notifyDepth);
+    internal void RestoreActionState(__FineActionState state)
+    {
+        this.Amount = state.F0;
+        this.Paid = state.F1;
+        this.CurrentStage = state.F2;
+        this._notifyDepth = state.F3;
+    }
+    internal __FineActionState_1 CaptureActionState_1() => new __FineActionState_1(this.Paid, this.CurrentStage, this._notifyDepth);
+    internal void RestoreActionState_1(__FineActionState_1 state)
+    {
+        this.Paid = state.F0;
+        this.CurrentStage = state.F1;
+        this._notifyDepth = state.F2;
+    }
+}
+
+internal sealed class __FineActionState
+{
+    internal __FineActionState(long p0, bool? p1, FineStage p2, int p3)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+        this.F2 = p2;
+        this.F3 = p3;
+    }
+    public long F0 { get; private set; }
+    public bool? F1 { get; private set; }
+    public FineStage F2 { get; private set; }
+    public int F3 { get; private set; }
+}
+
+internal sealed class __FineActionState_1
+{
+    internal __FineActionState_1(bool? p0, FineStage p1, int p2)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+        this.F2 = p2;
+    }
+    public bool? F0 { get; private set; }
+    public FineStage F1 { get; private set; }
+    public int F2 { get; private set; }
 }

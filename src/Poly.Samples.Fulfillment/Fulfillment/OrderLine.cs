@@ -63,6 +63,29 @@ public class OrderLine
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AmountInRange'.", "OrderLine.Reserve", "AmountInRange", "Fulfillment.OrderLine.Reserve.AmountInRange"));
             }
         }
+        var __savedTarget0 = this.Item;
+        __StockItemActionState __savedTargetState0 = __savedTarget0.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReserve();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState(__savedTargetState0);
+            }
+        }
+    }
+    private DomainResult __BodyOfReserve()
+    {
         var __invoke0 = this.Item.Reserve(this.Quantity);
         if (!__invoke0.IsSuccess)
         {
@@ -125,6 +148,29 @@ public class OrderLine
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AmountInRange'.", "OrderLine.Release", "AmountInRange", "Fulfillment.OrderLine.Release.AmountInRange"));
             }
         }
+        var __savedTarget0 = this.Item;
+        __StockItemActionState __savedTargetState0 = __savedTarget0.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfRelease();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState(__savedTargetState0);
+            }
+        }
+    }
+    private DomainResult __BodyOfRelease()
+    {
         var __invoke0 = this.Item.Release(this.Quantity);
         if (!__invoke0.IsSuccess)
         {
@@ -187,6 +233,29 @@ public class OrderLine
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AmountInRange'.", "OrderLine.Withdraw", "AmountInRange", "Fulfillment.OrderLine.Withdraw.AmountInRange"));
             }
         }
+        var __savedTarget0 = this.Item;
+        __StockItemActionState_1 __savedTargetState0 = __savedTarget0.CaptureActionState_1();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfWithdraw();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState_1(__savedTargetState0);
+            }
+        }
+    }
+    private DomainResult __BodyOfWithdraw()
+    {
         var __invoke0 = this.Item.Withdraw(this.Quantity);
         if (!__invoke0.IsSuccess)
         {
@@ -246,33 +315,103 @@ public class OrderLine
             return DomainResult<OrderLine>.Failure(DomainFailure.Required("'order' is required.", "OrderLine.order", null, "Fulfillment.OrderLine.order.Required"));
         }
         var __created = new OrderLine(quantity, unitPrice, item);
-        var __entry = __created.__EnterInitialStage();
-        if (!__entry.IsSuccess)
+        var __savedTarget0 = order;
+        __OrderActionState_4 __savedTargetState0 = __savedTarget0.CaptureActionState_4();
+        var __succeeded = false;
+        try
         {
-            return DomainResult<OrderLine>.Failure(__entry.Error!);
+            var __entry = __created.__EnterInitialStage();
+            if (!__entry.IsSuccess)
+            {
+                return DomainResult<OrderLine>.Failure(__entry.Error!);
+            }
+            if (__created.CurrentStage == OrderLineStage.Priced)
+            {
+                {
+                    if (!__created.QuantityInRange())
+                    {
+                        return DomainResult<OrderLine>.Failure(DomainFailure.Policy("'Create' blocked by policy 'QuantityInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Create", "QuantityInRange", "Fulfillment.OrderLine.Create.QuantityInRange"));
+                    }
+                }
+                {
+                    if (!__created.UnitPriceInRange())
+                    {
+                        return DomainResult<OrderLine>.Failure(DomainFailure.Policy("'Create' blocked by policy 'UnitPriceInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Create", "UnitPriceInRange", "Fulfillment.OrderLine.Create.UnitPriceInRange"));
+                    }
+                }
+                {
+                    if (!__created.AmountInRange())
+                    {
+                        return DomainResult<OrderLine>.Failure(DomainFailure.Policy("'Create' blocked by policy 'AmountInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Create", "AmountInRange", "Fulfillment.OrderLine.Create.AmountInRange"));
+                    }
+                }
+            }
+            order.AttachLines(__created);
+            __succeeded = true;
+            return DomainResult<OrderLine>.Success(__created);
         }
-        if (__created.CurrentStage == OrderLineStage.Priced)
+        finally
         {
+            if (!__succeeded)
             {
-                if (!__created.QuantityInRange())
-                {
-                    return DomainResult<OrderLine>.Failure(DomainFailure.Policy("'Create' blocked by policy 'QuantityInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Create", "QuantityInRange", "Fulfillment.OrderLine.Create.QuantityInRange"));
-                }
-            }
-            {
-                if (!__created.UnitPriceInRange())
-                {
-                    return DomainResult<OrderLine>.Failure(DomainFailure.Policy("'Create' blocked by policy 'UnitPriceInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Create", "UnitPriceInRange", "Fulfillment.OrderLine.Create.UnitPriceInRange"));
-                }
-            }
-            {
-                if (!__created.AmountInRange())
-                {
-                    return DomainResult<OrderLine>.Failure(DomainFailure.Policy("'Create' blocked by policy 'AmountInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Create", "AmountInRange", "Fulfillment.OrderLine.Create.AmountInRange"));
-                }
+                __savedTarget0.RestoreActionState_4(__savedTargetState0);
             }
         }
-        order.AttachLines(__created);
-        return DomainResult<OrderLine>.Success(__created);
     }
+    internal __OrderLineActionState CaptureActionState()
+    {
+        var __savedTarget0 = this.Item;
+        __StockItemActionState __savedTargetState0 = default(__StockItemActionState)!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        return new __OrderLineActionState(__savedTarget0, __savedTargetState0);
+    }
+    internal void RestoreActionState(__OrderLineActionState state)
+    {
+        if (state.T0 != null)
+        {
+            state.T0.RestoreActionState(state.S0);
+        }
+    }
+    internal __OrderLineActionState_1 CaptureActionState_1()
+    {
+        var __savedTarget0 = this.Item;
+        __StockItemActionState_1 __savedTargetState0 = default(__StockItemActionState_1)!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState_1();
+        }
+        return new __OrderLineActionState_1(__savedTarget0, __savedTargetState0);
+    }
+    internal void RestoreActionState_1(__OrderLineActionState_1 state)
+    {
+        if (state.T0 != null)
+        {
+            state.T0.RestoreActionState_1(state.S0);
+        }
+    }
+}
+
+internal sealed class __OrderLineActionState
+{
+    internal __OrderLineActionState(StockItem? p0, __StockItemActionState p1)
+    {
+        this.T0 = p0;
+        this.S0 = p1;
+    }
+    public StockItem? T0 { get; private set; }
+    public __StockItemActionState S0 { get; private set; }
+}
+
+internal sealed class __OrderLineActionState_1
+{
+    internal __OrderLineActionState_1(StockItem? p0, __StockItemActionState_1 p1)
+    {
+        this.T0 = p0;
+        this.S0 = p1;
+    }
+    public StockItem? T0 { get; private set; }
+    public __StockItemActionState_1 S0 { get; private set; }
 }

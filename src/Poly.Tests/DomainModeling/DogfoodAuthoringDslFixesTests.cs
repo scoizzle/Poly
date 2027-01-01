@@ -17,8 +17,6 @@ namespace Poly.Tests.DomainModeling;
 /// <c>poly dead</c> on create-initialized immutable properties.
 /// </summary>
 public class DogfoodAuthoringDslFixesTests {
-    private static readonly Dictionary<string, object?> NoArgs = new(StringComparer.Ordinal);
-
     private const string AuthoringDomain = """
         domain Authoring
         uses persistence

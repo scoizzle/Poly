@@ -74,15 +74,6 @@ public sealed partial class MinimalApiGenerator {
         return ActionReads.FromPlan(plan with { Roots = [.. roots] });
     }
 
-    internal ActionReads ReadsOfSubscriptionEntry(Entity consumer, SubscriptionPlanEntry entry) {
-        ArgumentNullException.ThrowIfNull(consumer);
-        ArgumentNullException.ThrowIfNull(entry);
-        var plan = ActionReadPlans.FindSubscriptionEntryPlan(entry)
-            ?? throw new InvalidOperationException(
-                $"ActionReadPlanMetadata has no subscription entry read plan for '{entry.SubscriptionId}'.");
-        return ActionReads.FromPlan(plan);
-    }
-
     internal ActionReads ReadsOfSubscriptions(Entity watcher, IEnumerable<StageSubscription> subscriptions, bool includeRelationship = true) {
         ArgumentNullException.ThrowIfNull(watcher);
         ArgumentNullException.ThrowIfNull(subscriptions);

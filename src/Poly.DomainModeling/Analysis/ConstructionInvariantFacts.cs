@@ -12,11 +12,10 @@ internal enum InvariantShape { None, Relation, LengthConstraint, Implication, Co
 /// </summary>
 internal sealed record ConstructionInvariantClassification(
     bool IsInvariant,
-    InvariantShape Shape,
     string? UnsupportedReason)
 {
     internal static readonly ConstructionInvariantClassification Predicate =
-        new(false, InvariantShape.None, null);
+        new(false, null);
 }
 
 /// <summary>
@@ -163,7 +162,7 @@ internal static class ConstructionInvariantFacts {
         if (excludedPredicate)
             return ConstructionInvariantClassification.Predicate;
         if (unsupportedNavigation is not null)
-            return new ConstructionInvariantClassification(false, shape, unsupportedNavigation);
+            return new ConstructionInvariantClassification(false, unsupportedNavigation);
         if (members.Count == 0)
             return ConstructionInvariantClassification.Predicate;
         if (readsActionState && shape != InvariantShape.Implication)
@@ -172,7 +171,7 @@ internal static class ConstructionInvariantFacts {
             return ConstructionInvariantClassification.Predicate;
         if (shape == InvariantShape.LengthConstraint && !hasLengthCall)
             return ConstructionInvariantClassification.Predicate;
-        return new ConstructionInvariantClassification(true, shape, null);
+        return new ConstructionInvariantClassification(true, null);
 
         static DomainExpression Normalize(DomainExpression expression) => Rewrite(expression, false);
 

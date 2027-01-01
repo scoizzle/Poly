@@ -82,9 +82,6 @@ public static class GeneratedEntity {
                 $"Type '{entity.GetType().Name}' has no property '{name}'."))
         .GetValue(entity);
 
-    public static void InitializeSubscriptions(object entity) =>
-        entity.GetType().GetMethod("InitializeSubscriptions", AnyInstance)!.Invoke(entity, null);
-
     public static IReadOnlyList<object> LoadAll(EfModel model, DbContext db, string entityName) =>
         ((IEnumerable)Set(model, db, Type(model, entityName))).Cast<object>().ToList();
 

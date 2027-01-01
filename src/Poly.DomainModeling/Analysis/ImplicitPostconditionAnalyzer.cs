@@ -69,7 +69,6 @@ internal sealed class ImplicitPostconditionAnalyzer : INodeAnalyzer {
     }
 
     private static void AnalyzeAction(AnalysisContext context, EntityScope scope, Action action, Stage? sourceStage) {
-        var entity = scope.Entity;
         var pre = new FactSet();
         if (sourceStage is not null)
             foreach (var policy in sourceStage.Policies.Where(p => !PolicyGuardFacts.SuppressesStageGate(action, p)))
@@ -242,8 +241,6 @@ internal sealed class ImplicitPostconditionAnalyzer : INodeAnalyzer {
         public IEnumerable<string> Relationships => Entity.Navigations.Select(n => n.Name);
 
         public Entity Entity { get; }
-
-        public bool IsState(string name) => _state.Contains(name);
 
         /// <summary>Inlines named policy references (a bare name that is a policy and not a property), so the
         /// state they read is visible; a reference cycle is left as is.</summary>

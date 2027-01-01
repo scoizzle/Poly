@@ -8,6 +8,7 @@ using Poly.Interpretation;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Meaning;
+using Poly.DomainModeling.Lowering;
 
 namespace Poly.DomainModeling.Compile;
 
@@ -454,7 +455,8 @@ public sealed partial class DomainSession {
         catalog.DeclareType(EntityType, mayPointAt: [SourceEntityType]);
         var entities = domain.Types.OfType<Entity>().ToList();
         static bool Belongs(TypeDefinitionNode type, Entity entity) =>
-            type.Name == entity.Name || type.Name == StageEnumName.Default(entity.Name);
+            type.Name == entity.Name || type.Name == StageEnumName.Default(entity.Name)
+            || DomainModuleLowering.IsActionStateTypeName(entity.Name, type.Name);
         foreach (var type in module) {
             var owners = entities.Where(e => Belongs(type, e)).Select(e => e.Name).ToList();
             if (owners.Count > 1)

@@ -191,10 +191,6 @@ public sealed partial class DomainModuleLowering {
         return guards;
     }
 
-    internal static int LeadingClientOnlyPolicyCount(
-        Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, bool hasStageGate) =>
-        analysis.RequireActionEntryPlan(action).Validation(hasStageGate).LeadingClientPolicyCount;
-
     internal static bool IsClientOnlyArgumentGuard(
         Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, DomainExpression expression) {
         var plan = analysis.RequireActionEntryPlan(action);

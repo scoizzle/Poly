@@ -32,9 +32,6 @@ public sealed record ContractFieldFact(
     internal ContractFieldFact WithOccurrence(int occurrence) => occurrence == Occurrence ? this : new(
         Language, Span, Field, Supported, GapCode, occurrence);
 
-    internal bool SameContent(ContractFieldFact other) =>
-        Language == other.Language && Field == other.Field && Supported == other.Supported && GapCode == other.GapCode;
-
     private static SourceSpan? ValidateSpan(SourceSpan? span, ContractField? field) {
         ArgumentNullException.ThrowIfNull(field);
         if (span is null && field.Origin.Role != ContractFieldRole.Column)

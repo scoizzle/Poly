@@ -207,11 +207,10 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
         out List<AggregateWriteTarget> targets) {
         var collected = new List<AggregateWriteTarget>();
         var seen = new HashSet<(string Domain, string Entity, string EffectKind)>();
-        Walk(subject, effects, collected, seen);
+        Walk(subject, effects);
         targets = collected;
 
-        void Walk(Entity currentSubject, IReadOnlyList<Effect> currentEffects, List<AggregateWriteTarget> result,
-            HashSet<(string Domain, string Entity, string EffectKind)> seenTargets) {
+        void Walk(Entity currentSubject, IReadOnlyList<Effect> currentEffects) {
             foreach (var effect in currentEffects) {
                 switch (effect) {
                     case AssignEffect:
@@ -274,16 +273,16 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
                             var nextSubject = relationship is not null && entities.TryGetValue(relationship.Target.TypeName, out var targetEntity)
                                 ? targetEntity
                                 : currentSubject;
-                            Walk(nextSubject, forEach.Body, result, seenTargets);
+                            Walk(nextSubject, forEach.Body);
                             break;
                         }
                     case CompositeEffect composite:
-                        Walk(currentSubject, composite.Effects, result, seenTargets);
+                        Walk(currentSubject, composite.Effects);
                         break;
                     case ConditionalEffect conditional:
-                        Walk(currentSubject, conditional.ThenEffects, result, seenTargets);
+                        Walk(currentSubject, conditional.ThenEffects);
                         if (conditional.ElseEffects is not null)
-                            Walk(currentSubject, conditional.ElseEffects, result, seenTargets);
+                            Walk(currentSubject, conditional.ElseEffects);
                         break;
                 }
             }

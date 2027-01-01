@@ -31,7 +31,29 @@ public class Property
         get => this._hallsView ?? (this._hallsView = this._halls.AsReadOnly());
     }
     public PropertyStage CurrentStage { get; private set; }
-    internal DomainResult<Hall> CreateHalls(string name, long capacity, decimal dayRate, bool? occupied = default, bool? offline = default, long? busySections = default) => Hall.Create(name, capacity, dayRate, this, occupied, offline, busySections);
+    internal DomainResult<Hall> CreateHalls(string name, long capacity, decimal dayRate, bool? occupied = default, bool? offline = default, long? busySections = default)
+    {
+        var __savedThisState = this.CaptureActionState_1();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCreateHalls(name, capacity, dayRate, occupied, offline, busySections);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState_1(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Hall> __BodyOfCreateHalls(string name, long capacity, decimal dayRate, bool? occupied, bool? offline, long? busySections) => Hall.Create(name, capacity, dayRate, this, occupied, offline, busySections);
     internal void AttachHalls(Hall child)
     {
         this._halls.Add(child);
@@ -55,6 +77,28 @@ public class Property
         {
             return DomainResult<Hall>.Failure(DomainFailure.Stage("'AddHall' requires stage 'Open' on entity 'Property'.", "Property.AddHall", "Open", "Hotel.Property.AddHall.Stage.Open"));
         }
+        var __savedThisState = this.CaptureActionState_1();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfAddHall(name, seats, rate);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState_1(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Hall> __BodyOfAddHall(string name, long seats, long rate)
+    {
         var __create0 = this.CreateHalls(name, seats, rate);
         if (!__create0.IsSuccess)
         {
@@ -68,6 +112,28 @@ public class Property
         {
             return DomainResult.Failure(DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Property'.", "Property.Close", "Open", "Hotel.Property.Close.Stage.Open"));
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfClose();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfClose()
+    {
         this.CurrentStage = PropertyStage.Closed;
         return DomainResult.Success();
     }
@@ -77,6 +143,28 @@ public class Property
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reopen' requires stage 'Closed' on entity 'Property'.", "Property.Reopen", "Closed", "Hotel.Property.Reopen.Stage.Closed"));
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReopen();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReopen()
+    {
         this.CurrentStage = PropertyStage.Open;
         return DomainResult.Success();
     }
@@ -109,4 +197,42 @@ public class Property
         }
         return DomainResult<Property>.Success(new Property(name, city));
     }
+    internal __PropertyActionState CaptureActionState() => new __PropertyActionState(this.CurrentStage);
+    internal void RestoreActionState(__PropertyActionState state)
+    {
+        this.CurrentStage = state.F0;
+    }
+    internal __PropertyActionState_1 CaptureActionState_1() => new __PropertyActionState_1(this._halls.Count);
+    internal void RestoreActionState_1(__PropertyActionState_1 state)
+    {
+        if (state.F0 == 0)
+        {
+            this._halls.Clear();
+        }
+        else
+        {
+            while (this._halls.Count > state.F0)
+            {
+                this._halls.RemoveAt(this._halls.Count - 1);
+            }
+        }
+    }
+}
+
+internal sealed class __PropertyActionState
+{
+    internal __PropertyActionState(PropertyStage p0)
+    {
+        this.F0 = p0;
+    }
+    public PropertyStage F0 { get; private set; }
+}
+
+internal sealed class __PropertyActionState_1
+{
+    internal __PropertyActionState_1(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
 }

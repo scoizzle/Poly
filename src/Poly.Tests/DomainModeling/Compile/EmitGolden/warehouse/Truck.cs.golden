@@ -52,6 +52,28 @@ public class Truck
     }
     public DomainResult Dispatch()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfDispatch();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfDispatch()
+    {
         this.CurrentStage = TruckStage.EnRoute;
         this.Status = TruckStatus.EnRoute;
         return DomainResult.Success();
@@ -102,7 +124,38 @@ public class Truck
             return DomainResult<Truck>.Failure(DomainFailure.Required("'warehouse' is required.", "Truck.warehouse", null, "Fleet.Truck.warehouse.Required"));
         }
         var __created = new Truck(vin, maxLoad, __currentLoad, __status);
-        warehouse.AttachTrucks(__created);
-        return DomainResult<Truck>.Success(__created);
+        var __savedTarget0 = warehouse;
+        __WarehouseActionState __savedTargetState0 = __savedTarget0.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            warehouse.AttachTrucks(__created);
+            __succeeded = true;
+            return DomainResult<Truck>.Success(__created);
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState(__savedTargetState0);
+            }
+        }
     }
+    internal __TruckActionState CaptureActionState() => new __TruckActionState(this.Status, this.CurrentStage);
+    internal void RestoreActionState(__TruckActionState state)
+    {
+        this.Status = state.F0;
+        this.CurrentStage = state.F1;
+    }
+}
+
+internal sealed class __TruckActionState
+{
+    internal __TruckActionState(TruckStatus p0, TruckStage p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public TruckStatus F0 { get; private set; }
+    public TruckStage F1 { get; private set; }
 }

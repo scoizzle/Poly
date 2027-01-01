@@ -42,6 +42,10 @@ public sealed partial class DomainResolver {
 
     private static bool IsVisibilityModifier(DslToken token) => TryGetVisibilityModifier(token, out _);
 
+    private static bool IsInternalWord(DslToken token) =>
+        token.Kind == TokenKind.Internal
+        || (token.Kind == TokenKind.Identifier && token.TextEquals("internal"));
+
     private Visibility ParseOptionalVisibility() {
         if (TryGetVisibilityModifier(Current, out var visibility)) {
             Advance();
@@ -84,11 +88,16 @@ public sealed partial class DomainResolver {
         }
     }
 
+    /// <summary>A retired leading-<c>internal</c> member; same guidance as <see cref="LeadingPublicMemberError"/>.</summary>
+    /// <remarks>Not inlined: keeps the internal guard's throw a distinct call site in optimized builds so an exception's stack attributes it to that guard, not the public one.</remarks>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private Exception LeadingInternalMemberError() => LeadingPublicMemberError();
+
     /// <summary>A retired leading-<c>public</c> member; properties take no visibility, actions do.</summary>
     private Exception LeadingPublicMemberError() {
         if (Peek(1).Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.Colon) {
             var at = Current;
-            var word = Current.Kind == TokenKind.Internal ? "internal" : "public";
+            var word = IsInternalWord(Current) ? "internal" : "public";
             return GrammarError.Error(
                 $"Leading '{word}' is not valid on a member declaration. Properties and navigations take no visibility; " +
                 $"an action's visibility follows the colon, as in 'Pay: {word} action (…) {{ … }}'.",
@@ -100,14 +109,14 @@ public sealed partial class DomainResolver {
     /// <summary>A retired leading-<c>public</c> declaration, positioned with the new noun-first spelling as a fix-it.</summary>
     private Exception LeadingPublicError() {
         var at = Current;
-        var word = Current.Kind == TokenKind.Internal ? "internal" : "public";
+        var word = IsInternalWord(Current) ? "internal" : "public";
         return GrammarError.Error(
             $"Leading '{word}' is no longer supported. Write visibility after ':' before the kind: '{LeadingPublicSuggestion()}'.",
             at.Line, at.Col);
     }
 
     private string LeadingPublicSuggestion() {
-        var keyword = Current.Kind == TokenKind.Internal ? "internal" : "public";
+        var keyword = IsInternalWord(Current) ? "internal" : "public";
         var second = Peek(1);
         if (second.Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.Colon) {
             var lineEnd = LineEndAfter(Peek(2).Start + Peek(2).Length);
@@ -217,13 +226,6 @@ public sealed partial class DomainResolver {
                     $"Functions take no visibility mark; remove '{Shown(typeWord)}' from function '{name}'.",
                     typeWord.Line, typeWord.Col);
             }
-            if (typeWord.Kind == TokenKind.Identifier && typeWord.TextEquals("function")) {
-                // The canonical function head is handled before the top-level rejection; a malformed
-                // `Name: function` reaches here only when the colon head did not parse.
-                return GrammarError.Error(
-                    $"Functions are declared noun-first, as '{name}: function (x: Number) -> Number = x'.",
-                    typeWord.Line, typeWord.Col);
-            }
             if (typeWord.Kind == TokenKind.Identifier && _unsupportedKeywords.Contains(typeWord.Name())) {
                 return GrammarError.Error(
                     $"'{Shown(typeWord)}' is not supported in Phase 1a (use 'entity' instead)",
@@ -275,10 +277,6 @@ public sealed partial class DomainResolver {
             return false;
         switch (kindTok.Name()) {
             case "value":
-                if (isPublic) {
-                    ParseNamedConstrainedTypeWithVisibility(changes, isValueType: true);
-                    return true;
-                }
                 ParseValueType(changes);
                 return true;
             case "contract":
@@ -324,28 +322,23 @@ public sealed partial class DomainResolver {
         }
     }
 
-    private void ParseNamedConstrainedTypeWithVisibility(List<DomainChange> changes, bool isValueType = false) {
+    private void ParseNamedConstrainedTypeWithVisibility(List<DomainChange> changes) {
         var name = Current.Name();
         Advance(); // name
         Expect(TokenKind.Colon);
         var visibility = ParseOptionalVisibility();
-        if (isValueType) {
-            ExpectWord("value");
-            FinishValueType(changes, name, visibility);
-            return;
-        }
         ParseNamedConstrainedTypeAfterColon(changes, name, visibility);
     }
 
     /// <summary>
     /// <c>Name: Type [facets]</c> — a top-level named constrained scalar type.
     /// </summary>
-    private void ParseNamedConstrainedType(List<DomainChange> changes, Visibility visibility = Visibility.Private) {
+    private void ParseNamedConstrainedType(List<DomainChange> changes) {
         // Callers tested `Identifier Colon` (or `public Identifier Colon`) before entering.
         var name = Current.Name();
         Advance(); // name
         Advance(); // ':'
-        ParseNamedConstrainedTypeAfterColon(changes, name, visibility);
+        ParseNamedConstrainedTypeAfterColon(changes, name, Visibility.Private);
     }
 
     private void ParseNamedConstrainedTypeAfterColon(
@@ -572,8 +565,7 @@ public sealed partial class DomainResolver {
             Advance();
             sourceKind = ContractSourceKind.ExternalProvider;
         }
-        else if (Current.Kind == TokenKind.Internal
-            || (Current.Kind == TokenKind.Identifier && Current.TextEquals("internal"))) {
+        else if (Current.Kind == TokenKind.Internal) {
             Advance();
             sourceKind = ContractSourceKind.InternalDomain;
         }

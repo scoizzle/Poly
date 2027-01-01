@@ -29,7 +29,29 @@ public class Campaign
         get => this._membersView ?? (this._membersView = this._members.AsReadOnly());
     }
     public CampaignStage CurrentStage { get; private set; }
-    internal DomainResult<CampaignMember> CreateMembers(Contact contact) => CampaignMember.Create(contact, this);
+    internal DomainResult<CampaignMember> CreateMembers(Contact contact)
+    {
+        var __savedThisState = this.CaptureActionState_1();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCreateMembers(contact);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState_1(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<CampaignMember> __BodyOfCreateMembers(Contact contact) => CampaignMember.Create(contact, this);
     internal void AttachMembers(CampaignMember child)
     {
         this._members.Add(child);
@@ -53,6 +75,28 @@ public class Campaign
         {
             return DomainResult<CampaignMember>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Campaign'.", "Campaign.Enroll", "Active", "Crm.Campaign.Enroll.Stage.Active"));
         }
+        var __savedThisState = this.CaptureActionState_1();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfEnroll(who);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState_1(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<CampaignMember> __BodyOfEnroll(Contact who)
+    {
         var __create0 = this.CreateMembers(who);
         if (!__create0.IsSuccess)
         {
@@ -66,6 +110,28 @@ public class Campaign
         {
             return DomainResult.Failure(DomainFailure.Stage("'End' requires stage 'Active' on entity 'Campaign'.", "Campaign.End", "Active", "Crm.Campaign.End.Stage.Active"));
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfEnd();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfEnd()
+    {
         this.CurrentStage = CampaignStage.Ended;
         return DomainResult.Success();
     }
@@ -77,4 +143,42 @@ public class Campaign
         }
         return DomainResult<Campaign>.Success(new Campaign(name));
     }
+    internal __CampaignActionState CaptureActionState() => new __CampaignActionState(this.CurrentStage);
+    internal void RestoreActionState(__CampaignActionState state)
+    {
+        this.CurrentStage = state.F0;
+    }
+    internal __CampaignActionState_1 CaptureActionState_1() => new __CampaignActionState_1(this._members.Count);
+    internal void RestoreActionState_1(__CampaignActionState_1 state)
+    {
+        if (state.F0 == 0)
+        {
+            this._members.Clear();
+        }
+        else
+        {
+            while (this._members.Count > state.F0)
+            {
+                this._members.RemoveAt(this._members.Count - 1);
+            }
+        }
+    }
+}
+
+internal sealed class __CampaignActionState
+{
+    internal __CampaignActionState(CampaignStage p0)
+    {
+        this.F0 = p0;
+    }
+    public CampaignStage F0 { get; private set; }
+}
+
+internal sealed class __CampaignActionState_1
+{
+    internal __CampaignActionState_1(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
 }

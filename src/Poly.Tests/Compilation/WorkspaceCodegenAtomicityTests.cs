@@ -8,10 +8,9 @@ using Poly.Tests.TestHelpers;
 namespace Poly.Tests.Compilation;
 
 /// <summary>
-/// Plain generated entity actions: a failed action returns its DomainFailure and keeps in-memory
-/// mutations; the caller discards the scoped DbContext/transaction so nothing persists. The simulator
-/// keeps its module/executor snapshot atomicity. A seeded lifecycle value in a stage entity keeps
-/// CurrentStage consistent.
+/// Generated entity actions are all-or-nothing on failure: a failed action restores scalar fields,
+/// collections, stage, subscription version and related mutations, matching the simulator.
+/// A seeded lifecycle value in a stage entity keeps CurrentStage consistent.
 /// </summary>
 public sealed class WorkspaceCodegenAtomicityTests {
     private const string Atomic = """
@@ -138,10 +137,6 @@ public sealed class WorkspaceCodegenAtomicityTests {
         return compiled;
     }
 
-    private static string FileOf(WorkspaceCompileResult compiled, string domain, string fileName) =>
-        compiled.Documents.Single(unit => unit.DomainName == domain)
-            .Files.Single(file => file.FileName == fileName).Source;
-
     private static (Assembly Assembly, Dictionary<string, string> Files) CompileWorkspaceAssembly(
         WorkspaceCompileResult compiled, string probeSource) {
         var directory = HostingTestSupport.TempDir();
@@ -194,7 +189,7 @@ public sealed class WorkspaceCodegenAtomicityTests {
         assembly.GetType("AtomicityProbe.Probe")!.GetMethod("Run")!.Invoke(null, null) as string ?? "";
 
     [Test]
-    public async Task FailedAction_ReturnsFailure_PlainInMemoryMutation_AndSimulatorRollsBack() {
+    public async Task FailedAction_RestoresScalarAndCollection_AndSimulatorAgrees() {
         var compiled = Compile(("atomic.poly", Atomic));
         const string probe = """
             using System;
@@ -214,16 +209,15 @@ public sealed class WorkspaceCodegenAtomicityTests {
                     var failed = store.Mint("", SubstrateKind.InProcess);
                     if (failed.IsSuccess)
                         return "invalid child mint succeeded";
-                    if (store.RunCount != 1)
-                        return $"plain action did not retain RunCount: {store.RunCount}";
+                    if (store.RunCount != 0)
+                        return $"failed mint changed RunCount to {store.RunCount}";
                     if (store.Runs.Count != 0)
                         return $"failed mint left {store.Runs.Count} runs";
 
-                    var freshStore = Must(RunStore.Create());
-                    var good = freshStore.Mint("ok", SubstrateKind.InProcess);
+                    var good = store.Mint("ok", SubstrateKind.InProcess);
                     if (!good.IsSuccess)
                         return "valid mint failed: " + good.ErrorMessage;
-                    if (freshStore.RunCount != 1 || freshStore.Runs.Count != 1 || freshStore.Runs[0].Producer != "ok")
+                    if (store.RunCount != 1 || store.Runs.Count != 1 || store.Runs[0].Producer != "ok")
                         return "successful mint did not commit";
 
                     var feed = Must(DocumentFeed.Create());
@@ -240,8 +234,8 @@ public sealed class WorkspaceCodegenAtomicityTests {
                         return "leave succeeded while document already closed";
                     if (leave.Error?.Kind != DomainFailureKind.Policy)
                         return $"wrong leave failure kind: {leave.Error?.Kind}";
-                    if (entry.State != PresenceState.Left)
-                        return $"plain action did not retain the state write: {entry.State}";
+                    if (entry.State != PresenceState.Active)
+                        return $"failed leave left state {entry.State}";
                     return "ok";
                 }
             }
@@ -272,7 +266,7 @@ public sealed class WorkspaceCodegenAtomicityTests {
     }
 
     [Test]
-    public async Task NestedInvokedActionRelatedMutation_LeavesPlainInMemoryMutation_AndSimulatorRollsBack() {
+    public async Task NestedInvokedActionRelatedMutation_RestoresAcrossParentFailure_AndSimulatorAgrees() {
         var compiled = Compile(("nested-related.poly", NestedRelated));
         const string probe = """
             using System;
@@ -295,8 +289,8 @@ public sealed class WorkspaceCodegenAtomicityTests {
                         return "failing action succeeded";
                     if (parent.Count != 0)
                         return $"failed action changed parent count {parent.Count}";
-                    if (grandchild.Count != 1)
-                        return $"plain action did not retain grandchild count {grandchild.Count}";
+                    if (grandchild.Count != 0)
+                        return $"failed action left grandchild count {grandchild.Count}";
                     return "ok";
                 }
             }

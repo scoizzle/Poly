@@ -54,7 +54,8 @@ public sealed class Wave7BCodegenIdiomsTests {
 
         await Assert.That(createItems).Contains("Item.Create(");
         await Assert.That(Occurrences(createItems, "Item.Create(")).IsEqualTo(1);
-        await Assert.That(source).DoesNotContain("__BodyOfCreate");
+        await Assert.That(createItems).Contains("this.__BodyOfCreateItems(");
+        await Assert.That(Occurrences(createItems, "RestoreActionState")).IsEqualTo(1);
         await Assert.That(source).Contains("internal static DomainResult<Item> Create(");
 
         var (_, _, exec) = EvolvedDomain.Executable(dsl);
@@ -233,7 +234,7 @@ public sealed class Wave7BCodegenIdiomsTests {
             }
             """;
         var source = Source(dsl);
-        var body = ExportedCSharp.ExtractMethod(source, "internal DomainResult Go(");
+        _ = ExportedCSharp.ExtractMethod(source, "internal DomainResult Go(");
 
         await Assert.That(source).DoesNotContain("ActionScope");
     }

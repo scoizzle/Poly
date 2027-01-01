@@ -597,6 +597,13 @@ public sealed class CrossDomainAccessPlan {
                     return n;
                 return new New(type, [.. arguments]);
             }
+            case NewArray array: {
+                var elementType = Rewrite(array.ElementType, ctName);
+                var length = Rewrite(array.Length, ctName);
+                if (ReferenceEquals(elementType, array.ElementType) && ReferenceEquals(length, array.Length))
+                    return array;
+                return new NewArray(elementType, length);
+            }
             case TargetTypedNew n: {
                 var arguments = MapList(n.Arguments, argument => Rewrite(argument, ctName));
                 return ReferenceEquals(arguments, n.Arguments) ? n : new TargetTypedNew([.. arguments]);
@@ -726,13 +733,7 @@ public sealed class CrossDomainAccessPlan {
                     ? label
                     : new LabelDeclaration(label.Name, statement);
             }
-            case ContinueStatement loopContinue: {
-                var label = loopContinue.Label;
-                if (label is null)
-                    return loopContinue;
-                return loopContinue;
-            }
-            case BreakStatement or Constant or Variable or Parameter or ThisReference
+            case BreakStatement or ContinueStatement or Constant or Variable or Parameter or ThisReference
                 or NamedTypeReference or TypeReference or OptionalTypeReference or Default
                 or TypeDefinitionReference or TypeOf or ParameterReference or ResolvedTypeReference:
                 return node;

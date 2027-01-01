@@ -228,11 +228,13 @@ public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind>
     /// <summary>
     /// Whether <paramref name="text"/> is exactly one name the parser accepts for an entity,
     /// stage, action, policy and so on: a letter or <c>_</c>, then letters, digits or <c>_</c>,
-    /// and not a keyword (<c>stage</c>, <c>length</c>, <c>Text</c>, ...). Uses the scanner's own
-    /// character rules and keyword map, so the DSL and callers that build the same names by
-    /// hand cannot disagree.
+    /// and not a keyword (<c>stage</c>, <c>length</c>, <c>Text</c>, ...). <c>internal</c> is
+    /// accepted because it is a visibility keyword only in the post-colon slot and an ordinary
+    /// name everywhere else. Uses the scanner's own character rules and keyword map, so the DSL
+    /// and callers that build the same names by hand cannot disagree.
     /// </summary>
-    public static bool IsIdentifier(string? text) => IsWord(text) && WordToKind(text) == DslTokenKind.Identifier;
+    public static bool IsIdentifier(string? text) =>
+        IsWord(text) && WordToKind(text) is DslTokenKind.Identifier or DslTokenKind.Internal;
 
     /// <summary>
     /// Whether the parser accepts <paramref name="name"/> for a property of type

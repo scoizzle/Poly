@@ -179,7 +179,7 @@ public sealed class WorkspaceCodegenWave10Tests {
     }
 
     private static (Assembly Assembly, Dictionary<string, string> Files) CompileWorkspaceAssembly(
-        WorkspaceCompileResult compiled, string? probeSource = null) {
+        WorkspaceCompileResult compiled, string probeSource) {
         var directory = HostingTestSupport.TempDir();
         var aliasesByDomain = WorkspaceCSharpGenerator.ContractAliasesByDomain(compiled.Documents);
         var mergedAliases = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -218,8 +218,7 @@ public sealed class WorkspaceCodegenWave10Tests {
         workspace.Write();
         foreach (var path in workspace.WrittenFiles.Where(path => path.EndsWith(".cs", StringComparison.Ordinal)))
             files.Add((Path.GetRelativePath(directory, path), File.ReadAllText(path)));
-        if (probeSource is not null)
-            files.Add(("Wave10Probe.cs", probeSource));
+        files.Add(("Wave10Probe.cs", probeSource));
         var assembly = ExportedCSharp.CompileAndLoad(files);
         var texts = files
             .GroupBy(file => file.FileName, StringComparer.Ordinal)
@@ -246,18 +245,11 @@ public sealed class WorkspaceCodegenWave10Tests {
             namespace Wave10Probe;
             public static class Probe
             {
-                private sealed class Port : IStoragePort
-                {
-                    public bool Exists(string entity, string property, string value) => false;
-                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
-                }
-
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
                 public static string Run()
                 {
-                    var port = new Port();
                     var tenant = Must(Tenant.Create(id: "t1"));
                     var other = Must(Tenant.Create(id: "t2"));
                     var entitlement = Must(Entitlement.Create(id: "e1", limit: 10, tenant: tenant));
@@ -358,12 +350,6 @@ public sealed class WorkspaceCodegenWave10Tests {
             namespace Wave10Probe;
             public static class Probe
             {
-                private sealed class Port : IStoragePort
-                {
-                    public bool Exists(string entity, string property, string value) => false;
-                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
-                }
-
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
@@ -377,7 +363,6 @@ public sealed class WorkspaceCodegenWave10Tests {
 
                 public static async Task<string> Run()
                 {
-                    var port = new Port();
                     var profile = Must(DeploymentProfile.Create(id: "d1"));
                     var cutover = Check(await profile.AskCutoverAsync(null, null!), "DeploymentProfile.AskCutover", "'request' is required.");
                     if (cutover != "ok") return cutover;
@@ -461,12 +446,6 @@ public sealed class WorkspaceCodegenWave10Tests {
             namespace Wave10Probe;
             public static class Probe
             {
-                private sealed class Port : IStoragePort
-                {
-                    public bool Exists(string entity, string property, string value) => false;
-                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
-                }
-
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
@@ -475,7 +454,6 @@ public sealed class WorkspaceCodegenWave10Tests {
 
                 public static string Run()
                 {
-                    var port = new Port();
                     var tenant = Must(Tenant.Create(id: "t1", active: true));
 
                     var inactive = Must(Ledger.Create(id: "l1", tenant: tenant));
@@ -544,12 +522,6 @@ public sealed class WorkspaceCodegenWave10Tests {
             namespace Wave10Probe;
             public static class Probe
             {
-                private sealed class Port : IStoragePort
-                {
-                    public bool Exists(string entity, string property, string value) => false;
-                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
-                }
-
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
@@ -567,7 +539,6 @@ public sealed class WorkspaceCodegenWave10Tests {
 
                 public static string Run()
                 {
-                    var port = new Port();
                     var tenant = Must(Tenant.Create(id: "t1"));
                     var note = Must(Note.Create(id: "n1", tenant: tenant));
                     ClearTenant(note);

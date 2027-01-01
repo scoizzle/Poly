@@ -39,12 +39,6 @@ public sealed partial class DomainDslPrinter {
         _ => $": {kind}",
     };
 
-    private static string VisibilityPrefix(Visibility visibility) => visibility switch {
-        Visibility.Public => "public ",
-        Visibility.Internal => "internal ",
-        _ => "",
-    };
-
     private readonly StringBuilder _sb = new();
     private readonly AnnotationRegistry? _annotations;
     private readonly ExpressionPrintRegistry _expressionBinders = new();

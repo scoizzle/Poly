@@ -21,9 +21,6 @@ public sealed class VisibilityTransportBoundaryTests {
     private static IReadOnlyList<string> ErrorCodes(WorkspaceCompileResult result) =>
         [.. result.Diagnostics.Where(diagnostic => diagnostic.IsError).Select(diagnostic => diagnostic.Code)];
 
-    private static IReadOnlyList<string> WorkspaceErrorCodes(WorkspaceCompileResult result) =>
-        [.. result.Diagnostics.Where(diagnostic => diagnostic.IsError).Select(diagnostic => diagnostic.Code)];
-
     // F1: a private entity reached by a public entity's navigation is published on the
     // external HTTP contract (read DTO, OpenAPI, typed client) with no diagnostic.
     [Test]

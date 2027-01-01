@@ -9,12 +9,8 @@ namespace Poly.Extensions.Dsl;
 public sealed partial class DomainResolver {
     private string ParseTypeName() {
         if (IsPrimitiveType(Current.Kind)) {
-            var typeName = Current.Kind switch {
-                TokenKind.Text => "Text",
-                TokenKind.NumberType => "Number",
-                TokenKind.BooleanType => "Boolean",
-                _ => throw Error($"Unknown type '{Current.Kind}'"),
-            };
+            var typeName = Current.Kind == TokenKind.Text ? "Text"
+                : Current.Kind == TokenKind.NumberType ? "Number" : "Boolean";
             Advance();
             return typeName;
         }
@@ -57,11 +53,22 @@ public sealed partial class DomainResolver {
         else {
             name = reference.TypeName;
         }
-        if (_namedTypeBaseNames.Count == 0)
+        if (_namedTypeBaseNames.Count == 0 && !name.Contains('.', StringComparison.Ordinal))
             return name;
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        while (_namedTypeBaseNames.TryGetValue(name, out var baseName) && baseName is not null && seen.Add(name))
+        while (seen.Add(name)) {
+            var dot = name.IndexOf('.', StringComparison.Ordinal);
+            if (dot > 0 && dot < name.Length - 1) {
+                if (!_entityPropertyTypeHints.TryGetValue((name[..dot], name[(dot + 1)..]), out var next)
+                    || next is null)
+                    break;
+                name = next;
+                continue;
+            }
+            if (!_namedTypeBaseNames.TryGetValue(name, out var baseName) || baseName is null)
+                break;
             name = baseName;
+        }
         return name;
     }
 

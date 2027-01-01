@@ -238,6 +238,54 @@ public sealed class ActionReadPlanPassTests {
     }
 
     [Test]
+    public async Task Merge_KeepsDistinctCrossDomainMemberReadsAndInvokes() {
+        const string producer = """
+            domain Authoring
+            Proposal: public entity key(Id) {
+              Id: Text
+              Title: Text
+              Label: Text
+              Noop: public action { }
+              Ping: public action { }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses authoring
+            Feed: entity {
+              Id: Text
+              Link: Proposal optional
+              Copy: Text default("")
+              Other: Text default("")
+              Go: action {
+                invoke Link.Noop
+                invoke Link.Ping
+                assign Copy to Link.Title
+                assign Other to Link.Label
+              }
+            }
+            """;
+        var compiler = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds);
+        var result = compiler.Analyze([
+            new WorkspaceDocument("producer.poly", producer),
+            new WorkspaceDocument("consumer.poly", consumer),
+        ]);
+        var document = result.Documents.Single(d => Path.GetFileName(d.File) == "consumer.poly");
+        await Assert.That(document.Domain).IsNotNull().Because(string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        var domain = document.Domain!;
+        var feed = domain.Types.OfType<Entity>().Single(e => e.Name == "Feed");
+        var plan = document.Analysis!.RequireActionReadPlan(domain).FindActionPlan(feed, "Go");
+        await Assert.That(plan).IsNotNull();
+        await Assert.That(plan!.CrossDomainReads.Count).IsEqualTo(4);
+
+        var merged = ActionReadPlan.Merge(ActionReadPlanKind.Action, plan.Entity, plan.Name, [plan]);
+
+        await Assert.That(merged.CrossDomainReads.Count).IsEqualTo(4);
+        await Assert.That(merged.CrossDomainReads.Count(read => read.Kind == ActionReadCrossDomainKind.MemberRead)).IsEqualTo(2);
+        await Assert.That(merged.CrossDomainReads.Count(read => read.Kind == ActionReadCrossDomainKind.Invoke)).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task CoreAnalysis_DomainWithoutPersistence_StillPublishesReadPlans() {
         var domain = DomainFactory.Create("NoStorageRead");
         var analysis = DomainSession.Open(domain, TestCatalogs.Blank).Analyze(domain);

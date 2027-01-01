@@ -120,8 +120,7 @@ internal sealed class IcedX86Backend : IX86DecoderBackend {
             case X86Mnemonic.Shl or X86Mnemonic.Shr or X86Mnemonic.Sar when ops is [var d, var c]:
                 codeName = c.IsRegister ? $"{name}_rm{d.WidthBits}_CL" : $"{name}_rm{d.WidthBits}_imm8";
                 break;
-            case X86Mnemonic.Inc or X86Mnemonic.Dec or X86Mnemonic.Neg or X86Mnemonic.Not
-                or X86Mnemonic.Idiv or X86Mnemonic.Div when ops is [var d]:
+            case X86Mnemonic.Inc or X86Mnemonic.Dec or X86Mnemonic.Neg or X86Mnemonic.Not when ops is [var d]:
                 codeName = $"{name}_rm{d.WidthBits}";
                 break;
             default:
@@ -199,8 +198,7 @@ internal sealed class IcedX86Backend : IX86DecoderBackend {
             var count = unchecked((uint)(byte)ops[1].Immediate);
             return dst.IsRegister ? Instruction.Create(code, dst.Register, count) : Instruction.Create(code, dst.Memory, count);
         }
-        if (mnemonic is X86Mnemonic.Inc or X86Mnemonic.Dec or X86Mnemonic.Neg or X86Mnemonic.Not
-            or X86Mnemonic.Idiv or X86Mnemonic.Div) {
+        if (mnemonic is X86Mnemonic.Inc or X86Mnemonic.Dec or X86Mnemonic.Neg or X86Mnemonic.Not) {
             var dest = ToRm(ops[0]);
             return dest.IsRegister ? Instruction.Create(code, dest.Register) : Instruction.Create(code, dest.Memory);
         }
@@ -280,8 +278,6 @@ internal sealed class IcedX86Backend : IX86DecoderBackend {
         X86Mnemonic.Dec => "Dec",
         X86Mnemonic.Neg => "Neg",
         X86Mnemonic.Not => "Not",
-        X86Mnemonic.Idiv => "Idiv",
-        X86Mnemonic.Div => "Div",
         X86Mnemonic.Ret => "Retn",
         X86Mnemonic.Leave => "Leave",
         X86Mnemonic.Nop => "Nop",

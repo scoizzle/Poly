@@ -7,7 +7,7 @@ namespace Poly.Extensions.Dsl;
 
 // DomainDslPrinter partial: action declaration printing (G-00b mechanical split).
 public sealed partial class DomainDslPrinter {
-    private void PrintAction(Action action, string indent, string? stageName) {
+    private void PrintAction(Action action, string indent) {
         _sb.Append(indent);
         _sb.Append(action.Name);
         // Keep Name: kind consistency with properties/stages/policies.

@@ -253,7 +253,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             var span = error.Location.SourceSpan;
             if (hasRazor && tree is not null && root is not null && model is not null
                 && error.Id is "CS0234" or "CS0246"
-                && IsRazorGeneratedSymbolError(root, span, razorStems, razorDirectories, cancellationToken)) {
+                && IsRazorGeneratedSymbolError(root, span, razorStems, razorDirectories)) {
                 if (seenRazor.Add((tree, error.Id)))
                     ledger.Add(new(CoverageEntryKind.Excluded, "razor-generated-symbol", error.Id,
                         Span: RoslynSourceSpan.Of(tree.FilePath, error.Location)));
@@ -308,8 +308,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
     }
 
     private static bool IsRazorGeneratedSymbolError(
-        SyntaxNode root, TextSpan span, HashSet<string> razorStems, HashSet<string> razorDirectories,
-        CancellationToken cancellationToken) {
+        SyntaxNode root, TextSpan span, HashSet<string> razorStems, HashSet<string> razorDirectories) {
         var name = root.DescendantTokens(span)
             .Where(static token => token.IsKind(SyntaxKind.IdentifierToken))
             .Select(static token => token.ValueText)

@@ -88,18 +88,15 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
 
     private sealed class LoadPlanner {
         private readonly Domain _domain;
-        private readonly StorageModel _storage;
         private readonly SqlGuardPlan _sqlGuards;
         private readonly AnalysisContext _context;
         private readonly IReadOnlyDictionary<string, StorageEntity> _storageLookup;
         private readonly IReadOnlyDictionary<string, Entity> _entities;
-        private readonly IReadOnlyDictionary<string, Entity> _entitiesByPascal;
         private readonly QueryShapeCalibration _calibration;
 
         public LoadPlanner(
             Domain domain, StorageModel storage, SqlGuardPlan sqlGuards, AnalysisContext context) {
             _domain = domain;
-            _storage = storage;
             _sqlGuards = sqlGuards;
             _context = context;
             _storageLookup = storage.Entities.ToDictionary(entity => entity.Name, StringComparer.Ordinal);
@@ -107,8 +104,6 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
                 .GroupBy(entity => entity.Name, StringComparer.Ordinal)
                 .Select(group => group.First())
                 .ToDictionary(entity => entity.Name, StringComparer.Ordinal);
-            _entitiesByPascal = _entities.Values.ToDictionary(
-                entity => DomainTypeMapping.ToPascalCase(entity.Name), StringComparer.Ordinal);
             _calibration = QueryShapeCalibration.ForDialect(storage.Dialect.Name);
         }
 
@@ -196,7 +191,7 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
                     ReferenceEqualityComparer.Instance);
                 var derived = unique && actionGuardPlan is not null
                     ? new CollectionDeriver(
-                        _domain, _entities, _storageLookup, _context, hydrationPaths,
+                        _domain, _storageLookup, _context,
                         entryPlan, action, entity, actionGuardPlan, decided).Derive()
                     : DerivedCollectionPlan.Empty;
                 var filteredReads = readPlan.Filter(
@@ -437,7 +432,6 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
                     AddWidth(includeNav.TargetEntityName);
             }
             var bounds = collectionBranches.Values.ToList();
-            var branchPaths = collectionBranches.Keys.ToList();
             long fanOut = 1;
             foreach (var bound in bounds) {
                 if (bound is null)
@@ -456,8 +450,7 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
                 fanOut,
                 rows,
                 columnValues,
-                bounds,
-                branchPaths);
+                bounds);
             var explanation = shape == QueryLoadShape.Split
                 ? $"Split query: {reason} (collectionBranches={collectionBranches.Count}, fanOut={fanOut}, joinDepth={maxJoinDepth}, columnWidth={columnWidth})."
                 : null;
@@ -511,7 +504,7 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
         }
 
         private static QueryLoadEstimates EmptyEstimates() =>
-            new(0, 1, 1, 1, 1, 1, [], []);
+            new(0, 1, 1, 1, 1, 1, []);
 
         private static bool TopLevelReadOverlaps(ActionReadPlan reads, string path) {
             var thisRoot = reads.Roots.FirstOrDefault(root =>
@@ -633,10 +626,8 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
     /// </summary>
     private sealed class CollectionDeriver {
         private readonly Domain _domain;
-        private readonly IReadOnlyDictionary<string, Entity> _entities;
         private readonly IReadOnlyDictionary<string, StorageEntity> _storageLookup;
         private readonly INodeMetadataProvider _analysis;
-        private readonly IReadOnlyList<string> _hydrationPaths;
         private readonly ActionEntryPlan _entryPlan;
         private readonly Action _definition;
         private readonly Entity _entity;
@@ -645,29 +636,22 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
 
         public CollectionDeriver(
             Domain domain,
-            IReadOnlyDictionary<string, Entity> entities,
             IReadOnlyDictionary<string, StorageEntity> storageLookup,
             INodeMetadataProvider analysis,
-            IReadOnlyList<string> hydrationPaths,
             ActionEntryPlan entryPlan,
             Action definition,
             Entity entity,
             SqlGuardActionPlan actionPlan,
             IReadOnlySet<DomainExpression> decided) {
             _domain = domain;
-            _entities = entities;
             _storageLookup = storageLookup;
             _analysis = analysis;
-            _hydrationPaths = hydrationPaths;
             _entryPlan = entryPlan;
             _definition = definition;
             _entity = entity;
             _actionPlan = actionPlan;
             _decided = decided;
         }
-
-        private sealed record GuardCollectionInclude(
-            string Navigation, string ItemParameterName, Node? Predicate, Node? TakeBound);
 
         private sealed record CollectionLoadTerm(Node? Predicate, Node? TakeBound);
 
@@ -757,7 +741,6 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
         private IEnumerable<GuardSpec> GuardSpecs(
             string? stageName, bool hasStageGate, string? stageEnumTypeName, IReadOnlyList<Stage> stagesWithPolicies) {
             if (hasStageGate) {
-                var gate = _entryPlan.StageGateGuard;
                 yield return new GuardSpec(
                     null,
                     new Equal(
@@ -766,7 +749,6 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
                     null,
                     true,
                     false);
-                _ = gate;
             }
             foreach (var guard in _entryPlan.ActionPolicyGuards)
                 yield return new GuardSpec(guard.Expression, null, null, false, guard.IsClientOnly);
@@ -982,7 +964,7 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
                     return false;
                 if (ContainsCollectionRead(rootEntity, other, new HashSet<string>(StringComparer.Ordinal)))
                     return false;
-                var translated = TryRenderGuardValue(actionPlan, rootEntity.Name, other);
+                var translated = TryRenderGuardValue(actionPlan, other);
                 if (translated is null || translated.Kind != SqlGuardValueKind.Integer || translated.Nullable
                     || translated.Node is Member)
                     return false;
@@ -1197,8 +1179,7 @@ public sealed class QueryLoadPlanPass : INodeAnalyzer {
         }
 
         private static SqlGuardValue? TryRenderGuardValue(
-            SqlGuardActionPlan actionPlan, string rootEntityName, DomainExpression expression) {
-            _ = rootEntityName;
+            SqlGuardActionPlan actionPlan, DomainExpression expression) {
             var translation = actionPlan.FindTranslation(null, SqlGuardTranslationKind.Value, expression);
             return translation?.Value;
         }

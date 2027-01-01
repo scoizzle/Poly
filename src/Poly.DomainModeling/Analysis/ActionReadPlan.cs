@@ -208,10 +208,7 @@ public sealed record ActionReadPlan(
             .Select(rootName => new ActionReadRoot(rootName, roots[rootName].Entity, roots[rootName].Children))
             .ToList();
         var crossDomain = planList.SelectMany(plan => plan.CrossDomainReads)
-            .Where((item, index) => planList.SelectMany(plan => plan.CrossDomainReads)
-                .Take(index)
-                .All(previous => !ReferenceEquals(previous.Expression, item.Expression)
-                    && !ReferenceEquals(previous.Effect, item.Effect)))
+            .Distinct(CrossDomainReadIdentityComparer.Instance)
             .ToList();
         var bindings = planList.SelectMany(plan => plan.Bindings)
             .DistinctBy(binding => (binding.Name, binding.Entity, binding.Path))
@@ -225,6 +222,24 @@ public sealed record ActionReadPlan(
         left.GuardBarriers.SetEquals(right.GuardBarriers)
         && left.EffectConditionBarriers.SetEquals(right.EffectConditionBarriers)
         && left.DecidedBarriers.SetEquals(right.DecidedBarriers);
+
+    private sealed class CrossDomainReadIdentityComparer : IEqualityComparer<ActionReadCrossDomainAccess> {
+        public static CrossDomainReadIdentityComparer Instance { get; } = new();
+
+        public bool Equals(ActionReadCrossDomainAccess? left, ActionReadCrossDomainAccess? right) {
+            if (ReferenceEquals(left, right))
+                return true;
+            if (left is null || right is null)
+                return false;
+            return left.Kind == right.Kind
+                && ReferenceEquals(left.Expression, right.Expression)
+                && ReferenceEquals(left.Effect, right.Effect);
+        }
+
+        public int GetHashCode(ActionReadCrossDomainAccess access) =>
+            HashCode.Combine(access.Kind, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(access.Expression),
+                System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(access.Effect));
+    }
 }
 
 /// <summary>Per-domain published read plans (<see cref="ActionReadPlanPass"/>).</summary>

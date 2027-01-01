@@ -449,11 +449,11 @@ internal sealed class GuardSqlTranslator {
             var rootEntity = EntityNamed(_rootEntityName)
                 ?? throw Refuse(SqlGuardRefusalKind.UnknownEntity, $"Unknown entity '{_rootEntityName}'.");
             right = TranslateComparisonOperand(
-                comparison.Right, _rootEntityName, _rootSubject, left.EnumName, rootEntity);
+                comparison.Right, _rootEntityName, _rootSubject, left.EnumName);
         }
         catch (GuardSqlRefusalException) {
             right = TranslateComparisonOperand(
-                comparison.Right, targetEntityName, targetSubject, left.EnumName, targetEntity);
+                comparison.Right, targetEntityName, targetSubject, left.EnumName);
         }
         return CombineComparison(comparison.Kind, left, right);
     }
@@ -518,8 +518,8 @@ internal sealed class GuardSqlTranslator {
         SqlGuardValue left;
         SqlGuardValue right;
         try {
-            left = TranslateComparisonOperand(comparison.Left, entityName, subject, rightEnum, entity);
-            right = TranslateComparisonOperand(comparison.Right, entityName, subject, leftEnum, entity);
+            left = TranslateComparisonOperand(comparison.Left, entityName, subject, rightEnum);
+            right = TranslateComparisonOperand(comparison.Right, entityName, subject, leftEnum);
         }
         catch (GuardSqlRefusalException ex) when (ex.Refusal.Kind == SqlGuardRefusalKind.ArithmeticOverflow) {
             if (ReferenceEquals(comparison, _overflowRewriteRoot)
@@ -677,13 +677,26 @@ internal sealed class GuardSqlTranslator {
             && !text.Utf16StringLengthSql)
             return false;
         // Length lowers over `(value ?? "")`, so an absent optional string is empty in C#.
+        // SQL Server '=' and '<>' pad trailing spaces, so '' would also match whitespace-only
+        // values; DataLength is zero exactly for an empty string on a Unicode column.
+        Node isEmpty;
+        Node isNotEmpty;
+        if (dialect.StringEqualityPushdown == StorageStringEqualityPushdown.BinaryCollationWithLengthGuard) {
+            var dataLength = SqlDataLength(text.Node);
+            isEmpty = new Equal(dataLength, new Constant(0));
+            isNotEmpty = new SN.GreaterThan(dataLength, new Constant(0));
+        }
+        else {
+            isEmpty = new Equal(text.Node, new Constant(""));
+            isNotEmpty = new NotEqual(text.Node, new Constant(""));
+        }
         Node node = empty.Value
             ? (text.Nullable
-                ? (Node)new SN.Or(new Equal(text.Node, new Constant(null!)), new Equal(text.Node, new Constant("")))
-                : new Equal(text.Node, new Constant("")))
+                ? new SN.Or(new Equal(text.Node, new Constant(null!)), isEmpty)
+                : isEmpty)
             : (text.Nullable
-                ? (Node)new SN.And(new NotEqual(text.Node, new Constant(null!)), new NotEqual(text.Node, new Constant("")))
-                : new NotEqual(text.Node, new Constant("")));
+                ? new SN.And(new NotEqual(text.Node, new Constant(null!)), isNotEmpty)
+                : isNotEmpty);
         result = new SqlGuardValue(node, SqlGuardValueKind.Boolean, false);
         return true;
     }
@@ -743,7 +756,7 @@ internal sealed class GuardSqlTranslator {
     }
 
     private SqlGuardValue TranslateComparisonOperand(
-        DomainExpression expression, string entityName, Node subject, string? enumHint, Entity entity) {
+        DomainExpression expression, string entityName, Node subject, string? enumHint) {
         if (enumHint is not null && TryTranslateEnumMember(expression, enumHint, entityName, out var enumValue))
             return enumValue;
         return Translate(expression, entityName, subject);

@@ -338,6 +338,31 @@ public sealed class WorkspaceCompilerTests {
     }
 
     [Test]
+    [Arguments("Uuid")]
+    [Arguments("Decimal")]
+    public async Task Compile_SiblingPayloadType_AcceptsBuiltInClrTypes(string payloadType) {
+        var producer = $$"""
+            domain Alpha
+
+            Thing: public entity key(Id) {
+              Id: Text
+              Record: public action (payload: {{payloadType}}) { }
+            }
+            """;
+        const string consumer = """
+            domain Beta
+            uses alpha
+
+            Box: entity { Id: Text }
+            """;
+
+        var result = Compile(("alpha.poly", producer), ("beta.poly", consumer));
+
+        await Assert.That(File(result, "alpha.poly").Succeeded).IsTrue();
+        await Assert.That(File(result, "beta.poly").Succeeded).IsTrue();
+    }
+
+    [Test]
     public async Task Compile_LocalEnumClashingWithSiblingContractEnum_IsDmcon001() {
         const string BillingWithEnum = """
             domain Billing

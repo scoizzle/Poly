@@ -66,6 +66,8 @@ public class PrefixedIdMintingParityTests {
             foreach (var id in new[] { first, second, firstChild, secondChild }) {
                 await Assert.That(id.StartsWith("item_", StringComparison.Ordinal)).IsTrue();
                 await Assert.That(id.Length).IsEqualTo("item_".Length + 32);
+                var minted = Guid.ParseExact(id["item_".Length..], "N");
+                await Assert.That(minted.ToString("N")[12]).IsEqualTo('7');
             }
             await Assert.That(first).IsNotEqualTo(second);
             await Assert.That(firstChild).IsNotEqualTo(secondChild);
@@ -134,5 +136,32 @@ public class PrefixedIdMintingParityTests {
         var errors = ExportedCSharp.CompileWithWarningsAsErrors("MintGuidWarnings",
             [("MintGuid.cs", "#nullable enable\n" + ExportedCSharp.MissingPolyRuntimeUsings(cs) + cs)]);
         await Assert.That(string.Join("\n", errors.Select(e => e.ToString()))).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task Simulator_DefaultGuidMintedId_IsVersion7_MatchingPrintedHost() {
+        const string dsl = """
+            domain MintGuidHostParity
+            uses persistence
+
+            Token: entity key(Id) {
+              Id: Uuid unique default(Guid)
+              Label: Text
+            }
+            """;
+        var scenario = ParityScenario.FromDsl(dsl, "MintGuidHostParity");
+        var (simulate, printed) = scenario.Run(side => {
+            side.Create("Token", ("Label", "one"));
+            side.Create("Token", ("Label", "two"));
+        });
+
+        foreach (var outcomes in new[] { simulate, printed }) {
+            foreach (var outcome in outcomes) {
+                await Assert.That(outcome.Success).IsTrue();
+                var id = Guid.Parse(outcome.State["Id"]!);
+                await Assert.That(id.ToString("N")[12]).IsEqualTo('7');
+            }
+        }
+        await Assert.That(simulate[0].State["Id"]).IsNotEqualTo(simulate[1].State["Id"]);
     }
 }

@@ -76,7 +76,6 @@ public static class WorkspaceCSharpGenerator {
             .Where(unit => unit.Domain is not null)
             .Select(unit => new DomainEntry(
                 unit.Domain!,
-                unit.Domain!.Name.ToLowerInvariant(),
                 HasGeneratedHandlers(unit),
                 unit.Analysis,
                 HasGeneratedDbContext(unit),
@@ -3099,7 +3098,7 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine();
         }
         foreach (var namedType in surface.NamedTypes.OrderBy(t => t.Name, StringComparer.Ordinal)) {
-            sb.AppendLine($"public readonly record struct {Escape(namedType.Name)}({MapType(namedType.BaseTypeName, surface.Name)} Value);");
+            sb.AppendLine($"public readonly record struct {Escape(namedType.Name)}({MapType(namedType.BaseTypeName)} Value);");
             sb.AppendLine();
         }
         // Contract value and entity-reference records are small immutable payloads, so they are
@@ -3112,7 +3111,7 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"public readonly record struct {Escape(entityKey.ReferenceTypeName)}");
             sb.AppendLine("{");
             foreach (var member in members)
-                sb.AppendLine($"    public required {MapType(member.TypeName, surface.Name)} {Escape(member.Name)} {{ get; init; }}");
+                sb.AppendLine($"    public required {MapType(member.TypeName)} {Escape(member.Name)} {{ get; init; }}");
             sb.AppendLine("}");
             sb.AppendLine();
         }
@@ -3121,7 +3120,7 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"public readonly record struct {Escape(valueType.Name)}");
             sb.AppendLine("{");
             foreach (var member in members) {
-                var mapped = MapType(member.TypeName, surface.Name);
+                var mapped = MapType(member.TypeName);
                 if (member.IsEnum)
                     mapped += "?";
                 sb.AppendLine($"    public required {mapped} {Escape(member.Name)} {{ get; init; }}");
@@ -3152,14 +3151,14 @@ public static class WorkspaceCSharpGenerator {
                 .OrderBy(a => a.Name, StringComparer.Ordinal)) {
                 var parameters = CrossDomainPorts.MethodParameters(key, action.Parameters);
                 var parameterParts = parameters.Select(parameter =>
-                    $"{MapType(parameter.TypeName, surface.Name)} {Escape(parameter.Name)}").ToList();
+                    $"{MapType(parameter.TypeName)} {Escape(parameter.Name)}").ToList();
                 if (action.UsesActor)
                     parameterParts.Add("global::Poly.Runtime.Principal? __principal = null");
                 parameterParts.Add("CancellationToken ct = default");
                 var parameterText = string.Join(", ", parameterParts);
                 var result = action.ResultType is null
                     ? "DomainResult"
-                    : $"DomainResult<{MapType(action.ResultType, surface.Name)}>";
+                    : $"DomainResult<{MapType(action.ResultType)}>";
                 sb.AppendLine($"    Task<{result}> {Escape(CrossDomainPorts.ActionAsyncMethodName(action.Name))}({parameterText});");
             }
             foreach (var field in entitySurface.Fields
@@ -3168,9 +3167,9 @@ public static class WorkspaceCSharpGenerator {
                 .OrderBy(f => f.Name, StringComparer.Ordinal)) {
                 var parameters = CrossDomainPorts.MethodParameters(key, []);
                 var parameterText = string.Join(", ", parameters.Select(parameter =>
-                    $"{MapType(parameter.TypeName, surface.Name)} {Escape(parameter.Name)}")
+                    $"{MapType(parameter.TypeName)} {Escape(parameter.Name)}")
                     .Append("CancellationToken ct = default"));
-                var fieldType = MapType(field.TypeName, surface.Name) + (field.IsOptional ? "?" : "");
+                var fieldType = MapType(field.TypeName) + (field.IsOptional ? "?" : "");
                 sb.AppendLine($"    Task<DomainResult<{fieldType}>> {Escape(CrossDomainPorts.FieldAsyncMethodName(field.Name))}({parameterText});");
             }
             foreach (var policy in entitySurface.Policies
@@ -3178,7 +3177,7 @@ public static class WorkspaceCSharpGenerator {
                 .OrderBy(p => p, StringComparer.Ordinal)) {
                 var parameters = CrossDomainPorts.MethodParameters(key, []);
                 var parameterText = string.Join(", ", parameters.Select(parameter =>
-                    $"{MapType(parameter.TypeName, surface.Name)} {Escape(parameter.Name)}")
+                    $"{MapType(parameter.TypeName)} {Escape(parameter.Name)}")
                     .Append("CancellationToken ct = default"));
                 sb.AppendLine($"    Task<DomainResult<bool>> {Escape(CrossDomainPorts.PolicyAsyncMethodName(policy))}({parameterText});");
             }
@@ -3232,7 +3231,7 @@ public static class WorkspaceCSharpGenerator {
         ArgumentNullException.ThrowIfNull(workspaceUnits);
         var domains = workspaceUnits
             .Where(unit => unit.Domain is not null)
-            .Select(unit => new DomainEntry(unit.Domain!, unit.Domain!.Name.ToLowerInvariant()))
+            .Select(unit => new DomainEntry(unit.Domain!))
             .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
             .ToList();
         var surfaceIndex = BuildSurfaceIndex(domains);
@@ -3295,7 +3294,7 @@ public static class WorkspaceCSharpGenerator {
         ArgumentNullException.ThrowIfNull(workspaceUnits);
         var domains = workspaceUnits
             .Where(unit => unit.Domain is not null)
-            .Select(unit => new DomainEntry(unit.Domain!, unit.Domain!.Name.ToLowerInvariant()))
+            .Select(unit => new DomainEntry(unit.Domain!))
             .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
             .ToList();
         return ProjectDomainNames(domains, workspaceUnits);
@@ -3388,7 +3387,6 @@ public static class WorkspaceCSharpGenerator {
         string CSharpType,
         string Name,
         bool IsRequired,
-        string? ProducerDomainName,
         string? DbContextType);
 
     private sealed record CompositionPlan(
@@ -3681,10 +3679,10 @@ public static class WorkspaceCSharpGenerator {
             foreach (var factory in factories)
                 ctorParameters.Add(new CompositionCtorParameter(
                     $"Func<{factory.DbContextType}>", factory.ParameterName, IsRequired: true,
-                    factory.Producer.Domain.Name, factory.DbContextType));
+                    factory.DbContextType));
             foreach (var dependency in orderedDependencies)
                 ctorParameters.Add(new CompositionCtorParameter(
-                    dependency.CSharpType, dependency.ParameterName, dependency.IsRequired, null, null));
+                    dependency.CSharpType, dependency.ParameterName, dependency.IsRequired, null));
             compositions[compositionIndex] = composition with { CtorParameters = ctorParameters };
             var coordinatorProducers = composition.Actions
                 .Where(action => action.MayMutate)
@@ -3978,7 +3976,7 @@ public static class WorkspaceCSharpGenerator {
         var domains = units
             .Where(unit => unit.Domain is not null)
             .Select(unit => new DomainEntry(
-                unit.Domain!, unit.Domain!.Name.ToLowerInvariant(), HasGeneratedHandlers(unit),
+                unit.Domain!, HasGeneratedHandlers(unit),
                 unit.Analysis, HasGeneratedDbContext(unit), unit.Catalog))
             .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
             .ToList();
@@ -5286,7 +5284,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("}");
     }
 
-    private static string MapType(string typeName, string owner) =>
+    private static string MapType(string typeName) =>
         ContractValueShape.IsBuiltInClrType(typeName)
             ? ContractValueShape.ClrTypeName(typeName)
             : Escape(ContractValueShape.ClrTypeName(typeName));
@@ -5309,7 +5307,7 @@ public static class WorkspaceCSharpGenerator {
     }
 
     private sealed record DomainEntry(
-        Domain Domain, string Id, bool HasHandlers = false, AnalysisResult? Analysis = null,
+        Domain Domain, bool HasHandlers = false, AnalysisResult? Analysis = null,
         bool HasDbContext = false, ArtifactCatalog? Catalog = null,
         IReadOnlyList<SubscriptionHook>? SubscriptionHooks = null);
 }

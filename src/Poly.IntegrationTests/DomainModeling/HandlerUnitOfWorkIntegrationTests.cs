@@ -208,11 +208,12 @@ public sealed class HandlerUnitOfWorkIntegrationTests {
             await Assert.That(Succeeded(failed)).IsFalse();
             await Assert.That(FailureKindOf(failed)).IsEqualTo("Range");
             var tracked = context.ChangeTracker.Entries().Single(entry => entry.Entity.GetType().Name == "Half");
-            // Plain entity action: the in-memory mutation stays on the tracked entity until the scoped context is
-            // discarded; the generated handler returns the failure before saving.
-            await Assert.That(Text(tracked.Entity, "Title")).IsEqualTo("changed");
-            await Assert.That(tracked.State.ToString()).IsEqualTo("Modified");
-            await Assert.That(context.ChangeTracker.HasChanges()).IsTrue();
+            // The failed action restores its in-memory mutation, and the scoped context persists nothing.
+            await Assert.That(Text(tracked.Entity, "Title")).IsEqualTo("original");
+            await Assert.That(tracked.State.ToString()).IsEqualTo("Unchanged");
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+            await Assert.That(context.ChangeTracker.Entries()
+                .Any(entry => entry.State.ToString() is "Added" or "Modified" or "Deleted")).IsFalse();
             await Assert.That(Scalar(model, $"SELECT Title FROM Halfs WHERE Id = '{id}'")).IsEqualTo("original");
         }
 

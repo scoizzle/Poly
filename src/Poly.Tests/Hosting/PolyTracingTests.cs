@@ -38,9 +38,6 @@ public class PolyTracingTests {
     private static string? TagString(JsonObject span, string key) =>
         span["tags"]?[key]?.GetValue<string>();
 
-    private static bool? TagBool(JsonObject span, string key) =>
-        span["tags"]?[key]?.GetValue<bool>();
-
     private static int? TagInt(JsonObject span, string key) =>
         span["tags"]?[key]?.GetValue<int>();
 

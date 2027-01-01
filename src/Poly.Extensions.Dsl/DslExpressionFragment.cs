@@ -56,7 +56,12 @@ public static class DslExpressionFragment {
         if (string.IsNullOrWhiteSpace(expression))
             throw GrammarError.Error("Expression must not be empty");
 
-        var reader = new DslTokenReader(expression);
+        var tokens = DslTokenReader.TryReadAll(expression) switch {
+            TokenReadFailure failure => throw failure.Error,
+            TokenList list => DslNameTokens.Normalize(list.Tokens),
+            _ => throw new InvalidOperationException("Unreachable token read outcome."),
+        };
+        var reader = new ListTokenReader<DslToken, DslTokenKind>(tokens, kind => kind == DslTokenKind.EndOfFile);
         var matcher = new Matcher<DslToken, DslTokenKind>(DslGrammar.Core, reader);
         var cursor = new DslCursor(reader, matcher);
         var parser = new DslExpressionParser(cursor);

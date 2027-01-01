@@ -55,7 +55,7 @@ public sealed class RoundTripMatrixTests {
     /// <summary>Ratchet on the skips. Raising it is a visible edit; the skips are listed in <see cref="Skips"/>.</summary>
     internal const int MaxSkips = 16;
 
-    /// <summary>Ratchet on the expected-failure cells. It can only go down; G-36 deletes the table and asserts it empty.</summary>
+    /// <summary>Ratchet on the expected-failure cells. The baseline is 121 and must not be raised; it may go down. G-36 deletes the table and asserts it empty.</summary>
     internal const int MaxExpectedFailureCells = 121;
 
     // ── running one cell ─────────────────────────────────────────────────────────────
@@ -283,10 +283,11 @@ public sealed class RoundTripMatrixTests {
     [Test]
     public async Task Matrix_IsLarge_AndEveryDimensionHasCells() {
         var cells = RoundTripMatrixCells.All;
-        await Assert.That(cells.Count).IsEqualTo(336);
+        // #1942: `internal` is an ordinary member name now, so it left KeywordTargets (204 -> 200).
+        await Assert.That(cells.Count).IsEqualTo(332);
         var expected = new Dictionary<string, int> {
             ["nav"] = 16,
-            ["keyword-target"] = 204,
+            ["keyword-target"] = 200,
             ["visibility"] = 9,
             ["require"] = 5,
             ["comparison"] = 6,

@@ -196,12 +196,4 @@ public static class CrossDomainPorts {
 
     private static Node ResultOfType(Node valueType) =>
         new NamedTypeReference("DomainResult", TypeArguments: [valueType]);
-
-    /// <summary>Existing deterministic unique-parameter rule shared with event handler names.</summary>
-    internal static string UniqueParameterName(string baseName, IReadOnlySet<string> reserved, string suffix) {
-        var name = baseName;
-        while (reserved.Contains(name) || name is "db")
-            name += suffix;
-        return name;
-    }
 }

@@ -889,7 +889,7 @@ public sealed class WorkspaceCompiler {
     private static (string Action, string Type)? SurfacePayloadProblem(ImportedContract surface) {
         foreach (var endpoint in surface.Endpoints) {
             var type = endpoint.PayloadType.TypeName;
-            if (type is "Text" or "Number" or "Boolean")
+            if (ContractValueShape.IsBuiltInClrType(type))
                 continue;
             if (surface.Types.Any(candidate => string.Equals(candidate.Name, type, StringComparison.Ordinal)))
                 continue;

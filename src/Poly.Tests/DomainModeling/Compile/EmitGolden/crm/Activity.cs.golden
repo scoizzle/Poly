@@ -40,6 +40,28 @@ public class Activity
         {
             return DomainResult.Failure(DomainFailure.Stage("'Complete' requires stage 'Open' on entity 'Activity'.", "Activity.Complete", "Open", "Crm.Activity.Complete.Stage.Open"));
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfComplete();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfComplete()
+    {
         this.CurrentStage = ActivityStage.Done;
         return DomainResult.Success();
     }
@@ -55,7 +77,35 @@ public class Activity
             return DomainResult<Activity>.Failure(DomainFailure.Required("'opportunity' is required.", "Activity.opportunity", null, "Crm.Activity.opportunity.Required"));
         }
         var __created = new Activity(subject, __dueOn);
-        opportunity.AttachActivities(__created);
-        return DomainResult<Activity>.Success(__created);
+        var __savedTarget0 = opportunity;
+        __OpportunityActionState_3 __savedTargetState0 = __savedTarget0.CaptureActionState_3();
+        var __succeeded = false;
+        try
+        {
+            opportunity.AttachActivities(__created);
+            __succeeded = true;
+            return DomainResult<Activity>.Success(__created);
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState_3(__savedTargetState0);
+            }
+        }
     }
+    internal __ActivityActionState CaptureActionState() => new __ActivityActionState(this.CurrentStage);
+    internal void RestoreActionState(__ActivityActionState state)
+    {
+        this.CurrentStage = state.F0;
+    }
+}
+
+internal sealed class __ActivityActionState
+{
+    internal __ActivityActionState(ActivityStage p0)
+    {
+        this.F0 = p0;
+    }
+    public ActivityStage F0 { get; private set; }
 }

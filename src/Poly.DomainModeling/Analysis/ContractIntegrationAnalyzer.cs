@@ -57,11 +57,6 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         ValidatePublicSurface(context, domain);
     }
 
-    internal static bool IsPrimitiveSurfaceType(string typeName) => typeName is
-        "Text" or "String" or "Number" or "Int" or "Int32" or "Int64" or "Boolean" or "Bool"
-        or "Decimal" or "Float" or "Float32" or "Float64" or "Double" or "Uuid" or "Guid"
-        or "Date" or "Time" or "DateTime" or "Timestamp" or "Duration" or "TimeSpan" or "Binary";
-
     private static void ValidatePublicSurface(AnalysisContext context, Domain domain) {
         foreach (var valueType in domain.Types.OfType<ValueType>()) {
             if (valueType.Visibility == Visibility.Private)
@@ -187,16 +182,6 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
     /// domain declares with lower visibility than <paramref name="required"/>. An unresolved reference is
     /// skipped: <see cref="DomainCatalogPass"/> already reported the unknown type.
     /// </summary>
-    private static void ReportUnclosedSignature(
-        AnalysisContext context,
-        Domain domain,
-        Node reportNode,
-        DomainTypeReference typeReference,
-        Visibility required,
-        string subject,
-        string position) =>
-        ReportUnclosedSignature(context, domain, reportNode, typeReference, required, reportNode, subject, position);
-
     private static void ReportUnclosedSignature(
         AnalysisContext context,
         Domain domain,

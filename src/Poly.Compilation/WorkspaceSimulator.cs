@@ -795,14 +795,6 @@ public sealed class WorkspaceSimulator {
         };
     }
 
-    private static bool ActionDispatchesSubscription(
-        DomainState state, ModuleInstance target, string actionName) {
-        var entity = state.Domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
-            string.Equals(candidate.Name, target.EntityName, StringComparison.Ordinal));
-        return entity is not null
-            && DomainModuleLowering.ActionDispatchesSubscriptionHook(state.Domain, entity, actionName);
-    }
-
     private ModuleOutcome RunLocalAction(
         DomainState state, ModuleInstance target, string actionName, IReadOnlyDictionary<string, object?> args) {
         try {
@@ -1348,9 +1340,6 @@ public sealed class WorkspaceSimulator {
         }
     }
 
-    private static bool SameDomainStage(SubscriptionPlanEntry entry) =>
-        string.Equals(entry.ConsumerDomainName, entry.ProducerDomainName, StringComparison.Ordinal);
-
     private static IEnumerable<(string ActionName, string? TargetEntityName, string? RelationshipName)> InvokedActions(
         Effect effect,
         Domain domain,
@@ -1673,18 +1662,6 @@ public sealed class WorkspaceSimulator {
 
     private static bool TryGetIgnoreCase(
         IEnumerable<KeyValuePair<string, object?>> values, string name, out object? value) {
-        foreach (var pair in values) {
-            if (string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)) {
-                value = pair.Value;
-                return true;
-            }
-        }
-        value = null;
-        return false;
-    }
-
-    private static bool TryGetIgnoreCase(
-        IReadOnlyDictionary<string, object?> values, string name, out object? value) {
         foreach (var pair in values) {
             if (string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)) {
                 value = pair.Value;

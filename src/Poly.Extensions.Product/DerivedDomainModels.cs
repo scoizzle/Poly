@@ -23,7 +23,6 @@ public sealed class DerivedDomainModels {
 
         Storage = storage;
         Behavior = behavior;
-        Aggregate = aggregate;
         _storageLookup = storage.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
         _behaviorLookup = behavior.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
         _aggregateLookup = aggregate.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
@@ -48,16 +47,10 @@ public sealed class DerivedDomainModels {
 
     public StorageModel Storage { get; }
     public BehaviorModel Behavior { get; }
-    public AggregateModel Aggregate { get; }
 
     public IReadOnlyDictionary<string, StorageEntity> StorageLookup => _storageLookup;
     public IReadOnlyDictionary<string, BehaviorEntity> BehaviorLookup => _behaviorLookup;
     public IReadOnlyDictionary<string, AggregateEntity> AggregateLookup => _aggregateLookup;
 
     public StorageEntity StorageOf(Entity entity) => _storageLookup[entity.Name];
-
-    public IReadOnlyList<BehaviorAction> BehaviorActionsOf(Entity entity) =>
-        _behaviorLookup.TryGetValue(entity.Name, out var behavior) ? behavior.Actions : [];
-
-    public AggregateEntity AggregateOf(Entity entity) => _aggregateLookup[entity.Name];
 }

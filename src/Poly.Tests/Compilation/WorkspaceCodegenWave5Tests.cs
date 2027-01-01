@@ -477,15 +477,13 @@ public sealed class WorkspaceCodegenWave5Tests {
         await Assert.That(log).Contains("private readonly List<Entry> _entries = new List<Entry>();");
         await Assert.That(log).DoesNotContain("this._entries = new List<Entry>();");
         await Assert.That(log).Contains("public DomainResult Record(string documentRef)");
-        var generated = log.ReplaceLineEndings("\n");
-        await Assert.That(generated).DoesNotContain("__BodyOf");
-        await Assert.That(generated).DoesNotContain("try\n");
-        await Assert.That(generated).DoesNotContain("finally");
-        await Assert.That(log).DoesNotContain("CaptureActionState");
-        await Assert.That(log).DoesNotContain("RestoreActionState");
-        await Assert.That(log).DoesNotContain("__succeeded");
-        await Assert.That(log).DoesNotContain("this._entries.Clear();");
+        await Assert.That(log).Contains("__BodyOfRecord");
+        await Assert.That(log).Contains("CaptureActionState");
+        await Assert.That(log).Contains("RestoreActionState");
+        await Assert.That(log).Contains("__succeeded");
+        await Assert.That(log).Contains("this._entries.Clear();");
         await Assert.That(log).DoesNotContain("while (this._entries.Count > 0)");
+        await Assert.That(log).Contains("this._entries.RemoveAt(this._entries.Count - 1)");
         await Assert.That(log).DoesNotContain("__state");
         await Assert.That(log).DoesNotContain("foreach (var __item");
     }

@@ -68,6 +68,59 @@ public class SimulateStepContractTests {
         await Assert.That(getTypo.Step(0).Summary).Contains("instanceId");
     }
 
+    private const string WorkspaceProbe = """
+        domain StepProbeWs
+        A: entity {
+          Id: Text
+          Total: Number default(0)
+          Add: action (n: Number) { assign Total to Total + n }
+        }
+        """;
+
+    private static (PolySurfaceHarness Harness, string Workspace) WorkspaceSimulator() {
+        var dir = Poly.Tests.Hosting.HostingTestSupport.TempDir();
+        File.WriteAllText(Path.Combine(dir, "step_probe.poly"), WorkspaceProbe);
+        var harness = PolySurfaceHarness.New();
+        var opened = harness.DefineImplicit(path: dir);
+        if (!opened.Success || opened.Workspace is null)
+            throw new InvalidOperationException(opened.Summary);
+        return (harness, opened.Workspace);
+    }
+
+    [Test]
+    public async Task WorkspaceSimulate_NonStringOp_IsAFailedStepWithTrace() {
+        var (harness, workspace) = WorkspaceSimulator();
+
+        var run = harness.Simulate(workspace, """
+            [{"op":"create","domain":"stepprobews","entity":"A","properties":{"Id":"a1"},"as":"a"},
+             {"op":123},
+             {"op":"list","domain":"stepprobews","entity":"A"}]
+            """, stopOnError: false);
+
+        await Assert.That(run.Success).IsTrue().Because(run.Summary);
+        await Assert.That(run.Steps.Count).IsEqualTo(3);
+        await Assert.That(run.Step(0).Ok).IsTrue().Because(run.Step(0).Summary);
+        await Assert.That(run.Step(1).Ok).IsFalse();
+        await Assert.That(run.Step(1).Summary).IsNotEmpty();
+        await Assert.That(run.Step(2).Ok).IsTrue().Because(run.Step(2).Summary);
+    }
+
+    [Test]
+    public async Task WorkspaceSimulate_NonStringAs_IsAFailedStepWithTrace() {
+        var (harness, workspace) = WorkspaceSimulator();
+
+        var run = harness.Simulate(workspace, """
+            [{"op":"create","domain":"stepprobews","entity":"A","properties":{"Id":"a1"},"as":7},
+             {"op":"list","domain":"stepprobews","entity":"A"}]
+            """, stopOnError: false);
+
+        await Assert.That(run.Success).IsTrue().Because(run.Summary);
+        await Assert.That(run.Steps.Count).IsEqualTo(2);
+        await Assert.That(run.Step(0).Ok).IsFalse();
+        await Assert.That(run.Step(0).Summary).IsNotEmpty();
+        await Assert.That(run.Step(1).Ok).IsTrue().Because(run.Step(1).Summary);
+    }
+
     /// <summary>#609: the description points to the step reference resource, which names every op and field.</summary>
     [Test]
     public async Task ToolDescription_PointsToTheStepReferenceWhichNamesEveryOpAndItsFields() {

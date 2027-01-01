@@ -45,7 +45,21 @@ public class QuoteLine
             return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'quote' is required.", "QuoteLine.quote", null, "Crm.QuoteLine.quote.Required"));
         }
         var __created = new QuoteLine(qty, unitPrice, product);
-        quote.AttachLines(__created);
-        return DomainResult<QuoteLine>.Success(__created);
+        var __savedTarget0 = quote;
+        __QuoteActionState_2 __savedTargetState0 = __savedTarget0.CaptureActionState_2();
+        var __succeeded = false;
+        try
+        {
+            quote.AttachLines(__created);
+            __succeeded = true;
+            return DomainResult<QuoteLine>.Success(__created);
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState_2(__savedTargetState0);
+            }
+        }
     }
 }

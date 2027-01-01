@@ -49,9 +49,10 @@ public sealed class ActorDeclarationTests {
           Email: Text key
           Department: Text claim
           Role: Text claim
+          Title: Text optional
           Active: stage {
             Promote: action {
-              assign Department to "ops"
+              assign Title to "ops"
             }
           }
         }
@@ -480,46 +481,14 @@ public sealed class ActorDeclarationTests {
 
     [Test]
     public async Task Actor_EmitsIdenticalCSharpToTwinEntity() {
-        const string actorWithStages = """
-            domain Emit
-            Employee: actor {
-              Email: Text key
-              Department: Text optional claim
-              Active: stage {
-                Rename: action (name: Text) {
-                  assign Department to name
-                }
-              }
-              Inactive: stage { }
-              Close: action {
-                transition to Inactive
-              }
-            }
-            """;
-        const string twinWithStages = """
-            domain Emit
-            Employee: entity {
-              Email: Text
-              Department: Text optional
-              Active: stage {
-                Rename: action (name: Text) {
-                  assign Department to name
-                }
-              }
-              Inactive: stage { }
-              Close: action {
-                transition to Inactive
-              }
-            }
-            """;
+        // A principal-only actor (key/claims only, no stored profile state) emits exactly the
+        // twin entity; a stored actor additionally gets its __NewStoredRow/__RefreshClaims row
+        // helpers (#1504 slice 4), covered by ActorNavigationStampTests.
         const string actorPlain = """
             domain Emit
             Employee: actor {
               Email: Text key
               Department: Text claim
-              Rename: action (name: Text) {
-                assign Department to name
-              }
             }
             """;
         const string twinPlain = """
@@ -527,13 +496,10 @@ public sealed class ActorDeclarationTests {
             Employee: entity {
               Email: Text
               Department: Text
-              Rename: action (name: Text) {
-                assign Department to name
-              }
             }
             """;
 
-        foreach (var (actorDsl, twinDsl) in new[] { (actorWithStages, twinWithStages), (actorPlain, twinPlain) }) {
+        foreach (var (actorDsl, twinDsl) in new[] { (actorPlain, twinPlain) }) {
             var (actorDomain, actorAnalysis) = Analyze(actorDsl);
             var (twinDomain, twinAnalysis) = Analyze(twinDsl);
             await Assert.That(actorAnalysis.HasErrors).IsFalse();
@@ -554,30 +520,32 @@ public sealed class ActorDeclarationTests {
             Employee: actor {
               Email: Text key
               Department: Text optional claim
+              Title: Text optional
               Rename: action (name: Text) {
-                assign Department to name
+                assign Title to name
               }
             }
             """;
         var plainOutcomes = await ParityScenario.FromDsl(plain, "ActorParityPlain").AssertAgree(side => {
             side.Create("Employee", ("Email", "a@example.com"));
             side.Invoke("Rename", ("name", "ops"));
-            side.Create("Employee", ("Email", "b@example.com"), ("Department", "eng"));
+            side.Create("Employee", ("Email", "b@example.com"), ("Title", "eng"));
             side.Invoke("Rename", ("name", ""));
         });
         await Assert.That(plainOutcomes[1].Success).IsTrue();
-        await Assert.That(plainOutcomes[1].State["Department"]).IsEqualTo("ops");
+        await Assert.That(plainOutcomes[1].State["Title"]).IsEqualTo("ops");
         await Assert.That(plainOutcomes[3].Success).IsTrue();
-        await Assert.That(plainOutcomes[3].State["Department"]).IsEqualTo("");
+        await Assert.That(plainOutcomes[3].State["Title"]).IsEqualTo("");
 
         const string staged = """
             domain ActorParity
             Employee: actor {
               Email: Text key
               Department: Text optional claim
+              Title: Text optional
               Active: stage {
                 Rename: action (name: Text) {
-                  assign Department to name
+                  assign Title to name
                 }
               }
               Inactive: stage { }
@@ -592,7 +560,7 @@ public sealed class ActorDeclarationTests {
             side.Invoke("Close");
         });
         await Assert.That(stagedOutcomes[1].Success).IsTrue();
-        await Assert.That(stagedOutcomes[1].State["Department"]).IsEqualTo("ops");
+        await Assert.That(stagedOutcomes[1].State["Title"]).IsEqualTo("ops");
         await Assert.That(stagedOutcomes[2].Success).IsTrue();
         await Assert.That(stagedOutcomes[2].State["Stage"]).IsEqualTo("Inactive");
     }

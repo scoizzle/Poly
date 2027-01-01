@@ -622,6 +622,16 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
 
                 if (targetProp is null) continue; // nav binding — no property constraints to check
 
+                if (targetEntity.Actor is { } actorMetadata
+                    && actorMetadata.ClaimProperties.Contains(targetProp.Name, StringComparer.Ordinal)) {
+                    context.ReportError(
+                        initializer,
+                        $"Create initializer targets claim property '{targetProp.Name}' on actor '{targetEntity.Name}': " +
+                        "claim properties mirror the host principal and are read-only to domain effects.",
+                        DomainModelDiagnosticCodes.ActorClaimReadOnly);
+                    continue;
+                }
+
                 if (ValidateNotGeneratedProperty(context, targetProp, initializer)) continue;
 
                 if (ValidateNotEntryAssigned(context, targetEntity, entryAssigned, initializer)) continue;
@@ -911,6 +921,16 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
             }
 
             if (targetProp is null) continue; // nav binding — no property constraints to check
+
+            if (targetEntity.Actor is { } actorMetadata
+                && actorMetadata.ClaimProperties.Contains(targetProp.Name, StringComparer.Ordinal)) {
+                context.ReportError(
+                    initializer,
+                    $"CreateIn initializer targets claim property '{targetProp.Name}' on actor '{targetEntity.Name}': " +
+                    "claim properties mirror the host principal and are read-only to domain effects.",
+                    DomainModelDiagnosticCodes.ActorClaimReadOnly);
+                continue;
+            }
 
             if (ValidateNotGeneratedProperty(context, targetProp, initializer)) continue;
 

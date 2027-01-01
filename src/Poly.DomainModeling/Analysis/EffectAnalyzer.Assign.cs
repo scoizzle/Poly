@@ -61,13 +61,10 @@ internal sealed partial class EffectAnalyzer {
             : null;
 
         if (targetProp is null) {
-            if (entity.Navigations.Any(n => string.Equals(n.Name, propAccess.Name, StringComparison.Ordinal))) {
-                context.ReportError(
-                    ae,
-                    $"Assign effect targets '{propAccess.Name}', which is a relationship/navigation on entity '{entity.Name}', " +
-                    "not a scalar property. A navigation cannot be assigned directly; wire relationships through " +
-                    "'create in', 'link' or 'unlink'.",
-                    DomainModelDiagnosticCodes.EffectBinding);
+            var navigation = entity.Navigations.FirstOrDefault(n =>
+                string.Equals(n.Name, propAccess.Name, StringComparison.Ordinal));
+            if (navigation is not null) {
+                ValidateActorNavigationStamp(context, ae, navigation, entity, domain, propAccess.Name);
                 return;
             }
             context.ReportError(
@@ -76,6 +73,19 @@ internal sealed partial class EffectAnalyzer {
                 DomainModelDiagnosticCodes.EffectBinding);
             return;
         }
+
+        if (entity.Actor is { } actorMetadata
+            && actorMetadata.ClaimProperties.Contains(targetProp.Name, StringComparer.Ordinal)) {
+            context.ReportError(
+                ae,
+                $"Assign effect targets claim property '{targetProp.Name}' on actor '{entity.Name}': claim properties mirror the " +
+                "host principal and are read-only to domain effects.",
+                DomainModelDiagnosticCodes.ActorClaimReadOnly);
+            return;
+        }
+
+        if (IsActorIdStamp(ae.Value))
+            WarnScalarActorStamp(context, ae, entity, domain);
 
         if (targetProp.Constraints.Any(static c => c is PrefixedConstraint)) {
             context.ReportError(
@@ -118,6 +128,84 @@ internal sealed partial class EffectAnalyzer {
 
         // Any other value: the flow value is decided against every write-relevant constraint.
         ValidateAssignedValue(context, domain, ae, entity, action, targetProp);
+    }
+
+    /// <summary>
+    /// #1504 D5: <c>assign Reviewer to actor</c> is legal only for a to-one, non-owned navigation
+    /// whose target is an actor entity, with the bare <c>actor</c> expression as the value. The
+    /// actor type comes from the navigation target, so a bare actor is unambiguous here.
+    /// </summary>
+    private static void ValidateActorNavigationStamp(
+        AnalysisContext context, AssignEffect ae, Relationship navigation, Entity entity, Domain domain, string name) {
+        if (navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany) {
+            context.ReportError(
+                ae,
+                $"Assign effect targets '{name}', a collection navigation on entity '{entity.Name}': " +
+                "only a to-one navigation to an actor entity may be stamped with an actor.",
+                DomainModelDiagnosticCodes.EffectBinding);
+            return;
+        }
+        if (navigation.SourceOwnsTarget) {
+            context.ReportError(
+                ae,
+                $"Assign effect targets owned navigation '{name}' on entity '{entity.Name}': an owned part is written only by " +
+                $"'create in {name}'; its owner is fixed.",
+                DomainModelDiagnosticCodes.EffectBinding);
+            return;
+        }
+        var target = domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, navigation.Target.TypeName, StringComparison.Ordinal));
+        if (target?.Actor is null) {
+            context.ReportError(
+                ae,
+                $"Assign effect targets '{name}', which is a relationship/navigation on entity '{entity.Name}', " +
+                "not a scalar property. A navigation cannot be assigned directly; only a navigation to an actor entity " +
+                $"may be stamped with 'assign {name} to actor'.",
+                DomainModelDiagnosticCodes.EffectBinding);
+            return;
+        }
+        if (ae.Value is not ActorReference actorReference) {
+            context.ReportError(
+                ae,
+                $"Assign effect targets actor navigation '{name}' on entity '{entity.Name}': only the bare actor expression " +
+                $"'assign {name} to actor' is supported; other right-hand sides are not actor references.",
+                DomainModelDiagnosticCodes.EffectBinding);
+            return;
+        }
+        if (context.GetMetadata<ActorReferenceMetadata>(actorReference) is null)
+            context.SetMetadata(actorReference, new ActorReferenceMetadata(target.Name));
+    }
+
+    private static bool IsActorIdStamp(DomainExpression value) =>
+        value is MemberAccess { MemberName: "Id", Target: ActorReference };
+
+    /// <summary>
+    /// #1504 D5: a scalar actor stamp stays supported but warns, naming the actor-navigation
+    /// fix-it when the entity has one (or a generic navigation suggestion otherwise).
+    /// </summary>
+    private static void WarnScalarActorStamp(
+        AnalysisContext context, AssignEffect ae, Entity entity, Domain domain) {
+        var actorNavigations = entity.Navigations
+            .Where(nav => nav.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne
+                && !nav.SourceOwnsTarget
+                && domain.Types.OfType<Entity>().Any(target =>
+                    string.Equals(target.Name, nav.Target.TypeName, StringComparison.Ordinal)
+                    && target.Actor is not null))
+            .Select(nav => nav.Name)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var suggestion = actorNavigations.Count switch {
+            1 => $"prefer 'assign {actorNavigations[0]} to actor'",
+            > 1 => $"prefer a navigation stamp such as 'assign {actorNavigations[0]} to actor'",
+            _ => "declare a to-one navigation to the actor entity and use 'assign <Navigation> to actor'",
+        };
+        context.ReportWarning(
+            ae,
+            $"Scalar actor stamp '{propName(ae)}' copies actor.Id; {suggestion} so the reference is a typed foreign key.",
+            DomainModelDiagnosticCodes.ActorScalarStamp);
+
+        static string propName(AssignEffect assign) =>
+            assign.Target is PropertyAccess property ? property.Name : "<property>";
     }
 
     private static void ValidateLiteralAgainstConstraints(

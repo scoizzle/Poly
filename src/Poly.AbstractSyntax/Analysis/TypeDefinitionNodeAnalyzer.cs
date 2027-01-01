@@ -2006,6 +2006,9 @@ internal static class DeclaredTypeVocabulary {
     public static ITypeDefinition Int(ITypeSystem system, string need) =>
         Word(system, "int") ?? throw Unbound(system, "int", need);
 
+    public static ITypeDefinition Bool(ITypeSystem system, string need) =>
+        Word(system, "bool") ?? throw Unbound(system, "bool", need);
+
     public static ITypeDefinition Void(ITypeSystem system, string need) =>
         system.Resolve("System.Void") ?? throw Unbound(system, "System.Void", need);
 
@@ -2022,6 +2025,8 @@ public sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefin
     private readonly ITypeMethod _add;
     private readonly ITypeMethod _addRange;
     private readonly ITypeMethod _toArray;
+    private readonly ITypeMethod _remove;
+    private readonly ITypeMethod _contains;
 
     internal AstCollectionTypeDefinition(ITypeDefinition element, CollectionKind kind) {
         ElementType = element;
@@ -2040,6 +2045,8 @@ public sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefin
         _add = new AstCollectionAddMethod(this);
         _addRange = new AstCollectionAddRangeMethod(this);
         _toArray = new AstCollectionToArrayMethod(this);
+        _remove = new AstCollectionRemoveMethod(this);
+        _contains = new AstCollectionContainsMethod(this);
     }
 
     public ITypeDefinition ElementType { get; }
@@ -2063,6 +2070,8 @@ public sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefin
             if (Kind != CollectionKind.Array) {
                 members.Add(_addRange);
                 members.Add(_toArray);
+                members.Add(_remove);
+                members.Add(_contains);
             }
             return members;
         }
@@ -2078,7 +2087,9 @@ public sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefin
             return properties;
         }
     }
-    public IEnumerable<ITypeMethod> Methods => Kind == CollectionKind.Array ? [_add] : [_add, _addRange, _toArray];
+    public IEnumerable<ITypeMethod> Methods => Kind == CollectionKind.Array
+        ? [_add]
+        : [_add, _addRange, _toArray, _remove, _contains];
     public IEnumerable<ITypeConstructor> Constructors => [_ctor, _copy];
     public IEnumerable<ITypeOperator> Operators => [];
     IEnumerable<ITypeConversion> ITypeDefinition.Conversions => [];
@@ -2190,6 +2201,42 @@ internal sealed class AstCollectionToArrayMethod(AstCollectionTypeDefinition dec
     public ITypeDefinition DeclaringTypeDefinition => declaring;
     public MemberKind Kind => MemberKind.Method;
     public IEnumerable<IParameter> Parameters => [];
+    public AccessModifier AccessModifier => AccessModifier.Public;
+    public LifetimeModifier LifetimeModifier => LifetimeModifier.Instance;
+    public bool IsStatic => false;
+    public Mutability Mutability => Mutability.Mutable;
+}
+
+/// <summary><c>Remove(X)</c> on a synthetic list: removes the first equal element and answers whether one was removed.</summary>
+internal sealed class AstCollectionRemoveMethod(AstCollectionTypeDefinition declaring) : ITypeMethod {
+    private readonly Lazy<ITypeDefinition> _returnType =
+        new(() => DeclaredTypeVocabulary.Bool(declaring.System, $"'{declaring.Name}' Remove"));
+    private readonly Lazy<IParameter> _parameter = new(() => new AstCollectionElementParameter(
+        DeclaredTypeVocabulary.Object(declaring.System, $"'{declaring.Name}' Remove")));
+
+    public string Name => "Remove";
+    public ITypeDefinition MemberTypeDefinition => _returnType.Value;
+    public ITypeDefinition DeclaringTypeDefinition => declaring;
+    public MemberKind Kind => MemberKind.Method;
+    public IEnumerable<IParameter> Parameters => [_parameter.Value];
+    public AccessModifier AccessModifier => AccessModifier.Public;
+    public LifetimeModifier LifetimeModifier => LifetimeModifier.Instance;
+    public bool IsStatic => false;
+    public Mutability Mutability => Mutability.Mutable;
+}
+
+/// <summary><c>Contains(X)</c> on a synthetic list: answers whether an equal element is present.</summary>
+internal sealed class AstCollectionContainsMethod(AstCollectionTypeDefinition declaring) : ITypeMethod {
+    private readonly Lazy<ITypeDefinition> _returnType =
+        new(() => DeclaredTypeVocabulary.Bool(declaring.System, $"'{declaring.Name}' Contains"));
+    private readonly Lazy<IParameter> _parameter = new(() => new AstCollectionElementParameter(
+        DeclaredTypeVocabulary.Object(declaring.System, $"'{declaring.Name}' Contains")));
+
+    public string Name => "Contains";
+    public ITypeDefinition MemberTypeDefinition => _returnType.Value;
+    public ITypeDefinition DeclaringTypeDefinition => declaring;
+    public MemberKind Kind => MemberKind.Method;
+    public IEnumerable<IParameter> Parameters => [_parameter.Value];
     public AccessModifier AccessModifier => AccessModifier.Public;
     public LifetimeModifier LifetimeModifier => LifetimeModifier.Instance;
     public bool IsStatic => false;

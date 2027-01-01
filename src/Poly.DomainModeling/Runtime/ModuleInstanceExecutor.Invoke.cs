@@ -266,7 +266,10 @@ public sealed partial class ModuleInstanceExecutor {
             }
             if (ActorRuntimeNames.TryActorEntity(parameter.Name, out var actorEntity)) {
                 known.Add(parameter.Name);
-                callArgs[i] = ResolveActor(actorEntity).Instance?.Bag;
+                var resolution = StampsActorNavigation(entityName, action, actorEntity)
+                    ? ResolveActorForOperation(actorEntity)
+                    : ResolveActor(actorEntity);
+                callArgs[i] = resolution.Instance?.Bag;
                 continue;
             }
             known.Add(parameter.Name);

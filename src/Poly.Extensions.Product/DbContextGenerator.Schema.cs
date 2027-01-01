@@ -73,9 +73,14 @@ public sealed partial class DbContextGenerator {
             AddTable(table);
             var entity = entityByName[store.Name];
 
-            var shadowKey = ShadowKeyName(entity, store);
-            AddColumn(table, shadowKey, "int", "INTEGER", required: true);
-            lines.Add($"primary-key {table} PK_{table} cols={shadowKey}");
+            if (UsesSharedActorKey(entity, store)) {
+                lines.Add($"primary-key {table} PK_{table} cols={PrimaryKeyPropertyName(entity, store)}");
+            }
+            else {
+                var shadowKey = ShadowKeyName(entity, store);
+                AddColumn(table, shadowKey, "int", "INTEGER", required: true);
+                lines.Add($"primary-key {table} PK_{table} cols={shadowKey}");
+            }
 
             AddColumn(table, _versionProperty, "long", "INTEGER", required: true, defaultValue: "0");
 
@@ -110,12 +115,18 @@ public sealed partial class DbContextGenerator {
                 }
             }
 
+            var primaryKeyProperty = PrimaryKeyPropertyName(entity, store);
+            var primaryKeyIsSharedActor = UsesSharedActorKey(entity, store);
             foreach (var column in store.Columns.Where(static column => column.IsUnique)) {
+                if (primaryKeyIsSharedActor && string.Equals(column.Name, primaryKeyProperty, StringComparison.Ordinal))
+                    continue;
                 var physical = PhysicalColumnName(column);
                 AddIndex(table, $"IX_{table}_{physical}", unique: true, [physical]);
             }
 
-            if (store.KeyIndex is { IsUnique: true } keyIndex) {
+            if (store.KeyIndex is { IsUnique: true } keyIndex
+                && !(primaryKeyIsSharedActor && keyIndex.Columns.Count == 1
+                    && string.Equals(keyIndex.Columns[0].Name, primaryKeyProperty, StringComparison.Ordinal))) {
                 if (keyIndex.Columns.Count == 1 && !keyIndex.Columns[0].IsUnique) {
                     var physical = PhysicalColumnName(keyIndex.Columns[0]);
                     AddIndex(table, $"IX_{table}_{physical}", unique: true, [physical]);
@@ -175,9 +186,22 @@ public sealed partial class DbContextGenerator {
                     var keyName = ShadowFkTargetKeyName(navigation);
                     foreignKeyColumn = ShadowForeignKeyName(entity, navigation, keyName);
                     var principalEntity = entityByName[principalStore.Name];
-                    principalColumn = ShadowKeyName(principalEntity, principalStore);
-                    AddColumn(dependentStore.TableName, foreignKeyColumn, "int", "INTEGER",
-                        required: navigation.IsRequired);
+                    if (UsesSharedActorKey(principalEntity, principalStore)) {
+                        var principalKeyProperty = PrimaryKeyPropertyName(principalEntity, principalStore);
+                        var principalKeyColumn = principalStore.Columns.First(column =>
+                            string.Equals(column.Name, principalKeyProperty, StringComparison.Ordinal));
+                        principalColumn = ResolvePhysicalColumn(principalStore, principalKeyProperty);
+                        AddColumn(dependentStore.TableName, foreignKeyColumn,
+                            principalKeyColumn.ClrTypeName, principalKeyColumn.ColumnType,
+                            required: navigation.IsRequired,
+                            isEnum: principalKeyColumn.IsEnum,
+                            maxLength: principalKeyColumn.MaxLength?.ToString(CultureInfo.InvariantCulture));
+                    }
+                    else {
+                        principalColumn = ShadowKeyName(principalEntity, principalStore);
+                        AddColumn(dependentStore.TableName, foreignKeyColumn, "int", "INTEGER",
+                            required: navigation.IsRequired);
+                    }
                 }
 
                 var foreignKeyName = $"FK_{dependentStore.TableName}_{principalStore.TableName}_{foreignKeyColumn}";
@@ -197,8 +221,8 @@ public sealed partial class DbContextGenerator {
 
                 if (provenScalar) {
                     var principalEntity = entityByName[principalStore.Name];
-                    var shadowKey = ShadowKeyName(principalEntity, principalStore);
-                    if (!string.Equals(navigation.PrincipalKeyPropertyName, shadowKey, StringComparison.Ordinal)) {
+                    var primaryKey = PrimaryKeyPropertyName(principalEntity, principalStore);
+                    if (!string.Equals(navigation.PrincipalKeyPropertyName, primaryKey, StringComparison.Ordinal)) {
                         var alternateKeyName = $"AK_{principalStore.TableName}_{principalColumn}";
                         AddUniqueKey(principalStore.TableName, alternateKeyName, [principalColumn]);
                     }

@@ -70,18 +70,26 @@ public sealed partial class DbContextGenerator {
 
         // Synthetic int identity. A `unique` property is a unique index, not the primary key,
         // so a second unique on the same entity is stored instead of dropped.
-        // PolyId when the entity already has a CLR property named Id.
-        var shadowKey = ShadowKeyName(entity, store);
-        bodyNodes.Add(new Invoke(
-            new Member(bParam, "Property"),
-            new Constant(shadowKey)
-        ) {
-            TypeArguments = [TypeReference.To(typeof(int))]
-        });
-        bodyNodes.Add(new Invoke(
-            new Member(bParam, "HasKey"),
-            new Constant(shadowKey)
-        ));
+        // PolyId when the entity already has a CLR property named Id. A stored actor's primary
+        // key is its principal key property (shared-key link, #1504 slice 2), with no synthetic key.
+        if (UsesSharedActorKey(entity, store)) {
+            bodyNodes.Add(new Invoke(
+                new Member(bParam, "HasKey"),
+                new Constant(PrimaryKeyPropertyName(entity, store))));
+        }
+        else {
+            var shadowKey = ShadowKeyName(entity, store);
+            bodyNodes.Add(new Invoke(
+                new Member(bParam, "Property"),
+                new Constant(shadowKey)
+            ) {
+                TypeArguments = [TypeReference.To(typeof(int))]
+            });
+            bodyNodes.Add(new Invoke(
+                new Member(bParam, "HasKey"),
+                new Constant(shadowKey)
+            ));
+        }
 
         // Optimistic concurrency (#626, #653): every stored entity carries an integer token the host bumps before a
         // modifying save, so a read-modify-write that lost the race updates no row and answers 409 instead of
@@ -120,14 +128,18 @@ public sealed partial class DbContextGenerator {
         foreach (var col in store.Columns)
             bodyNodes.Add(BuildColumnConfigNode(bParam, col));
 
+        var primaryKeyProperty = PrimaryKeyPropertyName(entity, store);
         foreach (var col in store.Columns.Where(c => c.IsUnique))
-            bodyNodes.Add(BuildUniqueIndexNode(bParam, col.Name));
+            if (!UsesSharedActorKey(entity, store) || !string.Equals(col.Name, primaryKeyProperty, StringComparison.Ordinal))
+                bodyNodes.Add(BuildUniqueIndexNode(bParam, col.Name));
 
         // The declared key(...) is the entity's identity invariant (#1625). A single-column key over
         // an already-unique column has its index above; never emit a duplicate one. EF's params
         // string[] overload takes the same CLR property names as the single-property lambda and
         // produces the same composite unique index in key order.
-        if (store.KeyIndex is { IsUnique: true } keyIndex) {
+        if (store.KeyIndex is { IsUnique: true } keyIndex
+            && !(UsesSharedActorKey(entity, store) && keyIndex.Columns.Count == 1
+                && string.Equals(keyIndex.Columns[0].Name, primaryKeyProperty, StringComparison.Ordinal))) {
             var keyColumns = keyIndex.Columns;
             if (keyColumns.Count == 1 && !keyColumns[0].IsUnique)
                 bodyNodes.Add(BuildUniqueIndexNode(bParam, keyColumns[0].Name));
@@ -378,7 +390,7 @@ public sealed partial class DbContextGenerator {
             string.Equals(candidate.Name, principalName, StringComparison.Ordinal));
         if (principalEntity is null || !_storageLookup.TryGetValue(principalName, out var store))
             return "PolyId";
-        return ShadowKeyName(principalEntity, store);
+        return PrimaryKeyPropertyName(principalEntity, store);
     }
 
     private static string ShadowForeignKeyName(Entity entity, StorageNavigation nav, string principalKeyName) =>
@@ -651,6 +663,22 @@ public sealed partial class DbContextGenerator {
         Poly.DomainModeling.Lowering.DomainModuleLowering.EntityHasSubscriptionHooks(_domain, entity);
 
     /// <summary>The shadow key's EF property name, shared with the create route's <c>Location</c> (#589).</summary>
+    /// <summary>
+    /// True when a stored actor row is keyed by its principal key property (the shared-key link of
+    /// #1504 slice 2): its primary key is the actor's principal key, so a principal-snapshot row's
+    /// key is the principal subject id and a profile row shares the same key. Principal-only actors
+    /// have no store and never reach this.
+    /// </summary>
+    internal static bool UsesSharedActorKey(Entity entity, StorageEntity store) =>
+        entity.Actor is { } actor
+        && store.Columns.Any(column => string.Equals(column.Name, actor.PrincipalKeyProperty, StringComparison.Ordinal));
+
+    /// <summary>The EF primary-key property of <paramref name="entity"/>'s table: the shared actor principal key or the shadow key.</summary>
+    internal static string PrimaryKeyPropertyName(Entity entity, StorageEntity store) =>
+        UsesSharedActorKey(entity, store)
+            ? entity.Actor!.PrincipalKeyProperty
+            : ShadowKeyName(entity, store);
+
     internal static string ShadowKeyName(Entity entity, StorageEntity store) {
         var taken = entity.Properties.Any(p => p.Name == "Id")
             || store.Columns.Any(c => c.Name == "Id");

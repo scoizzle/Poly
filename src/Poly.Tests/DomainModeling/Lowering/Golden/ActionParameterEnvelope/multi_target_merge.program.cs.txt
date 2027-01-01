@@ -61,20 +61,19 @@ app.MapPost("/api/pairs", async (PairDto dto, TDbCtx db, PairActions actions) =>
 });
 
 app.MapPost("/api/pairs/{id}/both", async (int id, BothDto dto, TDbCtx db, PairActions actions) => {
-    var entity = await db.Pairs.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Pair not found", "t.pair_not_found");
-    }
     try
     {
-        var result = await actions.BothAsync(id, dto.V).ConfigureAwait(false);
+        var result = await actions.HttpRouteBothAsync(id, dto.V).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         else
         {
+            if (result.Error!.Kind == Poly.Runtime.DomainFailureKind.MissingTarget && result.Error!.Code == "t.pair_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -86,20 +85,19 @@ app.MapPost("/api/pairs/{id}/both", async (int id, BothDto dto, TDbCtx db, PairA
 });
 
 app.MapPost("/api/pairs/{id}/conflict", async (int id, ConflictDto dto, TDbCtx db, PairActions actions) => {
-    var entity = await db.Pairs.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Pair not found", "t.pair_not_found");
-    }
     try
     {
-        var result = await actions.ConflictAsync(id, dto.S).ConfigureAwait(false);
+        var result = await actions.HttpRouteConflictAsync(id, dto.S).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         else
         {
+            if (result.Error!.Kind == Poly.Runtime.DomainFailureKind.MissingTarget && result.Error!.Code == "t.pair_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }

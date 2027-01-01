@@ -56,20 +56,19 @@ app.MapPost("/api/items", async (ItemDto dto, TDbCtx db, ItemActions actions) =>
 });
 
 app.MapPost("/api/items/{sku}/freeze", async (string sku, TDbCtx db, ItemActions actions) => {
-    var entity = await db.Items.FirstOrDefaultAsync(e => e.Sku == sku);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Item not found", "t.item_not_found");
-    }
     try
     {
-        var result = await actions.FreezeAsync(sku).ConfigureAwait(false);
+        var result = await actions.HttpRouteFreezeAsync(sku).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         else
         {
+            if (result.Error!.Kind == Poly.Runtime.DomainFailureKind.MissingTarget && result.Error!.Code == "t.item_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }

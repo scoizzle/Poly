@@ -1,5 +1,8 @@
 using System.Text;
 
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
+
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
@@ -41,13 +44,14 @@ public sealed partial class MinimalApiGenerator {
     /// requirement instance + handler per classified actor policy) or null when the domain has none.
     /// </summary>
     internal string? GenerateAuthorizationSource() {
-        var classified = _analysis.GetMetadata<ActorAuthorizationMetadata>(_domain);
-        if (classified is null || classified.Policies.Count == 0)
+        if (!NeedsActorAuth)
             return null;
+        var classified = _analysis.GetMetadata<ActorAuthorizationMetadata>(_domain);
         var ns = CSharpEmit.CSharpNamespace(_domain);
+        var dbContextName = $"{_domain.Name}DbContext";
         var used = new HashSet<string>(StringComparer.Ordinal);
-        var entries = new List<(ActorPolicyAuthorization Policy, string TypePrefix, string PolicyMethod)>();
-        foreach (var item in classified.Policies) {
+        var entries = new List<(ActorPolicyAuthorization Policy, string TypePrefix, string PolicyMethod, IReadOnlyList<(string Param, string? ActorEntity)> Args, bool NeedsDbContext)>();
+        foreach (var item in classified?.Policies ?? []) {
             var prefix = UniqueAuthorizationPrefix(used, AuthorizationIdentifier(item.EntityName) + AuthorizationIdentifier(item.PolicyName));
             var entity = _domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
                 string.Equals(candidate.Name, item.EntityName, StringComparison.Ordinal))
@@ -57,20 +61,12 @@ public sealed partial class MinimalApiGenerator {
                 !candidate.IsInlineGuard && string.Equals(candidate.Name, item.PolicyName, StringComparison.Ordinal))
                 ?? throw new InvalidOperationException(
                     $"Actor authorization policy '{item.AuthorizationPolicyName}' has no entity policy '{item.PolicyName}'.");
-            if (item.Kind == ActorPolicyKind.ResourceBased) {
-                var moduleMethod = ModuleMethod(entity, policy.Name);
-                var actorParameter = moduleMethod?.Parameters?.FirstOrDefault(parameter =>
-                    parameter.Name.StartsWith("__actor_", StringComparison.Ordinal));
-                if (actorParameter is not null) {
-                    Refusal = new ArtifactRefusal(
-                        $"Actor authorization policy '{item.AuthorizationPolicyName}' reads stored caller-actor state through "
-                        + $"contributed parameter '{actorParameter.Name}', which the generated resource handler cannot supply until Slice 6a resolves the caller actor row.",
-                        DomainElementPath.Resolve(_domain, policy),
-                        policy.Location ?? entity.Location ?? _domain.Location);
-                    return null;
-                }
-            }
-            entries.Add((item, prefix, policy.Name));
+            var moduleMethod = ModuleMethod(entity, policy.Name);
+            var args = item.Kind == ActorPolicyKind.PrincipalOnly
+                ? []
+                : BuildAuthorizationPolicyCallArguments(item, moduleMethod?.Parameters ?? []);
+            var needsDbContext = args.Any(arg => arg.ActorEntity is not null);
+            entries.Add((item, prefix, policy.Name, args, needsDbContext));
         }
 
         var sb = new StringBuilder();
@@ -78,12 +74,73 @@ public sealed partial class MinimalApiGenerator {
         sb.AppendLine();
         sb.AppendLine("#nullable enable");
         sb.AppendLine();
+        sb.AppendLine("using Microsoft.AspNetCore.Authentication;");
         sb.AppendLine("using Microsoft.AspNetCore.Authorization;");
+        sb.AppendLine("using Microsoft.AspNetCore.Authorization.Policy;");
+        sb.AppendLine("using Microsoft.AspNetCore.Http;");
         sb.AppendLine("using Microsoft.Extensions.DependencyInjection;");
+        if (entries.Any(entry => entry.NeedsDbContext))
+            sb.AppendLine("using Microsoft.EntityFrameworkCore;");
         sb.AppendLine();
         sb.AppendLine($"namespace {ns};");
         sb.AppendLine();
-        sb.AppendLine("/// <summary>ASP.NET Core authorization definitions for the domain's named actor policies (#1504 slice 5).</summary>");
+        sb.AppendLine("/// <summary>Model-derived codes attached to a route for 401/403 ProblemDetails responses.</summary>");
+        sb.AppendLine("public sealed record PolyAuthorizationFailure(string? UnauthenticatedCode, string? ForbiddenCode);");
+        sb.AppendLine();
+        sb.AppendLine("/// <summary>Emits D7 401/403 ProblemDetails carrying the model-derived failure code.</summary>");
+        sb.AppendLine("public sealed class PolyAuthorizationMiddlewareResultHandler : IAuthorizationMiddlewareResultHandler");
+        sb.AppendLine("{");
+        sb.AppendLine("    public async global::System.Threading.Tasks.Task HandleAsync(");
+        sb.AppendLine("        RequestDelegate next,");
+        sb.AppendLine("        HttpContext context,");
+        sb.AppendLine("        AuthorizationPolicy policy,");
+        sb.AppendLine("        PolicyAuthorizationResult authorizeResult)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        if (authorizeResult.Challenged || authorizeResult.Forbidden)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            var failure = context.GetEndpoint()?.Metadata.GetMetadata<PolyAuthorizationFailure>();");
+        sb.AppendLine("            if (failure is null)");
+        sb.AppendLine("            {");
+        sb.AppendLine("                await new AuthorizationMiddlewareResultHandler().HandleAsync(next, context, policy, authorizeResult).ConfigureAwait(false);");
+        sb.AppendLine("                return;");
+        sb.AppendLine("            }");
+        sb.AppendLine("            if (authorizeResult.Challenged)");
+        sb.AppendLine("                await context.ChallengeAsync().ConfigureAwait(false);");
+        sb.AppendLine("            else");
+        sb.AppendLine("                await context.ForbidAsync().ConfigureAwait(false);");
+        sb.AppendLine(_http
+            ? "            var status = global::Poly.Runtime.DomainFailureStatus.Http(authorizeResult.Challenged ? global::Poly.Runtime.DomainFailureKind.Unauthenticated : global::Poly.Runtime.DomainFailureKind.Forbidden);"
+            : "            var status = authorizeResult.Challenged ? 401 : 403;");
+        sb.AppendLine("            var code = authorizeResult.Challenged");
+        sb.AppendLine("                ? failure?.UnauthenticatedCode ?? \"Unauthenticated\"");
+        sb.AppendLine("                : failure?.ForbiddenCode ?? \"Forbidden\";");
+        sb.AppendLine("            var title = authorizeResult.Challenged ? \"Unauthorized\" : \"Forbidden\";");
+        sb.AppendLine("            context.Response.StatusCode = status;");
+        sb.AppendLine("            await Results.Problem(");
+        sb.AppendLine("                statusCode: status,");
+        sb.AppendLine("                title: title,");
+        sb.AppendLine("                extensions: new global::System.Collections.Generic.Dictionary<string, object?> { [\"code\"] = code })");
+        sb.AppendLine("                .ExecuteAsync(context).ConfigureAwait(false);");
+        sb.AppendLine("            return;");
+        sb.AppendLine("        }");
+        sb.AppendLine("        await next(context).ConfigureAwait(false);");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("/// <summary>Host-overridable ClaimsPrincipal to Poly Principal mapper (#1504 D6).</summary>");
+        sb.AppendLine("public interface IPolyPrincipalMapper");
+        sb.AppendLine("{");
+        sb.AppendLine("    global::Poly.Runtime.Principal? Map(global::System.Security.Claims.ClaimsPrincipal user);");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("/// <summary>Default ClaimsPrincipal to Poly Principal mapper.</summary>");
+        sb.AppendLine("public sealed class DefaultPolyPrincipalMapper : IPolyPrincipalMapper");
+        sb.AppendLine("{");
+        sb.AppendLine("    public global::Poly.Runtime.Principal? Map(global::System.Security.Claims.ClaimsPrincipal user) =>");
+        sb.AppendLine("        ActorAuthorization.ToPrincipal(user);");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("/// <summary>ASP.NET Core authorization definitions for the domain's named actor policies (#1504 slice 6a).</summary>");
         sb.AppendLine("public static class ActorAuthorization");
         sb.AppendLine("{");
         sb.AppendLine("    /// <summary>Registers one named authorization policy, its requirement and its handler per actor policy.</summary>");
@@ -93,22 +150,25 @@ public sealed partial class MinimalApiGenerator {
         sb.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(services);");
         sb.AppendLine("        services.AddAuthorization(options =>");
         sb.AppendLine("        {");
-        foreach (var (policy, prefix, _) in entries) {
+        foreach (var (policy, prefix, _, _, _) in entries) {
             sb.AppendLine($"            options.AddPolicy({AuthorizationString(policy.AuthorizationPolicyName)}, policy =>");
             sb.AppendLine($"                policy.AddRequirements({prefix}Requirement.Instance));");
         }
         sb.AppendLine("        });");
-        foreach (var (_, prefix, _) in entries) {
-            sb.AppendLine($"        services.AddSingleton<global::Microsoft.AspNetCore.Authorization.IAuthorizationHandler, {prefix}Handler>();");
+        foreach (var (_, prefix, _, _, needsDbContext) in entries) {
+            var registration = needsDbContext ? "AddScoped" : "AddSingleton";
+            sb.AppendLine($"        services.{registration}<global::Microsoft.AspNetCore.Authorization.IAuthorizationHandler, {prefix}Handler>();");
         }
+        sb.AppendLine("        services.AddSingleton<global::Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, PolyAuthorizationMiddlewareResultHandler>();");
         sb.AppendLine("        return services;");
         sb.AppendLine("    }");
         sb.AppendLine();
         sb.AppendLine("    /// <summary>The stable authorization policy name for each generated policy.</summary>");
-        foreach (var (policy, prefix, _) in entries)
+        foreach (var (policy, prefix, _, _, _) in entries)
             sb.AppendLine($"    public const string {prefix}PolicyName = {AuthorizationString(policy.AuthorizationPolicyName)};");
         sb.AppendLine();
-        sb.AppendLine("    internal static global::Poly.Runtime.Principal? ToPrincipal(global::System.Security.Claims.ClaimsPrincipal user)");
+        sb.AppendLine("    /// <summary>Maps the authenticated ClaimsPrincipal to the Poly runtime principal (id, roles, claims).</summary>");
+        sb.AppendLine("    public static global::Poly.Runtime.Principal? ToPrincipal(global::System.Security.Claims.ClaimsPrincipal user)");
         sb.AppendLine("    {");
         sb.AppendLine("        if (user?.Identity?.IsAuthenticated != true)");
         sb.AppendLine("            return null;");
@@ -144,7 +204,7 @@ public sealed partial class MinimalApiGenerator {
         sb.AppendLine("        }");
         sb.AppendLine("        return new global::Poly.Runtime.Principal(id, roles, claims);");
         sb.AppendLine("    }");
-        foreach (var (policy, prefix, policyMethod) in entries) {
+        foreach (var (policy, prefix, policyMethod, args, needsDbContext) in entries) {
             sb.AppendLine();
             sb.AppendLine($"    internal sealed class {prefix}Requirement : global::Microsoft.AspNetCore.Authorization.IAuthorizationRequirement");
             sb.AppendLine("    {");
@@ -174,36 +234,131 @@ public sealed partial class MinimalApiGenerator {
                 sb.AppendLine("            return global::System.Threading.Tasks.Task.CompletedTask;");
                 sb.AppendLine("        }");
                 sb.AppendLine("    }");
+                continue;
             }
-            else {
-                var entity = _domain.Types.OfType<Entity>().First(candidate =>
-                    string.Equals(candidate.Name, policy.EntityName, StringComparison.Ordinal));
-                var moduleMethod = ModuleMethod(entity, policyMethod);
-                var args = BuildAuthorizationPolicyCallArguments(policy, moduleMethod?.Parameters ?? []);
-                sb.AppendLine($"    private sealed class {prefix}Handler : global::Microsoft.AspNetCore.Authorization.AuthorizationHandler<{prefix}Requirement, global::{ns}.{AuthorizationIdentifier(entity.Name)}>");
-                sb.AppendLine("    {");
-                sb.AppendLine($"        protected override global::System.Threading.Tasks.Task HandleRequirementAsync(");
-                sb.AppendLine("            global::Microsoft.AspNetCore.Authorization.AuthorizationHandlerContext context,");
-                sb.AppendLine($"            {prefix}Requirement requirement,");
-                sb.AppendLine($"            global::{ns}.{AuthorizationIdentifier(entity.Name)} resource)");
+            var ownerEntity = _domain.Types.OfType<Entity>().First(candidate =>
+                string.Equals(candidate.Name, policy.EntityName, StringComparison.Ordinal));
+            sb.AppendLine($"    private sealed class {prefix}Handler : global::Microsoft.AspNetCore.Authorization.AuthorizationHandler<{prefix}Requirement, global::{ns}.{AuthorizationIdentifier(ownerEntity.Name)}>");
+            sb.AppendLine("    {");
+            if (needsDbContext) {
+                sb.AppendLine($"        private readonly global::{ns}.{SanitizeContextName(dbContextName)} _db;");
+                sb.AppendLine($"        public {prefix}Handler(global::{ns}.{SanitizeContextName(dbContextName)} db)");
                 sb.AppendLine("        {");
-                sb.AppendLine("            var principal = ActorAuthorization.ToPrincipal(context.User);");
-                sb.AppendLine("            if (principal is null)");
+                sb.AppendLine("            global::System.ArgumentNullException.ThrowIfNull(db);");
+                sb.AppendLine("            _db = db;");
+                sb.AppendLine("        }");
+            }
+            sb.AppendLine();
+            sb.AppendLine(needsDbContext
+                ? "        protected override async global::System.Threading.Tasks.Task HandleRequirementAsync("
+                : "        protected override global::System.Threading.Tasks.Task HandleRequirementAsync(");
+            sb.AppendLine("            global::Microsoft.AspNetCore.Authorization.AuthorizationHandlerContext context,");
+            sb.AppendLine($"            {prefix}Requirement requirement,");
+            sb.AppendLine($"            global::{ns}.{AuthorizationIdentifier(ownerEntity.Name)} resource)");
+            sb.AppendLine("        {");
+            sb.AppendLine("            var principal = ActorAuthorization.ToPrincipal(context.User);");
+            sb.AppendLine("            if (principal is null)");
+            sb.AppendLine("            {");
+            sb.AppendLine($"                context.Fail(new global::Microsoft.AspNetCore.Authorization.AuthorizationFailureReason(this, {AuthorizationString(policy.AuthorizationPolicyName + ".Unauthenticated")}));");
+            sb.AppendLine(needsDbContext
+                ? "                return;"
+                : "                return global::System.Threading.Tasks.Task.CompletedTask;");
+            sb.AppendLine("            }");
+            var actorIndex = 0;
+            foreach (var (_, actorEntity) in args.Where(arg => arg.ActorEntity is not null)) {
+                var actorVar = $"__actorRow{actorIndex++}";
+                var actorDef = _domain.Types.OfType<Entity>().First(candidate =>
+                    string.Equals(candidate.Name, actorEntity, StringComparison.Ordinal));
+                var keyProp = actorDef.Actor!.PrincipalKeyProperty;
+                sb.AppendLine($"            var {actorVar} = await _db.Set<global::{ns}.{AuthorizationIdentifier(actorDef.Name)}>()");
+                sb.AppendLine("                .AsNoTracking()");
+                sb.AppendLine($"                .SingleOrDefaultAsync(x => x.{AuthorizationIdentifier(keyProp)} == principal.Id)");
+                sb.AppendLine("                .ConfigureAwait(false);");
+                sb.AppendLine($"            if ({actorVar} is null)");
                 sb.AppendLine("            {");
                 sb.AppendLine($"                context.Fail(new global::Microsoft.AspNetCore.Authorization.AuthorizationFailureReason(this, {AuthorizationString(policy.AuthorizationPolicyName + ".Unauthenticated")}));");
-                sb.AppendLine("                return global::System.Threading.Tasks.Task.CompletedTask;");
+                sb.AppendLine("                return;");
                 sb.AppendLine("            }");
-                sb.AppendLine($"            if (resource.{AuthorizationIdentifier(policyMethod)}({string.Join(", ", args)}))");
-                sb.AppendLine("                context.Succeed(requirement);");
-                sb.AppendLine("            else");
-                sb.AppendLine($"                context.Fail(new global::Microsoft.AspNetCore.Authorization.AuthorizationFailureReason(this, {AuthorizationString(policy.AuthorizationPolicyName + ".Forbidden")}));");
-                sb.AppendLine("            return global::System.Threading.Tasks.Task.CompletedTask;");
-                sb.AppendLine("        }");
-                sb.AppendLine("    }");
             }
+            var callArgs = new List<string>();
+            var actorPos = 0;
+            foreach (var (_, actorEntity) in args) {
+                callArgs.Add(actorEntity is null ? "principal" : $"__actorRow{actorPos++}");
+            }
+            sb.AppendLine($"            if (resource.{AuthorizationIdentifier(policyMethod)}({string.Join(", ", callArgs)}))");
+            sb.AppendLine("                context.Succeed(requirement);");
+            sb.AppendLine("            else");
+            sb.AppendLine($"                context.Fail(new global::Microsoft.AspNetCore.Authorization.AuthorizationFailureReason(this, {AuthorizationString(policy.AuthorizationPolicyName + ".Forbidden")}));");
+            if (!needsDbContext)
+                sb.AppendLine("            return global::System.Threading.Tasks.Task.CompletedTask;");
+            sb.AppendLine("        }");
+            sb.AppendLine("    }");
         }
         sb.AppendLine("}");
         return sb.ToString();
+    }
+
+    private static string SanitizeContextName(string name) => AuthorizationIdentifier(name);
+
+    private bool ActionNeedsPrincipal(Entity entity, string actionName) =>
+        ModuleMethod(entity, actionName)?.Parameters?.Any(IsPrincipalSeam) == true;
+
+    /// <summary>
+    /// The model-derived 401/403 failure codes of an entity action, read from its lowered body
+    /// so a route's authorization middleware ProblemDetails carries the same code the guard emits.
+    /// </summary>
+    private (string? Unauthenticated, string? Forbidden) ActorAuthFailureCodes(Entity entity, string actionName) {
+        if (_catalog?.Tree(entity.Name)?.Payload is not IReadOnlyList<TypeDefinitionNode> types)
+            return (null, null);
+        string? unauth = null;
+        string? forbidden = null;
+        foreach (var type in types.Where(type => string.Equals(type.Name, entity.Name, StringComparison.Ordinal))) {
+            foreach (var method in type.Methods ?? []) {
+                if (method.Body is null || !string.Equals(method.Name, actionName, StringComparison.Ordinal))
+                    continue;
+                Walk(method.Body);
+            }
+        }
+        return (unauth, forbidden);
+        void Walk(Node? node) {
+            if (node is null)
+                return;
+            if (node is Invoke {
+                    Delegate: Member { Value: var target, MemberName: var kindName },
+                    Arguments: { Length: 4 } arguments
+                }
+                && arguments[3] is Constant { Value: string code }
+                && IsFailureFactoryCall(target, kindName)
+                && code.StartsWith($"{_domainName}.", StringComparison.Ordinal)) {
+                if (kindName == "Unauthenticated")
+                    unauth ??= code;
+                else if (kindName == "Forbidden")
+                    forbidden ??= code;
+            }
+            foreach (var child in node.Children)
+                Walk(child);
+        }
+    }
+
+    private static bool IsFailureFactoryCall(Node target, string kindName) {
+        var typeName = target switch {
+            TypeReference reference => reference.TypeName,
+            NamedTypeReference named => named.FullName,
+            _ => null,
+        };
+        return typeName is "Poly.Runtime.DomainFailure" or "DomainFailure"
+            && Enum.TryParse<Poly.DomainModeling.Lowering.FailureKind>(kindName, ignoreCase: false, out _);
+    }
+
+    private Node RequireActorAuthorization(Node mapCall, Entity entity, string actionName) {
+        var chain = new Invoke(new Member(mapCall, "RequireAuthorization"));
+        var (unauth, forbidden) = ActorAuthFailureCodes(entity, actionName);
+        unauth ??= forbidden;
+        var metadata = new New(
+            new NamedTypeReference("PolyAuthorizationFailure", CSharpEmit.CSharpNamespace(_domain)),
+            unauth is null ? new Constant(null!) : new Constant(unauth),
+            forbidden is null ? new Constant(null!) : new Constant(forbidden));
+        return new Invoke(new Member(chain, "WithMetadata"), metadata);
     }
 
     private string UniqueAuthorizationPrefix(HashSet<string> used, string preferred) {
@@ -213,15 +368,20 @@ public sealed partial class MinimalApiGenerator {
         return prefix;
     }
 
-    private static IReadOnlyList<string> BuildAuthorizationPolicyCallArguments(
+    private static IReadOnlyList<(string Param, string? ActorEntity)> BuildAuthorizationPolicyCallArguments(
         ActorPolicyAuthorization policy, IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter> parameters) {
-        var args = new List<string>();
+        var args = new List<(string Param, string? ActorEntity)>();
         foreach (var parameter in parameters) {
             if (string.Equals(parameter.Name, "__principal", StringComparison.Ordinal)
                 || parameter.TypeReference is Poly.AbstractSyntax.Nodes.OptionalTypeReference {
                     InnerType: Poly.AbstractSyntax.Nodes.NamedTypeReference { TypeName: "Principal", Namespace: "Poly.Runtime" }
                 }) {
-                args.Add("principal");
+                args.Add(("principal", null));
+                continue;
+            }
+            if (parameter.Name.StartsWith("__actor_", StringComparison.Ordinal)
+                && parameter.Name.Length > "__actor_".Length) {
+                args.Add((parameter.Name, parameter.Name["__actor_".Length..]));
                 continue;
             }
             throw new System.Diagnostics.UnreachableException(

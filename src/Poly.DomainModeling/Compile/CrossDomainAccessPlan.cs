@@ -734,7 +734,7 @@ public sealed class CrossDomainAccessPlan {
                     : new LabelDeclaration(label.Name, statement);
             }
             case BreakStatement or ContinueStatement or Constant or Variable or Parameter or ThisReference
-                or NamedTypeReference or TypeReference or OptionalTypeReference or Default
+                or NamedTypeReference or TypeReference or OptionalTypeReference or CollectionTypeReference or Default
                 or TypeDefinitionReference or TypeOf or ParameterReference or ResolvedTypeReference:
                 return node;
             default:

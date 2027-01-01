@@ -22,7 +22,7 @@ public sealed class FailureMessageContractTests {
           Held: Boolean default(false)
           NotHeld: policy { Held is false } or "Order is on hold"
           Pay: public action (amount: Number)
-            require InvalidAmount: amount > 0 or "Amount must be positive"
+            require InvalidAmount: amount > 0 or "Amount must be positive, got {amount}"
             require Held: Held is false or Messages.orders.notReady
           { assign Amount to amount }
         }
@@ -102,7 +102,7 @@ public sealed class FailureMessageContractTests {
         await Assert.That(model.Messages.Authored.Select(message => message.Code).ToList())
             .Contains("Orders.Order.Pay.InvalidAmount");
         await Assert.That(model.Messages.Authored.Single(message => message.Code == "Orders.Order.Pay.InvalidAmount").Template)
-            .IsEqualTo("Amount must be positive");
+            .IsEqualTo("Amount must be positive, got {amount}");
         await Assert.That(model.Messages.Templates["en"]["orders.notReady"]).IsEqualTo("Order has nothing to pay");
         await Assert.That(model.Messages.Templates["en"]["orders.amount"]).IsEqualTo("Amount must be positive, got {amount:number(2)}");
         await Assert.That(model.Messages.Templates["fr"]["orders.notReady"]).IsEqualTo("La commande n'a rien à payer");
@@ -115,7 +115,7 @@ public sealed class FailureMessageContractTests {
         var authored = messages.GetProperty("authored").EnumerateArray()
             .Single(message => message.GetProperty("code").GetString() == "Orders.Order.Pay.InvalidAmount");
         await Assert.That(authored.GetProperty("template").GetString())
-            .IsEqualTo("Amount must be positive");
+            .IsEqualTo("Amount must be positive, got {amount}");
         await Assert.That(messages.GetProperty("templates").GetProperty("en")
             .GetProperty("orders.amount").GetString()).IsEqualTo("Amount must be positive, got {amount:number(2)}");
         await Assert.That(messages.GetProperty("templates").GetProperty("fr")

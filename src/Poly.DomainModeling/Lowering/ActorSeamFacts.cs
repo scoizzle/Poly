@@ -65,7 +65,9 @@ public static class ActorSeamFacts {
                     else if (kindName == nameof(FailureKind.Forbidden))
                         forbidden ??= code;
                 }
-                if (arguments.Any(static argument => argument is Parameter { Name: ActorRuntimeNames.PrincipalParameter })) {
+                // A policy evaluator's own refusal is mapped by the calling guard, whose code wins.
+                if (arguments.Any(static argument => argument is Parameter { Name: ActorRuntimeNames.PrincipalParameter })
+                    && !IsPolicyEvaluator(module, target, currentType, kindName)) {
                     foreach (var callee in Callees(module, target, currentType, kindName)) {
                         if (callee.Method.Parameters?.Any(static parameter =>
                                 parameter.Name == ActorRuntimeNames.PrincipalParameter) == true)
@@ -178,6 +180,11 @@ public static class ActorSeamFacts {
             }
         }
     }
+
+    private static bool IsPolicyEvaluator(
+        IReadOnlyList<TypeDefinitionNode> module, Node target, string currentType, string methodName) =>
+        methodName.StartsWith(DomainModuleLowering.PolicyResultPrefix, StringComparison.Ordinal)
+        || Callees(module, target, currentType, DomainModuleLowering.PolicyResultPrefix + methodName).Any();
 
     private static string SimpleName(string name) => name[(name.LastIndexOf('.') + 1)..];
 }

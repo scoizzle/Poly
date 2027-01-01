@@ -118,6 +118,8 @@ public static class DomainProgramProjection {
         }
         foreach (var ruleType in ConstraintRules.BuildRuleTypes(domain))
             result.Add(ruleType);
+        if (FailureMessageCatalogLowering.BuildType(domain) is { } failureMessages)
+            result.Add(failureMessages);
 
         foreach (var valueType in domain.Types.OfType<ValueType>()) {
             result.Add(DomainModuleLowering.BuildValueTypeTypeDef(valueType, domain, metadata, DomainAccess.ForValue(domain, valueType)));

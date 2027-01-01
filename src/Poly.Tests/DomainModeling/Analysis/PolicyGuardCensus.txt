@@ -3,7 +3,7 @@
 # every tracked *.poly, every non-illustration guide fence, the demo IDE samples and the poly_guide quickstart.
 # PolicyGuardFactsTests.Census_MatchesGolden compares the measured block; POLY_UPDATE_GOLDEN=1 rewrites it.
 # measured
-documents scanned = 88
+documents scanned = 89
 documents with require not (source text) = 7
 documents with a create under require (analysed domain) = 7
 documents with no analysed domain = 21

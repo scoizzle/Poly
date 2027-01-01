@@ -91,7 +91,7 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
                     ArtifactId.Create([domain.Name, "http-contract"], HttpContractModel.ArtifactType),
                     HttpContractModel.Producer,
                     []),
-                BuildHttpContract(domain, analysis, resolvedViews, routedActions, publicPorts)));
+                BuildHttpContract(domain, analysis, resolvedViews, routedActions, publicPorts, catalog)));
         }
         return ArtifactContribution.From(artifacts);
     }
@@ -261,7 +261,8 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
         AnalysisResult analysis,
         IReadOnlyList<ResolvedView> views,
         IReadOnlyList<RoutedAction> routedActions,
-        IReadOnlyList<DomainPort> ports) {
+        IReadOnlyList<DomainPort> ports,
+        ArtifactCatalog catalog) {
         var types = new List<HttpContractType>();
         var typeKeys = new HashSet<(string Domain, string Name)>();
         void AddType(HttpContractType type) {
@@ -709,7 +710,10 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
             domain.Name,
             CSharpEmit.CSharpNamespace(domain),
             types,
-            operations) { Hubs = hubs };
+            operations) {
+            Hubs = hubs,
+            Messages = HttpContractMessagesFacts.Build(domain, domain.Name, catalog),
+        };
     }
 
     private static string HttpHubFieldType(Domain domain, string typeName) =>
@@ -766,13 +770,14 @@ public sealed class ViewArtifactContributor : IArtifactContributor {
             var index = failures.FindIndex(candidate =>
                 string.Equals(candidate.Code, entry.Code, StringComparison.Ordinal));
             if (index < 0) {
-                failures.Add(new HttpContractFailure(entry.Code, entry.Status, entry.Alias));
+                failures.Add(new HttpContractFailure(entry.Code, entry.Status, entry.Alias, entry.Message?.Text));
                 continue;
             }
             var existing = failures[index];
             failures[index] = existing with {
                 Status = entry.Status ?? existing.Status,
                 Alias = entry.Alias ?? existing.Alias,
+                Message = entry.Message?.Text ?? existing.Message,
             };
         }
     }

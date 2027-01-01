@@ -1237,6 +1237,16 @@ public sealed record RemoveSeedChange(string Name) : DomainChange {
     internal override string GetDescription() => $"Remove seed '{Name}'";
 }
 
+/// <summary>Adds a failure-message catalog (#1982) to the domain.</summary>
+public sealed record AddMessageCatalogChange(MessageCatalog Catalog) : DomainChange {
+    internal override void ApplyTo(DomainMutationContext context) {
+        ArgumentNullException.ThrowIfNull(Catalog);
+        context.MessageCatalogs.Add(Catalog);
+    }
+
+    internal override string GetDescription() => $"Add message catalog '{Catalog.Name}'";
+}
+
 public sealed record RemovePolicyFromRelationshipChange(
     string SourceEntityName,
     string RelationshipName,

@@ -44,6 +44,9 @@ public sealed record Domain(
     /// <summary>Modeled seed blocks, in authored order.</summary>
     public IReadOnlyList<DomainSeed> Seeds { get; init; } = [];
 
+    /// <summary>Failure-message catalogs (#1982), in authored order.</summary>
+    public IReadOnlyList<MessageCatalog> MessageCatalogs { get; init; } = [];
+
     /// <summary>
     /// Per-member "not understood" ledger from the front end that loaded this domain. Metadata only:
     /// ledger entries are not <see cref="Children"/> and nothing in the ledger is executed or generated.

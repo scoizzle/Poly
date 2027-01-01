@@ -283,7 +283,39 @@ public class OverloadSweepTests {
          "Action rollback list restore reads the list count through ICollection at new generated sites."),
         ("System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Add(System.String)",
          "Action rollback set restore copies a captured set at new generated sites."),
+        ("System.Globalization.CultureInfo.get_InvariantCulture()",
+         "#1982: DomainFailure.Templated renders the default message in the invariant culture, so the first site moves earlier in the support scaffold."),
+        ("System.Array.get_Length()",
+         "#1982: Poly.Runtime.FailureMessageFormat walks the captured message arguments at a new support-scaffold site."),
     ];
+
+    /// <summary>
+    /// #1982: the support scaffold's <c>Poly.Runtime.FailureMessageFormat</c> (the closed placeholder formatter every
+    /// module carries) adds sites of these overloaded members. A line is dropped from a run entry only when that
+    /// baseline entry lacks it, so an entry that already bound the member still compares every one of its sites'
+    /// winners. Pinned below.
+    /// </summary>
+    private static readonly string[] FailureMessageFormatIdentities = [
+        "System.String.Substring(System.Int32,System.Int32)",
+        "System.String.Substring(System.Int32)",
+        "System.String.CompareOrdinal(System.String,System.Int32,System.String,System.Int32,System.Int32)",
+        "System.Math.Min(System.Int32,System.Int32)",
+        "System.String.IndexOf(System.String,System.StringComparison)",
+        "System.String.IndexOf(System.String,System.Int32,System.StringComparison)",
+        "System.String.StartsWith(System.String,System.StringComparison)",
+        "System.String.EndsWith(System.String,System.StringComparison)",
+        "System.Char.IsDigit(System.String,System.Int32)",
+        "System.String.Format(System.IFormatProvider,System.String,System.Object)",
+        "System.String.Trim()",
+    ];
+
+    private static string WithoutNewFailureMessageFormatSites(string runBody, string? baselineBody) {
+        if (baselineBody is null)
+            return runBody;
+        var baselineLines = baselineBody.Split('\n').ToHashSet(StringComparer.Ordinal);
+        return string.Join('\n', runBody.Split('\n')
+            .Where(line => baselineLines.Contains(line) || !FailureMessageFormatIdentities.Any(identity => line == "  " + identity)));
+    }
 
     /// <summary>
     /// Identities of the create-time deferral queue that #1553 stops emitting for entities whose initial stage has no
@@ -425,6 +457,8 @@ public class OverloadSweepTests {
         // The explained removals and sites also leave the baseline (after the deltas above, whose text they may sit in).
         var runBodies = run.ToDictionary(static e => e.Key, static e => e.Body, StringComparer.Ordinal);
         baseline = [.. baseline.Select(e => (e.Key, WithoutExplainedRemovals(e.Key, WithoutExplainedAdditions(e.Body), runBodies[e.Key])))];
+        var baselineBodies = baseline.ToDictionary(static e => e.Key, static e => e.Body, StringComparer.Ordinal);
+        run = [.. run.Select(e => (e.Key, WithoutNewFailureMessageFormatSites(e.Body, baselineBodies.GetValueOrDefault(e.Key))))];
         var comparison = Compare(baseline, run);
         if (comparison.Added.Count > 0)
             Console.WriteLine($"OverloadSweep: {comparison.Added.Count} entries not in the baseline (reported, not compared):\n  " + string.Join("\n  ", comparison.Added));
@@ -519,6 +553,21 @@ public class OverloadSweepTests {
             await Assert.That(NodeFactCorpus.Units.Any(u => u.Source.StartsWith(path + ": ", StringComparison.Ordinal)))
                 .IsTrue().Because(why);
         }
+    }
+
+    // Each formatter identity is a real new site of the run, and the filter keeps a line its baseline entry already has.
+    [Test]
+    public async Task FailureMessageFormatIdentities_AreNewSites_AndKeepAnExistingSite() {
+        var run = Sweep.Value;
+        var baseline = Parse((await File.ReadAllTextAsync(BaselinePath())).Replace("\r\n", "\n"))
+            .ToDictionary(static e => e.Key, static e => e.Body, StringComparer.Ordinal);
+        foreach (var identity in FailureMessageFormatIdentities)
+            await Assert.That(run.Any(e => baseline.TryGetValue(e.Key, out var before)
+                && e.Body.Split('\n').Contains("  " + identity)
+                && !before.Split('\n').Contains("  " + identity))).IsTrue().Because(identity);
+        var line = "  " + FailureMessageFormatIdentities[0];
+        await Assert.That(WithoutNewFailureMessageFormatSites("  errors: 0\n" + line, "  errors: 0\n" + line)).IsEqualTo("  errors: 0\n" + line);
+        await Assert.That(WithoutNewFailureMessageFormatSites("  errors: 0\n" + line, "  errors: 0")).IsEqualTo("  errors: 0");
     }
 
     // Each explained site is a real identity of the run, of a method with one overload, so a line can only appear or move.

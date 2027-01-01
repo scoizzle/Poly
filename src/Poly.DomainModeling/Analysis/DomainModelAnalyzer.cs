@@ -40,6 +40,7 @@ public static class DomainModelAnalyzer {
         new ActorPolicyAuthorizationAnalyzer(),
         new VisibilityAnalyzer(),
         new ActionRouteAnalyzer(),
+        new FailureMessageAnalyzer(),
         new HubAnalyzer(),
         new PortAnalyzer(),
         new SeedAnalyzer(),

@@ -89,7 +89,7 @@ internal static class ActorAuthorizationSource {
         sb.AppendLine($"namespace {ns};");
         sb.AppendLine();
         sb.AppendLine("/// <summary>Model-derived codes attached to a route for 401/403 ProblemDetails responses.</summary>");
-        sb.AppendLine("public sealed record PolyAuthorizationFailure(string? UnauthenticatedCode, string? ForbiddenCode);");
+        sb.AppendLine("public sealed record PolyAuthorizationFailure(string? UnauthenticatedCode, string? ForbiddenCode, string? UnauthenticatedMessage = null, string? ForbiddenMessage = null);");
         sb.AppendLine();
         sb.AppendLine("/// <summary>Emits D7 401/403 ProblemDetails carrying the model-derived failure code.</summary>");
         sb.AppendLine("public sealed class PolyAuthorizationMiddlewareResultHandler : IAuthorizationMiddlewareResultHandler");
@@ -132,7 +132,10 @@ internal static class ActorAuthorizationSource {
         sb.AppendLine("                : failure?.ForbiddenCode ?? \"Forbidden\";");
         sb.AppendLine("            var title = challenged ? \"Unauthorized\" : \"Forbidden\";");
         sb.AppendLine("            context.Response.StatusCode = status;");
+        // #1982: the guard's authored message (placeholder-free; the middleware has no captured values) is the detail.
+        sb.AppendLine("            var message = challenged ? failure?.UnauthenticatedMessage : failure?.ForbiddenMessage;");
         sb.AppendLine("            await Results.Problem(");
+        sb.AppendLine("                detail: message,");
         sb.AppendLine("                statusCode: status,");
         sb.AppendLine("                title: title,");
         sb.AppendLine("                extensions: new global::System.Collections.Generic.Dictionary<string, object?> { [\"code\"] = code })");

@@ -36,7 +36,7 @@ public sealed partial class DomainDslPrinter {
 
         // Print require gates in source order when the action mixes named and inline guards, so the printed
         // document keeps the failure order; named-only actions keep their combined spelling.
-        if (action.Policies.Any(p => p.IsInlineGuard)) {
+        if (action.Policies.Any(p => p.IsInlineGuard || p.Message is not null)) {
             foreach (var policy in action.Policies) {
                 string? text;
                 if (policy.IsInlineGuard)
@@ -54,6 +54,7 @@ public sealed partial class DomainDslPrinter {
                 _sb.Append(indent);
                 _sb.Append("  ");
                 _sb.Append(text);
+                _sb.Append(MessageTail(policy.Message));
             }
         }
         else {

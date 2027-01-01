@@ -6692,9 +6692,7 @@ Poly.DomainModeling.Ontology.FailureContractEntry.Alias.get -> string?
 Poly.DomainModeling.Ontology.FailureContractEntry.Alias.init -> void
 Poly.DomainModeling.Ontology.FailureContractEntry.Code.get -> string!
 Poly.DomainModeling.Ontology.FailureContractEntry.Code.init -> void
-Poly.DomainModeling.Ontology.FailureContractEntry.Deconstruct(out string! Code, out int? Status, out string? Alias) -> void
 Poly.DomainModeling.Ontology.FailureContractEntry.Equals(Poly.DomainModeling.Ontology.FailureContractEntry? other) -> bool
-Poly.DomainModeling.Ontology.FailureContractEntry.FailureContractEntry(string! Code, int? Status = null, string? Alias = null) -> void
 Poly.DomainModeling.Ontology.FailureContractEntry.Status.get -> int?
 Poly.DomainModeling.Ontology.FailureContractEntry.Status.init -> void
 override Poly.DomainModeling.Ontology.FailureContractEntry.Equals(object? obj) -> bool
@@ -7279,3 +7277,189 @@ Poly.DomainModeling.Ontology.HubPresence.Requires.get -> System.Collections.Gene
 Poly.DomainModeling.Ontology.HubPresence.Requires.init -> void
 Poly.DomainModeling.Ontology.HubSubscription.Requires.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.QualifiedPolicyReference!>!
 Poly.DomainModeling.Ontology.HubSubscription.Requires.init -> void
+Poly.DomainModeling.Evolution.AddMessageCatalogChange
+Poly.DomainModeling.Evolution.AddMessageCatalogChange.AddMessageCatalogChange(Poly.DomainModeling.Ontology.MessageCatalog! Catalog) -> void
+Poly.DomainModeling.Evolution.AddMessageCatalogChange.Catalog.get -> Poly.DomainModeling.Ontology.MessageCatalog!
+Poly.DomainModeling.Evolution.AddMessageCatalogChange.Catalog.init -> void
+Poly.DomainModeling.Evolution.AddMessageCatalogChange.Deconstruct(out Poly.DomainModeling.Ontology.MessageCatalog! Catalog) -> void
+Poly.DomainModeling.Evolution.AddMessageCatalogChange.Equals(Poly.DomainModeling.Evolution.AddMessageCatalogChange? other) -> bool
+Poly.DomainModeling.Ontology.Domain.MessageCatalogs.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MessageCatalog!>!
+Poly.DomainModeling.Ontology.Domain.MessageCatalogs.init -> void
+Poly.DomainModeling.Ontology.FailureContractEntry.Deconstruct(out string! Code, out int? Status, out string? Alias, out Poly.DomainModeling.Ontology.MessageTemplate? Message) -> void
+Poly.DomainModeling.Ontology.FailureContractEntry.FailureContractEntry(string! Code, int? Status = null, string? Alias = null, Poly.DomainModeling.Ontology.MessageTemplate? Message = null) -> void
+Poly.DomainModeling.Ontology.FailureContractEntry.Message.get -> Poly.DomainModeling.Ontology.MessageTemplate?
+Poly.DomainModeling.Ontology.FailureContractEntry.Message.init -> void
+Poly.DomainModeling.Ontology.FailureMessage
+Poly.DomainModeling.Ontology.FailureMessage.<Clone>$() -> Poly.DomainModeling.Ontology.FailureMessage!
+Poly.DomainModeling.Ontology.FailureMessage.Arguments.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.FailureMessageArgument!>!
+Poly.DomainModeling.Ontology.FailureMessage.Arguments.init -> void
+Poly.DomainModeling.Ontology.FailureMessage.Catalog.get -> string?
+Poly.DomainModeling.Ontology.FailureMessage.Catalog.init -> void
+Poly.DomainModeling.Ontology.FailureMessage.Deconstruct(out Poly.DomainModeling.Ontology.MessageTemplate? Template, out string? Catalog, out string? Key) -> void
+Poly.DomainModeling.Ontology.FailureMessage.Equals(Poly.DomainModeling.Ontology.FailureMessage? other) -> bool
+Poly.DomainModeling.Ontology.FailureMessage.FailureMessage(Poly.DomainModeling.Ontology.MessageTemplate? Template, string? Catalog = null, string? Key = null) -> void
+Poly.DomainModeling.Ontology.FailureMessage.Key.get -> string?
+Poly.DomainModeling.Ontology.FailureMessage.Key.init -> void
+Poly.DomainModeling.Ontology.FailureMessage.Location.get -> Poly.AbstractSyntax.SourceLocation?
+Poly.DomainModeling.Ontology.FailureMessage.Location.init -> void
+Poly.DomainModeling.Ontology.FailureMessage.Template.get -> Poly.DomainModeling.Ontology.MessageTemplate?
+Poly.DomainModeling.Ontology.FailureMessage.Template.init -> void
+Poly.DomainModeling.Ontology.FailureMessageArgument
+Poly.DomainModeling.Ontology.FailureMessageArgument.<Clone>$() -> Poly.DomainModeling.Ontology.FailureMessageArgument!
+Poly.DomainModeling.Ontology.FailureMessageArgument.Deconstruct(out string! Name, out Poly.DomainModeling.Ontology.DomainExpression! Value) -> void
+Poly.DomainModeling.Ontology.FailureMessageArgument.Equals(Poly.DomainModeling.Ontology.FailureMessageArgument? other) -> bool
+Poly.DomainModeling.Ontology.FailureMessageArgument.FailureMessageArgument(string! Name, Poly.DomainModeling.Ontology.DomainExpression! Value) -> void
+Poly.DomainModeling.Ontology.FailureMessageArgument.Name.get -> string!
+Poly.DomainModeling.Ontology.FailureMessageArgument.Name.init -> void
+Poly.DomainModeling.Ontology.FailureMessageArgument.Value.get -> Poly.DomainModeling.Ontology.DomainExpression!
+Poly.DomainModeling.Ontology.FailureMessageArgument.Value.init -> void
+Poly.DomainModeling.Ontology.FailureMessageFormats
+Poly.DomainModeling.Ontology.MessageCatalog
+Poly.DomainModeling.Ontology.MessageCatalog.<Clone>$() -> Poly.DomainModeling.Ontology.MessageCatalog!
+Poly.DomainModeling.Ontology.MessageCatalog.Cultures.get -> System.Collections.Generic.IEnumerable<string!>!
+Poly.DomainModeling.Ontology.MessageCatalog.Deconstruct(out string! Name, out string! Locale, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MessageCatalogEntry!>! Entries) -> void
+Poly.DomainModeling.Ontology.MessageCatalog.Entries.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MessageCatalogEntry!>!
+Poly.DomainModeling.Ontology.MessageCatalog.Entries.init -> void
+Poly.DomainModeling.Ontology.MessageCatalog.Equals(Poly.DomainModeling.Ontology.MessageCatalog? other) -> bool
+Poly.DomainModeling.Ontology.MessageCatalog.Locale.get -> string!
+Poly.DomainModeling.Ontology.MessageCatalog.Locale.init -> void
+Poly.DomainModeling.Ontology.MessageCatalog.Location.get -> Poly.AbstractSyntax.SourceLocation?
+Poly.DomainModeling.Ontology.MessageCatalog.Location.init -> void
+Poly.DomainModeling.Ontology.MessageCatalog.MessageCatalog(string! Name, string! Locale, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MessageCatalogEntry!>! Entries) -> void
+Poly.DomainModeling.Ontology.MessageCatalog.Name.get -> string!
+Poly.DomainModeling.Ontology.MessageCatalog.Name.init -> void
+Poly.DomainModeling.Ontology.MessageCatalogEntry
+Poly.DomainModeling.Ontology.MessageCatalogEntry.<Clone>$() -> Poly.DomainModeling.Ontology.MessageCatalogEntry!
+Poly.DomainModeling.Ontology.MessageCatalogEntry.Culture.get -> string?
+Poly.DomainModeling.Ontology.MessageCatalogEntry.Culture.init -> void
+Poly.DomainModeling.Ontology.MessageCatalogEntry.Deconstruct(out string? Culture, out string! Key, out Poly.DomainModeling.Ontology.MessageTemplate! Template, out bool Title) -> void
+Poly.DomainModeling.Ontology.MessageCatalogEntry.Equals(Poly.DomainModeling.Ontology.MessageCatalogEntry? other) -> bool
+Poly.DomainModeling.Ontology.MessageCatalogEntry.Key.get -> string!
+Poly.DomainModeling.Ontology.MessageCatalogEntry.Key.init -> void
+Poly.DomainModeling.Ontology.MessageCatalogEntry.Location.get -> Poly.AbstractSyntax.SourceLocation?
+Poly.DomainModeling.Ontology.MessageCatalogEntry.Location.init -> void
+Poly.DomainModeling.Ontology.MessageCatalogEntry.MessageCatalogEntry(string? Culture, string! Key, Poly.DomainModeling.Ontology.MessageTemplate! Template, bool Title = false) -> void
+Poly.DomainModeling.Ontology.MessageCatalogEntry.Template.get -> Poly.DomainModeling.Ontology.MessageTemplate!
+Poly.DomainModeling.Ontology.MessageCatalogEntry.Template.init -> void
+Poly.DomainModeling.Ontology.MessageCatalogEntry.Title.get -> bool
+Poly.DomainModeling.Ontology.MessageCatalogEntry.Title.init -> void
+Poly.DomainModeling.Ontology.MessageLiteral
+Poly.DomainModeling.Ontology.MessageLiteral.Deconstruct(out string! Text) -> void
+Poly.DomainModeling.Ontology.MessageLiteral.Equals(Poly.DomainModeling.Ontology.MessageLiteral? other) -> bool
+Poly.DomainModeling.Ontology.MessageLiteral.MessageLiteral(string! Text) -> void
+Poly.DomainModeling.Ontology.MessageLiteral.Text.get -> string!
+Poly.DomainModeling.Ontology.MessageLiteral.Text.init -> void
+Poly.DomainModeling.Ontology.MessagePlaceholder
+Poly.DomainModeling.Ontology.MessagePlaceholder.Deconstruct(out string! Path, out string? Format, out int Offset) -> void
+Poly.DomainModeling.Ontology.MessagePlaceholder.Equals(Poly.DomainModeling.Ontology.MessagePlaceholder? other) -> bool
+Poly.DomainModeling.Ontology.MessagePlaceholder.Format.get -> string?
+Poly.DomainModeling.Ontology.MessagePlaceholder.Format.init -> void
+Poly.DomainModeling.Ontology.MessagePlaceholder.MessagePlaceholder(string! Path, string? Format, int Offset) -> void
+Poly.DomainModeling.Ontology.MessagePlaceholder.Offset.get -> int
+Poly.DomainModeling.Ontology.MessagePlaceholder.Offset.init -> void
+Poly.DomainModeling.Ontology.MessagePlaceholder.Path.get -> string!
+Poly.DomainModeling.Ontology.MessagePlaceholder.Path.init -> void
+Poly.DomainModeling.Ontology.MessageTemplate
+Poly.DomainModeling.Ontology.MessageTemplate.<Clone>$() -> Poly.DomainModeling.Ontology.MessageTemplate!
+Poly.DomainModeling.Ontology.MessageTemplate.Equals(Poly.DomainModeling.Ontology.MessageTemplate? other) -> bool
+Poly.DomainModeling.Ontology.MessageTemplate.Parts.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MessageTemplatePart!>!
+Poly.DomainModeling.Ontology.MessageTemplate.PlaceholderPaths.get -> System.Collections.Generic.IEnumerable<string!>!
+Poly.DomainModeling.Ontology.MessageTemplate.Text.get -> string!
+Poly.DomainModeling.Ontology.MessageTemplateException
+Poly.DomainModeling.Ontology.MessageTemplateException.MessageTemplateException(string! message, int offset) -> void
+Poly.DomainModeling.Ontology.MessageTemplateException.Offset.get -> int
+Poly.DomainModeling.Ontology.MessageTemplatePart
+Poly.DomainModeling.Ontology.MessageTemplatePart.MessageTemplatePart() -> void
+Poly.DomainModeling.Ontology.MessageTemplatePart.MessageTemplatePart(Poly.DomainModeling.Ontology.MessageTemplatePart! original) -> void
+Poly.DomainModeling.Ontology.Policy.Message.get -> Poly.DomainModeling.Ontology.FailureMessage?
+Poly.DomainModeling.Ontology.Policy.Message.init -> void
+abstract Poly.DomainModeling.Ontology.MessageTemplatePart.<Clone>$() -> Poly.DomainModeling.Ontology.MessageTemplatePart!
+override Poly.DomainModeling.Evolution.AddMessageCatalogChange.<Clone>$() -> Poly.DomainModeling.Evolution.AddMessageCatalogChange!
+override Poly.DomainModeling.Evolution.AddMessageCatalogChange.Equals(object? obj) -> bool
+override Poly.DomainModeling.Evolution.AddMessageCatalogChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.AddMessageCatalogChange.ToString() -> string!
+override Poly.DomainModeling.Ontology.FailureMessage.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.FailureMessage.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.FailureMessage.ToString() -> string!
+override Poly.DomainModeling.Ontology.FailureMessageArgument.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.FailureMessageArgument.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.FailureMessageArgument.ToString() -> string!
+override Poly.DomainModeling.Ontology.MessageCatalog.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.MessageCatalog.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.MessageCatalog.ToString() -> string!
+override Poly.DomainModeling.Ontology.MessageCatalogEntry.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.MessageCatalogEntry.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.MessageCatalogEntry.ToString() -> string!
+override Poly.DomainModeling.Ontology.MessageLiteral.<Clone>$() -> Poly.DomainModeling.Ontology.MessageLiteral!
+override Poly.DomainModeling.Ontology.MessageLiteral.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.MessageLiteral.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.MessageLiteral.ToString() -> string!
+override Poly.DomainModeling.Ontology.MessagePlaceholder.<Clone>$() -> Poly.DomainModeling.Ontology.MessagePlaceholder!
+override Poly.DomainModeling.Ontology.MessagePlaceholder.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.MessagePlaceholder.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.MessagePlaceholder.ToString() -> string!
+override Poly.DomainModeling.Ontology.MessageTemplate.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.MessageTemplate.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.MessageTemplate.ToString() -> string!
+override Poly.DomainModeling.Ontology.MessageTemplatePart.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.MessageTemplatePart.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.MessageTemplatePart.ToString() -> string!
+override sealed Poly.DomainModeling.Evolution.AddMessageCatalogChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+override sealed Poly.DomainModeling.Ontology.MessageLiteral.Equals(Poly.DomainModeling.Ontology.MessageTemplatePart? other) -> bool
+override sealed Poly.DomainModeling.Ontology.MessagePlaceholder.Equals(Poly.DomainModeling.Ontology.MessageTemplatePart? other) -> bool
+static Poly.DomainModeling.Evolution.AddMessageCatalogChange.operator !=(Poly.DomainModeling.Evolution.AddMessageCatalogChange? left, Poly.DomainModeling.Evolution.AddMessageCatalogChange? right) -> bool
+static Poly.DomainModeling.Evolution.AddMessageCatalogChange.operator ==(Poly.DomainModeling.Evolution.AddMessageCatalogChange? left, Poly.DomainModeling.Evolution.AddMessageCatalogChange? right) -> bool
+static Poly.DomainModeling.Ontology.FailureMessage.operator !=(Poly.DomainModeling.Ontology.FailureMessage? left, Poly.DomainModeling.Ontology.FailureMessage? right) -> bool
+static Poly.DomainModeling.Ontology.FailureMessage.operator ==(Poly.DomainModeling.Ontology.FailureMessage? left, Poly.DomainModeling.Ontology.FailureMessage? right) -> bool
+static Poly.DomainModeling.Ontology.FailureMessageArgument.operator !=(Poly.DomainModeling.Ontology.FailureMessageArgument? left, Poly.DomainModeling.Ontology.FailureMessageArgument? right) -> bool
+static Poly.DomainModeling.Ontology.FailureMessageArgument.operator ==(Poly.DomainModeling.Ontology.FailureMessageArgument? left, Poly.DomainModeling.Ontology.FailureMessageArgument? right) -> bool
+static Poly.DomainModeling.Ontology.FailureMessageFormats.IsKnown(string? format) -> bool
+static Poly.DomainModeling.Ontology.MessageCatalog.operator !=(Poly.DomainModeling.Ontology.MessageCatalog? left, Poly.DomainModeling.Ontology.MessageCatalog? right) -> bool
+static Poly.DomainModeling.Ontology.MessageCatalog.operator ==(Poly.DomainModeling.Ontology.MessageCatalog? left, Poly.DomainModeling.Ontology.MessageCatalog? right) -> bool
+static Poly.DomainModeling.Ontology.MessageCatalogEntry.operator !=(Poly.DomainModeling.Ontology.MessageCatalogEntry? left, Poly.DomainModeling.Ontology.MessageCatalogEntry? right) -> bool
+static Poly.DomainModeling.Ontology.MessageCatalogEntry.operator ==(Poly.DomainModeling.Ontology.MessageCatalogEntry? left, Poly.DomainModeling.Ontology.MessageCatalogEntry? right) -> bool
+static Poly.DomainModeling.Ontology.MessageLiteral.operator !=(Poly.DomainModeling.Ontology.MessageLiteral? left, Poly.DomainModeling.Ontology.MessageLiteral? right) -> bool
+static Poly.DomainModeling.Ontology.MessageLiteral.operator ==(Poly.DomainModeling.Ontology.MessageLiteral? left, Poly.DomainModeling.Ontology.MessageLiteral? right) -> bool
+static Poly.DomainModeling.Ontology.MessagePlaceholder.operator !=(Poly.DomainModeling.Ontology.MessagePlaceholder? left, Poly.DomainModeling.Ontology.MessagePlaceholder? right) -> bool
+static Poly.DomainModeling.Ontology.MessagePlaceholder.operator ==(Poly.DomainModeling.Ontology.MessagePlaceholder? left, Poly.DomainModeling.Ontology.MessagePlaceholder? right) -> bool
+static Poly.DomainModeling.Ontology.MessageTemplate.Parse(string! text) -> Poly.DomainModeling.Ontology.MessageTemplate!
+static Poly.DomainModeling.Ontology.MessageTemplate.operator !=(Poly.DomainModeling.Ontology.MessageTemplate? left, Poly.DomainModeling.Ontology.MessageTemplate? right) -> bool
+static Poly.DomainModeling.Ontology.MessageTemplate.operator ==(Poly.DomainModeling.Ontology.MessageTemplate? left, Poly.DomainModeling.Ontology.MessageTemplate? right) -> bool
+static Poly.DomainModeling.Ontology.MessageTemplatePart.operator !=(Poly.DomainModeling.Ontology.MessageTemplatePart? left, Poly.DomainModeling.Ontology.MessageTemplatePart? right) -> bool
+static Poly.DomainModeling.Ontology.MessageTemplatePart.operator ==(Poly.DomainModeling.Ontology.MessageTemplatePart? left, Poly.DomainModeling.Ontology.MessageTemplatePart? right) -> bool
+virtual Poly.DomainModeling.Ontology.MessageTemplatePart.EqualityContract.get -> System.Type!
+virtual Poly.DomainModeling.Ontology.MessageTemplatePart.Equals(Poly.DomainModeling.Ontology.MessageTemplatePart? other) -> bool
+virtual Poly.DomainModeling.Ontology.MessageTemplatePart.PrintMembers(System.Text.StringBuilder! builder) -> bool
+Poly.DomainModeling.Lowering.FailureMessageKeys
+static Poly.DomainModeling.Lowering.FailureMessageKeys.CouldBeCode(string! key, string! domain, string! entity, string? action, string! id) -> bool
+Poly.DomainModeling.Runtime.ModuleFailure.MessageArguments.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, object?>>!
+Poly.DomainModeling.Runtime.ModuleFailure.MessageArguments.init -> void
+Poly.DomainModeling.Runtime.ModuleFailure.MessageKey.get -> string?
+Poly.DomainModeling.Runtime.ModuleFailure.MessageKey.init -> void
+Poly.DomainModeling.Runtime.ModuleFailure.MessageTemplate.get -> string?
+Poly.DomainModeling.Runtime.ModuleFailure.MessageTemplate.init -> void
+Poly.DomainModeling.Lowering.FailureMessageCatalogLowering
+static Poly.DomainModeling.Lowering.FailureMessageCatalogLowering.BuildType(Poly.DomainModeling.Ontology.Domain! domain) -> Poly.AbstractSyntax.Nodes.TypeDefinitionNode?
+static Poly.DomainModeling.Lowering.FailureMessageCatalogLowering.TypeName(Poly.DomainModeling.Ontology.Domain! domain) -> string!
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.LocalizeFailure(Poly.DomainModeling.Runtime.ModuleFailure! failure, System.Globalization.CultureInfo! culture) -> string!
+static Poly.DomainModeling.Lowering.FailureMessageCatalogLowering.HasAuthoredMessages(Poly.DomainModeling.Ontology.Domain! domain) -> bool
+Poly.DomainModeling.Lowering.AuthoredFailureMessage
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.<Clone>$() -> Poly.DomainModeling.Lowering.AuthoredFailureMessage!
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.AuthoredFailureMessage(string! Code, string? Key, string! Template, System.Collections.Generic.IReadOnlyList<string!>! Placeholders) -> void
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Code.get -> string!
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Code.init -> void
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Deconstruct(out string! Code, out string? Key, out string! Template, out System.Collections.Generic.IReadOnlyList<string!>! Placeholders) -> void
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Equals(Poly.DomainModeling.Lowering.AuthoredFailureMessage? other) -> bool
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Key.get -> string?
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Key.init -> void
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Placeholders.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Placeholders.init -> void
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Template.get -> string!
+Poly.DomainModeling.Lowering.AuthoredFailureMessage.Template.init -> void
+Poly.DomainModeling.Lowering.FailureMessageFacts
+override Poly.DomainModeling.Lowering.AuthoredFailureMessage.Equals(object? obj) -> bool
+override Poly.DomainModeling.Lowering.AuthoredFailureMessage.GetHashCode() -> int
+override Poly.DomainModeling.Lowering.AuthoredFailureMessage.ToString() -> string!
+static Poly.DomainModeling.Lowering.AuthoredFailureMessage.operator !=(Poly.DomainModeling.Lowering.AuthoredFailureMessage? left, Poly.DomainModeling.Lowering.AuthoredFailureMessage? right) -> bool
+static Poly.DomainModeling.Lowering.AuthoredFailureMessage.operator ==(Poly.DomainModeling.Lowering.AuthoredFailureMessage? left, Poly.DomainModeling.Lowering.AuthoredFailureMessage? right) -> bool
+static Poly.DomainModeling.Lowering.FailureMessageFacts.FromModule(System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! module) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Lowering.AuthoredFailureMessage!>!

@@ -40,7 +40,25 @@ public sealed class DslExpressionParser {
         _operators = operators ?? DslOperatorTable.Core(_forms);
     }
 
+    private DslExpressionParser(DslExpressionParser source, Func<DslToken, bool> stopBeforeOr) {
+        _c = source._c;
+        _forms = source._forms;
+        _folds = source._folds;
+        _operators = source._operators;
+        _stopBeforeOr = stopBeforeOr;
+    }
+
+    // A guard parser's failure-message stop (#1982); null for every other parse.
+    private readonly Func<DslToken, bool>? _stopBeforeOr;
+
     public DomainExpression ParseExpression() => new Run(this).Parse();
+
+    /// <summary>
+    /// A parser over the same cursor whose expressions end before a top-level <c>or</c> whose next token satisfies
+    /// <paramref name="stopBeforeOr"/>: a guard's failure-message tail (<c>a or b or "msg"</c>, #1982). The same
+    /// <c>or</c> inside parentheses, a call or a lambda is a positioned error, since a message is never an operand.
+    /// </summary>
+    internal DslExpressionParser StoppingBeforeOr(Func<DslToken, bool> stopBeforeOr) => new(this, stopBeforeOr);
 
     // A token in a message: end of input is named, any other token shows its text.
     private static string Describe(DslToken token) =>
@@ -427,6 +445,15 @@ public sealed class DslExpressionParser {
             }
 
             if (_t.TryBinary(f.Level, _c.Current, () => _c.Peek(1), out var row, out var tokens)) {
+                if (row.Op == DslTokenKind.Or && _p._stopBeforeOr is { } stop && stop(_c.Peek(1))) {
+                    foreach (var frame in _stack) {
+                        if (frame.Kind is not (FrameKind.Top or FrameKind.Level))
+                            throw ErrorAt(_c.Current,
+                                "A failure message must be the last 'or' operand of a guard, outside parentheses: write 'require Name: (a or b) or \"message\"'.");
+                    }
+                    FinishLevel(f);
+                    return;
+                }
                 f.OpToken = _c.Current;
                 for (var i = 0; i < tokens; i++)
                     Take();

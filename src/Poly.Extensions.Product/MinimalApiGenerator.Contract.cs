@@ -57,7 +57,9 @@ public sealed partial class MinimalApiGenerator {
             _domainName,
             CSharpEmit.CSharpNamespace(_domain),
             types,
-            operations);
+            operations) {
+            Messages = HttpContractMessagesFacts.Build(_domain, _domainName, catalog),
+        };
     }
 
     private sealed record ContractPropertyFacts(HttpContractConstraints? Constraints, JsonElement? Default);
@@ -226,6 +228,8 @@ public sealed partial class MinimalApiGenerator {
             new("alias", "string?", null),
             new("elementPath", "string?", null),
             new("guard", "string?", null),
+            new("messageKey", "string?", null),
+            new("arguments", "IReadOnlyDictionary<string, object?>?", null),
         ];
         return new HttpContractType("", "Problem", HttpContractTypeKind.Record, properties, []);
     }

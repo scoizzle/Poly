@@ -91,7 +91,7 @@ public sealed class EfModel : IDisposable {
                 "poly refused the fixture: " + string.Join("; ", result.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
         }
         var files = result.Files
-            .Where(f => f.FileName.EndsWith(".cs", StringComparison.Ordinal) && f.FileName != "Program.cs")
+            .Where(f => f.FileName.EndsWith(".cs", StringComparison.Ordinal) && !IsHostFile(f.FileName))
             .ToList();
         return ExportedCSharp.CompileWithWarningsAsErrors(name, files);
     }
@@ -137,11 +137,14 @@ public sealed class EfModel : IDisposable {
         return Instantiate(assembly, contextType);
     }
 
+    private static bool IsHostFile(string fileName) =>
+        fileName is "Program.cs" or Poly.Extensions.Product.DomainFailureStatusSupport.ProblemFileName;
+
     private static (Assembly Assembly, Type ContextType) Compile(IReadOnlyList<(string FileName, string Source)> files) {
         var trees = files
-            // The host (Program.cs) needs the ASP.NET Core shared framework, which the test process does not load;
-            // the entities and the DbContext are all the EF model needs.
-            .Where(f => f.FileName.EndsWith(".cs", StringComparison.Ordinal) && f.FileName != "Program.cs")
+            // The host (Program.cs and its failure transport) needs the ASP.NET Core shared framework, which the test
+            // process does not load; the entities and the DbContext are all the EF model needs.
+            .Where(f => f.FileName.EndsWith(".cs", StringComparison.Ordinal) && !IsHostFile(f.FileName))
             .Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.FileName))
             .ToList();
         var assemblyName = "EfModel" + Interlocked.Increment(ref _sequence);

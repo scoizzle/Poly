@@ -198,6 +198,26 @@ internal static class DomainModelDiagnosticCodes {
     /// <summary>An action route failure mapping has an invalid code, status, alias, or duplicate mapping.</summary>
     public const string ActionRouteInvalidFailure = "DMACT007";
 
+    // Failure messages (#1982).
+
+    /// <summary>A catalog tail names a key (or, code-keyed, a failure code) with no locale entry, or a culture entry has no locale entry.</summary>
+    public const string FailureMessageMissingKey = "DMMSG001";
+
+    /// <summary>One message key is declared twice in the same culture, within a catalog or across catalogs.</summary>
+    public const string FailureMessageDuplicateKey = "DMMSG002";
+
+    /// <summary>A culture entry uses a placeholder its locale entry does not capture.</summary>
+    public const string FailureMessagePlaceholderMismatch = "DMMSG003";
+
+    /// <summary>A catalog entry no guard or policy raises (warning).</summary>
+    public const string FailureMessageUnusedEntry = "DMMSG004";
+
+    /// <summary>A message placeholder is not a scalar value (a collection, an entity, a value type or Binary).</summary>
+    public const string FailureMessagePlaceholderNotInterpolable = "DMMSG005";
+
+    /// <summary>A catalog is named like a type, property, navigation or parameter, so an <c>or</c> tail would be ambiguous.</summary>
+    public const string FailureMessageCatalogNameCollision = "DMMSG006";
+
     // Realtime hubs (#1826 / #1867).
 
     /// <summary>A hub declaration is malformed, duplicated, persistent, missing http, or names an invalid group/method.</summary>

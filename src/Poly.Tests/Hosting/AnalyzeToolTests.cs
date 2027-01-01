@@ -291,8 +291,7 @@ public class AnalyzeToolTests {
         var first = Request("src") with { Limit = 1 };
         var answer = await Answer(root, first);
         var cursor = (string?)answer["page"]!["nextCursor"];
-        if (cursor is null)
-            return;
+        await Assert.That(cursor).IsNotNull().Because(answer.ToJsonString());
         await Assert.That(await RefusalOf(root, first with { Cursor = cursor, References = ["lib/Poly.Compilation.dll"] })).IsEqualTo("INVALID_ARGUMENT");
     }
 

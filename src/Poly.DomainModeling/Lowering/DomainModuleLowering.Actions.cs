@@ -195,7 +195,7 @@ public sealed partial class DomainModuleLowering {
             AddScopedActionMethods(methods, methodName, returnType, mappedParameters, wrapper,
                 DomainAccess.Demote(
                     access ?? DomainAccess.ForAction(domain, action), domain,
-                    [.. action.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]),
+                    [.. action.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType, .. ActorSeamTypes(body)]),
                 rollback: rollbackPlan);
             methods.Add(new MethodDefinitionNode(
                 factsMethodName,
@@ -210,7 +210,7 @@ public sealed partial class DomainModuleLowering {
             body,
             DomainAccess.Demote(
                 access ?? DomainAccess.ForAction(domain, action), domain,
-                [.. action.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]),
+                [.. action.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType, .. ActorSeamTypes(body)]),
             prologue: dispatch.Prologue,
             success: dispatch.Success,
             extraLocals: dispatch.Locals,
@@ -218,6 +218,19 @@ public sealed partial class DomainModuleLowering {
     }
 
     internal const string ActionBodyPrefix = "__BodyOf";
+
+    /// <summary>The actor entity types named by the contributed <c>__actor_</c> seam parameters in a lowered body.</summary>
+    private static IEnumerable<Node> ActorSeamTypes(Node body) {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        void Walk(Node node) {
+            if (node is Parameter parameter && ActorRuntimeNames.TryActorEntity(parameter.Name, out var actor))
+                names.Add(actor);
+            foreach (var child in node.Children)
+                Walk(child);
+        }
+        Walk(body);
+        return names.Select(name => (Node)new NamedTypeReference(name));
+    }
 
     /// <summary>
     /// The action method of an action with a facts method (<see cref="ActionAggregateFacts"/>): it computes each

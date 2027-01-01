@@ -102,6 +102,9 @@ public sealed partial class DomainModuleLowering {
         var rollbackCatalog = BuildActionRollbackCatalog(domain, metadata);
         AddNavigationMembers(entity, domain, domainRelationships, metadata, subscriberSubs,
             props, fields, methods, rollbackCatalog: rollbackCatalog);
+        AddActorStampMethods(entity, domain, domainRelationships, methods);
+        AddActorInverseMethods(entity, domain, domainRelationships, methods);
+        AddActorRowMethods(entity, domain, metadata, esm, methods);
         if (NeedsCreatedChildCapture(entity, metadata.GetModuleMetadata<NavigationPlanMetadata>()))
             AddCreatedChildCaptureMembers(fields, methods);
         var subscriptionHooks = SubscriptionHooksForEntity(domain, entity);

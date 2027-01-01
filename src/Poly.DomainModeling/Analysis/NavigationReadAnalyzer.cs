@@ -154,6 +154,22 @@ internal sealed class NavigationReadAnalyzer : INodeAnalyzer {
                 }
             }
         }
+        // #1504 D5: an actor navigation stamp writes the reference and keeps its paired
+        // inverse, so both sides stay emitted (write-only when unread) and the generated stamp
+        // helpers always have their fields and properties on the entity.
+        foreach (var item in raw) {
+            if (!ActorStampFacts.IsStamped(item.Rel, domain)
+                || !byName.TryGetValue(item.Rel.Target.TypeName, out var target))
+                continue;
+            var key = (item.Entity.Name, item.Rel.Name);
+            if (decisions.TryGetValue(key, out var decision) && !decision.Used)
+                decisions[key] = (false, true);
+            if (ActorStampFacts.Inverse(item.Entity, item.Rel, domain) is { } inverse) {
+                var invKey = (target.Name, inverse.Name);
+                if (decisions.TryGetValue(invKey, out var inverseDecision) && !inverseDecision.Used)
+                    decisions[invKey] = (false, true);
+            }
+        }
         var entries = raw.Select(item => {
             var decision = decisions[(item.Entity.Name, item.Rel.Name)];
             return new NavigationPlanEntry(

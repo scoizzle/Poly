@@ -177,10 +177,14 @@ public sealed partial class MinimalApiGenerator {
     /// contributed dependencies the action method itself would take.</summary>
     private List<Node>? TryBuildFactsInvokeArguments(Entity entity, BehaviorAction action, HandlerFactPlan plan,
         IReadOnlyList<Parameter> actionParameters, Node loaded,
-        IReadOnlyDictionary<string, ContractDependency> dependencies) {
+        IReadOnlyDictionary<string, ContractDependency> dependencies,
+        IReadOnlyDictionary<string, Node>? seamArguments = null) {
         var authored = new Dictionary<string, Node>(StringComparer.Ordinal);
         for (var i = 0; i < action.Parameters.Count && i < actionParameters.Count; i++)
             authored[action.Parameters[i].Name] = new Variable(actionParameters[i].Name);
+        if (seamArguments is not null)
+            foreach (var (name, node) in seamArguments)
+                authored[name] = node;
         var arguments = new List<Node>();
         foreach (var parameter in plan.FactsMethod.Parameters ?? []) {
             if (string.Equals(parameter.Name, "facts", StringComparison.Ordinal)

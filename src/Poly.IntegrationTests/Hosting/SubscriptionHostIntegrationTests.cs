@@ -59,7 +59,9 @@ public sealed class SubscriptionHostIntegrationTests {
             output.Write();
             foreach (var path in output.WrittenFiles.Where(path =>
                 path.EndsWith(".cs", StringComparison.Ordinal)
-                && !string.Equals(Path.GetFileName(path), "GlobalUsings.cs", StringComparison.Ordinal)))
+                && !string.Equals(Path.GetFileName(path), "GlobalUsings.cs", StringComparison.Ordinal)
+                // An actor domain's ASP.NET authorization wiring is host-only; this in-process probe has no web references.
+                && !string.Equals(Path.GetFileName(path), $"{domainName}Authorization.cs", StringComparison.Ordinal)))
                 files.Add(($"{domainName}/{Path.GetFileName(path)}", File.ReadAllText(path)));
         }
         if (mergedAliases.Count > 0)
@@ -366,6 +368,98 @@ public sealed class SubscriptionHostIntegrationTests {
                         try { System.IO.Directory.Delete(directory, recursive: true); }
                         catch (System.IO.IOException) { }
                     }
+                }
+            }
+            """;
+        await Assert.That(await RunProbe(compiled, probe)).IsEqualTo("ok");
+    }
+
+    [Test]
+    [Timeout(600_000)]
+    public async Task BuiltHostSubscription_HandlerReadsActor_RunsWithOriginatingPrincipal(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        const string consumer = """
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Employee: actor {
+              Email: Text key
+            }
+
+            Tracker: public entity key(Id) {
+              Id: Text
+              run: Run optional
+              ClosedBy: Text optional
+              when run Published { assign ClosedBy to actor.Id }
+            }
+            """;
+        var compiled = Compile(
+            ("producer.poly", Producer),
+            ("consumer.poly", consumer));
+        var probe = ProbeUsings + "using Consumer;\nusing Producer;\n" + ProbeSupport + """
+            public static class Probe
+            {
+                public static async Task<string> Execute()
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>().UseSqlite(connection).Options;
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(connection).Options;
+                    using (var setup = new ProducerDbContext(producerOptions))
+                        ProbeSupport.ExecuteScript(connection, setup.Database.GenerateCreateScript());
+                    using (var setup = new ConsumerDbContext(consumerOptions))
+                        ProbeSupport.ExecuteScript(connection, setup.Database.GenerateCreateScript());
+
+                    using (var db = new ProducerDbContext(producerOptions))
+                    {
+                        foreach (var id in new[] { "r1", "r2" })
+                        {
+                            var run = await ProbeSupport.InvokeTaskAsync(Construct(typeof(RunActions), db), "CreateAsync", id);
+                            if (!ProbeSupport.Succeeded(run)) return "seed " + id + ": " + ProbeSupport.ErrorMessage(run);
+                        }
+                    }
+                    using (var db = new ConsumerDbContext(consumerOptions))
+                    {
+                        foreach (var (id, runId) in new[] { ("t1", "r1"), ("t2", "r2") })
+                        {
+                            var tracker = await ProbeSupport.InvokeTaskAsync(
+                                Construct(typeof(TrackerActions), db), "CreateAsync", id, runId, null);
+                            if (!ProbeSupport.Succeeded(tracker)) return "seed " + id + ": " + ProbeSupport.ErrorMessage(tracker);
+                        }
+                    }
+
+                    var adapters = ProbeSupport.SubscriberAdapters(typeof(Run).Assembly, consumerOptions);
+                    var alice = new Principal("alice");
+                    using (var db = new ProducerDbContext(producerOptions))
+                    {
+                        var actions = ProbeSupport.Construct(typeof(RunActions), db, adapters.ToArray());
+                        var publish = await ProbeSupport.InvokeTaskAsync(actions, "PublishAsync", "r1", alice);
+                        if (!ProbeSupport.Succeeded(publish))
+                            return "publish r1 failed: " + ProbeSupport.FailureKind(publish) + " " + ProbeSupport.ErrorMessage(publish);
+                    }
+                    using (var db = new ProducerDbContext(producerOptions))
+                    {
+                        var actions = ProbeSupport.Construct(typeof(RunActions), db, adapters.ToArray());
+                        var publish = await ProbeSupport.InvokeTaskAsync(actions, "PublishAsync", "r2");
+                        if (ProbeSupport.Succeeded(publish))
+                            return "publish r2 without a principal should have failed";
+                        if (ProbeSupport.FailureKind(publish) != "Unauthenticated")
+                            return "wrong failure kind: " + ProbeSupport.FailureKind(publish);
+                    }
+                    using (var producer = new ProducerDbContext(producerOptions))
+                    using (var consumerDb = new ConsumerDbContext(consumerOptions))
+                    {
+                        if (consumerDb.Trackers.Single(row => row.Id == "t1").ClosedBy != "alice")
+                            return "subscriber did not read the originating principal";
+                        if (producer.Runs.Single(row => row.Id == "r1").CurrentStage.ToString() != "Published")
+                            return "producer r1 not committed";
+                        if (consumerDb.Trackers.Single(row => row.Id == "t2").ClosedBy is not null)
+                            return "unauthenticated subscriber wrote";
+                        if (producer.Runs.Single(row => row.Id == "r2").CurrentStage.ToString() != "Draft")
+                            return "producer r2 was not rolled back";
+                    }
+                    return "ok";
                 }
             }
             """;

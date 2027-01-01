@@ -210,16 +210,31 @@ Core policies via `IAuthorizationService` before mutating group/presence state (
 declares at most one `require` while method/presence statements may list several; JwtBearer reads
 `access_token` from the query string only for actor-backed hub paths; and hub auth metadata
 (`requiresAuthentication`, `policies`, `failureCodes`, `unauthenticatedCode`, `forbiddenCode`) is
-carried in `operations.json`, OpenAPI `x-poly-hubs` and the typed client. Actor in create/entry/exit/subscriptions is Slice 7.
+carried in `operations.json`, OpenAPI `x-poly-hubs` and the typed client.
+
+**Slice 7 is implemented (2027-01-01).** `actor` reads the operation's principal in create
+initializers, stage entry and exit effects and subscription handlers, on the VM, the printed C# and
+the generated host. Each body reads the principal of the operation that runs it: a create reads the
+creating request's principal, an entry or exit effect the principal of the action whose transition
+runs it, and a subscription handler the principal of the producer operation whose stage entry fires
+it, because same-domain and in-process cross-domain delivery run synchronously in that operation.
+The principal threads through the contributed `__principal` seam (the generated create route maps it
+through 6a's principal mapper; a cross-domain subscription hook carries it to the consumer handler
+only when the handler reads `actor`). With no principal — seeding, startup, or a call without one —
+the body refuses with D7 `Unauthenticated` and the whole operation rolls back, on both hosts; it
+never reads a silent null. Analysis refuses the two places that can never have a principal: a
+boundary (outbox) subscription whose handler reads `actor` (`DMSS016`), because the relay delivers
+it later with no operation, and a modeled `seed` record whose create reads `actor` (`DMSEED005`).
+Function bodies and property defaults still refuse `actor`: they have no operation.
 
 Owner decisions recorded from
 [#1504 decisions](https://github.com/scoizzle/Poly/issues/1504#issuecomment-8262741534),
 [Identity direction](https://github.com/scoizzle/Poly/issues/1504#issuecomment-8262874034), and
 [Identity decisions](https://github.com/scoizzle/Poly/issues/1504#issuecomment-8262977758); revised
 2026-12-31 1:21 PM CT (Identity (a) shared-key link) and 1:25 PM CT (platform-neutral actor semantics
-with a target lowering layer). This amendment records the decided native-actor v1 model; **none of it
-is implemented yet**. The slices in the #1504 body implement it in order, starting with the DSL
-declaration in Slice 1.
+with a target lowering layer). This amendment records the decided native-actor v1 model; the slices in the
+#1504 body implemented it in order, from the DSL declaration in Slice 1 to actor in every
+operation body in Slice 7.
 
 ### What stays, what is deferred
 
@@ -254,7 +269,11 @@ only in the target lowering layer below.
   with the modifier on the property statement: `Email: Text key` and `Department: Text claim`.
   `key` and `claim` are property modifiers inside the actor body. Exactly one own required,
   non-optional, non-prefixed `Text` property carries `key` (`PrincipalKeyProperty`); zero or more own
-  properties carry `claim` (`ClaimProperties`), distinct, not the key, non-prefixed. No `roles(...)`
+  properties carry `claim` (`ClaimProperties`), distinct, not the key, non-prefixed. Claim
+  properties are read-only to domain effects (positioned error `DMEFF026`): owner ruling 2027-01-01
+  on [#1936](https://github.com/scoizzle/Poly/issues/1936), "We're not the claim issuer most
+  likely", so the external issuer stays the only writer and a stored claim snapshot is refreshed
+  only from the principal on upsert. No `roles(...)`
   clause and no visibility marker (`public`/`internal` on an actor is a positioned error under D2).
   Any number of actor types is allowed. `actor` is a reserved expression root and cannot name a
   property, member or action parameter.
@@ -315,8 +334,8 @@ only in the target lowering layer below.
   `assign Reviewer to actor` for a to-one non-collection navigation whose target is an actor entity
   (inverse maintained, rollback on failure, real foreign key to the actor entity). Owned or
   collection targets and non-actor right-hand sides are rejected. Create initializers, entry/exit
-  effects and subscription handlers are deferred to Slice 7 and are a positioned diagnostic until
-  then. Navigation stamping is Slice 4 and folds into #407 `link` if that lands first, never two
+  effects and subscription handlers read `actor` too (Slice 7): each reads the principal of the
+  operation that runs it, and refuses `Unauthenticated` without one. Navigation stamping is Slice 4 and folds into #407 `link` if that lands first, never two
   spellings. Poly strongly prefers entity references over scalar stamps: scalar `actor.Id` stamps
   remain supported but emit a warning-level diagnostic with a fix-it suggesting the navigation form.
   Qualified inline actor policies are written `require Employee.Warehouse` (and `require not

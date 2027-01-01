@@ -268,6 +268,41 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", tracker.InstanceId!)!.Properties["draftRecorded"])).IsTrue();
     }
 
+    [Test]
+    public async Task Simulator_CrossDomainSubscriptionReadsActor_UsesOriginatingPrincipal() {
+        const string consumer = """
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Employee: actor {
+              Email: Text key
+            }
+
+            Tracker: entity key(Id) {
+              Id: Text
+              run: Run optional
+              ClosedBy: Text optional
+              when run Published { assign ClosedBy to actor.Id }
+            }
+            """;
+        var compiled = CompileDocs(("producer.poly", StagedProducer), ("consumer.poly", consumer));
+        var simulator = new WorkspaceSimulator(compiled);
+        var run = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "r1" });
+        var tracker = simulator.Create("consumer", "Tracker", new Dictionary<string, object?> { ["Id"] = "t1", ["runId"] = "r1" });
+        await Assert.That(run.Succeeded && tracker.Succeeded).IsTrue();
+
+        var denied = simulator.Invoke("producer", run.InstanceId!, "Publish");
+        await Assert.That(denied.Succeeded).IsFalse();
+        await Assert.That(denied.Failure?.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Unauthenticated);
+        await Assert.That(simulator.FindInstance("producer", run.InstanceId!)!.Properties["CurrentStage"]?.ToString()).IsEqualTo("Draft");
+        await Assert.That(simulator.FindInstance("consumer", tracker.InstanceId!)!.Properties["ClosedBy"]).IsNull();
+
+        var publish = simulator.Invoke("producer", run.InstanceId!, "Publish", principal: new Poly.DomainModeling.Runtime.Principal("alice"));
+        await Assert.That(publish.Succeeded).IsTrue().Because(publish.Message ?? "");
+        await Assert.That(simulator.FindInstance("consumer", tracker.InstanceId!)!.Properties["ClosedBy"]).IsEqualTo("alice");
+    }
+
     private const string StagedProducer = """
         domain Producer
         uses sqlite

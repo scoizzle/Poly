@@ -261,7 +261,13 @@ public sealed record SubscriptionPlanEntry(
     bool RequiresCycleBackstop,
     bool CycleTerminationProven,
     bool SpanningInvariantConflict,
-    string? SpanningInvariantDetail);
+    string? SpanningInvariantDetail) {
+    /// <summary>
+    /// True when the handler can read <c>actor</c> (#1504 slice 7), directly or through a body it
+    /// runs; the in-process delivery then hands it the originating operation's principal.
+    /// </summary>
+    public bool ReadsActor { get; init; }
+}
 
 public sealed record MutationTargetIndexMetadata(
     IReadOnlyDictionary<string, DomainType> TypesByName,

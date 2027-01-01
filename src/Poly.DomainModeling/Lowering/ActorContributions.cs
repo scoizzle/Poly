@@ -45,6 +45,42 @@ internal static class ActorContributions {
         return contributions;
     }
 
+    /// <summary>
+    /// A public method that threading gave a resolved-actor parameter (it runs a body that reads the
+    /// actor, such as a subscriber or an entry effect, #1504 slice 7) exposes the host-internal actor
+    /// type, so it is demoted exactly like a method whose own body reads the actor.
+    /// </summary>
+    public static IReadOnlyList<TypeDefinitionNode> DemoteThreadedActorSeams(
+        IReadOnlyList<TypeDefinitionNode> module, Poly.DomainModeling.Ontology.Domain domain) {
+        List<TypeDefinitionNode>? result = null;
+        for (var typeIndex = 0; typeIndex < module.Count; typeIndex++) {
+            var type = module[typeIndex];
+            List<MethodDefinitionNode>? methods = null;
+            var typeMethods = type.Methods ?? [];
+            for (var methodIndex = 0; methodIndex < typeMethods.Count; methodIndex++) {
+                var method = typeMethods[methodIndex];
+                if (method.AccessModifier != Poly.Introspection.AccessModifier.Public || method.Parameters is not { Count: > 0 } parameters)
+                    continue;
+                var seamTypes = parameters
+                    .Where(parameter => ActorRuntimeNames.TryActorEntity(parameter.Name, out _))
+                    .Select(parameter => parameter.TypeReference)
+                    .ToArray();
+                if (seamTypes.Length == 0)
+                    continue;
+                var access = DomainAccess.Demote(method.AccessModifier, domain, seamTypes);
+                if (access == method.AccessModifier)
+                    continue;
+                methods ??= [.. typeMethods];
+                methods[methodIndex] = method with { AccessModifier = access };
+            }
+            if (methods is null)
+                continue;
+            result ??= [.. module];
+            result[typeIndex] = type with { Methods = methods };
+        }
+        return result ?? module;
+    }
+
     private static void Collect(Node node, ref bool principal, HashSet<string> actors) {
         if (node is Parameter parameter) {
             if (string.Equals(parameter.Name, ActorRuntimeNames.PrincipalParameter, StringComparison.Ordinal))

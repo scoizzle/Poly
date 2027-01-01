@@ -185,10 +185,11 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
         var entries = new List<SubscriptionPlanEntry>();
         var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
         var subscriptionNodes = new Dictionary<string, StageSubscription>(StringComparer.Ordinal);
+        var actorReach = new ActorReach(domain, context);
         foreach (var entity in domain.Types.OfType<Entity>()) {
-            AddPlanEntries(context, domain, ownership, entity, entity.Subscriptions, consumerStageName: null, entries, occurrences, subscriptionNodes);
+            AddPlanEntries(context, domain, ownership, actorReach, entity, entity.Subscriptions, consumerStageName: null, entries, occurrences, subscriptionNodes);
             foreach (var stage in entity.Stages)
-                AddPlanEntries(context, domain, ownership, entity, stage.Subscriptions, stage.Name, entries, occurrences, subscriptionNodes);
+                AddPlanEntries(context, domain, ownership, actorReach, entity, stage.Subscriptions, stage.Name, entries, occurrences, subscriptionNodes);
         }
 
         ApplyCycleFlags(context, domain, entries, subscriptionNodes, out var cycleFlags);
@@ -208,6 +209,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
         AnalysisContext context,
         Domain domain,
         OwnershipAggregateMetadata ownership,
+        ActorReach actorReach,
         Entity entity,
         IReadOnlyList<StageSubscription> subscriptions,
         string? consumerStageName,
@@ -254,6 +256,11 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                 if (spanningDetail is not null)
                     context.ReportError(subscription, spanningDetail,
                         DomainModelDiagnosticCodes.SubscriptionSpanningInvariantConflict);
+                var readsActor = actorReach.EffectsReadActor(entity, subscription.Effects);
+                if (isBoundary && readsActor)
+                    context.ReportError(subscription,
+                        $"Subscription '{subscriptionId}' reads 'actor', but it crosses a storage boundary: the outbox relay delivers it later with no operation principal.",
+                        DomainModelDiagnosticCodes.SubscriptionBoundaryReadsActor);
                 subscriptionNodes[subscriptionId] = subscription;
 
                 entries.Add(new SubscriptionPlanEntry(
@@ -282,7 +289,9 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                     RequiresCycleBackstop: false,
                     CycleTerminationProven: true,
                     SpanningInvariantConflict: spanningConflict,
-                    SpanningInvariantDetail: spanningDetail));
+                    SpanningInvariantDetail: spanningDetail) {
+                    ReadsActor = readsActor,
+                });
             }
         }
     }

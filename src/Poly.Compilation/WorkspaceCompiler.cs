@@ -537,6 +537,7 @@ public sealed class WorkspaceCompiler {
                     carried) {
                     IsBoundary = entry.IsBoundary,
                     BoundaryReason = entry.BoundaryReason,
+                    CarriesPrincipal = entry.ReadsActor && !entry.IsBoundary,
                 };
                 if (seen.Add(hook.SubscriptionId))
                     hooks.Add(hook);

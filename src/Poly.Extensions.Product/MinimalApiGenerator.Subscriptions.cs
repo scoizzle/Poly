@@ -153,7 +153,8 @@ public sealed partial class MinimalApiGenerator {
         Entity entity,
         string applyMethodName,
         IReadOnlyList<SubscriptionCarriedField> fields,
-        IReadOnlyDictionary<string, ContractDependency> dependencies) {
+        IReadOnlyDictionary<string, ContractDependency> dependencies,
+        IReadOnlyDictionary<string, Node> seamArguments) {
         // Use parameter names actually emitted on the entity method (carried0..).
         var names = new HashSet<string>(StringComparer.Ordinal);
         for (var index = 0; index < fields.Count; index++)
@@ -174,6 +175,10 @@ public sealed partial class MinimalApiGenerator {
                 if (ContractInterfaceName(parameter.TypeReference) is { } interfaceName
                     && dependencies.TryGetValue(interfaceName, out var dependency)) {
                     arguments.Add(new Variable(dependency.FieldName));
+                    continue;
+                }
+                if (seamArguments.TryGetValue(parameter.Name, out var seamArgument)) {
+                    arguments.Add(seamArgument);
                     continue;
                 }
                 RefuseUnsupportedHandlerParameter(entity, applyMethodName, parameter.Name);
@@ -499,7 +504,27 @@ public sealed partial class MinimalApiGenerator {
         var store = GetStorageEntity(entity);
         var fields = SubscriptionCarriedFields(entry);
         var applyMethodName = ApplyMethodName(entity, entry);
-        var applyArgs = SubscriptionApplyArguments(entity, applyMethodName, fields, dependencies);
+        // The apply body reads the actor (#1504 slice 7): the producer's principal comes in with the
+        // delivery, and each stored actor row is resolved once before the receiver rows load.
+        var principalVar = new Variable("principal");
+        var seamArguments = new Dictionary<string, Node>(StringComparer.Ordinal);
+        var actorVariables = new Dictionary<string, Variable>(StringComparer.Ordinal);
+        var needsPrincipal = false;
+        foreach (var parameter in ModuleMethod(entity, applyMethodName)?.Parameters ?? []) {
+            if (IsPrincipalSeam(parameter)) {
+                needsPrincipal = true;
+                seamArguments[parameter.Name] = principalVar;
+            }
+            else if (TryActorSeam(parameter, out var actorSeam)) {
+                needsPrincipal = true;
+                var actorVariable = new Variable("__actor_" + actorSeam + "Row") {
+                    DeclaredType = new OptionalTypeReference(new NamedTypeReference(actorSeam)),
+                };
+                actorVariables[actorSeam] = actorVariable;
+                seamArguments[parameter.Name] = actorVariable;
+            }
+        }
+        var applyArgs = SubscriptionApplyArguments(entity, applyMethodName, fields, dependencies, seamArguments);
         if (Refusal is not null)
             return null;
         var capturedCreatedTargets = CapturedCreatedTargets(entity, entry.Effects);
@@ -517,9 +542,34 @@ public sealed partial class MinimalApiGenerator {
         // Direct callers and reused contexts must flush already-tracked rows through the change tracker;
         // a host adapter with a fresh context has no tracked rows and passes false to skip that scan.
         parameters.Add(new Parameter("checkTracked", TypeReference.To(typeof(bool)), new Constant(true)));
+        if (needsPrincipal)
+            parameters.Add(new Parameter(principalVar.Name,
+                new OptionalTypeReference(new NamedTypeReference("Principal", "Poly.Runtime")),
+                new Constant(null!)));
 
         var nodes = new List<Node>();
         var locals = new List<Node>();
+        if (actorVariables.Count > 0) {
+            var actorNames = actorVariables.Keys.ToList();
+            var upserts = actorNames.Where(name => StoresActor(entity, applyMethodName, name)).ToList();
+            var resolutionNodes = new List<Node>();
+            foreach (var actorName in actorNames) {
+                locals.Add(actorVariables[actorName]);
+                AddActorResolutionStatements(resolutionNodes, actorName, actorVariables[actorName], principalVar,
+                    upsert: upserts.Contains(actorName, StringComparer.Ordinal));
+            }
+            if (upserts.Count > 0) {
+                var takenNames = new HashSet<string>(StringComparer.Ordinal) {
+                    "aggregateId", "version", "ct", "checkTracked", "principal", "entities", "entity",
+                };
+                AddActorUpsertPersistenceStatements(
+                    nodes, locals, takenNames, resolutionNodes, actorNames,
+                    upserts.Select(name => actorVariables[name]).ToList(), principalVar, new Variable("ct"));
+            }
+            else {
+                nodes.AddRange(resolutionNodes);
+            }
+        }
         var groupVar = new Variable("__subscriptionGroup");
         var versionNode = new Variable("version");
         var checkTrackedVar = new Variable("checkTracked");
@@ -532,7 +582,7 @@ public sealed partial class MinimalApiGenerator {
             && navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
 
         Node? executeUpdate = null;
-        if (!isLocalCollection)
+        if (!isLocalCollection && !needsPrincipal)
             TryBuildSubscriptionSetBasedUpdate(entity, entry, store, fields, aggregateId, out executeUpdate);
         if (executeUpdate is not null) {
             var trackedChangedVar = new Variable("trackedChanged");

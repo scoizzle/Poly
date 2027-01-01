@@ -110,6 +110,8 @@ public sealed partial class DomainModuleLowering {
                             $"Subscription hook '{hook.SubscriptionId}' carried field '{field.Name}' is not a property of entity '{entity.Name}'.");
                     arguments.Add(new Member(subject, property.Name));
                 }
+                if (hook.CarriesPrincipal)
+                    arguments.Add(new Parameter(ActorRuntimeNames.PrincipalParameter));
                 var resultVar = new Variable($"__subResult{index}");
                 var guarded = new List<Node> {
                     new Assignment(resultVar, new Invoke(
@@ -224,6 +226,8 @@ public sealed partial class DomainModuleLowering {
                             $"Subscription hook '{hook.SubscriptionId}' carried field '{field.Name}' is not a property of entity '{entity.Name}'.");
                     arguments.Add(new Member(subject, property.Name));
                 }
+                if (hook.CarriesPrincipal)
+                    arguments.Add(new Parameter(ActorRuntimeNames.PrincipalParameter));
                 var resultVar = new Variable($"__subResult{index}");
                 var guarded = new List<Node> {
                     new Assignment(resultVar, new Invoke(

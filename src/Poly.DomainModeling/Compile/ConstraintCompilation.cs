@@ -26,6 +26,9 @@ internal static class ConstraintCompilation {
         var applied = contributions.Count == 0
             ? new ContributedMethods.AppliedModule(module, [])
             : ContributedMethods.Apply(module, contributions);
+        var demoted = Lowering.ActorContributions.DemoteThreadedActorSeams(applied.Module, domain);
+        if (!ReferenceEquals(demoted, applied.Module))
+            applied = new ContributedMethods.AppliedModule(demoted, applied.ReplacedBodies);
         var current = applied.Module;
         List<(Node From, Node To)>? replaced = null;
         foreach (var compiler in compilers) {

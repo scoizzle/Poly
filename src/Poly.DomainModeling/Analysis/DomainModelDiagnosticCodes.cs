@@ -246,6 +246,12 @@ internal static class DomainModelDiagnosticCodes {
     /// <summary>Seed records have a duplicate natural key, a broken reference, or a reference cycle.</summary>
     public const string SeedDependency = "DMSEED004";
 
+    /// <summary>
+    /// A seed record's entity create can read <c>actor</c> (#1504 slice 7). Seeding runs at startup
+    /// with no operation principal, so the create would always refuse Unauthenticated.
+    /// </summary>
+    public const string SeedReadsActor = "DMSEED005";
+
     public const string SemanticTypeCompatibility = "DMSEM003";
     public const string SemanticConstraintMismatch = "DMSEM004";
     public const string SemanticReferenceResolution = "DMSEM005";
@@ -570,6 +576,11 @@ internal static class DomainModelDiagnosticCodes {
     /// to model the lifecycle as a stage the action transitions into.
     /// </summary>
     public const string SubscriptionActionObservableNotSupported = "DMSS015";
+    /// <summary>
+    /// A boundary subscription's handler reads <c>actor</c> (#1504 slice 7). The outbox relay
+    /// delivers it in a later transaction with no operation principal, so analysis refuses it.
+    /// </summary>
+    public const string SubscriptionBoundaryReadsActor = "DMSS016";
 
     // Visibility boundaries and transport gating (#1911).
 
@@ -756,9 +767,9 @@ internal static class DomainModelDiagnosticCodes {
     public const string ActorScalarStamp = "DMEFF025";
 
     /// <summary>
-    /// A domain effect writes an actor's <c>claim</c> property (#1504, interim pending #1936).
-    /// Claim properties mirror the host principal and are read-only to domain logic until the
-    /// owner decides otherwise; the stored snapshot is refreshed from the principal on upsert.
+    /// A domain effect writes an actor's <c>claim</c> property (#1504). Claim properties mirror the
+    /// host principal and are read-only to domain logic: the external issuer is the only writer
+    /// (owner ruling on #1936), and the stored snapshot is refreshed from the principal on upsert.
     /// An error.
     /// </summary>
     public const string ActorClaimReadOnly = "DMEFF026";

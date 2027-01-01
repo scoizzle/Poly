@@ -85,7 +85,7 @@ public sealed partial class MinimalApiGenerator {
     private bool Exposed(Entity entity) => entity.Actor is null && (!_http || entity.Visibility == Visibility.Public);
 
     /// <summary>True when the domain declares any actor entity, so generated hosts wire principal auth (#1504 slice 6a).</summary>
-    private bool NeedsActorAuth => _domain.Types.OfType<Entity>().Any(entity => entity.Actor is not null);
+    private bool NeedsActorAuth => ActorHostFacts.NeedsPrincipal(_domain);
 
     /// <summary>True when at least one actor stores a row, so the host needs the Identity store and ApplicationUser.</summary>
     private bool UsesIdentityStore => _entities.Any(entity => entity.Actor is not null);
@@ -668,7 +668,8 @@ public sealed partial class MinimalApiGenerator {
     /// puts it, so it is woven into the slot arguments rather than appended.
     /// </summary>
     private List<Node> BuildCreateCallArgs(Entity entity, Func<Property, Node> scalar, Func<CreateSlot, Node>? link = null,
-        bool passAllScalars = false, IReadOnlyDictionary<string, ContractDependency>? dependencies = null) {
+        bool passAllScalars = false, IReadOnlyDictionary<string, ContractDependency>? dependencies = null,
+        IReadOnlyDictionary<string, Node>? seamArguments = null) {
         var declared = BuildCreateArgs(entity, scalar, link, passAllScalars);
         var slotsByName = GetCreateSlots(entity)
             .GroupBy(slot => DomainTypeMapping.ToCamelCase(slot.Name), StringComparer.Ordinal)
@@ -677,8 +678,10 @@ public sealed partial class MinimalApiGenerator {
         var needsModule = RuntimeAnalysisCache.Session(_domain).ConstraintCompilers.Count > 0
             || (method?.Parameters is { Count: > 0 } candidateParameters
                 && candidateParameters.Any(parameter =>
-                    ContractInterfaceName(parameter.TypeReference) is { } interfaceName
-                    && IsContractInterface(interfaceName)));
+                    (ContractInterfaceName(parameter.TypeReference) is { } interfaceName
+                        && IsContractInterface(interfaceName))
+                    || IsPrincipalSeam(parameter)
+                    || TryActorSeam(parameter, out _)));
         if (!needsModule || method?.Parameters is not { Count: > 0 } parameters)
             return [.. declared.Values];
 
@@ -711,6 +714,12 @@ public sealed partial class MinimalApiGenerator {
                 && dependencies is not null
                 && dependencies.TryGetValue(interfaceName, out var dependency)) {
                 result.Add(new Variable(dependency.FieldName));
+                continue;
+            }
+            if ((IsPrincipalSeam(parameter) || TryActorSeam(parameter, out _))
+                && seamArguments is not null
+                && seamArguments.TryGetValue(parameter.Name, out var seam)) {
+                result.Add(seam);
                 continue;
             }
             throw new InvalidOperationException(

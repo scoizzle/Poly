@@ -12,20 +12,15 @@ namespace Poly.DomainModeling.Runtime;
 // Stored-actor rows (#1504 D3/D5): a profile or principal-snapshot actor is upserted on first
 // use inside the action transaction, and its claim snapshot is refreshed from the principal.
 public sealed partial class ModuleInstanceExecutor {
-    /// <summary>True when <paramref name="action"/> stamps <paramref name="actorEntityName"/> onto one of its actor navigations.</summary>
-    private bool StampsActorNavigation(string entityName, Poly.DomainModeling.Ontology.Action action, string actorEntityName) {
-        var entity = RequireEntity(entityName);
-        foreach (var effect in Poly.DomainModeling.Analysis.EffectHelpers.FlattenEffects(action.Effects)) {
-            if (effect is not Poly.DomainModeling.Ontology.Effects.AssignEffect
-                { Target: Poly.DomainModeling.Ontology.PropertyAccess target })
-                continue;
-            var nav = DomainModuleLowering.FindActorStampNavigation(entity, _domain, target.Name);
-            if (nav is not null
-                && string.Equals(nav.Target.TypeName, actorEntityName, StringComparison.Ordinal))
-                return true;
-        }
-        return false;
-    }
+    /// <summary>
+    /// Resolves the actor handed to <paramref name="entityName"/>.<paramref name="methodName"/>'s
+    /// contributed seam. When the call can store the actor row (a navigation stamp or a create slot,
+    /// in its own body or in a threaded entry, create or subscription body), the row is upserted first.
+    /// </summary>
+    private ActorResolution ResolveActorSeam(string entityName, string methodName, string actorEntityName) =>
+        ActorSeamFacts.StoresActor(RuntimeAnalysisCache.GetOrLower(_domain), entityName, methodName, actorEntityName)
+            ? ResolveActorForOperation(actorEntityName)
+            : ResolveActor(actorEntityName);
 
     /// <summary>
     /// Resolves the actor for an action evaluation and upserts its stored row when needed. A

@@ -54,7 +54,7 @@ public sealed partial class ModuleInstanceExecutor {
                     }
                     if (ActorRuntimeNames.TryActorEntity(parameter.Name, out var createActorEntity)) {
                         known.Add(parameter.Name);
-                        args[i] = ResolveActor(createActorEntity).Instance?.Bag;
+                        args[i] = ResolveActorSeam(entityName, create.Name, createActorEntity).Instance?.Bag;
                         continue;
                     }
                     known.Add(parameter.Name);

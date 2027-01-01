@@ -4,6 +4,7 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
 
@@ -27,51 +28,14 @@ public sealed partial class MinimalApiGenerator {
         ModuleMethod(entity, actionName)?.Parameters?.Any(IsPrincipalSeam) == true;
 
     /// <summary>
-    /// The model-derived 401/403 failure codes of an entity action, read from its lowered body
-    /// so a route's authorization middleware ProblemDetails carries the same code the guard emits.
+    /// The model-derived 401/403 failure codes an entity action or create can return, read from its
+    /// lowered body and the stage, create and subscription bodies it threads the principal into, so
+    /// a route's authorization middleware ProblemDetails carries the same code the guard emits.
     /// </summary>
-    private (string? Unauthenticated, string? Forbidden) ActorAuthFailureCodes(Entity entity, string actionName) {
-        if (_catalog?.Tree(entity.Name)?.Payload is not IReadOnlyList<TypeDefinitionNode> types)
-            return (null, null);
-        string? unauth = null;
-        string? forbidden = null;
-        foreach (var type in types.Where(type => string.Equals(type.Name, entity.Name, StringComparison.Ordinal))) {
-            foreach (var method in type.Methods ?? []) {
-                if (method.Body is null || !string.Equals(method.Name, actionName, StringComparison.Ordinal))
-                    continue;
-                Walk(method.Body);
-            }
-        }
-        return (unauth, forbidden);
-        void Walk(Node? node) {
-            if (node is null)
-                return;
-            if (node is Invoke {
-                    Delegate: Member { Value: var target, MemberName: var kindName },
-                    Arguments: { Length: 4 } arguments
-                }
-                && arguments[3] is Constant { Value: string code }
-                && IsFailureFactoryCall(target, kindName)
-                && code.StartsWith($"{_domainName}.", StringComparison.Ordinal)) {
-                if (kindName == "Unauthenticated")
-                    unauth ??= code;
-                else if (kindName == "Forbidden")
-                    forbidden ??= code;
-            }
-            foreach (var child in node.Children)
-                Walk(child);
-        }
-    }
-
-    private static bool IsFailureFactoryCall(Node target, string kindName) {
-        var typeName = target switch {
-            TypeReference reference => reference.TypeName,
-            NamedTypeReference named => named.FullName,
-            _ => null,
-        };
-        return typeName is "Poly.Runtime.DomainFailure" or "DomainFailure"
-            && Enum.TryParse<Poly.DomainModeling.Lowering.FailureKind>(kindName, ignoreCase: false, out _);
-    }
+    private (string? Unauthenticated, string? Forbidden) ActorAuthFailureCodes(Entity entity, string actionName) =>
+        _catalog is null
+            ? (null, null)
+            : ActorSeamFacts.AuthFailureCodes(_catalog.AllTypes(), entity.Name, actionName, _domainName);
 
     private Node RequireActorAuthorization(Node mapCall, Entity entity, string actionName) {
         var chain = new Invoke(new Member(mapCall, "RequireAuthorization"));

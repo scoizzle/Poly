@@ -466,10 +466,6 @@ public sealed class ActorExpressionTests {
             Bad: function (x: Text) -> Text = actor.Id
             Thing: entity {
               Title: Text
-              Stage1: stage {
-                entry { assign Title to actor.Id }
-              }
-              Spawn: action { create Child { Name: actor.Id } }
             }
             """;
         var contextErrors = Errors(contexts);

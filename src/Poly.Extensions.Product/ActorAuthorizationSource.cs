@@ -48,7 +48,7 @@ internal static class ActorAuthorizationSource {
         "\"" + text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
 
     internal static string? Generate(Domain domain, AnalysisResult analysis, CatalogIndex? catalog) {
-        if (!domain.Types.OfType<Entity>().Any(entity => entity.Actor is not null))
+        if (!ActorHostFacts.NeedsPrincipal(domain))
             return null;
         var classified = analysis.GetMetadata<ActorAuthorizationMetadata>(domain);
         var ns = CSharpEmit.CSharpNamespace(domain);

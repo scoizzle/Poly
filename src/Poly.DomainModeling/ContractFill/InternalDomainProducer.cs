@@ -255,6 +255,7 @@ public sealed class InternalDomainProducer {
     /// </summary>
     private static IReadOnlyList<ContractEntitySurface> CollectEntitySurfaces(Domain source, Visibility boundary) {
         var surfaces = new List<ContractEntitySurface>();
+        var actorReach = new ActorReach(source);
         foreach (var entity in source.Types.OfType<Entity>()
             .Where(e => e.Actor is null && e.Visibility >= boundary)
             .OrderBy(e => e.Name, StringComparer.Ordinal)) {
@@ -289,7 +290,7 @@ public sealed class InternalDomainProducer {
                     publicOccurrences.All(o => ReadOnlyEffectClassifier.IsReadOnly(o.Action.Effects)),
                     preconditions) {
                     TransitionTargets = transitionTargets,
-                    UsesActor = publicOccurrences.Any(occurrence => OccurrenceUsesActor(source, entity, occurrence)),
+                    UsesActor = actorReach.ActionReadsActor(entity, representative.Name),
                 });
             }
 
@@ -318,85 +319,6 @@ public sealed class InternalDomainProducer {
             });
         }
         return surfaces;
-    }
-
-    private static bool OccurrenceUsesActor(Domain domain, Entity entity, ActionOccurrence occurrence) {
-        var actorPolicies = new HashSet<string>(StringComparer.Ordinal);
-        bool changed;
-        do {
-            changed = false;
-            foreach (var policy in entity.Policies) {
-                if (actorPolicies.Contains(policy.Name))
-                    continue;
-                if (ExpressionUsesActor(policy.Expression, actorPolicies)) {
-                    actorPolicies.Add(policy.Name);
-                    changed = true;
-                }
-            }
-        } while (changed);
-        foreach (var policy in occurrence.Action.Policies) {
-            if (PolicyUsesActor(policy, actorPolicies))
-                return true;
-        }
-        if (occurrence.Stage is { } stage) {
-            foreach (var policy in stage.Policies) {
-                if (PolicyUsesActor(policy, actorPolicies))
-                    return true;
-            }
-            foreach (var stageAction in stage.Actions.Where(candidate =>
-                         string.Equals(candidate.Name, occurrence.Action.Name, StringComparison.Ordinal))) {
-                foreach (var policy in stageAction.Policies) {
-                    if (PolicyUsesActor(policy, actorPolicies))
-                        return true;
-                }
-                if (EffectsUseActor(stageAction.Effects, actorPolicies))
-                    return true;
-            }
-        }
-        return EffectsUseActor(occurrence.Action.Effects, actorPolicies);
-    }
-
-    private static bool PolicyUsesActor(Policy policy, HashSet<string> actorPolicies) =>
-        ExpressionUsesActor(policy.Expression, actorPolicies)
-        || policy.Expression is Poly.DomainModeling.Ontology.QualifiedPolicyReference
-        || policy.Expression is Poly.DomainModeling.Ontology.Not {
-            Operand: Poly.DomainModeling.Ontology.QualifiedPolicyReference
-        };
-
-    private static bool ExpressionUsesActor(
-        Poly.DomainModeling.Ontology.DomainExpression expression, HashSet<string> actorPolicies) {
-        if (expression is Poly.DomainModeling.Ontology.QualifiedPolicyReference)
-            return true;
-        if (ActorExpressionFacts.ContainsActorNode(expression))
-            return true;
-        if (expression is Poly.DomainModeling.Ontology.PropertyAccess property
-            && actorPolicies.Contains(property.Name))
-            return true;
-        foreach (var child in expression.Children.OfType<Poly.DomainModeling.Ontology.DomainExpression>()) {
-            if (ExpressionUsesActor(child, actorPolicies))
-                return true;
-        }
-        return false;
-    }
-
-    private static bool EffectsUseActor(
-        IEnumerable<Effect> effects, HashSet<string> actorPolicies) {
-        foreach (var effect in effects) {
-            if (NodeUsesActor(effect, actorPolicies))
-                return true;
-        }
-        return false;
-    }
-
-    private static bool NodeUsesActor(Poly.AbstractSyntax.Node node, HashSet<string> actorPolicies) {
-        if (node is Poly.DomainModeling.Ontology.DomainExpression expression
-            && ExpressionUsesActor(expression, actorPolicies))
-            return true;
-        foreach (var child in node.Children) {
-            if (child is not null && NodeUsesActor(child, actorPolicies))
-                return true;
-        }
-        return false;
     }
 
     /// <summary>

@@ -305,6 +305,26 @@ public class PostLoweringIngestionTests {
     }
 
     [Test]
+    public async Task IngestPackage_UnsoundMemberRebuild_PreservesLossSuppressedOnRangeGuardedCast() {
+        using var package = new RoslynPackage(("A.cs", """
+            class C {
+                byte Guarded(int x) {
+                    if (x < 0 || x > 255) return 0;
+                    byte b = (byte)x;
+                    int bad = "s";
+                    return b;
+                }
+            }
+            """));
+        var result = package.Ingest(options: (RoslynCSharpFrontEnd.IncludeExplicitOption, "true"));
+        var cast = result.Conversions.Single(static fact =>
+            fact.SourceType == "int" && fact.TargetType == "byte" && !fact.IsImplicit);
+
+        await Assert.That(cast.Traits.HasFlag(ConversionTraits.UnsoundRegion)).IsTrue();
+        await Assert.That(cast.LossSuppressed).IsTrue();
+    }
+
+    [Test]
     public async Task IngestAndIngestPackage_BoundaryCandidateWithoutASite_IsOneTreeUnsitedEntryAndNoBoundaryFact() {
         using var fixture = new RoslynFixture("""
             namespace System.Data.Common { public class DbCommand { public string CommandText { get; set; } = ""; } }

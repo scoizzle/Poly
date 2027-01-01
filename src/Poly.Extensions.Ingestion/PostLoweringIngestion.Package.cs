@@ -204,7 +204,9 @@ public static partial class PostLoweringIngestion {
                 if (site.Member is not null && input.UnsoundMembers?.Contains(site.Member) == true)
                     fact = new ConversionFact(fact.Language, fact.Span, fact.SourceType, fact.TargetType, fact.Kind,
                         fact.IsImplicit, fact.Site, fact.InnerKind, fact.Category,
-                        fact.Traits | ConversionTraits.UnsoundRegion, fact.Method, fact.Member, fact.Constant, fact.Occurrence);
+                        fact.Traits | ConversionTraits.UnsoundRegion, fact.Method, fact.Member, fact.Constant, fact.Occurrence) {
+                        LossSuppressed = fact.LossSuppressed,
+                    };
                 conversions[i].Add(fact);
                 if (TakeDiagnostic(conversion) is { } diagnostic)
                     findings[i].Add(AnalysisFinding.ForConversion(fact, diagnostic.Code ?? "CNV0001",

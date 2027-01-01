@@ -86,14 +86,22 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
             var allowSchemas = contract is not null;
             var resolvedReferences = references.Select(root.Resolve).ToList();
             var input = new PackageInput(request.Path) {
-                Language = request.Language, Framework = request.Framework, Schemas = request.Schemas,
-                LengthSemantics = request.LengthSemantics, AllowSchemas = allowSchemas, Within = root,
+                Language = request.Language,
+                Framework = request.Framework,
+                Schemas = request.Schemas,
+                LengthSemantics = request.LengthSemantics,
+                AllowSchemas = allowSchemas,
+                Within = root,
                 References = resolvedReferences,
             };
             var providerInputs = providerPaths
                 .Select(provider => new PackageInput(provider) {
-                    Language = request.Language, Framework = request.Framework, Schemas = request.Schemas,
-                    LengthSemantics = request.LengthSemantics, AllowSchemas = allowSchemas, Within = root,
+                    Language = request.Language,
+                    Framework = request.Framework,
+                    Schemas = request.Schemas,
+                    LengthSemantics = request.LengthSemantics,
+                    AllowSchemas = allowSchemas,
+                    Within = root,
                     References = resolvedReferences,
                 })
                 .ToList();
@@ -115,9 +123,9 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
                 ? $"{end.ToString(CultureInfo.InvariantCulture)}.{entryEnd.ToString(CultureInfo.InvariantCulture)}.{state}"
                 : null;
             List<string> ranges = [];
-            if (total > 0 && (offset > 0 || end < total))
+            if (offset < total && (offset > 0 || end < total))
                 ranges.Add($"findings {(end == 0 ? 0 : offset + 1)} to {end} of {total}");
-            if (entryTotal > 0 && (entryOffset > 0 || entryEnd < entryTotal))
+            if (entryOffset < entryTotal && (entryOffset > 0 || entryEnd < entryTotal))
                 ranges.Add($"entries {entryOffset + 1} to {entryEnd} of {entryTotal}");
             var note = summaryOnly || (ranges.Count == 0 && next is null)
                 ? null

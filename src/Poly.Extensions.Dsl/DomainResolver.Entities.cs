@@ -455,12 +455,15 @@ public sealed partial class DomainResolver {
         changes.Add(new AddPropertyToEntityChange(_currentEntityName,
             new Property(name, typeRef, [])));
         var hint = TypeHint(typeRef);
-        if (_hasPropertyReferences && hint is not null && hint is not ("Text" or "String" or "Boolean" or "Bool"
-            or "Decimal" or "Float" or "Double" or "Float32" or "Date" or "Time"
-            or "DateTime" or "Timestamp" or "Duration" or "TimeSpan" or "Uuid" or "Guid" or "Binary"))
-            _entityPropertyTypeHints[(_currentEntityName, name)] = hint;
+        if (_hasPropertyReferences && IsStoredPropertyTypeHint(hint))
+            _entityPropertyTypeHints[(_currentEntityName, name)] = hint!;
         ParsePropertyTail(name, hint, changes);
     }
+
+    private static bool IsStoredPropertyTypeHint(string? hint) =>
+        hint is not null and not ("Text" or "String" or "Boolean" or "Bool"
+            or "Decimal" or "Float" or "Double" or "Float32" or "Date" or "Time"
+            or "DateTime" or "Timestamp" or "Duration" or "TimeSpan" or "Uuid" or "Guid" or "Binary");
 
     /// <summary>
     /// Parses optional constraints then pack annotations on a property tail.

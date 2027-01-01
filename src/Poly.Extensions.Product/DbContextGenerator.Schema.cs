@@ -366,22 +366,38 @@ public sealed partial class DbContextGenerator {
             var secondKey = join.SecondKey;
             var firstColumn = join.FirstColumn;
             var secondColumn = join.SecondColumn;
-            addColumn(table, firstColumn, "int", "INTEGER", true, false, null, false, null);
-            addColumn(table, secondColumn, "int", "INTEGER", true, false, null, false, null);
+            var firstKeyColumn = firstStore.Columns.FirstOrDefault(column =>
+                string.Equals(column.Name, firstKey, StringComparison.Ordinal));
+            var secondKeyColumn = secondStore.Columns.FirstOrDefault(column =>
+                string.Equals(column.Name, secondKey, StringComparison.Ordinal));
+            addColumn(table, firstColumn,
+                firstKeyColumn?.ClrTypeName ?? "int", firstKeyColumn?.ColumnType ?? "INTEGER",
+                true, firstKeyColumn?.IsEnum ?? false,
+                firstKeyColumn?.MaxLength?.ToString(CultureInfo.InvariantCulture), false, null);
+            addColumn(table, secondColumn,
+                secondKeyColumn?.ClrTypeName ?? "int", secondKeyColumn?.ColumnType ?? "INTEGER",
+                true, secondKeyColumn?.IsEnum ?? false,
+                secondKeyColumn?.MaxLength?.ToString(CultureInfo.InvariantCulture), false, null);
             lines.Add($"primary-key {table} PK_{table} cols={firstColumn},{secondColumn}");
             joinPrimaryKeys.Add((table, [firstColumn, secondColumn]));
+            var firstPrincipalColumn = firstKeyColumn is null
+                ? firstKey
+                : ResolvePhysicalColumn(firstStore, firstKey);
+            var secondPrincipalColumn = secondKeyColumn is null
+                ? secondKey
+                : ResolvePhysicalColumn(secondStore, secondKey);
             var firstForeignKey = new SchemaForeignKey(
                 table, $"FK_{table}_{firstStore.TableName}_{firstColumn}", [firstColumn],
-                firstStore.TableName, [firstKey], true, StorageDeleteBehavior.Cascade.ToString(), false);
+                firstStore.TableName, [firstPrincipalColumn], true, StorageDeleteBehavior.Cascade.ToString(), false);
             var secondForeignKey = new SchemaForeignKey(
                 table, $"FK_{table}_{secondStore.TableName}_{secondColumn}", [secondColumn],
-                secondStore.TableName, [secondKey], true, StorageDeleteBehavior.Cascade.ToString(), false);
+                secondStore.TableName, [secondPrincipalColumn], true, StorageDeleteBehavior.Cascade.ToString(), false);
             foreignKeys.Add(firstForeignKey);
             foreignKeys.Add(secondForeignKey);
             lines.Add($"foreign-key {firstForeignKey.Table} {firstForeignKey.Name} cols={firstColumn} "
-                + $"principal={firstForeignKey.PrincipalTable}({firstKey}) required=true delete=Cascade");
+                + $"principal={firstForeignKey.PrincipalTable}({firstPrincipalColumn}) required=true delete=Cascade");
             lines.Add($"foreign-key {secondForeignKey.Table} {secondForeignKey.Name} cols={secondColumn} "
-                + $"principal={secondForeignKey.PrincipalTable}({secondKey}) required=true delete=Cascade");
+                + $"principal={secondForeignKey.PrincipalTable}({secondPrincipalColumn}) required=true delete=Cascade");
         }
     }
 

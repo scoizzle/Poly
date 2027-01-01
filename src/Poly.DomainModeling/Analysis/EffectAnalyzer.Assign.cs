@@ -137,11 +137,11 @@ internal sealed partial class EffectAnalyzer {
     /// </summary>
     private static void ValidateActorNavigationStamp(
         AnalysisContext context, AssignEffect ae, Relationship navigation, Entity entity, Domain domain, string name) {
-        if (navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany) {
+        if (navigation.Cardinality is not (RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne)) {
             context.ReportError(
                 ae,
                 $"Assign effect targets '{name}', a collection navigation on entity '{entity.Name}': " +
-                "only a to-one navigation to an actor entity may be stamped with an actor.",
+                "only a to-one non-collection navigation to an actor entity may be stamped with an actor.",
                 DomainModelDiagnosticCodes.EffectBinding);
             return;
         }

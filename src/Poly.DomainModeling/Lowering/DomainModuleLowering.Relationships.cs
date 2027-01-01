@@ -311,11 +311,11 @@ public sealed partial class DomainModuleLowering {
 
     /// <summary>True when <paramref name="relationship"/> is a to-one non-owned navigation to an actor entity.</summary>
     internal static bool IsActorStampNavigation(Relationship relationship, Domain domain) =>
-        relationship.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne
-        && !relationship.SourceOwnsTarget
-        && domain.Types.OfType<Entity>().Any(target =>
-            string.Equals(target.Name, relationship.Target.TypeName, StringComparison.Ordinal)
-            && target.Actor is not null);
+        ActorStampFacts.IsStampShape(relationship, domain);
+
+    /// <summary>True when an action actually stamps <paramref name="relationship"/> with <c>assign Nav to actor</c>.</summary>
+    internal static bool IsStampedActorNavigation(Relationship relationship, Domain domain) =>
+        ActorStampFacts.IsStamped(relationship, domain);
 
     /// <summary>True when <paramref name="inverse"/> on an actor is the paired inverse of an actor stamp navigation.</summary>
     private static bool IsActorStampInverse(Entity actorEntity, Relationship inverse, Domain domain) {
@@ -323,12 +323,12 @@ public sealed partial class DomainModuleLowering {
             return false;
         foreach (var stamp in domain.Types.OfType<Entity>().SelectMany(entity => entity.Navigations)) {
             if (!string.Equals(stamp.Target.TypeName, actorEntity.Name, StringComparison.Ordinal)
-                || !IsActorStampNavigation(stamp, domain))
+                || !IsStampedActorNavigation(stamp, domain))
                 continue;
             var source = domain.Types.OfType<Entity>().FirstOrDefault(entity =>
                 string.Equals(entity.Name, stamp.Source.TypeName, StringComparison.Ordinal));
             if (source is not null
-                && CreateInWiring.Inverse(source, stamp, actorEntity) is { } paired
+                && ActorStampFacts.Inverse(source, stamp, domain) is { } paired
                 && ReferenceEquals(paired, inverse))
                 return true;
         }
@@ -362,13 +362,15 @@ public sealed partial class DomainModuleLowering {
         var entityLookup = domain.Types.OfType<Entity>().ToDictionary(e => e.Name, StringComparer.Ordinal);
         foreach (var rel in domainRelationships) {
             if (!string.Equals(rel.Source.TypeName, entity.Name, StringComparison.Ordinal)
-                || !IsActorStampNavigation(rel, domain)
+                || !IsStampedActorNavigation(rel, domain)
                 || !entityLookup.TryGetValue(rel.Target.TypeName, out var target))
                 continue;
             var propertyName = ToPascalCase(rel.Name);
-            var actor = new Parameter("actor", new NamedTypeReference(target.Name));
+            var actor = new Parameter("actor", new OptionalTypeReference(new NamedTypeReference(target.Name)));
             var old = new Variable("old");
-            var inverse = CreateInWiring.Inverse(entity, rel, target);
+            var variables = new List<Node> { old };
+            var inverse = ActorStampFacts.Inverse(entity, rel, domain);
+            var inverseIsCollection = inverse is not null && CreateInWiring.IsCollection(inverse);
             var body = new List<Node>();
             body.Add(new Assignment(old, new Member(new ThisReference(), propertyName)));
             body.Add(new IfStatement(
@@ -377,31 +379,64 @@ public sealed partial class DomainModuleLowering {
                     [old, actor]),
                 new Block([new Return(null)])));
             if (inverse is not null) {
-                var remove = CreateInWiring.IsCollection(inverse)
-                    ? ActorInverseRemoveMethod(entity, rel)
-                    : ActorInverseSetMethod(entity, rel);
-                body.Add(new IfStatement(
-                    new Syntactic.Not(new Invoke(
-                        new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
-                        [old, new Constant(null)])),
-                    new Block([new Invoke(new Member(old, remove), [new ThisReference()])])));
+                if (inverseIsCollection) {
+                    body.Add(new IfStatement(
+                        new Syntactic.Not(new Invoke(
+                            new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                            [old, new Constant(null)])),
+                        new Block([new Invoke(
+                            new Member(old, ActorInverseRemoveMethod(entity, rel)),
+                            [new ThisReference()])])));
+                }
+                else {
+                    // A singular inverse is one-to-one: clear the old actor's back-reference.
+                    body.Add(new IfStatement(
+                        new Syntactic.Not(new Invoke(
+                            new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                            [old, new Constant(null)])),
+                        new Block([new Invoke(
+                            new Member(old, ActorInverseSetMethod(entity, rel)),
+                            [new Constant(null!)])])));
+                    // The new actor may already point at another source; clear that source's stamp.
+                    var prior = new Variable("prior");
+                    variables.Add(prior);
+                    body.Add(new IfStatement(
+                        new Syntactic.Not(new Invoke(
+                            new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                            [actor, new Constant(null!)])),
+                        new Block([
+                            new Assignment(prior, new Member(actor, ToPascalCase(inverse.Name))),
+                            new IfStatement(
+                                new Syntactic.And(
+                                    new Syntactic.Not(new Invoke(
+                                        new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                                        [prior, new Constant(null)])),
+                                    new Syntactic.Not(new Invoke(
+                                        new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                                        [prior, new ThisReference()]))),
+                                new Block([new Invoke(
+                                    new Member(prior, ActorStampMethodName(rel)),
+                                    [new Constant(null!)])])),
+                        ])));
+                }
             }
-            body.Add(new Assignment(new Member(new ThisReference(), propertyName), actor));
+            Node assignedActor = rel.IsRequiredToOne() ? new NullForgiving(actor) : actor;
+            body.Add(new Assignment(new Member(new ThisReference(), propertyName), assignedActor));
             if (inverse is not null) {
-                var add = CreateInWiring.IsCollection(inverse)
+                var add = inverseIsCollection
                     ? ActorInverseAddMethod(entity, rel)
                     : ActorInverseSetMethod(entity, rel);
                 body.Add(new IfStatement(
                     new Syntactic.Not(new Invoke(
                         new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
-                        [actor, new Constant(null)])),
+                        [actor, new Constant(null!)])),
                     new Block([new Invoke(new Member(actor, add), [new ThisReference()])])));
             }
             methods.Add(new MethodDefinitionNode(
                 ActorStampMethodName(rel),
                 new TypeReference("void"),
                 Parameters: [actor],
-                Body: new Block(body, [old]),
+                Body: new Block(body, variables),
                 AccessModifier: AccessModifier.Internal));
         }
     }
@@ -419,10 +454,10 @@ public sealed partial class DomainModuleLowering {
         var emitted = new HashSet<string>(StringComparer.Ordinal);
         foreach (var stamp in domainRelationships) {
             if (!string.Equals(stamp.Target.TypeName, target.Name, StringComparison.Ordinal)
-                || !IsActorStampNavigation(stamp, domain)
+                || !IsStampedActorNavigation(stamp, domain)
                 || !entityLookup.TryGetValue(stamp.Source.TypeName, out var source))
                 continue;
-            var inverse = CreateInWiring.Inverse(source, stamp, target);
+            var inverse = ActorStampFacts.Inverse(source, stamp, domain);
             if (inverse is null
                 || !emitted.Add(ActorInverseSetMethod(source, stamp) + "|" + CreateInWiring.IsCollection(inverse)))
                 continue;
@@ -436,27 +471,44 @@ public sealed partial class DomainModuleLowering {
         var sourceType = new NamedTypeReference(source.Name);
         if (CreateInWiring.IsCollection(inverse)) {
             var fieldName = "_" + DomainTypeMapping.ToCamelCase(ToPascalCase(inverse.Name));
+            Member Field() => new(new ThisReference(), fieldName);
             var addParam = new Parameter("source", sourceType);
-            var field = new Member(new ThisReference(), fieldName);
             methods.Add(new MethodDefinitionNode(
                 ActorInverseAddMethod(source, stamp),
                 new TypeReference("void"),
                 Parameters: [addParam],
                 Body: new Block([
-                    new IfStatement(
-                        new Invoke(new Member(field, "Contains"), [addParam]),
-                        new Block([new Return(null)])),
-                    new Invoke(new Member(field, "Add"), [addParam]),
+                    new ForEachLoop(
+                        new Variable("existing"),
+                        Field(),
+                        new IfStatement(
+                            new Invoke(
+                                new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                                [new Variable("existing"), addParam]),
+                            new Block([new Return(null)]))),
+                    new Invoke(new Member(Field(), "Add"), [addParam]),
                 ]),
                 AccessModifier: AccessModifier.Internal));
+
             var removeParam = new Parameter("source", sourceType);
+            var kept = new Variable("kept");
             methods.Add(new MethodDefinitionNode(
                 ActorInverseRemoveMethod(source, stamp),
                 new TypeReference("void"),
                 Parameters: [removeParam],
                 Body: new Block([
-                    new Invoke(new Member(field, "Remove"), [removeParam]),
-                ]),
+                    new Assignment(kept, new New(new NamedTypeReference("List",
+                        TypeArguments: [sourceType]))),
+                    new ForEachLoop(
+                        new Variable("existing"),
+                        Field(),
+                        new IfStatement(
+                            new Syntactic.Not(new Invoke(
+                                new Member(TypeReference.To(typeof(object)), "ReferenceEquals"),
+                                [new Variable("existing"), removeParam])),
+                            new Block([new Invoke(new Member(kept, "Add"), [new Variable("existing")])]))),
+                    new Assignment(Field(), kept),
+                ], [kept]),
                 AccessModifier: AccessModifier.Internal));
             return;
         }
@@ -527,7 +579,7 @@ public sealed partial class DomainModuleLowering {
                 fields.Add(new FieldDefinitionNode(
                     fieldName,
                     listType,
-                    IsReadOnly: true,
+                    IsReadOnly: !IsActorStampInverse(entity, rel, domain),
                     AccessModifier: AccessModifier.Private
                 ));
 
@@ -574,7 +626,7 @@ public sealed partial class DomainModuleLowering {
                 var singularNeedsLink = singularTarget is not null && singularInverse is not null
                     && !CreateInWiring.IsCollection(singularInverse)
                     && !IsNavigationEmitted(metadata, singularTarget, singularInverse);
-                if (isUsed || (isWriteOnly && singularNeedsLink))
+                if (isUsed || (isWriteOnly && (singularNeedsLink || IsActorStampInverse(entity, rel, domain))))
                     AddAttachSingularNavMethod(entity, rel, metadata, subscriberSubs, methods);
                 props.Add(new PropertyDefinitionNode(
                     pascalName, required ? targetType : new OptionalTypeReference(targetType),

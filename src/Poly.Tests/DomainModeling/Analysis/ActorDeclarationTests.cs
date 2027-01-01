@@ -481,25 +481,64 @@ public sealed class ActorDeclarationTests {
 
     [Test]
     public async Task Actor_EmitsIdenticalCSharpToTwinEntity() {
-        // A principal-only actor (key/claims only, no stored profile state) emits exactly the
-        // twin entity; a stored actor additionally gets its __NewStoredRow/__RefreshClaims row
-        // helpers (#1504 slice 4), covered by ActorNavigationStampTests.
+        const string actorWithStages = """
+            domain Emit
+            Employee: actor {
+              Email: Text key
+              Department: Text optional claim
+              Title: Text optional
+              Active: stage {
+                Rename: action (name: Text) {
+                  assign Title to name
+                }
+              }
+              Inactive: stage { }
+              Close: action {
+                transition to Inactive
+              }
+            }
+            """;
+        const string twinWithStages = """
+            domain Emit
+            Employee: entity {
+              Email: Text
+              Department: Text optional
+              Title: Text optional
+              Active: stage {
+                Rename: action (name: Text) {
+                  assign Title to name
+                }
+              }
+              Inactive: stage { }
+              Close: action {
+                transition to Inactive
+              }
+            }
+            """;
         const string actorPlain = """
             domain Emit
             Employee: actor {
               Email: Text key
-              Department: Text claim
+              Department: Text optional claim
+              Title: Text optional
+              Rename: action (name: Text) {
+                assign Title to name
+              }
             }
             """;
         const string twinPlain = """
             domain Emit
             Employee: entity {
               Email: Text
-              Department: Text
+              Department: Text optional
+              Title: Text optional
+              Rename: action (name: Text) {
+                assign Title to name
+              }
             }
             """;
 
-        foreach (var (actorDsl, twinDsl) in new[] { (actorPlain, twinPlain) }) {
+        foreach (var (actorDsl, twinDsl) in new[] { (actorWithStages, twinWithStages), (actorPlain, twinPlain) }) {
             var (actorDomain, actorAnalysis) = Analyze(actorDsl);
             var (twinDomain, twinAnalysis) = Analyze(twinDsl);
             await Assert.That(actorAnalysis.HasErrors).IsFalse();
@@ -509,9 +548,18 @@ public sealed class ActorDeclarationTests {
                 DomainProgramProjection.ToSyntax(actorDomain, actorAnalysis.RequireClean()));
             var twinCs = new CSharpGenerator().Generate(
                 DomainProgramProjection.ToSyntax(twinDomain, twinAnalysis.RequireClean()));
-            await Assert.That(actorCs).IsEqualTo(twinCs);
+            // In a host without the storage materialization fact, even a stored actor's emitted
+            // C# is identical to the twin entity; the upsert helpers only appear in a product host.
+            await Assert.That(WithoutActorRowHelpers(actorCs)).IsEqualTo(twinCs);
         }
     }
+
+    private static string WithoutActorRowHelpers(string cs) =>
+        System.Text.RegularExpressions.Regex.Replace(
+            cs,
+            @"\n    internal [^\n]*__(?:NewStoredRow|RefreshClaims|CanCreateStoredRow)\([^\n]*\)(?:\n    \{[\s\S]*?\n    \}|[^\n]*;)",
+            "",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     [Test]
     public async Task Actor_Actions_WithAndWithoutStages_AgreeAcrossHosts() {

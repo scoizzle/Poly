@@ -730,7 +730,8 @@ public sealed partial class MinimalApiGenerator {
             for (var suffix = 2; !takenNames.Add(principalParamName); suffix++)
                 principalParamName = "principal" + suffix;
             parameters.Add(new Parameter(principalParamName,
-                new OptionalTypeReference(new NamedTypeReference("Principal", "Poly.Runtime"))));
+                new OptionalTypeReference(new NamedTypeReference("Principal", "Poly.Runtime")),
+                new Constant(null!)));
         }
         var ct = CancellationTokenParameter();
         parameters.Add(ct);
@@ -964,8 +965,9 @@ public sealed partial class MinimalApiGenerator {
                 };
                 seamLocals.Add(actorVariable);
                 seamArguments[ActorSeamPrefix + actorName] = actorVariable;
-                AddActorUpsertStatements(
-                    seamNodes, actorName, actorVariable, principalVariable);
+                AddActorResolutionStatements(
+                    seamNodes, actorName, actorVariable, principalVariable,
+                    upsert: ActionStampsActorNavigation(entity, action, actorName));
             }
         }
         var invokeArgs = factPlan is not null
@@ -1613,7 +1615,7 @@ public sealed partial class MinimalApiGenerator {
     private Node RouteKeyPredicate(Entity entity, StorageEntity store, RouteKey key, Node row, Node keyValue) {
         if (key.Property is { } property)
             return PropertyKeyEquality(property, row, keyValue);
-        var shadow = DbContextGenerator.ShadowKeyName(entity, store);
+        var shadow = DbContextGenerator.PrimaryKeyPropertyName(entity, store);
         var propertyCall = new Invoke(
             new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
             row,
@@ -1627,6 +1629,47 @@ public sealed partial class MinimalApiGenerator {
     private const string ActorSeamPrefix = "__actor_";
     private const string ActorNewRowMethodName = "__NewStoredRow";
     private const string ActorRefreshClaimsMethodName = "__RefreshClaims";
+    private const string ActorCanCreateRowMethodName = "__CanCreateStoredRow";
+
+    private bool ActionStampsActorNavigation(Entity entity, BehaviorAction action, string actorEntityName) {
+        foreach (var definition in entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions))
+            .Where(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal))) {
+            if (EffectsStampActor(definition.Effects, entity, actorEntityName))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool EffectsStampActor(IEnumerable<Effect> effects, Entity entity, string actorEntityName) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case AssignEffect { Target: PropertyAccess target, Value: ActorReference }:
+                    var navigation = entity.Navigations.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, target.Name, StringComparison.Ordinal));
+                    if (navigation is not null
+                        && navigation.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne
+                        && !navigation.SourceOwnsTarget
+                        && string.Equals(navigation.Target.TypeName, actorEntityName, StringComparison.Ordinal))
+                        return true;
+                    break;
+                case CompositeEffect composite:
+                    if (EffectsStampActor(composite.Effects, entity, actorEntityName))
+                        return true;
+                    break;
+                case ConditionalEffect conditional:
+                    if (EffectsStampActor(conditional.ThenEffects, entity, actorEntityName)
+                        || (conditional.ElseEffects is not null
+                            && EffectsStampActor(conditional.ElseEffects, entity, actorEntityName)))
+                        return true;
+                    break;
+                case ForEachEffect forEach:
+                    if (EffectsStampActor(forEach.Body, entity, actorEntityName))
+                        return true;
+                    break;
+            }
+        }
+        return false;
+    }
 
     private static bool IsPrincipalSeam(Parameter parameter) =>
         string.Equals(parameter.Name, ActorPrincipalSeamName, StringComparison.Ordinal)
@@ -1651,13 +1694,15 @@ public sealed partial class MinimalApiGenerator {
     }
 
     /// <summary>
-    /// Emits the one tracked lookup and insert-if-missing for a stored actor (#1504 D3/D5) inside
-    /// the handler's unit of work: <c>db.Set&lt;Actor&gt;().SingleOrDefaultAsync(x =&gt; x.Key ==
-    /// principal.Id)</c>; a missing row is created from the principal key and claim snapshot, and
-    /// an existing row refreshes its claim snapshot. No Include, no lazy load, one round trip.
+    /// Emits the one tracked lookup for a stored actor (#1504 D3/D5) inside the handler's unit of
+    /// work: <c>db.Set&lt;Actor&gt;().SingleOrDefaultAsync(x =&gt; x.Key == principal.Id)</c>. A
+    /// stamping action inserts a missing row when it can be created from the principal key and claim
+    /// snapshot and refreshes an existing row's claim snapshot; a non-stamping action only resolves
+    /// an existing row, matching the simulator. No Include, no lazy load, one round trip.
     /// </summary>
-    private void AddActorUpsertStatements(
-        List<Node> nodes, string actorEntityName, Variable actorVariable, Variable principalVariable) {
+    private void AddActorResolutionStatements(
+        List<Node> nodes, string actorEntityName, Variable actorVariable, Variable principalVariable,
+        bool upsert) {
         var actorEntity = _domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
             string.Equals(candidate.Name, actorEntityName, StringComparison.Ordinal))
             ?? throw new InvalidOperationException($"Actor entity '{actorEntityName}' was not found.");
@@ -1674,6 +1719,12 @@ public sealed partial class MinimalApiGenerator {
             new Lambda([lambdaParam], predicate),
             new Variable("ct")));
         nodes.Add(new Assignment(actorVariable, new Constant(null!)));
+        if (!upsert) {
+            nodes.Add(new IfStatement(
+                new NotEqual(principalVariable, new Constant(null!)),
+                new Block([new Assignment(actorVariable, lookup)])));
+            return;
+        }
         nodes.Add(new IfStatement(
             new NotEqual(principalVariable, new Constant(null!)),
             new Block([
@@ -1681,10 +1732,16 @@ public sealed partial class MinimalApiGenerator {
                 new IfStatement(
                     new Equal(actorVariable, new Constant(null!)),
                     new Block([
-                        new Assignment(actorVariable, new Invoke(
-                            new Member(new NamedTypeReference(actorEntityName), ActorNewRowMethodName),
-                            new Member(principalVariable, "Id"), principalVariable)),
-                        new Invoke(new Member(set, "Add"), actorVariable),
+                        new IfStatement(
+                            new Invoke(
+                                new Member(new NamedTypeReference(actorEntityName), ActorCanCreateRowMethodName),
+                                principalVariable),
+                            new Block([
+                                new Assignment(actorVariable, new Invoke(
+                                    new Member(new NamedTypeReference(actorEntityName), ActorNewRowMethodName),
+                                    new Member(principalVariable, "Id"), principalVariable)),
+                                new Invoke(new Member(set, "Add"), actorVariable),
+                            ])),
                     ]),
                     new Block([
                         new Invoke(new Member(actorVariable, ActorRefreshClaimsMethodName), principalVariable),

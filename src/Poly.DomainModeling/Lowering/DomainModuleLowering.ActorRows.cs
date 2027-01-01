@@ -5,6 +5,8 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 
+using Syntactic = Poly.AbstractSyntax.Nodes;
+
 namespace Poly.DomainModeling.Lowering;
 
 // Stored actor rows (#1504 D3/D5): the minimal upsert helpers a generated host calls for a
@@ -13,6 +15,7 @@ namespace Poly.DomainModeling.Lowering;
 public sealed partial class DomainModuleLowering {
     internal const string ActorNewRowMethod = "__NewStoredRow";
     internal const string ActorRefreshClaimsMethod = "__RefreshClaims";
+    internal const string ActorCanCreateRowMethod = "__CanCreateStoredRow";
 
     private static void AddActorRowMethods(
         Entity entity, Domain domain, INodeMetadataProvider metadata, EntityStructureMetadata esm,
@@ -75,6 +78,42 @@ public sealed partial class DomainModuleLowering {
             new TypeReference("void"),
             [refreshPrincipal],
             new Block(refreshBody, refreshVariables),
+            AccessModifier: AccessModifier.Internal));
+
+        var canCreatePrincipal = new Parameter("principal", principalType);
+        var canCreateBody = new List<Node>();
+        var impossible = false;
+        Node? requirement = null;
+        foreach (var property in DirectRelationshipFacts.GetProperties(domain, entity, metadata)) {
+            if (string.Equals(property.Name, actor.PrincipalKeyProperty, StringComparison.Ordinal)
+                || !EntityStructureAnalyzer.IsRequired(property))
+                continue;
+            if (actor.ClaimProperties.Contains(property.Name, StringComparer.Ordinal)) {
+                Node hasClaim = new NotEqual(
+                    new Invoke(new Member(canCreatePrincipal, "Claim"), new Constant(property.Name)),
+                    new Constant(null));
+                requirement = requirement is null ? hasClaim : new Syntactic.And(requirement, hasClaim);
+                continue;
+            }
+            var defaultConstraint = property.Constraints
+                .OfType<Poly.DomainModeling.Ontology.Constraints.DefaultValueConstraint>()
+                .FirstOrDefault();
+            if (defaultConstraint is null
+                || LowerDefaultConstantNode(defaultConstraint, property, domain, metadata) is null)
+                impossible = true;
+        }
+        if (impossible)
+            canCreateBody.Add(new Return(new Constant(false)));
+        else if (requirement is null)
+            canCreateBody.Add(new Return(new Constant(true)));
+        else
+            canCreateBody.Add(new Return(requirement));
+        methods.Add(new MethodDefinitionNode(
+            ActorCanCreateRowMethod,
+            TypeReference.To(typeof(bool)),
+            [canCreatePrincipal],
+            new Block(canCreateBody),
+            IsStatic: true,
             AccessModifier: AccessModifier.Internal));
     }
 }

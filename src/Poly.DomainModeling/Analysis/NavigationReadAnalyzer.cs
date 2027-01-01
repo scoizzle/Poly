@@ -158,15 +158,13 @@ internal sealed class NavigationReadAnalyzer : INodeAnalyzer {
         // inverse, so both sides stay emitted (write-only when unread) and the generated stamp
         // helpers always have their fields and properties on the entity.
         foreach (var item in raw) {
-            if (item.Rel.Cardinality is not (RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne)
-                || item.Rel.SourceOwnsTarget
-                || !byName.TryGetValue(item.Rel.Target.TypeName, out var target)
-                || target.Actor is null)
+            if (!ActorStampFacts.IsStamped(item.Rel, domain)
+                || !byName.TryGetValue(item.Rel.Target.TypeName, out var target))
                 continue;
             var key = (item.Entity.Name, item.Rel.Name);
             if (decisions.TryGetValue(key, out var decision) && !decision.Used)
                 decisions[key] = (false, true);
-            if (FindInverse(item.Entity, item.Rel, byName) is { } inverse) {
+            if (ActorStampFacts.Inverse(item.Entity, item.Rel, domain) is { } inverse) {
                 var invKey = (target.Name, inverse.Name);
                 if (decisions.TryGetValue(invKey, out var inverseDecision) && !inverseDecision.Used)
                     decisions[invKey] = (false, true);

@@ -215,11 +215,13 @@ public sealed partial class MinimalApiGenerator {
             TypeArguments = [new TypeReference(VisibleType(entity.Name))],
         };
         Expression KeyOfEntry(Node entry, Entity entity) => new Member(
-            new Invoke(new Member(entry, "Property"), new Constant(ShadowKeyOf(entity))) { TypeArguments = [TypeReference.To(typeof(int))] },
+            new Invoke(new Member(entry, "Property"), new Constant(ShadowKeyOf(entity))) {
+                TypeArguments = [ClrTypeNode(PrimaryKeyClrTypeOf(entity))]
+            },
             "CurrentValue");
         Node StoredKey(Node row, Entity entity) =>
             new Invoke(new Member(new TypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"), row, new Constant(ShadowKeyOf(entity))) {
-                TypeArguments = [TypeReference.To(typeof(int))]
+                TypeArguments = [ClrTypeNode(PrimaryKeyClrTypeOf(entity))]
             };
         Lambda On(string parameter, Func<Variable, Node> body) => new([new Parameter(parameter)], body(new Variable(parameter)));
 
@@ -473,5 +475,12 @@ public sealed partial class MinimalApiGenerator {
         }
     }
 
-    private string ShadowKeyOf(Entity entity) => DbContextGenerator.ShadowKeyName(entity, GetStorageEntity(entity));
+    private string ShadowKeyOf(Entity entity) => DbContextGenerator.PrimaryKeyPropertyName(entity, GetStorageEntity(entity));
+
+    private string PrimaryKeyClrTypeOf(Entity entity) {
+        var store = GetStorageEntity(entity);
+        return DbContextGenerator.UsesSharedActorKey(entity, store)
+            ? store.Columns.First(column => string.Equals(column.Name, entity.Actor!.PrincipalKeyProperty, StringComparison.Ordinal)).ClrTypeName
+            : "int";
+    }
 }

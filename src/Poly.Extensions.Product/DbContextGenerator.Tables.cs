@@ -504,11 +504,13 @@ public sealed partial class DbContextGenerator {
                     string.Equals(candidate.PropertyName, inverseName, StringComparison.Ordinal)
                     && string.Equals(candidate.TargetEntityName, sourceName, StringComparison.Ordinal));
         }
-        var sourceKey = ShadowKeyName(sourceEntity, sourceStore);
-        var targetKey = ShadowKeyName(targetEntity, targetStore);
+        var sourceKey = PrimaryKeyPropertyName(sourceEntity, sourceStore);
+        var targetKey = PrimaryKeyPropertyName(targetEntity, targetStore);
         var sourceColumn = (inverse?.PropertyName ?? sourceEntity.Name) + sourceKey;
         var targetColumn = nav.PropertyName + targetKey;
         var sourceFirst = string.CompareOrdinal(sourceName, targetName) <= 0;
+        var sourceClr = PrimaryKeyClrType(sourceEntity, sourceStore);
+        var targetClr = PrimaryKeyClrType(targetEntity, targetStore);
         return new ManyToManyJoin(
             JoinName: sourceFirst ? sourceName + targetName : targetName + sourceName,
             SourceEntityName: sourceName,
@@ -518,8 +520,15 @@ public sealed partial class DbContextGenerator {
             FirstColumn: sourceFirst ? sourceColumn : targetColumn,
             SecondColumn: sourceFirst ? targetColumn : sourceColumn,
             FirstKey: sourceFirst ? sourceKey : targetKey,
-            SecondKey: sourceFirst ? targetKey : sourceKey);
+            SecondKey: sourceFirst ? targetKey : sourceKey,
+            FirstClrType: sourceFirst ? sourceClr : targetClr,
+            SecondClrType: sourceFirst ? targetClr : sourceClr);
     }
+
+    private static string PrimaryKeyClrType(Entity entity, StorageEntity store) =>
+        UsesSharedActorKey(entity, store)
+            ? store.Columns.First(column => string.Equals(column.Name, entity.Actor!.PrincipalKeyProperty, StringComparison.Ordinal)).ClrTypeName
+            : "int";
 
     private static Node AppendManyToManyJoin(Node chain, ManyToManyJoin join) {
         static Node Relation(Parameter parameter, string entityName, string column) {
@@ -529,6 +538,9 @@ public sealed partial class DbContextGenerator {
             relation = new Invoke(new Member(relation, "WithMany"));
             return new Invoke(new Member(relation, "HasForeignKey"), new Constant(column));
         }
+        static Node ClrTypeNode(string clr) => clr == "string"
+            ? TypeReference.To(typeof(string))
+            : TypeReference.To(typeof(int));
         var right = new Parameter("r");
         var left = new Parameter("l");
         var joinEntity = new Parameter("j");
@@ -537,10 +549,18 @@ public sealed partial class DbContextGenerator {
             new Constant(join.JoinName),
             new Lambda([right], Relation(right, join.TargetEntityName, join.TargetColumn)),
             new Lambda([left], Relation(left, join.SourceEntityName, join.SourceColumn)),
-            new Lambda([joinEntity], new Invoke(
-                new Member(joinEntity, "HasKey"),
-                new Constant(join.FirstColumn),
-                new Constant(join.SecondColumn))));
+            new Lambda([joinEntity], new Block([
+                new Invoke(new Member(joinEntity, "Property"), new Constant(join.FirstColumn)) {
+                    TypeArguments = [ClrTypeNode(join.FirstClrType)]
+                },
+                new Invoke(new Member(joinEntity, "Property"), new Constant(join.SecondColumn)) {
+                    TypeArguments = [ClrTypeNode(join.SecondClrType)]
+                },
+                new Invoke(
+                    new Member(joinEntity, "HasKey"),
+                    new Constant(join.FirstColumn),
+                    new Constant(join.SecondColumn)),
+            ])));
     }
 
     private sealed record ManyToManyJoin(
@@ -552,7 +572,9 @@ public sealed partial class DbContextGenerator {
         string FirstColumn,
         string SecondColumn,
         string FirstKey,
-        string SecondKey);
+        string SecondKey,
+        string FirstClrType,
+        string SecondClrType);
 
     private static Node BuildNavigationConfigNode(Parameter bParam, StorageNavigation nav) {
         if (!MapsAsSkipNavigation(nav)) {
@@ -644,7 +666,7 @@ public sealed partial class DbContextGenerator {
     private IEnumerable<string> TakenColumnNames(Entity entity, StorageEntity store) {
         foreach (var column in store.Columns)
             yield return column.ColumnName;
-        yield return ShadowKeyName(entity, store);
+        yield return PrimaryKeyPropertyName(entity, store);
         yield return VersionPropertyName();
         foreach (var foreignKey in store.ForeignKeys)
             yield return foreignKey.ChildPropertyName;
@@ -662,7 +684,6 @@ public sealed partial class DbContextGenerator {
     private bool EntityProducesSubscriptionVersion(Entity entity) =>
         Poly.DomainModeling.Lowering.DomainModuleLowering.EntityHasSubscriptionHooks(_domain, entity);
 
-    /// <summary>The shadow key's EF property name, shared with the create route's <c>Location</c> (#589).</summary>
     /// <summary>
     /// True when a stored actor row is keyed by its principal key property (the shared-key link of
     /// #1504 slice 2): its primary key is the actor's principal key, so a principal-snapshot row's
@@ -679,6 +700,7 @@ public sealed partial class DbContextGenerator {
             ? entity.Actor!.PrincipalKeyProperty
             : ShadowKeyName(entity, store);
 
+    /// <summary>The shadow key's EF property name, shared with the create route's <c>Location</c> (#589).</summary>
     internal static string ShadowKeyName(Entity entity, StorageEntity store) {
         var taken = entity.Properties.Any(p => p.Name == "Id")
             || store.Columns.Any(c => c.Name == "Id");

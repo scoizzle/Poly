@@ -51,16 +51,33 @@ public sealed partial class ModuleInstanceExecutor {
             return resolution;
         }
 
-        var created = CreateStoredActorInstance(entity, actor, mode, principal);
+        if (!CanCreateStoredActorInstance(entity, actor, principal))
+            return resolution;
+        _ = CreateStoredActorInstance(entity, actor, principal);
         var after = ResolveActor(actorEntityName);
         if (after.IsResolved)
             RefreshActorClaims(after.Instance!, actor, principal);
-        _ = created;
         return after;
     }
 
+    private bool CanCreateStoredActorInstance(Entity entity, ActorMetadata actor, Principal principal) {
+        foreach (var property in DirectRelationshipFacts.GetProperties(_domain, entity, _analysis)) {
+            if (string.Equals(property.Name, actor.PrincipalKeyProperty, StringComparison.Ordinal)
+                || !EntityStructureAnalyzer.IsRequired(property))
+                continue;
+            if (actor.ClaimProperties.Contains(property.Name, StringComparer.Ordinal)) {
+                if (principal.Claim(property.Name) is null)
+                    return false;
+                continue;
+            }
+            if (!property.Constraints.OfType<DefaultValueConstraint>().Any())
+                return false;
+        }
+        return true;
+    }
+
     private ModuleInstance CreateStoredActorInstance(
-        Entity entity, ActorMetadata actor, ActorStorageMode mode, Principal principal) {
+        Entity entity, ActorMetadata actor, Principal principal) {
         var effective = DirectRelationshipFacts.GetProperties(_domain, entity, _analysis);
         var members = new Dictionary<string, object?>(StringComparer.Ordinal);
         foreach (var property in effective) {
@@ -73,11 +90,8 @@ public sealed partial class ModuleInstanceExecutor {
                 continue;
             }
             var defaultConstraint = property.Constraints.OfType<DefaultValueConstraint>().FirstOrDefault();
-            members[property.Name] = defaultConstraint?.Expression is Literal literal ? literal.Value : null;
+            members[property.Name] = DefaultPropertyValue(defaultConstraint);
         }
-        // A principal snapshot stores only the key and claims; profile rows keep their defaults/null
-        // for the remaining fields and are filled by the host or later actions.
-        _ = mode;
         foreach (var nav in entity.Navigations) {
             if (nav.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany) {
                 var field = "_" + DomainTypeMapping.ToCamelCase(DomainTypeMapping.ToPascalCase(nav.Name));
@@ -95,6 +109,12 @@ public sealed partial class ModuleInstanceExecutor {
         var bag = SyntaxBagTypes.CreateBag(type, members);
         return Register(entity.Name, bag);
     }
+
+    private static object? DefaultPropertyValue(DefaultValueConstraint? constraint) => constraint?.Expression switch {
+        Literal literal => literal.Value,
+        PropertyAccess member => member.Name,
+        _ => null,
+    };
 
     private static void RefreshActorClaims(ModuleInstance instance, ActorMetadata actor, Principal principal) {
         foreach (var claim in actor.ClaimProperties) {

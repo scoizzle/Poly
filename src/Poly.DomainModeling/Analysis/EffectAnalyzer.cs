@@ -625,7 +625,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
                 if (targetEntity.Actor is { } actorMetadata
                     && actorMetadata.ClaimProperties.Contains(targetProp.Name, StringComparer.Ordinal)) {
                     context.ReportError(
-                        initializer,
+                        cei,
                         $"Create initializer targets claim property '{targetProp.Name}' on actor '{targetEntity.Name}': " +
                         "claim properties mirror the host principal and are read-only to domain effects.",
                         DomainModelDiagnosticCodes.ActorClaimReadOnly);
@@ -925,7 +925,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
             if (targetEntity.Actor is { } actorMetadata
                 && actorMetadata.ClaimProperties.Contains(targetProp.Name, StringComparer.Ordinal)) {
                 context.ReportError(
-                    initializer,
+                    createIn,
                     $"CreateIn initializer targets claim property '{targetProp.Name}' on actor '{targetEntity.Name}': " +
                     "claim properties mirror the host principal and are read-only to domain effects.",
                     DomainModelDiagnosticCodes.ActorClaimReadOnly);

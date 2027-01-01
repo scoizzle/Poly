@@ -2,6 +2,7 @@ using System.Collections;
 using System.Reflection;
 
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Runtime;
 using Poly.Tests.TestHelpers;
 
@@ -61,7 +62,7 @@ public sealed class ActorNavigationStampTests {
 
     [Test]
     public async Task NavigationStamp_MaintainsInverse_ReplacesActor_AndRollsBack() {
-        var (domain, analysis) = EvolvedDomain.FromDsl(InverseDomain);
+        var (_, analysis) = EvolvedDomain.FromDsl(InverseDomain);
         await Assert.That(analysis.HasErrors).IsFalse();
         var executor = Executor(InverseDomain);
         var ticket = executor.Create("Ticket", new Dictionary<string, object?> { ["Title"] = "T" }).Instance!;
@@ -72,25 +73,24 @@ public sealed class ActorNavigationStampTests {
         await Assert.That(first.Succeeded).IsTrue();
         var aliceRow = executor.ResolveActor("Employee", alice).Instance!;
         await Assert.That(ReferenceEquals(ticket.Bag["Reviewer"], aliceRow.Bag)).IsTrue();
-        var aliceTickets = (IList)aliceRow.Bag["_tickets"]!;
-        await Assert.That(aliceTickets.Count).IsEqualTo(1);
-        await Assert.That(ReferenceEquals(aliceTickets[0], ticket.Bag)).IsTrue();
+        static IList Tickets(ModuleInstance row) => (IList)row.Bag["_tickets"]!;
+        await Assert.That(Tickets(aliceRow).Count).IsEqualTo(1);
+        await Assert.That(ReferenceEquals(Tickets(aliceRow)[0], ticket.Bag)).IsTrue();
 
         // Re-review by bob replaces alice and moves the inverse.
         var second = executor.Invoke(ticket, "Review", null, bob);
         await Assert.That(second.Succeeded).IsTrue();
         var bobRow = executor.ResolveActor("Employee", bob).Instance!;
         await Assert.That(ReferenceEquals(ticket.Bag["Reviewer"], bobRow.Bag)).IsTrue();
-        await Assert.That(aliceTickets.Count).IsEqualTo(0);
-        await Assert.That(((IList)bobRow.Bag["_tickets"]!).Count).IsEqualTo(1);
+        await Assert.That(Tickets(aliceRow).Count).IsEqualTo(0);
+        await Assert.That(Tickets(bobRow).Count).IsEqualTo(1);
 
         // A later failure rolls back the stamp and the inverse on the previous actor.
         var failed = executor.Invoke(ticket, "Review", null, alice);
         await Assert.That(failed.Succeeded).IsFalse();
         await Assert.That(ReferenceEquals(ticket.Bag["Reviewer"], bobRow.Bag)).IsTrue();
-        await Assert.That(((IList)bobRow.Bag["_tickets"]!).Count).IsEqualTo(1);
-        await Assert.That(aliceTickets.Count).IsEqualTo(0);
-        _ = domain;
+        await Assert.That(Tickets(bobRow).Count).IsEqualTo(1);
+        await Assert.That(Tickets(aliceRow).Count).IsEqualTo(0);
     }
 
     [Test]
@@ -166,6 +166,49 @@ public sealed class ActorNavigationStampTests {
         var errors = EvolvedDomain.ErrorsOf(bad);
         await Assert.That(errors.Any(d =>
             d.Code == DomainModelDiagnosticCodes.ActorClaimReadOnly && d.Node.Location?.Line > 0)).IsTrue();
+
+        const string createInitializer = """
+            domain ClaimCreateWrite
+            Employee: actor {
+              Email: Text key
+              Department: Text optional claim
+            }
+            Ticket: entity {
+              Title: Text
+              Spawn: action { create Employee { Email: "e"  Department: "x" } }
+            }
+            """;
+        var createErrors = EvolvedDomain.ErrorsOf(createInitializer);
+        await Assert.That(createErrors.Any(d =>
+            d.Code == DomainModelDiagnosticCodes.ActorClaimReadOnly && d.Node.Location?.Line > 0)).IsTrue();
+
+        const string noNavigation = """
+            domain ScalarNoNav
+            Employee: actor { Email: Text key }
+            Ticket: entity {
+              Title: Text
+              ReviewerId: Text optional
+              Review: action { assign ReviewerId to actor.Id }
+            }
+            """;
+        var (_, noNavAnalysis) = EvolvedDomain.FromDsl(noNavigation);
+        var noNavWarning = noNavAnalysis.Diagnostics.Single(d => d.Code == DomainModelDiagnosticCodes.ActorScalarStamp);
+        await Assert.That(noNavWarning.Message).Contains("assign <Navigation> to actor");
+
+        const string multipleNavs = """
+            domain ScalarMultiNav
+            Employee: actor { Email: Text key }
+            Ticket: entity {
+              Title: Text
+              ReviewerId: Text optional
+              Reviewer: Employee optional
+              Approver: Employee optional
+              Review: action { assign ReviewerId to actor.Id }
+            }
+            """;
+        var (_, multiAnalysis) = EvolvedDomain.FromDsl(multipleNavs);
+        var multiWarning = multiAnalysis.Diagnostics.Single(d => d.Code == DomainModelDiagnosticCodes.ActorScalarStamp);
+        await Assert.That(multiWarning.Message).Contains("assign Reviewer to actor");
     }
 
     [Test]
@@ -276,6 +319,29 @@ public sealed class ActorNavigationStampTests {
         using var command = model.Connection.CreateCommand();
         command.CommandText = sql;
         return Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) ?? "null";
+    }
+
+    private sealed class AmbiguousResolver : IActorResolver {
+        public ActorResolution Resolve(ActorResolutionRequest request) => ActorResolution.Ambiguous;
+    }
+
+    [Test]
+    public async Task NavigationStamp_NoPrincipalAndAmbiguousActor_FailClosedWithoutMutation() {
+        var executor = Executor(SnapshotDomain);
+        var ticket = executor.Create("Ticket", new Dictionary<string, object?> { ["Title"] = "T" }).Instance!;
+        var noPrincipal = executor.Invoke(ticket, "Review");
+        await Assert.That(noPrincipal.Succeeded).IsFalse();
+        await Assert.That(noPrincipal.Failure!.Kind).IsEqualTo(FailureKind.Unauthenticated);
+        await Assert.That(ticket.Bag["Reviewer"]).IsNull();
+        await Assert.That(executor.Instances.Any(i => i.EntityName == "Employee")).IsFalse();
+
+        var ambiguous = new ModuleInstanceExecutor(StorageDomain.Lowered(SnapshotDomain), new AmbiguousResolver());
+        var other = ambiguous.Create("Ticket", new Dictionary<string, object?> { ["Title"] = "T" }).Instance!;
+        var refused = ambiguous.Invoke(other, "Review", null, new Principal("alice"));
+        await Assert.That(refused.Succeeded).IsFalse();
+        await Assert.That(refused.Failure!.Kind).IsEqualTo(FailureKind.Unauthenticated);
+        await Assert.That(other.Bag["Reviewer"]).IsNull();
+        await Assert.That(ambiguous.Instances.Any(i => i.EntityName == "Employee")).IsFalse();
     }
 
     [Test]

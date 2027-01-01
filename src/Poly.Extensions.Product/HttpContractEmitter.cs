@@ -4,6 +4,10 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
+using Poly.AbstractSyntax.Nodes;
+using Poly.DomainModeling.Runtime.Support;
+using Poly.Extensions.CSharp;
+
 namespace Poly.Extensions.Product;
 
 /// <summary>One emitted contract file, relative to the workspace output root.</summary>
@@ -84,6 +88,7 @@ public static class HttpContractEmitter {
             modelTypeMaps.Add(map);
         }
 
+        var hasMessages = orderedModels.Any(static model => model.Messages.HasContent);
         var orderedEntries = entries
             .OrderBy(entry => entry.Type.Domain, StringComparer.Ordinal)
             .ThenBy(entry => entry.Type.Name, StringComparer.Ordinal)
@@ -91,7 +96,8 @@ public static class HttpContractEmitter {
             .ToList();
         foreach (var group in orderedEntries.GroupBy(entry => entry.Type.Name, StringComparer.Ordinal)) {
             var list = group.ToList();
-            if (list.Count > 1 || list[0].Type.Name is "PolyApiClient" or "PolyApiException") {
+            if (list.Count > 1 || list[0].Type.Name is "PolyApiClient" or "PolyApiException"
+                || (hasMessages && list[0].Type.Name is "PolyApiMessages" or "FailureMessageArgument" or "FailureMessageFormat")) {
                 foreach (var entry in list)
                     entry.ResolvedName = DomainStem(entry.Type.Domain) + entry.Type.Name;
             }
@@ -100,6 +106,11 @@ public static class HttpContractEmitter {
             }
         }
         var usedNames = new HashSet<string>(StringComparer.Ordinal) { "PolyApiClient", "PolyApiException" };
+        if (hasMessages) {
+            usedNames.Add("PolyApiMessages");
+            usedNames.Add("FailureMessageArgument");
+            usedNames.Add("FailureMessageFormat");
+        }
         foreach (var entry in orderedEntries) {
             var name = entry.ResolvedName;
             if (!usedNames.Add(name)) {
@@ -167,7 +178,7 @@ public static class HttpContractEmitter {
                         ForbiddenCode = method.ForbiddenCode,
                     })
                     .ToList();
-                var messages = hub.Messages
+                var hubMessages = hub.Messages
                     .Select(message => new ResolvedHubMessage(
                         message.Name,
                         message.Payload
@@ -175,13 +186,15 @@ public static class HttpContractEmitter {
                                 parameter.Name, RewriteType(parameter.Type, map), parameter.Constraints))
                             .ToList()))
                     .ToList();
-                rawHubs.Add((model.Domain, hub, methods, messages));
+                rawHubs.Add((model.Domain, hub, methods, hubMessages));
             }
         }
         var resolvedHubs = new List<ResolvedHub>();
         var usedHubBaseNames = new HashSet<string>(StringComparer.Ordinal) {
             "PolyApi", "PolyApiClient", "PolyApiException", "IPolyHubTransport",
         };
+        if (hasMessages)
+            usedHubBaseNames.Add("PolyApiMessages");
         foreach (var raw in rawHubs) {
             var duplicateName = rawHubs.Any(other =>
                 !string.Equals(other.Domain, raw.Domain, StringComparison.Ordinal)
@@ -206,8 +219,10 @@ public static class HttpContractEmitter {
             .Select(type => type.Name)
             .ToHashSet(StringComparer.Ordinal);
 
+        var messages = MergeMessages(orderedModels.Select(static model => model.Messages));
+
         var files = new List<HttpContractFile> {
-            new(OperationsPath, WriteOperationsJson(manifestTypes, resolvedOperations, resolvedHubs, problemName)),
+            new(OperationsPath, WriteOperationsJson(manifestTypes, resolvedOperations, resolvedHubs, problemName, messages)),
         };
         var hasDuplicateRoute = resolvedOperations
             .GroupBy(operation => (operation.Path, operation.Method))
@@ -229,15 +244,18 @@ public static class HttpContractEmitter {
                         manifestTypes,
                         resolvedOperations.Where(operation => string.Equals(operation.Domain, domain, StringComparison.Ordinal)).ToList(),
                         resolvedHubs.Where(hub => string.Equals(hub.Domain, domain, StringComparison.Ordinal)).ToList(),
-                        problemName)));
+                        problemName,
+                        MergeMessages(orderedModels
+                            .Where(model => string.Equals(model.Domain, domain, StringComparison.Ordinal))
+                            .Select(static model => model.Messages)))));
             }
         }
         else {
-            files.Add(new HttpContractFile(OpenApiPath, WriteOpenApiJson(manifestTypes, resolvedOperations, resolvedHubs, problemName)));
+            files.Add(new HttpContractFile(OpenApiPath, WriteOpenApiJson(manifestTypes, resolvedOperations, resolvedHubs, problemName, messages)));
         }
         files.Add(new HttpContractFile(ProjectPath, ProjectSource));
-        files.Add(new HttpContractFile(ContractsPath, WriteContractsSource(manifestTypes, schemaNames, enumNames, problemName)));
-        files.Add(new HttpContractFile(ClientPath, WriteClientSource(resolvedOperations, resolvedHubs, schemaNames, enumNames, problemName)));
+        files.Add(new HttpContractFile(ContractsPath, WriteContractsSource(manifestTypes, schemaNames, enumNames, problemName, messages.HasContent)));
+        files.Add(new HttpContractFile(ClientPath, WriteClientSource(resolvedOperations, resolvedHubs, schemaNames, enumNames, problemName, messages)));
         return files;
     }
 
@@ -406,7 +424,8 @@ public static class HttpContractEmitter {
         IReadOnlyList<HttpContractType> types,
         IReadOnlyList<ResolvedOperation> operations,
         IReadOnlyList<ResolvedHub> hubs,
-        string problemName) {
+        string problemName,
+        HttpContractMessages messages) {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream, JsonOptions())) {
             writer.WriteStartObject();
@@ -484,6 +503,8 @@ public static class HttpContractEmitter {
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
+            if (messages.HasContent)
+                WriteMessages(writer, "messages", messages);
             if (hubs.Count > 0) {
                 writer.WriteStartArray("hubs");
                 foreach (var hub in hubs) {
@@ -620,7 +641,8 @@ public static class HttpContractEmitter {
         IReadOnlyList<HttpContractType> types,
         IReadOnlyList<ResolvedOperation> operations,
         IReadOnlyList<ResolvedHub> hubs,
-        string problemName) {
+        string problemName,
+        HttpContractMessages messages) {
         var schemaNames = types.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
         var paths = new Dictionary<string, List<ResolvedOperation>>(StringComparer.Ordinal);
         foreach (var operation in operations) {
@@ -658,6 +680,8 @@ public static class HttpContractEmitter {
                             writer.WriteNumber("status", failureStatus);
                         if (failure.Alias is { } failureAlias)
                             writer.WriteString("alias", failureAlias);
+                        if (failure.Message is { } failureMessage)
+                            writer.WriteString("message", failureMessage);
                         writer.WriteEndObject();
                     }
                     writer.WriteEndArray();
@@ -739,6 +763,8 @@ public static class HttpContractEmitter {
             writer.WriteEndObject();
             if (hubs.Count > 0)
                 WriteHubs(writer, hubs);
+            if (messages.HasContent)
+                WriteMessages(writer, "x-poly-messages", messages);
             writer.WriteStartObject("components");
             writer.WriteStartObject("schemas");
             foreach (var type in types) {
@@ -787,9 +813,92 @@ public static class HttpContractEmitter {
                 writer.WriteNumber("status", status);
             if (failure.Alias is { } alias)
                 writer.WriteString("alias", alias);
+            if (failure.Message is { } message)
+                writer.WriteString("message", message);
             writer.WriteEndObject();
         }
         writer.WriteEndArray();
+    }
+
+    private static void WriteMessages(Utf8JsonWriter writer, string propertyName, HttpContractMessages messages) {
+        writer.WriteStartObject(propertyName);
+        writer.WriteStartArray("authored");
+        foreach (var message in messages.Authored) {
+            writer.WriteStartObject();
+            writer.WriteString("code", message.Code);
+            if (message.Key is { } key)
+                writer.WriteString("key", key);
+            writer.WriteString("template", message.Template);
+            writer.WriteStartArray("placeholders");
+            foreach (var placeholder in message.Placeholders)
+                writer.WriteStringValue(placeholder);
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+        writer.WriteStartArray("locales");
+        foreach (var locale in messages.DefaultLocales)
+            writer.WriteStringValue(locale);
+        writer.WriteEndArray();
+        WriteMessageTable(writer, "templates", messages.Templates);
+        WriteMessageTable(writer, "titles", messages.Titles);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteMessageTable(
+        Utf8JsonWriter writer,
+        string propertyName,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> table) {
+        writer.WriteStartObject(propertyName);
+        foreach (var culture in table.Keys.OrderBy(static key => key, StringComparer.Ordinal)) {
+            writer.WriteStartObject(culture);
+            foreach (var entry in table[culture].OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+                writer.WriteString(entry.Key, entry.Value);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndObject();
+    }
+
+    private static HttpContractMessages MergeMessages(IEnumerable<HttpContractMessages> sources) {
+        var authored = new List<HttpContractMessage>();
+        var codes = new HashSet<string>(StringComparer.Ordinal);
+        var locales = new List<string>();
+        var templates = new SortedDictionary<string, SortedDictionary<string, string>>(StringComparer.Ordinal);
+        var titles = new SortedDictionary<string, SortedDictionary<string, string>>(StringComparer.Ordinal);
+        foreach (var source in sources) {
+            foreach (var message in source.Authored) {
+                if (codes.Add(message.Code))
+                    authored.Add(message);
+            }
+            foreach (var locale in source.DefaultLocales) {
+                if (!locales.Contains(locale, StringComparer.Ordinal))
+                    locales.Add(locale);
+            }
+            MergeTable(source.Templates, templates);
+            MergeTable(source.Titles, titles);
+        }
+        return new HttpContractMessages(
+            [.. authored.OrderBy(static message => message.Code, StringComparer.Ordinal)],
+            locales,
+            templates.ToDictionary(
+                static pair => pair.Key,
+                static pair => (IReadOnlyDictionary<string, string>)pair.Value,
+                StringComparer.Ordinal),
+            titles.ToDictionary(
+                static pair => pair.Key,
+                static pair => (IReadOnlyDictionary<string, string>)pair.Value,
+                StringComparer.Ordinal));
+    }
+
+    private static void MergeTable(
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> source,
+        SortedDictionary<string, SortedDictionary<string, string>> target) {
+        foreach (var (culture, entries) in source) {
+            if (!target.TryGetValue(culture, out var aggregate))
+                target[culture] = aggregate = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (key, template) in entries)
+                aggregate.TryAdd(key, template);
+        }
     }
 
     private static void WriteManifestConstraints(Utf8JsonWriter writer, HttpContractConstraints? constraints) {
@@ -865,6 +974,10 @@ public static class HttpContractEmitter {
         }
         else if (core.StartsWith("IReadOnlyList<", StringComparison.Ordinal) && core.EndsWith('>')) {
             WriteArraySchemaBody(writer, core["IReadOnlyList<".Length..^1], schemaNames, nullable);
+        }
+        else if (core.StartsWith("IReadOnlyDictionary<", StringComparison.Ordinal) && core.EndsWith('>')) {
+            WriteSchemaType(writer, "object", nullable);
+            writer.WriteBoolean("additionalProperties", true);
         }
         else {
             switch (core) {
@@ -958,6 +1071,7 @@ public static class HttpContractEmitter {
     private static readonly IReadOnlyDictionary<string, string> FrameworkTypeNames =
         new Dictionary<string, string>(StringComparer.Ordinal) {
             ["IReadOnlyList"] = "global::System.Collections.Generic.IReadOnlyList",
+            ["IReadOnlyDictionary"] = "global::System.Collections.Generic.IReadOnlyDictionary",
             ["IEnumerable"] = "global::System.Collections.Generic.IEnumerable",
             ["ICollection"] = "global::System.Collections.Generic.ICollection",
             ["List"] = "global::System.Collections.Generic.List",
@@ -1013,7 +1127,8 @@ public static class HttpContractEmitter {
         IReadOnlyList<HttpContractType> types,
         IReadOnlySet<string> typeNames,
         IReadOnlySet<string> enumNames,
-        string problemName) {
+        string problemName,
+        bool hasMessages) {
         var builder = new StringBuilder();
         builder.Append("// <auto-generated/>\n");
         builder.Append("#nullable enable\n\n");
@@ -1044,6 +1159,8 @@ public static class HttpContractEmitter {
         builder.Append("    public int StatusCode { get; }\n");
         builder.Append("    public string? Code { get; }\n");
         builder.Append("    public string? Alias { get; }\n");
+        builder.Append("    public string? MessageKey { get; }\n");
+        builder.Append("    public global::System.Collections.Generic.IReadOnlyDictionary<string, object?>? Arguments { get; }\n");
         builder.Append("    public ").Append(problemName).Append("? Problem { get; }\n\n");
         builder.Append("    public PolyApiException(int statusCode, ").Append(problemName).Append("? problem)\n");
         builder.Append("        : base(problem?.Detail is { Length: > 0 } detail ? detail : $\"Request failed with status {statusCode}.\")\n");
@@ -1051,8 +1168,29 @@ public static class HttpContractEmitter {
         builder.Append("        StatusCode = statusCode;\n");
         builder.Append("        Code = problem?.Code;\n");
         builder.Append("        Alias = problem?.Alias;\n");
+        builder.Append("        MessageKey = problem?.MessageKey;\n");
+        builder.Append("        Arguments = problem?.Arguments;\n");
         builder.Append("        Problem = problem;\n");
         builder.Append("    }\n");
+        if (hasMessages) {
+            builder.Append("\n");
+            builder.Append("    public string Localize(global::System.Globalization.CultureInfo culture)\n");
+            builder.Append("    {\n");
+            builder.Append("        global::System.ArgumentNullException.ThrowIfNull(culture);\n");
+            builder.Append("        string? template = null;\n");
+            builder.Append("        if (MessageKey is not null)\n");
+            builder.Append("            template = PolyApiMessages.Template(MessageKey, culture.Name);\n");
+            builder.Append("        if (template is null && Code is not null)\n");
+            builder.Append("            template = PolyApiMessages.Template(Code, culture.Name);\n");
+            builder.Append("        if (template is not null)\n");
+            builder.Append("        {\n");
+            builder.Append("            var formatted = PolyApiMessages.Format(template, Arguments, culture);\n");
+            builder.Append("            if (formatted is not null)\n");
+            builder.Append("                return formatted;\n");
+            builder.Append("        }\n");
+            builder.Append("        return Problem?.Detail ?? Message;\n");
+            builder.Append("    }\n");
+        }
         builder.Append("}\n");
         return builder.ToString();
     }
@@ -1113,10 +1251,19 @@ public static class HttpContractEmitter {
         IReadOnlyList<ResolvedHub> hubs,
         IReadOnlySet<string> typeNames,
         IReadOnlySet<string> enumNames,
-        string problemName) {
+        string problemName,
+        HttpContractMessages messages) {
         var builder = new StringBuilder();
+        string? supportSource = null;
+        IReadOnlyList<string> supportUsings = [];
+        if (messages.HasContent)
+            (supportSource, supportUsings) = FailureMessageSupportSource();
         builder.Append("// <auto-generated/>\n");
         builder.Append("#nullable enable\n\n");
+        foreach (var usingNamespace in supportUsings)
+            builder.Append("using ").Append(usingNamespace).Append(";\n");
+        if (supportUsings.Count > 0)
+            builder.Append('\n');
         builder.Append("namespace ").Append(ClientNamespace).Append(";\n\n");
         builder.Append("public sealed class PolyApiClient\n");
         builder.Append("{\n");
@@ -1155,7 +1302,186 @@ public static class HttpContractEmitter {
         builder.Append("}\n");
         if (hubs.Count > 0)
             WriteHubClients(builder, hubs, typeNames);
+        if (messages.HasContent) {
+            builder.Append('\n').Append(supportSource).Append('\n');
+            WritePolyApiMessages(builder, messages);
+        }
         return builder.ToString();
+    }
+
+    private static (string Body, IReadOnlyList<string> Usings) FailureMessageSupportSource() {
+        var types = RuntimeSupport.Types
+            .Where(static type => type.Name is "FailureMessageArgument" or "FailureMessageFormat")
+            .ToArray();
+        var unit = new CSharpWriter(static name => name, ClientNamespace)
+            .Write(new CompilationUnitNode([], ClientNamespace, types, null));
+        var lines = unit.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var usings = new List<string>();
+        var namespaceIndex = -1;
+        for (var i = 0; i < lines.Length; i++) {
+            var line = lines[i];
+            if (line.StartsWith("using ", StringComparison.Ordinal) && line.EndsWith(';')) {
+                var name = line["using ".Length..^1];
+                if (!string.Equals(name, "Poly.Runtime", StringComparison.Ordinal))
+                    usings.Add(name);
+            }
+            if (line.StartsWith("namespace ", StringComparison.Ordinal)) {
+                namespaceIndex = i;
+                break;
+            }
+        }
+        if (namespaceIndex < 0)
+            throw new InvalidOperationException("The failure message formatter did not print a namespace.");
+        var body = string.Join("\n", lines[(namespaceIndex + 1)..]).Trim();
+        return (body, usings);
+    }
+
+    private static void WritePolyApiMessages(StringBuilder builder, HttpContractMessages messages) {
+        var authored = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var message in messages.Authored)
+            authored.TryAdd(message.Code, message.Template);
+        var templates = messages.Templates;
+        var titles = messages.Titles;
+        var localeTemplates = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var locale in messages.DefaultLocales) {
+            if (templates.TryGetValue(locale, out var entries))
+                foreach (var (key, template) in entries)
+                    localeTemplates.TryAdd(key, template);
+        }
+        var localeTitles = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var locale in messages.DefaultLocales) {
+            if (titles.TryGetValue(locale, out var entries))
+                foreach (var (key, template) in entries)
+                    localeTitles.TryAdd(key, template);
+        }
+
+        builder.Append("public static class PolyApiMessages\n{\n");
+        builder.Append("    public static string? Template(string keyOrCode, string culture)\n");
+        builder.Append("    {\n");
+        builder.Append("        global::System.ArgumentNullException.ThrowIfNull(keyOrCode);\n");
+        builder.Append("        global::System.ArgumentNullException.ThrowIfNull(culture);\n");
+        builder.Append("        var template = ResolveTemplate(keyOrCode, culture);\n");
+        builder.Append("        if (template is not null)\n");
+        builder.Append("            return template;\n");
+        builder.Append("        return AuthoredTemplate(keyOrCode);\n");
+        builder.Append("    }\n\n");
+        builder.Append("    public static string? Title(string kind, string culture)\n");
+        builder.Append("    {\n");
+        builder.Append("        global::System.ArgumentNullException.ThrowIfNull(kind);\n");
+        builder.Append("        global::System.ArgumentNullException.ThrowIfNull(culture);\n");
+        builder.Append("        return ResolveTitle(kind, culture);\n");
+        builder.Append("    }\n\n");
+        AppendResolveMethod(builder, "ResolveTemplate", "key", "FindTemplate", "FindLocaleTemplate");
+        AppendResolveMethod(builder, "ResolveTitle", "kind", "FindTitle", "FindLocaleTitle");
+        AppendCultureSwitch(builder, "FindTemplate", "key", templates);
+        AppendCultureSwitch(builder, "FindTitle", "kind", titles);
+        AppendKeySwitch(builder, "FindLocaleTemplate", "key", localeTemplates);
+        AppendKeySwitch(builder, "FindLocaleTitle", "kind", localeTitles);
+        AppendKeySwitch(builder, "AuthoredTemplate", "code", authored);
+        builder.Append("    internal static string? Format(\n");
+        builder.Append("        string template,\n");
+        builder.Append("        global::System.Collections.Generic.IReadOnlyDictionary<string, object?>? arguments,\n");
+        builder.Append("        global::System.IFormatProvider provider)\n");
+        builder.Append("    {\n");
+        builder.Append("        if (arguments is null)\n");
+        builder.Append("            return global::").Append(ClientNamespace).Append(".FailureMessageFormat.Format(template, null, provider);\n");
+        builder.Append("        var converted = new global::").Append(ClientNamespace).Append(".FailureMessageArgument[arguments.Count];\n");
+        builder.Append("        var index = 0;\n");
+        builder.Append("        foreach (var pair in arguments)\n");
+        builder.Append("        {\n");
+        builder.Append("            converted[index] = new global::").Append(ClientNamespace).Append(".FailureMessageArgument(pair.Key, ConvertArgument(pair.Value));\n");
+        builder.Append("            index++;\n");
+        builder.Append("        }\n");
+        builder.Append("        return global::").Append(ClientNamespace).Append(".FailureMessageFormat.Format(template, converted, provider);\n");
+        builder.Append("    }\n\n");
+        builder.Append("    private static object? ConvertArgument(object? value)\n");
+        builder.Append("    {\n");
+        builder.Append("        if (value is null)\n");
+        builder.Append("            return null;\n");
+        builder.Append("        if (value is global::System.Text.Json.JsonElement element)\n");
+        builder.Append("        {\n");
+        builder.Append("            switch (element.ValueKind)\n");
+        builder.Append("            {\n");
+        builder.Append("                case global::System.Text.Json.JsonValueKind.Null:\n");
+        builder.Append("                case global::System.Text.Json.JsonValueKind.Undefined:\n");
+        builder.Append("                    return null;\n");
+        builder.Append("                case global::System.Text.Json.JsonValueKind.String:\n");
+        builder.Append("                    return element.GetString();\n");
+        builder.Append("                case global::System.Text.Json.JsonValueKind.True:\n");
+        builder.Append("                    return true;\n");
+        builder.Append("                case global::System.Text.Json.JsonValueKind.False:\n");
+        builder.Append("                    return false;\n");
+        builder.Append("                case global::System.Text.Json.JsonValueKind.Number:\n");
+        builder.Append("                    return element.TryGetDecimal(out var number) ? number : element.GetRawText();\n");
+        builder.Append("                default:\n");
+        builder.Append("                    return element.GetRawText();\n");
+        builder.Append("            }\n");
+        builder.Append("        }\n");
+        builder.Append("        if (value is decimal or string or bool)\n");
+        builder.Append("            return value;\n");
+        builder.Append("        return global::System.Convert.ToString(value, global::System.Globalization.CultureInfo.InvariantCulture);\n");
+        builder.Append("    }\n");
+        builder.Append("}\n");
+    }
+
+    private static void AppendResolveMethod(
+        StringBuilder builder,
+        string name,
+        string keyParameter,
+        string findMethod,
+        string findLocaleMethod) {
+        builder.Append("    internal static string? ").Append(name).Append("(string ").Append(keyParameter).Append(", string culture)\n");
+        builder.Append("    {\n");
+        builder.Append("        var current = culture;\n");
+        builder.Append("        while (true)\n");
+        builder.Append("        {\n");
+        builder.Append("            var found = ").Append(findMethod).Append('(').Append(keyParameter).Append(", current);\n");
+        builder.Append("            if (found is not null)\n");
+        builder.Append("                return found;\n");
+        builder.Append("            var dash = current.LastIndexOf('-');\n");
+        builder.Append("            if (dash < 0)\n");
+        builder.Append("                break;\n");
+        builder.Append("            current = current.Substring(0, dash);\n");
+        builder.Append("        }\n");
+        builder.Append("        return ").Append(findLocaleMethod).Append('(').Append(keyParameter).Append(");\n");
+        builder.Append("    }\n\n");
+    }
+
+    private static void AppendCultureSwitch(
+        StringBuilder builder,
+        string name,
+        string keyParameter,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> table) {
+        builder.Append("    private static string? ").Append(name).Append("(string ").Append(keyParameter).Append(", string culture) => culture switch\n");
+        builder.Append("    {\n");
+        foreach (var culture in table.Keys.OrderBy(static key => key, StringComparer.Ordinal)) {
+            builder.Append("        \"").Append(EscapeStringLiteral(culture)).Append("\" => ").Append(keyParameter).Append(" switch\n");
+            builder.Append("        {\n");
+            foreach (var entry in table[culture].OrderBy(static pair => pair.Key, StringComparer.Ordinal)) {
+                builder.Append("            \"").Append(EscapeStringLiteral(entry.Key)).Append("\" => \"")
+                    .Append(EscapeStringLiteral(entry.Value)).Append("\",\n");
+            }
+            builder.Append("            _ => null,\n");
+            builder.Append("        },\n");
+        }
+        builder.Append("        _ => null,\n");
+        builder.Append("    };\n\n");
+    }
+
+    private static void AppendKeySwitch(
+        StringBuilder builder,
+        string name,
+        string keyParameter,
+        IReadOnlyDictionary<string, string> entries) {
+        builder.Append("    private static string? ").Append(name).Append("(string ").Append(keyParameter).Append(") => ")
+            .Append(keyParameter).Append(" switch\n");
+        builder.Append("    {\n");
+        foreach (var entry in entries.OrderBy(static pair => pair.Key, StringComparer.Ordinal)) {
+            builder.Append("        \"").Append(EscapeStringLiteral(entry.Key)).Append("\" => \"")
+                .Append(EscapeStringLiteral(entry.Value)).Append("\",\n");
+        }
+        builder.Append("        _ => null,\n");
+        builder.Append("    };\n\n");
     }
 
     private static void WriteHubAuthArrays(

@@ -43,7 +43,39 @@ public sealed record HttpContractParameter(string Name, string Type, HttpContrac
 public sealed record HttpContractFailure(
     string Code,
     int? Status = null,
-    string? Alias = null);
+    string? Alias = null,
+    string? Message = null);
+
+/// <summary>One authored failure message (inline or catalog-keyed) carried by the shared HTTP contract.</summary>
+public sealed record HttpContractMessage(
+    string Code,
+    string? Key,
+    string Template,
+    IReadOnlyList<string> Placeholders);
+
+/// <summary>
+/// The authored failure messages and message catalogs of one or more domains, target-neutral:
+/// authored messages by failure code, catalog templates by culture and key, titles by culture and
+/// failure kind, and the catalogs' default locales.
+/// </summary>
+public sealed record HttpContractMessages(
+    IReadOnlyList<HttpContractMessage> Authored,
+    IReadOnlyList<string> DefaultLocales,
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Templates,
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Titles) {
+    /// <summary>The empty message set, carried by a domain that authors no failure message.</summary>
+    public static HttpContractMessages Empty { get; } = new(
+        [],
+        [],
+        new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal),
+        new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal));
+
+    /// <summary>True when any authored message, catalog template or catalog title is present.</summary>
+    public bool HasContent =>
+        Authored.Count > 0
+        || Templates.Any(static pair => pair.Value.Count > 0)
+        || Titles.Any(static pair => pair.Value.Count > 0);
+}
 
 /// <summary>One HTTP operation with its request/response contract, stable not-found code and failure contract.</summary>
 public sealed record HttpContractOperation(
@@ -107,6 +139,8 @@ public sealed record HttpContractModel(
     IReadOnlyList<HttpContractOperation> Operations) {
     /// <summary>Realtime hubs carried beside the HTTP operations in the same contract.</summary>
     public IReadOnlyList<HttpContractHub> Hubs { get; init; } = [];
+    /// <summary>Authored failure messages and message catalogs carried beside the operations.</summary>
+    public HttpContractMessages Messages { get; init; } = HttpContractMessages.Empty;
     /// <summary>The artifact type declared for HTTP contracts.</summary>
     public const string ArtifactType = "http-contract";
 

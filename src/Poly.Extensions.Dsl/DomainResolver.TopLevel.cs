@@ -263,7 +263,8 @@ public sealed partial class DomainResolver {
         if (afterKind.Kind == TokenKind.Entity
             || (afterKind.Kind == TokenKind.LBrace
                 && !(kindTok.Kind == TokenKind.Identifier
-                    && (kindTok.TextEquals("value") || kindTok.TextEquals("view") || kindTok.TextEquals("port") || kindTok.TextEquals("seed")))))
+                    && (kindTok.TextEquals("value") || kindTok.TextEquals("view") || kindTok.TextEquals("port") || kindTok.TextEquals("seed")
+                        || (kindTok.TextEquals("messages") && !isPublic)))))
             return false; // typo like `X: entiy {` or removed `X: Base entity`
         if (kindTok.Kind is TokenKind.Text or TokenKind.NumberType or TokenKind.BooleanType) {
             if (isPublic) {
@@ -287,6 +288,9 @@ public sealed partial class DomainResolver {
                 return true;
             case "hub":
                 ParseHub(changes);
+                return true;
+            case "messages" when !isPublic && afterKind.Kind == TokenKind.LBrace:
+                ParseMessageCatalog(changes);
                 return true;
             case "port":
                 ParsePort(changes);

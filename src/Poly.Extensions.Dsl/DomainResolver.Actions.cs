@@ -107,23 +107,27 @@ public sealed partial class DomainResolver {
                 // `noun: statement` style. The name is the stable failure-code id.
                 var guardName = ExpectIdentifier(TokenKind.Identifier, "guard name");
                 Expect(TokenKind.Colon);
+                var guard = ParseGuardExpression();
                 _pendingRequires.Add(new PendingRequire(
-                    actionName, stageName, guardName, negated, requireToken, ParseExpression(), paramList,
-                    HasAuthoredName: true));
+                    actionName, stageName, guardName, negated, requireToken, guard, paramList,
+                    HasAuthoredName: true, Message: TryParseMessageTail()));
             }
             else if (IsPolicyRequireListStart(paramList)) {
-                foreach (var item in ParseIdentifierList()) {
+                var items = ParseIdentifierList();
+                var message = TryParsePolicyListMessageTail(items.Count, requireToken);
+                foreach (var item in items) {
                     var dot = item.IndexOf('.');
                     var qualifiedEntity = dot < 0 ? null : item[..dot];
                     var policyName = dot < 0 ? item : item[(dot + 1)..];
                     _pendingRequires.Add(new PendingRequire(actionName, stageName, policyName, negated, requireToken,
-                        Parameters: paramList, QualifiedEntity: qualifiedEntity));
+                        Parameters: paramList, QualifiedEntity: qualifiedEntity, Message: message));
                 }
             }
             else {
                 // Action-local guard: `require <expression>` over the action's parameters and entity state.
+                var guard = ParseGuardExpression();
                 _pendingRequires.Add(new PendingRequire(
-                    actionName, stageName, "", negated, requireToken, ParseExpression(), paramList));
+                    actionName, stageName, "", negated, requireToken, guard, paramList, Message: TryParseMessageTail()));
             }
         }
 
@@ -221,9 +225,9 @@ public sealed partial class DomainResolver {
         var next = Peek(offset + 1);
         if (next.Kind == TokenKind.Dot)
             return Peek(offset + 2).Kind == TokenKind.Identifier
-                && IsPolicyRequireTerminator(Peek(offset + 3).Kind)
+                && (IsPolicyRequireTerminator(Peek(offset + 3).Kind) || IsMessageTailStartAt(offset + 3))
                 && IsQualifiedPolicyReferenceStart(offset, parameters);
-        return IsPolicyRequireTerminator(next.Kind);
+        return IsPolicyRequireTerminator(next.Kind) || IsMessageTailStartAt(offset + 1);
     }
 
     /// <summary>
@@ -278,8 +282,8 @@ public sealed partial class DomainResolver {
         }
         Advance(); // consume '{'
         var expr = ParseExpression();
-        changes.Add(new AddPolicyToEntityChange(_currentEntityName, new Policy(name, expr)));
         _entityPolicies[name] = expr;
         Expect(TokenKind.RBrace);
+        changes.Add(new AddPolicyToEntityChange(_currentEntityName, new Policy(name, expr) { Message = TryParseMessageTail() }));
     }
 }

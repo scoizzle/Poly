@@ -1691,6 +1691,61 @@ Submit: action
 }
 ```
 
+### Failure messages (`or "…"`, #1982)
+
+A guard, policy or stage require may end in an `or` tail that says what a caller sees when it fails, like Perl's
+`open(...) or die "…"`. The tail is the **last** top-level `or` operand, and only when that operand is a string or
+a catalog path, so `require Ok: a or b or "msg"` is the condition `a or b` with the message `"msg"`; every other
+`or` stays boolean. A string operand of `or` anywhere else in a guard (`a or "msg" or b`, `(a or "msg")`) is a
+positioned parse error.
+
+- `require InvalidAmount: amount > 0 or "Amount must be positive, got {amount}"`: a named guard; the code is unchanged.
+- `require amount > 0 or "Amount must be positive"`: an unnamed guard keeps its kind-level code.
+- `Payable: policy { Amount > 0 } or "Order {Code} has nothing to pay"`: the default message of every require of it.
+- `require Payable or "…"` / `Open: stage require NotHeld or "…" { … }`: overrides the policy's message at that use.
+  A tail belongs to one policy, so `require P, Q or "…"` is refused.
+- `failure Lab.Ticket.Go.Ok status 409 or "…"`: on a routed action or view, overrides the message on that transport only.
+
+**Placeholders** are dotted paths in the guard's scope, never expressions: `{amount}` (a parameter), `{Code}` or
+`{this.Code}` (an entity property), `{request.revision}` (a value-type field), `{actor.Name}` (a stored actor
+profile property or claim). `{{` and `}}` escape a brace. A closed, target-free format set is available:
+`{x:number}`, `{x:number(2)}` (fraction digits 0-9), `{d:date}`, `{d:datetime}`; no format means "by type and culture".
+Placeholders are evaluated only when the guard fails, against the values the guard saw.
+
+**Catalogs** hold templates per culture; the model never names a file format. Keys are dotted paths, and the failure
+code is the default key:
+
+<!-- poly-verify: valid -->
+```poly
+domain Orders
+
+Order: entity {
+  Code: Text
+  Held: Boolean default(false)
+  NotHeld: policy { Held is false }
+  Pay: action (amount: Number)
+    require InvalidAmount: amount > 0 or "Amount must be positive, got {amount}"
+    require NotHeld or Messages.orders.held
+  {
+    transition to Paid
+  }
+  Paid: stage { }
+}
+
+Messages: messages {
+  locale "en"
+  orders.held: "Order {Code} is on hold"
+  title Forbidden: "Not allowed"
+  culture "fr" {
+    orders.held: "La commande {Code} est bloquée"
+  }
+}
+```
+
+`or Messages.orders.held` picks a key; `or Messages` on a named guard or policy keys the catalog by the failure code
+(`Orders.Order.Pay.NotHeld: "…"`). `title <Kind>: "…"` localizes the ProblemDetails `title` for that failure kind.
+A culture falls back to its parent culture (`fr-CA` → `fr`), then to the catalog `locale`.
+
 ## 7. Subscriptions (Stage Entry Observables)
 
 ```

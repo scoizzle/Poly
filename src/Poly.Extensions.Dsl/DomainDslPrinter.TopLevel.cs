@@ -16,7 +16,41 @@ public sealed partial class DomainDslPrinter {
             _sb.Append(EscapeStringLiteral(alias));
             _sb.Append('"');
         }
+        if (failure.Message is { } message)
+            _sb.Append(" or \"").Append(EscapeStringLiteral(message.Text)).Append('"');
         _sb.AppendLine();
+    }
+
+    /// <summary>The <c>or</c> message tail of a guard or policy (#1982), or nothing.</summary>
+    private string MessageTail(FailureMessage? message) {
+        if (message is null)
+            return "";
+        if (message.Template is { } template)
+            return " or \"" + EscapeStringLiteral(template.Text) + "\"";
+        var catalog = message.Catalog
+            ?? throw new InvalidOperationException("A failure message has neither a template nor a catalog.");
+        return message.Key is { } key ? $" or {catalog}.{key}" : $" or {catalog}";
+    }
+
+    private void PrintMessageCatalog(MessageCatalog catalog) {
+        _sb.Append(catalog.Name).AppendLine(": messages {");
+        _sb.Append("  locale \"").Append(EscapeStringLiteral(catalog.Locale)).AppendLine("\"");
+        foreach (var entry in catalog.Entries.Where(static entry => entry.Culture is null))
+            PrintMessageCatalogEntry(entry, "  ");
+        foreach (var culture in catalog.Entries.Select(static entry => entry.Culture).OfType<string>().Distinct(StringComparer.Ordinal)) {
+            _sb.Append("  culture \"").Append(EscapeStringLiteral(culture)).AppendLine("\" {");
+            foreach (var entry in catalog.Entries.Where(entry => string.Equals(entry.Culture, culture, StringComparison.Ordinal)))
+                PrintMessageCatalogEntry(entry, "    ");
+            _sb.AppendLine("  }");
+        }
+        _sb.AppendLine("}");
+    }
+
+    private void PrintMessageCatalogEntry(MessageCatalogEntry entry, string indent) {
+        _sb.Append(indent);
+        if (entry.Title)
+            _sb.Append("title ");
+        _sb.Append(entry.Key).Append(": \"").Append(EscapeStringLiteral(entry.Template.Text)).AppendLine("\"");
     }
 
     private void PrintFunction(DomainFunction function) {
@@ -282,6 +316,7 @@ public sealed partial class DomainDslPrinter {
         _sb.Append(policy.Name);
         _sb.Append(": policy { ");
         _sb.Append(PrintExpression(policy.Expression));
-        _sb.AppendLine(" }");
+        _sb.Append(" }");
+        _sb.AppendLine(MessageTail(policy.Message));
     }
 }

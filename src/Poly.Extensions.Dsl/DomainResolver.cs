@@ -43,6 +43,7 @@ public sealed partial class DomainResolver : DslCursor {
     // whether `Name: Type` is a property or a navigation never depends on declaration order.
     private readonly HashSet<string> _entityNames = new(StringComparer.Ordinal);
     private HashSet<string>? _actorNames;
+    private string _domainName = "";
     private readonly HashSet<string> _enumTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _valueTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _namedTypeNames = new(StringComparer.Ordinal);
@@ -77,14 +78,16 @@ public sealed partial class DomainResolver : DslCursor {
         DomainExpression? InlineExpression = null,
         List<Property>? Parameters = null,
         bool HasAuthoredName = false,
-        string? QualifiedEntity = null);
+        string? QualifiedEntity = null,
+        FailureMessage? Message = null);
 
     private readonly record struct PendingStageRequire(
         string StageName,
         string PolicyName,
         bool Negated,
         DslToken At,
-        string? QualifiedEntity = null);
+        string? QualifiedEntity = null,
+        FailureMessage? Message = null);
 
     private readonly record struct PendingNav(
         string SourceEntityName,
@@ -143,6 +146,7 @@ public sealed partial class DomainResolver : DslCursor {
         // ── Domain header ─────────────────────────────────────
         Expect(TokenKind.Domain);
         var domainName = ExpectIdentifier(TokenKind.Identifier, "domain name");
+        _domainName = domainName;
         changes.Add(new SetDomainNameChange(domainName));
 
         // The reader owns the header shape (including an optional same-line pin); the cursor
@@ -215,6 +219,7 @@ public sealed partial class DomainResolver : DslCursor {
 
         // ── Resolve N1 navigation properties ───────────────────
         ResolvePendingNavs(changes);
+        BindFailureMessageArguments(changes);
 
         if (Current.Kind == TokenKind.Relationship)
             throw N2RelationshipNotSupported();
@@ -296,6 +301,12 @@ public sealed partial class DomainResolver : DslCursor {
                     && third.Kind == TokenKind.Identifier && third.TextEquals("value")
                     && i + 3 < tokens.Count && tokens[i + 3].Kind == TokenKind.LBrace)
                     _valueTypeNames.Add(head.Name());
+                continue;
+            }
+            if (head.Kind == TokenKind.Identifier && second.Kind == TokenKind.Colon
+                && third.Kind == TokenKind.Identifier && third.TextEquals("messages")
+                && i + 3 < tokens.Count && tokens[i + 3].Kind == TokenKind.LBrace) {
+                IndexMessageCatalogName(head.Name());
                 continue;
             }
             if (head.Kind == TokenKind.Identifier && second.Kind == TokenKind.Colon && IsVisibilityModifier(third)) {

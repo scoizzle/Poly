@@ -17,10 +17,20 @@ public sealed partial class DomainDslPrinter {
         // header, laid out as an action's requires.
         var positiveRequires = new List<string>();
         var negatedRequires = new List<string>();
+        var messaged = stage.Policies.Any(static policy => policy.Message is not null);
         foreach (var policy in stage.Policies) {
             var (name, negated) = StageRequire(entity, policy)
                 ?? throw new InvalidOperationException(
                     $"Stage '{stage.Name}' policy '{policy.Name}' is not a require of an entity policy, so it cannot be printed.");
+            if (messaged) {
+                // A message tail belongs to one policy, so each require gets its own line.
+                _sb.AppendLine();
+                _sb.Append(indent);
+                _sb.Append(negated ? "  require not " : "  require ");
+                _sb.Append(name);
+                _sb.Append(MessageTail(policy.Message));
+                continue;
+            }
             (negated ? negatedRequires : positiveRequires).Add(name);
         }
         if (positiveRequires.Count > 0) {

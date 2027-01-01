@@ -23,5 +23,12 @@ public sealed record Policy(
     /// <see cref="Name"/> is the authored guard name, used for its failure code and stable across edits.</summary>
     public bool HasAuthoredName { get; init; }
 
-    public sealed override IEnumerable<Node> Children => [Expression];
+    /// <summary>The authored <c>or</c> message tail (#1982), or null for today's generated wording. On a policy
+    /// reference (<c>require P or "…"</c>) it overrides the referenced policy's own message.</summary>
+    public FailureMessage? Message { get; init; }
+
+    public sealed override IEnumerable<Node> Children =>
+        Message is { Arguments.Count: > 0 } message
+            ? [Expression, .. message.Arguments.Select(static argument => argument.Value)]
+            : [Expression];
 }

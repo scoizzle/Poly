@@ -57,7 +57,15 @@ public sealed partial class DomainResolver {
             }
             break;
         }
-        return new FailureContractEntry(code, status, alias);
+        MessageTemplate? message = null;
+        if (IsMessageTailStartAt(0)) {
+            if (Peek(1).Kind != TokenKind.StringLiteral)
+                throw GrammarError.Error(
+                    "A failure mapping overrides the message with a template, 'or \"…\"', not a catalog reference.",
+                    Peek(1).Line, Peek(1).Col);
+            message = TryParseMessageTail()!.Template;
+        }
+        return new FailureContractEntry(code, status, alias, message);
     }
 
     private string ParseFailureCode() {

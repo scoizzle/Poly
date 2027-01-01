@@ -66,6 +66,51 @@ public sealed class SeedDslTests {
         [.. File(result, file).Diagnostics.Where(diagnostic => diagnostic.IsError).Select(diagnostic => diagnostic.Code)];
 
     [Test]
+    public async Task Seed_WhoseCreateFiresSubscriptionReadingActor_IsRefused() {
+        static string Producer(bool seeded) => $$"""
+            domain Producer
+            uses sqlite
+
+            Run: public entity key(Alias) {
+              Alias: Text unique length(1, 34)
+              Draft: stage { }
+            }
+            {{(seeded ? "Starter: seed {\n  Run natural Alias {\n    Alias: \"r1\"\n  }\n}" : "")}}
+            """;
+        static string Consumer(string effect) => $$"""
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Employee: actor {
+              Email: Text key length(1, 64)
+            }
+
+            Tracker: entity key(Id) {
+              Id: Text length(1, 64)
+              run: Run optional
+              Note: Text optional length(1, 64)
+              when run Draft { {{effect}} }
+            }
+            """;
+        const string view = """
+            domain Bff
+            uses producer
+            uses http
+
+            RunView: public view (runAlias: Run.Alias) {
+              route GET "/api/runs/{runAlias}"
+              run: Run where Alias == runAlias
+              alias: run.Alias
+            }
+            """;
+        var refused = Compile(("producer.poly", Producer(true)), ("consumer.poly", Consumer("assign Note to actor.Id")), ("bff.poly", view));
+        await Assert.That(ErrorCodes(refused, "producer.poly")).Contains(DiagnosticCodes.Refused).Because(Diagnostics(refused));
+        var allowed = Compile(("producer.poly", Producer(true)), ("consumer.poly", Consumer("assign Note to \"x\"")), ("bff.poly", view));
+        await Assert.That(ErrorCodes(allowed, "producer.poly")).IsEmpty().Because(Diagnostics(allowed));
+    }
+
+    [Test]
     public async Task Seed_WithVisibilityMark_ReportsDmvis004() {
         const string marked = """
             domain Authoring

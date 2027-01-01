@@ -256,7 +256,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                 if (spanningDetail is not null)
                     context.ReportError(subscription, spanningDetail,
                         DomainModelDiagnosticCodes.SubscriptionSpanningInvariantConflict);
-                var readsActor = actorReach.EffectsReadActor(entity, subscription.Effects);
+                var readsActor = actorReach.HandlerReadsActor(entity, subscription.Effects);
                 if (isBoundary && readsActor)
                     context.ReportError(subscription,
                         $"Subscription '{subscriptionId}' reads 'actor', but it crosses a storage boundary: the outbox relay delivers it later with no operation principal.",

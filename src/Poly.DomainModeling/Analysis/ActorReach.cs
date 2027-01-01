@@ -43,10 +43,13 @@ internal sealed class ActorReach {
     /// <summary>True when creating <paramref name="entity"/> can read the actor.</summary>
     public bool CreateReadsActor(Entity entity) => Reads(CreateKey(entity.Name));
 
-    /// <summary>True when running <paramref name="effects"/> on <paramref name="owner"/> can read the actor.</summary>
-    public bool EffectsReadActor(Entity owner, IReadOnlyList<Effect> effects) {
+    /// <summary>
+    /// True when a subscription handler running <paramref name="effects"/> on <paramref name="owner"/>
+    /// can read the actor: its effects, or the stage policies lowering guards every handler with.
+    /// </summary>
+    public bool HandlerReadsActor(Entity owner, IReadOnlyList<Effect> effects) {
         var edges = new HashSet<string>(StringComparer.Ordinal);
-        if (Collect(owner, effects, edges))
+        if (StagePoliciesReadActor(owner) || Collect(owner, effects, edges))
             return true;
         return edges.Any(Reads);
     }
@@ -70,18 +73,17 @@ internal sealed class ActorReach {
                          .GroupBy(pair => pair.Action.Name, StringComparer.Ordinal)) {
                 var key = ActionKey(entity.Name, group.Key);
                 var edges = Edges(key);
-                var direct = false;
-                foreach (var (action, stage) in group) {
+                // Lowering guards every action with the stage policies of every stage, not just its own.
+                var direct = StagePoliciesReadActor(entity);
+                foreach (var (action, _) in group) {
                     direct |= action.Policies.Any(policy => PolicyReadsActor(entity, policy));
-                    direct |= stage?.Policies.Any(policy => PolicyReadsActor(entity, policy)) == true;
                     direct |= Collect(entity, action.Effects, edges);
                 }
                 _direct[key] = direct;
             }
 
             var createEdges = Edges(CreateKey(entity.Name));
-            var createDirect = entity.Stages.Any(stage => stage.Policies.Any(policy => PolicyReadsActor(entity, policy)))
-                || ConstructionInvariantsReadActor(entity);
+            var createDirect = StagePoliciesReadActor(entity) || ConstructionInvariantsReadActor(entity);
             if (entity.InitialStage is { } initial) {
                 createEdges.Add(EntryKey(entity.Name, initial.Name));
                 createEdges.Add(NotifyKey(entity.Name, initial.Name));
@@ -110,12 +112,15 @@ internal sealed class ActorReach {
                 foreach (var stageName in subscription.StageNames) {
                     var key = NotifyKey(navigation.Target.TypeName, stageName);
                     var edges = Edges(key);
-                    var reads = Collect(subscriber, subscription.Effects, edges);
+                    var reads = StagePoliciesReadActor(subscriber) | Collect(subscriber, subscription.Effects, edges);
                     _direct[key] = (_direct.TryGetValue(key, out var prior) && prior) || reads;
                 }
             }
         }
     }
+
+    private bool StagePoliciesReadActor(Entity entity) =>
+        entity.Stages.Any(stage => stage.Policies.Any(policy => PolicyReadsActor(entity, policy)));
 
     private HashSet<string> Edges(string key) {
         if (!_edges.TryGetValue(key, out var edges))

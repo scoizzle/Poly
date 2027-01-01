@@ -185,6 +185,7 @@ public sealed class WorkspaceCompiler {
         RejectDuplicateViewRoutes(completed, nodes);
         RejectUnhostedSeeds(completed, nodes);
         var hooks = ComposeSubscriptionHooks(completed);
+        RejectSeedsFiringPrincipalHooks(completed, nodes, hooks);
         var asyncByDomain = hooks
             .GroupBy(hook => hook.ProducerDomainName, StringComparer.Ordinal)
             .ToDictionary(
@@ -293,6 +294,43 @@ public sealed class WorkspaceCompiler {
                     $"Domain '{domain.Name}' declares modeled seeds, but this workspace has no composition HTTP host to run them. Add a composition domain with views, routed actions, ports or hubs and 'uses http', or remove the seed block.");
             completed[index] = unit with {
                 Diagnostics = [.. unit.Diagnostics, diagnostic],
+                Files = [],
+            };
+        }
+    }
+
+    /// <summary>
+    /// Refuses a modeled seed record whose create enters a stage an in-process subscriber reading
+    /// <c>actor</c> observes (#1504 slice 7): seeding runs with no operation principal, so that
+    /// create would always refuse <c>Unauthenticated</c>. A seed whose own create reads the actor is
+    /// <c>DMSEED005</c> at analysis; this is the cross-domain half, known once hooks are composed.
+    /// </summary>
+    private static void RejectSeedsFiringPrincipalHooks(
+        List<CompileResult> completed, IReadOnlyList<Node> nodes, IReadOnlyList<SubscriptionHook> hooks) {
+        for (var index = 0; index < completed.Count; index++) {
+            var unit = completed[index];
+            if (!unit.Succeeded || unit.Domain is not { } domain || domain.Seeds.Count == 0)
+                continue;
+            var refused = domain.Seeds
+                .SelectMany(seed => seed.Records.Select(record => (Seed: seed.Name, record.Entity)))
+                .Where(item => domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().FirstOrDefault(entity =>
+                        string.Equals(entity.Name, item.Entity, StringComparison.Ordinal))?.InitialStage is { } initial
+                    && hooks.Any(hook => hook.CarriesPrincipal
+                        && string.Equals(hook.ProducerDomainName, domain.Name, StringComparison.Ordinal)
+                        && string.Equals(hook.ProducerEntityName, item.Entity, StringComparison.Ordinal)
+                        && string.Equals(hook.ObservableName, initial.Name, StringComparison.Ordinal)))
+                .Distinct()
+                .ToList();
+            if (refused.Count == 0)
+                continue;
+            var node = nodes[index];
+            var builder = new DiagnosticBuilder(node.Source.File, node.Source.Text);
+            completed[index] = unit with {
+                Diagnostics = [
+                    .. unit.Diagnostics,
+                    .. refused.Select(item => builder.Unplaced(Severities.Error, DiagnosticCodes.Refused,
+                        $"Seed '{item.Seed}' creates '{item.Entity}', whose initial stage fires a subscription that reads 'actor'; seeding runs with no operation principal.")),
+                ],
                 Files = [],
             };
         }

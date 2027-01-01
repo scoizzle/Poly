@@ -230,6 +230,39 @@ public sealed class ActorEverywhereTests {
     }
 
     [Test]
+    public async Task ActorPassedToCreateSlot_OfFactoryThatThreadsTheSeam_UpsertsActorRow() {
+        const string slot = """
+            domain ActorSlotStore
+
+            Employee: actor {
+              Email: Text key
+              Nickname: Text optional
+            }
+
+            Task: entity {
+              Label: Text optional
+              owner: Employee optional
+              Open: stage {
+                entry { assign Label to actor.Nickname }
+              }
+            }
+
+            Board: entity {
+              Title: Text
+              Add: action { create Task { owner: actor } }
+            }
+            """;
+        var module = StorageDomain.Lowered(slot);
+        var executor = new ModuleInstanceExecutor(module);
+        var board = executor.Create("Board", new Dictionary<string, object?> { ["Title"] = "B" }).Instance!;
+        var added = executor.Invoke(board, "Add", null, Alice);
+        await Assert.That(added.Error).IsNull();
+        var employee = executor.Instances.Single(instance => instance.EntityName == "Employee");
+        var task = added.CreatedChildren.Single(child => child.EntityName == "Task");
+        await Assert.That(executor.LinkedTargets("owner", task).Single()).IsEqualTo(employee);
+    }
+
+    [Test]
     public async Task GeneratedHttpCreateRoute_ThreadsPrincipalAndRequiresAuthorization() {
         var compiled = new Compiler(Poly.Extensions.Product.ProductCatalog.Create, Poly.Extensions.Product.ProductCatalog.ImplicitIds)
             .AddHostId("http")

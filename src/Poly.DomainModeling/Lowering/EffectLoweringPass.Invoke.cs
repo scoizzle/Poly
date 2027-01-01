@@ -24,7 +24,7 @@ public sealed partial class EffectLoweringPass {
         var loweredArgs = i.ParameterBindings
             .Select(binding => _expressionPass.LowerExpression(binding.Expression, Subject))
             .ToList();
-        var args = loweredArgs.Select(a => a.Value).ToList();
+        var args = loweredArgs.Select(a => ActorRuntimeNames.AsSlotValue(a.Value)).ToList();
 
         // Singular cross-entity invoke (OneToOne): the runtime requires exactly one
         // outbound link (ResolveRelationshipTarget) and fails loud otherwise. Enforce the
@@ -198,7 +198,7 @@ public sealed partial class EffectLoweringPass {
         var loweredArgs = e.ParameterBindings
             .Select(binding => argPass.LowerExpression(binding.Expression, Subject))
             .ToList();
-        var args = loweredArgs.Select(a => a.Value).ToList();
+        var args = loweredArgs.Select(a => ActorRuntimeNames.AsSlotValue(a.Value)).ToList();
 
         var invokeCall = new Invoke(new Member(loopVar, e.ActionName), [.. args]);
 

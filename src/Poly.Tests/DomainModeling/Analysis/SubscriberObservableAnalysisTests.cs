@@ -627,4 +627,42 @@ public sealed class SubscriberObservableAnalysisTests {
         await Assert.That(refusal!.IsError).IsTrue();
         await Assert.That(refusal.Line).IsGreaterThan(0);
     }
+
+    [Test]
+    public async Task Analyze_BoundarySubscriptionOnEntityWithActorStagePolicy_IsRefused() {
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            Run: internal entity key(Id) {
+              Id: Text
+              Draft: stage {
+                Publish: internal action { transition to Published }
+              }
+              Published: stage { }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlserver
+            uses producer
+
+            Employee: actor {
+              Email: Text key length(1, 64)
+            }
+
+            Tracker: entity key(Id) {
+              Id: Text length(1, 64)
+              run: Run optional
+              flag: Boolean default(false)
+              Admins: policy { actor has role "admin" }
+              Watching: stage require Admins { }
+              when run Published { assign flag to true }
+            }
+            """;
+        var result = Compile(("producer.poly", producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Diagnostics.Select(d => d.Code))
+            .Contains(DomainModelDiagnosticCodes.SubscriptionBoundaryReadsActor).Because(Diagnostics(result));
+    }
 }

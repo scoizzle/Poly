@@ -24,7 +24,7 @@ public static class ActorSeamFacts {
         var seam = ActorRuntimeNames.ActorParameter(actorEntityName);
         var visited = new HashSet<MethodDefinitionNode>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
         foreach (var method in Methods(module, typeName, methodName)) {
-            if (StoresIn(module, method, seam, visited))
+            if (StoresIn(module, typeName, method, seam, visited))
                 return true;
         }
         return false;
@@ -42,16 +42,17 @@ public static class ActorSeamFacts {
         string? unauthenticated = null;
         string? forbidden = null;
         var visited = new HashSet<MethodDefinitionNode>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
-        var pending = new Stack<MethodDefinitionNode>(Methods(module, typeName, methodName));
+        var pending = new Stack<(string Type, MethodDefinitionNode Method)>(
+            Methods(module, typeName, methodName).Select(method => (typeName, method)));
         while (pending.Count > 0) {
-            var method = pending.Pop();
+            var (currentType, method) = pending.Pop();
             if (method.Body is null || !visited.Add(method))
                 continue;
-            Walk(method.Body);
+            Walk(method.Body, currentType);
         }
         return (unauthenticated, forbidden);
 
-        void Walk(Node? node) {
+        void Walk(Node? node, string currentType) {
             if (node is null)
                 return;
             if (node is Invoke { Delegate: Member { Value: var target, MemberName: var kindName }, Arguments: var arguments }) {
@@ -65,12 +66,15 @@ public static class ActorSeamFacts {
                         forbidden ??= code;
                 }
                 if (arguments.Any(static argument => argument is Parameter { Name: ActorRuntimeNames.PrincipalParameter })) {
-                    foreach (var callee in ThreadingCallees(module, kindName, ActorRuntimeNames.PrincipalParameter))
-                        pending.Push(callee);
+                    foreach (var callee in Callees(module, target, currentType, kindName)) {
+                        if (callee.Method.Parameters?.Any(static parameter =>
+                                parameter.Name == ActorRuntimeNames.PrincipalParameter) == true)
+                            pending.Push(callee);
+                    }
                 }
             }
             foreach (var child in node.Children)
-                Walk(child);
+                Walk(child, currentType);
         }
     }
 
@@ -85,7 +89,7 @@ public static class ActorSeamFacts {
     }
 
     private static bool StoresIn(
-        IReadOnlyList<TypeDefinitionNode> module, MethodDefinitionNode method, string seam,
+        IReadOnlyList<TypeDefinitionNode> module, string currentType, MethodDefinitionNode method, string seam,
         HashSet<MethodDefinitionNode> visited) {
         if (method.Body is null || !visited.Add(method))
             return false;
@@ -94,6 +98,7 @@ public static class ActorSeamFacts {
         return Stores(method.Body);
 
         bool IsSeam(Node? node) => node switch {
+            NullForgiving wrapped => IsSeam(wrapped.Operand),
             Parameter parameter => string.Equals(parameter.Name, seam, StringComparison.Ordinal),
             Variable variable => aliases.Contains(variable.Name),
             _ => false,
@@ -111,12 +116,21 @@ public static class ActorSeamFacts {
                 case Return { Value: var value } when IsSeam(value):
                     return true;
                 case Invoke invoke when invoke.Arguments.Any(IsSeam): {
-                    var name = invoke.Delegate is Member member ? member.MemberName : null;
-                    var callees = name is null ? [] : ThreadingCallees(module, name, seam).ToList();
+                    var callees = invoke.Delegate is Member member
+                        ? Callees(module, member.Value, currentType, member.MemberName).ToList()
+                        : [];
+                    // A call outside the module keeps what it is handed.
                     if (callees.Count == 0)
                         return true;
-                    foreach (var callee in callees) {
-                        if (StoresIn(module, callee, seam, visited))
+                    foreach (var (calleeType, callee) in callees) {
+                        var parameters = callee.Parameters ?? [];
+                        for (var index = 0; index < invoke.Arguments.Length; index++) {
+                            // The seam fills an ordinary slot (a create factory's navigation input, a stamp helper): stored.
+                            if (IsSeam(invoke.Arguments[index])
+                                && (index >= parameters.Count || !string.Equals(parameters[index].Name, seam, StringComparison.Ordinal)))
+                                return true;
+                        }
+                        if (StoresIn(module, calleeType, callee, seam, visited))
                             return true;
                     }
                     break;
@@ -142,15 +156,28 @@ public static class ActorSeamFacts {
         }
     }
 
-    /// <summary>Module methods named <paramref name="methodName"/> that take the seam: the calls it is threaded through.</summary>
-    private static IEnumerable<MethodDefinitionNode> ThreadingCallees(
-        IReadOnlyList<TypeDefinitionNode> module, string methodName, string seam) {
+    /// <summary>
+    /// The module methods a call of <paramref name="methodName"/> on <paramref name="target"/> can run:
+    /// the named type's for a static or <c>this</c> call, and every type's same-named method when the
+    /// receiver is an instance expression whose type the lowered tree does not name.
+    /// </summary>
+    private static IEnumerable<(string Type, MethodDefinitionNode Method)> Callees(
+        IReadOnlyList<TypeDefinitionNode> module, Node target, string currentType, string methodName) {
+        var targetType = target switch {
+            ThisReference => currentType,
+            TypeReference reference => SimpleName(reference.TypeName),
+            NamedTypeReference named => SimpleName(named.FullName),
+            _ => null,
+        };
         foreach (var type in module) {
+            if (targetType is not null && !string.Equals(type.Name, targetType, StringComparison.Ordinal))
+                continue;
             foreach (var method in type.Methods ?? []) {
-                if (string.Equals(method.Name, methodName, StringComparison.Ordinal)
-                    && method.Parameters?.Any(parameter => string.Equals(parameter.Name, seam, StringComparison.Ordinal)) == true)
-                    yield return method;
+                if (string.Equals(method.Name, methodName, StringComparison.Ordinal))
+                    yield return (type.Name, method);
             }
         }
     }
+
+    private static string SimpleName(string name) => name[(name.LastIndexOf('.') + 1)..];
 }

@@ -224,7 +224,7 @@ only when the handler reads `actor`). With no principal — seeding, startup, or
 the body refuses with D7 `Unauthenticated` and the whole operation rolls back, on both hosts; it
 never reads a silent null. Analysis refuses the two places that can never have a principal: a
 boundary (outbox) subscription whose handler reads `actor` (`DMSS016`), because the relay delivers
-it later with no operation, and a modeled `seed` record whose create reads `actor` (`DMSEED005`).
+it later with no operation, and a modeled `seed` record whose create reads `actor` (`DMSEED005`) or fires an in-process subscription that does (refused at workspace compile).
 Function bodies and property defaults still refuse `actor`: they have no operation.
 
 Owner decisions recorded from

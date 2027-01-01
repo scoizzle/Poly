@@ -194,7 +194,7 @@ public sealed partial class EffectLoweringPass {
         if (inits.TryGetValue(slot.Name, out var binding)) {
             var lowered = LowerInitializerValue(target, slot.Name, binding.Expression);
             loweredInitializers.Add(lowered);
-            return (lowered.Value, false);
+            return (ActorRuntimeNames.AsSlotValue(lowered.Value), false);
         }
         return slot.Shape switch {
             CreateSlotShape.Collection => (DomainModuleLowering.NullCollectionNode(slot.Type.TypeName), true),

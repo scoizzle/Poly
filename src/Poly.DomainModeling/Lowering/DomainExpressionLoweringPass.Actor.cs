@@ -44,14 +44,22 @@ public sealed partial class DomainExpressionLoweringPass {
         var principal = new Parameter(ActorRuntimeNames.PrincipalParameter);
         if (metadata.IsKey)
             return new LoweredExpression(statements, [], new Member(principal, "Id"));
-        var claim = _names.Next("claim");
-        var variables = new List<Variable> { claim };
-        statements.Add(new Assignment(claim, new Invoke(new Member(principal, "Claim"), new Constant(metadata.PropertyName))));
-        if (metadata.PrincipalOnly)
-            return new LoweredExpression(statements, variables, claim);
-        var fallback = new Member(_currentSubject, ResolveName(metadata.PropertyName));
-        var value = new Conditional(new Equal(claim, new Constant(null)), fallback, claim);
-        return new LoweredExpression(statements, variables, value);
+        var actor = new Parameter(ActorRuntimeNames.ActorParameter(metadata.ActorEntityName));
+        if (metadata.IsClaim) {
+            var claim = _names.Next("claim");
+            var variables = new List<Variable> { claim };
+            statements.Add(new Assignment(claim, new Invoke(new Member(principal, "Claim"), new Constant(metadata.PropertyName))));
+            if (metadata.PrincipalOnly)
+                return new LoweredExpression(statements, variables, claim);
+            var fallback = new Conditional(
+                new Equal(actor, new Constant(null)),
+                new Constant(null),
+                new Member(actor, ResolveName(metadata.PropertyName)));
+            var value = new Conditional(new Equal(claim, new Constant(null)), fallback, claim);
+            return new LoweredExpression(statements, variables, value);
+        }
+        GuardActor(statements, metadata.ActorEntityName);
+        return new LoweredExpression(statements, [], new Member(actor, ResolveName(metadata.PropertyName)));
     }
 
     private LoweredExpression LowerActorMember(MemberAccess member, ActorMemberMetadata metadata) {

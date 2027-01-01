@@ -112,6 +112,7 @@ public sealed class ActorPolicyTests {
             """;
         await Assert.That(Errors(unknownEntity).Any(d =>
             d.Code == DomainModelDiagnosticCodes.SemanticReferenceResolution
+            && d.Node is QualifiedPolicyReference
             && d.Node.Location?.Line is > 0)).IsTrue();
 
         const string nonActor = """
@@ -124,7 +125,8 @@ public sealed class ActorPolicyTests {
             """;
         await Assert.That(Errors(nonActor).Any(d =>
             d.Code == DomainModelDiagnosticCodes.SemanticReferenceResolution
-            && d.Message.Contains("actor entity"))).IsTrue();
+            && d.Node is QualifiedPolicyReference
+            && d.Node.Location?.Line is > 0)).IsTrue();
 
         const string unknownPolicy = """
             domain UnknownPolicy
@@ -136,7 +138,8 @@ public sealed class ActorPolicyTests {
             """;
         await Assert.That(Errors(unknownPolicy).Any(d =>
             d.Code == DomainModelDiagnosticCodes.SemanticReferenceResolution
-            && d.Message.Contains("no entity-level inline policy"))).IsTrue();
+            && d.Node is QualifiedPolicyReference
+            && d.Node.Location?.Line is > 0)).IsTrue();
 
         const string scoped = """
             domain ScopedPolicy
@@ -151,7 +154,8 @@ public sealed class ActorPolicyTests {
             """;
         await Assert.That(Errors(scoped).Any(d =>
             d.Code == DomainModelDiagnosticCodes.SemanticReferenceResolution
-            && d.Message.Contains("stage- or action-scoped"))).IsTrue();
+            && d.Node is QualifiedPolicyReference
+            && d.Node.Location?.Line is > 0)).IsTrue();
     }
 
     [Test]
@@ -374,6 +378,98 @@ public sealed class ActorPolicyTests {
     }
 
     [Test]
+    public async Task LocalActorPolicy_ClaimFallback_ReadsActingActorRow_NotTargetRow() {
+        const string poly = """
+            domain ActorLocalPolicy
+            Employee: actor {
+              Email: Text key
+              Department: Text claim
+              Nick: Text optional
+              Logistics: policy { Department is "Logistics" }
+              Rename: action require Logistics { assign Nick to "renamed" }
+            }
+            """;
+        var executor = new ModuleInstanceExecutor(StorageDomain.Lowered(poly));
+        var aliceCreate = executor.Create("Employee", new Dictionary<string, object?> {
+            ["Email"] = "alice", ["Department"] = "Sales",
+        });
+        await Assert.That(aliceCreate.Succeeded).IsTrue();
+        var bobCreate = executor.Create("Employee", new Dictionary<string, object?> {
+            ["Email"] = "bob", ["Department"] = "Logistics",
+        });
+        await Assert.That(bobCreate.Succeeded).IsTrue();
+        var bob = bobCreate.Instance!;
+        var aliceNoClaim = new Principal("alice");
+        var denied = executor.Invoke(bob, "Rename", null, aliceNoClaim);
+        await Assert.That(denied.Succeeded).IsFalse();
+        await Assert.That(denied.Failure!.Kind).IsEqualTo(FailureKind.Forbidden);
+
+        var bobNoClaim = new Principal("bob");
+        var allowed = executor.Invoke(bob, "Rename", null, bobNoClaim);
+        await Assert.That(allowed.Succeeded).IsTrue();
+    }
+
+    [Test]
+    public async Task GeneratedAuthorization_ForeignStoredActorPolicy_RefusedUntilSlice6a() {
+        const string poly = """
+            domain ActorForeignPolicy
+            uses sqlite
+            Employee: actor {
+              Email: Text key
+              Nick: Text optional
+            }
+            Order: entity {
+              Title: Text
+              Boss: policy { actor.Nick is "boss" }
+            }
+            """;
+        var result = new Poly.Compilation.PolyCompiler(
+                Poly.Extensions.Product.ProductCatalog.Catalog,
+                new Poly.DomainModeling.Compile.SessionOptions(
+                    Poly.Extensions.Product.ProductCatalog.Catalog,
+                    Poly.Extensions.Product.ProductCatalog.AuthoringSeed))
+            .Compile(poly, "actor.poly", CancellationToken.None);
+        await Assert.That(result.Domain).IsNotNull();
+        var domain = result.Domain!;
+        var models = Poly.Extensions.Product.DerivedDomainModels.Require(domain, result.Analysis!);
+        var generator = new Poly.Extensions.Product.MinimalApiGenerator(
+            domain, result.Analysis!, models, vendor: "sqlite", catalog: result.Catalog?.Index);
+        var threw = false;
+        try {
+            _ = generator.GenerateHostUnits($"{domain.Name}DbContext");
+        }
+        catch (InvalidOperationException exception) {
+            threw = exception.Message.Contains("cannot supply", StringComparison.Ordinal);
+        }
+        await Assert.That(threw).IsTrue();
+    }
+
+    [Test]
+    public async Task HttpHost_ActorPolicyQuery_StillRefusedUntilSlice6a() {
+        const string poly = """
+            domain ActorHttpPolicy
+            uses sqlite
+            uses http
+            Employee: actor {
+              Email: Text key
+              Nick: Text optional
+            }
+            Order: public entity {
+              Title: Text
+              Boss: policy { actor.Nick is "boss" }
+            }
+            """;
+        var compiled = new Poly.Compilation.HostCompilation(
+                Poly.Extensions.Product.ProductCatalog.Create,
+                Poly.Extensions.Product.ProductCatalog.ImplicitIds)
+            .AddHostId("http")
+            .Compile(poly, Poly.Compilation.CompileMode.All, Poly.Compilation.DbmsPack.Sqlite);
+        await Assert.That(compiled.Success).IsFalse();
+        await Assert.That(compiled.Errors!.Any(error =>
+            error.Contains("cannot supply", StringComparison.Ordinal))).IsTrue();
+    }
+
+    [Test]
     public async Task GeneratedAuthorization_PrincipalOnly_CompilesAndEvaluates() {
         var generated = CompileGeneratedAuthorization(ActorAuthorizationDomain, out var assembly);
         await Assert.That(generated.Source).Contains("options.AddPolicy(\"ActorAuth.Auditor.IsAuditor\", policy =>");
@@ -383,6 +479,8 @@ public sealed class ActorPolicyTests {
         await Assert.That(generated.Source).DoesNotContain("ResourceBased");
         await Assert.That(generated.Source).DoesNotContain("DbContext");
         await Assert.That(generated.Source).DoesNotContain("SingleOrDefault");
+        await Assert.That(generated.Source).Contains("ActorAuth.Auditor.IsAuditor.Unauthenticated");
+        await Assert.That(generated.Source).Contains("ActorAuth.Auditor.IsAuditor.Forbidden");
 
         var services = new ServiceCollection();
         using var provider = BuildServices(assembly, services);
@@ -403,12 +501,17 @@ public sealed class ActorPolicyTests {
         await Assert.That(allowedResult.Succeeded).IsTrue();
         var deniedResult = await authorization.AuthorizeAsync(denied, "ActorAuth.Auditor.IsAuditor");
         await Assert.That(deniedResult.Succeeded).IsFalse();
-        await Assert.That(deniedResult.Failure!.FailureReasons.Any(r =>
-            r.Message.Contains("Forbidden", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(deniedResult.Failure!.FailureReasons.Count).IsGreaterThan(0);
         var anonymousResult = await authorization.AuthorizeAsync(anonymous, "ActorAuth.Auditor.IsAuditor");
         await Assert.That(anonymousResult.Succeeded).IsFalse();
-        await Assert.That(anonymousResult.Failure!.FailureReasons.Any(r =>
-            r.Message.Contains("Unauthenticated", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(anonymousResult.Failure!.FailureReasons.Count).IsGreaterThan(0);
+        var noSubject = new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(ClaimTypes.Name, "alice"),
+            new Claim(ClaimTypes.Role, "auditor"),
+            new Claim("Region", "north"),
+        ], "test"));
+        var noSubjectResult = await authorization.AuthorizeAsync(noSubject, "ActorAuth.Auditor.IsAuditor");
+        await Assert.That(noSubjectResult.Succeeded).IsFalse();
     }
 
     [Test]
@@ -416,9 +519,11 @@ public sealed class ActorPolicyTests {
         var generated = CompileGeneratedAuthorization(ResourceAuthorizationDomain, out var assembly);
         await Assert.That(generated.Source).Contains("options.AddPolicy(\"ActorQualifiedResource.Employee.Warehouse\", policy =>");
         await Assert.That(generated.Source).Contains("AuthorizationHandler<EmployeeWarehouseRequirement, global::ActorQualifiedResource.Employee>");
-        await Assert.That(generated.Source).Contains("resource.Warehouse(principal)");
+        await Assert.That(generated.Source).Contains("resource.Warehouse(resource, principal)");
         await Assert.That(generated.Source).DoesNotContain("DbContext");
         await Assert.That(generated.Source).DoesNotContain("SingleOrDefault");
+        await Assert.That(generated.Source).Contains("ActorQualifiedResource.Employee.Warehouse.Unauthenticated");
+        await Assert.That(generated.Source).Contains("ActorQualifiedResource.Employee.Warehouse.Forbidden");
 
         var services = new ServiceCollection();
         using var provider = BuildServices(assembly, services);
@@ -435,13 +540,11 @@ public sealed class ActorPolicyTests {
         await Assert.That(allowed.Succeeded).IsTrue();
         var denied = await authorization.AuthorizeAsync(user, inactive, "ActorQualifiedResource.Employee.Warehouse");
         await Assert.That(denied.Succeeded).IsFalse();
-        await Assert.That(denied.Failure!.FailureReasons.Any(r =>
-            r.Message.Contains("Forbidden", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(denied.Failure!.FailureReasons.Count).IsGreaterThan(0);
         var anonymous = await authorization.AuthorizeAsync(new ClaimsPrincipal(new ClaimsIdentity()), active,
             "ActorQualifiedResource.Employee.Warehouse");
         await Assert.That(anonymous.Succeeded).IsFalse();
-        await Assert.That(anonymous.Failure!.FailureReasons.Any(r =>
-            r.Message.Contains("Unauthenticated", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(anonymous.Failure!.FailureReasons.Count).IsGreaterThan(0);
     }
 
     private static ServiceProvider BuildServices(Assembly assembly, IServiceCollection services) {

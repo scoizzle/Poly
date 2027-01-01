@@ -98,7 +98,7 @@ public sealed partial class DomainResolver {
             var requireToken = Current;
             Advance(); // consume 'require'
             bool negated = false;
-            if (Current.Kind == TokenKind.Not && IsNegatedPolicyRequireStart()) {
+            if (Current.Kind == TokenKind.Not && IsNegatedPolicyRequireStart(paramList)) {
                 negated = true;
                 Advance();
             }
@@ -111,7 +111,7 @@ public sealed partial class DomainResolver {
                     actionName, stageName, guardName, negated, requireToken, ParseExpression(), paramList,
                     HasAuthoredName: true));
             }
-            else if (IsPolicyRequireListStart()) {
+            else if (IsPolicyRequireListStart(paramList)) {
                 var policies = ParsePolicyReferenceList();
                 foreach (var (qualifiedEntity, policyName) in policies) {
                     _pendingRequires.Add(new PendingRequire(actionName, stageName, policyName, negated, requireToken,
@@ -211,15 +211,40 @@ public sealed partial class DomainResolver {
     /// inline guard expression: a bare identifier followed by another list item, the header's opening brace, or
     /// the next header clause.
     /// </summary>
-    private bool IsPolicyRequireListStart() => IsPolicyReferenceStartAt(0);
+    private bool IsPolicyRequireListStart(List<Property>? parameters) => IsPolicyReferenceStartAt(0, parameters);
 
-    private bool IsPolicyReferenceStartAt(int offset) {
+    private bool IsPolicyReferenceStartAt(int offset, List<Property>? parameters) {
         if (Peek(offset).Kind != TokenKind.Identifier)
             return false;
         var next = Peek(offset + 1);
         if (next.Kind == TokenKind.Dot)
-            return Peek(offset + 2).Kind == TokenKind.Identifier && IsPolicyRequireTerminator(Peek(offset + 3).Kind);
+            return Peek(offset + 2).Kind == TokenKind.Identifier
+                && IsPolicyRequireTerminator(Peek(offset + 3).Kind)
+                && IsQualifiedPolicyReferenceStart(offset, parameters);
         return IsPolicyRequireTerminator(next.Kind);
+    }
+
+    /// <summary>
+    /// Distinguishes a qualified actor policy reference <c>Actor.Policy</c> from an existing dotted
+    /// guard expression such as a cross-domain reference parameter policy <c>i.Ok</c> or a to-one
+    /// navigation guard <c>customer.Verified</c> (#1504 slice 5). A declared actor always qualifies;
+    /// a parameter/navigation/member name, an undeclared lowercase root and a member-access receiver
+    /// stay an expression. A declared non-actor entity or an unknown uppercase entity name still
+    /// parses as a qualified reference so analysis can report the positioned target error.
+    /// </summary>
+    private bool IsQualifiedPolicyReferenceStart(int offset, List<Property>? parameters) {
+        var name = Peek(offset).Name();
+        if (_actorNames.Contains(name))
+            return true;
+        if (parameters?.Any(parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal)) == true)
+            return false;
+        if (_entityMembers.Any(member =>
+                member.Kind is EntityMemberKind.Property or EntityMemberKind.Navigation
+                && string.Equals(member.Name, name, StringComparison.Ordinal)))
+            return false;
+        if (_entityNames.Contains(name))
+            return true;
+        return name.Length > 0 && char.IsUpper(name[0]);
     }
 
     private static bool IsPolicyRequireTerminator(TokenKind kind) =>
@@ -230,9 +255,9 @@ public sealed partial class DomainResolver {
     /// starting an inline guard expression (<c>require not A or B</c>, <c>require not A and B</c>). The lookahead
     /// keeps the expression parser the one owner of operator precedence (#1526).
     /// </summary>
-    private bool IsNegatedPolicyRequireStart() =>
+    private bool IsNegatedPolicyRequireStart(List<Property>? parameters) =>
         Peek(1).Kind == TokenKind.Identifier
-        && (IsPolicyReferenceStartAt(1) || Peek(2).Kind == TokenKind.Colon);
+        && (IsPolicyReferenceStartAt(1, parameters) || Peek(2).Kind == TokenKind.Colon);
 
     /// <summary>True at a named inline guard: <c>require Name: expression</c>.</summary>
     private bool IsNamedInlineGuardStart() =>

@@ -57,6 +57,20 @@ public sealed partial class MinimalApiGenerator {
                 !candidate.IsInlineGuard && string.Equals(candidate.Name, item.PolicyName, StringComparison.Ordinal))
                 ?? throw new InvalidOperationException(
                     $"Actor authorization policy '{item.AuthorizationPolicyName}' has no entity policy '{item.PolicyName}'.");
+            if (item.Kind == ActorPolicyKind.ResourceBased) {
+                var moduleMethod = ModuleMethod(entity, policy.Name);
+                var foreignActor = moduleMethod?.Parameters?.FirstOrDefault(parameter =>
+                    parameter.Name.StartsWith("__actor_", StringComparison.Ordinal)
+                    && !string.Equals(parameter.Name["__actor_".Length..], entity.Name, StringComparison.Ordinal));
+                if (foreignActor is not null) {
+                    Refusal = new ArtifactRefusal(
+                        $"Actor authorization policy '{item.AuthorizationPolicyName}' reads stored actor state through "
+                        + $"contributed parameter '{foreignActor.Name}', which the generated resource handler cannot supply until Slice 6a resolves the actor row.",
+                        DomainElementPath.Resolve(_domain, policy),
+                        policy.Location ?? entity.Location ?? _domain.Location);
+                    return null;
+                }
+            }
             entries.Add((item, prefix, policy.Name));
         }
 
@@ -100,9 +114,7 @@ public sealed partial class MinimalApiGenerator {
         sb.AppendLine("        if (user?.Identity?.IsAuthenticated != true)");
         sb.AppendLine("            return null;");
         sb.AppendLine("        var id = user.FindFirst(global::System.Security.Claims.ClaimTypes.NameIdentifier)?.Value");
-        sb.AppendLine("            ?? user.FindFirst(\"sub\")?.Value");
-        sb.AppendLine("            ?? user.FindFirst(global::System.Security.Claims.ClaimTypes.Name)?.Value");
-        sb.AppendLine("            ?? user.Identity.Name;");
+        sb.AppendLine("            ?? user.FindFirst(\"sub\")?.Value;");
         sb.AppendLine("        if (string.IsNullOrWhiteSpace(id))");
         sb.AppendLine("            return null;");
         sb.AppendLine("        var roles = new global::System.Collections.Generic.List<string>();");
@@ -116,9 +128,17 @@ public sealed partial class MinimalApiGenerator {
         sb.AppendLine("        {");
         sb.AppendLine("            if (claim.Type == global::System.Security.Claims.ClaimTypes.Role || claim.Type == \"role\")");
         sb.AppendLine("                continue;");
-        sb.AppendLine("            if (claim.Type is global::System.Security.Claims.ClaimTypes.NameIdentifier or \"sub\" or global::System.Security.Claims.ClaimTypes.Name)");
+        sb.AppendLine("            if (claim.Type is global::System.Security.Claims.ClaimTypes.NameIdentifier or \"sub\")");
         sb.AppendLine("                continue;");
-        sb.AppendLine("            claims.TryAdd(claim.Type, claim.Value);");
+        sb.AppendLine("            if (!claim.Type.Contains('/'))");
+        sb.AppendLine("                claims.TryAdd(claim.Type, claim.Value);");
+        sb.AppendLine("        }");
+        sb.AppendLine("        foreach (var claim in user.Claims)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            if (claim.Type == global::System.Security.Claims.ClaimTypes.Role || claim.Type == \"role\")");
+        sb.AppendLine("                continue;");
+        sb.AppendLine("            if (claim.Type is global::System.Security.Claims.ClaimTypes.NameIdentifier or \"sub\")");
+        sb.AppendLine("                continue;");
         sb.AppendLine("            var slash = claim.Type.LastIndexOf('/');");
         sb.AppendLine("            if (slash >= 0 && slash + 1 < claim.Type.Length)");
         sb.AppendLine("                claims.TryAdd(claim.Type[(slash + 1)..], claim.Value);");

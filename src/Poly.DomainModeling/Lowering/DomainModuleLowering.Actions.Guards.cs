@@ -130,12 +130,6 @@ public sealed partial class DomainModuleLowering {
         return stageEnumTypeName is null ? [] : entity.Stages.SelectMany(stage => stage.Policies);
     }
 
-    /// <summary>
-    /// One named-policy guard (#1549): evaluate the result-typed policy method, stop with
-    /// <c>FailureKind.Arithmetic</c> and the policy name as Guard when the predicate cannot be evaluated
-    /// (so <c>require not P</c> fails closed too), then refuse with <c>FailureKind.Policy</c> when the
-    /// predicate is false (or true for a negated guard). The local is scoped to this block.
-    /// </summary>
     private static bool TryQualifiedPolicy(
         DomainExpression expression, out QualifiedPolicyReference qualified, out bool negated) {
         if (expression is QualifiedPolicyReference direct) {
@@ -233,6 +227,12 @@ public sealed partial class DomainModuleLowering {
         return new Block(body, variables);
     }
 
+    /// <summary>
+    /// One named-policy guard (#1549): evaluate the result-typed policy method, stop with
+    /// <c>FailureKind.Arithmetic</c> and the policy name as Guard when the predicate cannot be evaluated
+    /// (so <c>require not P</c> fails closed too), then refuse with <c>FailureKind.Policy</c> when the
+    /// predicate is false (or true for a negated guard). The local is scoped to this block.
+    /// </summary>
     private static Node PolicyGuardBlock(
         Node subject, string policyName, bool negated, string elementPath, string refusalMessage,
         Node resultType, Func<FailureLowering.Spec, Node> failureReturn, bool infallible,

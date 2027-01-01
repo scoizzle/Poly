@@ -42,6 +42,7 @@ public sealed partial class DomainResolver : DslCursor {
     // The document's declared type names, known before any body is parsed (IndexDeclaredTypeNames), so
     // whether `Name: Type` is a property or a navigation never depends on declaration order.
     private readonly HashSet<string> _entityNames = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _actorNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _enumTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _valueTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _namedTypeNames = new(StringComparer.Ordinal);
@@ -299,9 +300,12 @@ public sealed partial class DomainResolver : DslCursor {
                 if (i + 3 >= tokens.Count)
                     continue;
                 var marked = tokens[i + 3];
-                if (marked.Kind == TokenKind.Entity
-                    || (marked.Kind == TokenKind.Identifier && marked.TextEquals("actor")))
+                if (marked.Kind == TokenKind.Entity)
                     _entityNames.Add(head.Name());
+                else if (marked.Kind == TokenKind.Identifier && marked.TextEquals("actor")) {
+                    _entityNames.Add(head.Name());
+                    _actorNames.Add(head.Name());
+                }
                 else if (marked.Kind == TokenKind.Enum)
                     _enumTypeNames.Add(head.Name());
                 else if (marked.Kind == TokenKind.Identifier && marked.TextEquals("value")
@@ -317,9 +321,12 @@ public sealed partial class DomainResolver : DslCursor {
                 continue;
             }
             if (head.Kind == TokenKind.Identifier && second.Kind == TokenKind.Colon) {
-                if (third.Kind == TokenKind.Entity
-                    || (third.Kind == TokenKind.Identifier && third.TextEquals("actor")))
+                if (third.Kind == TokenKind.Entity)
                     _entityNames.Add(head.Name());
+                else if (third.Kind == TokenKind.Identifier && third.TextEquals("actor")) {
+                    _entityNames.Add(head.Name());
+                    _actorNames.Add(head.Name());
+                }
                 else if (third.Kind == TokenKind.Enum)
                     _enumTypeNames.Add(head.Name());
                 else if (third.Kind == TokenKind.Identifier && third.TextEquals("value")

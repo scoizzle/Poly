@@ -1537,6 +1537,17 @@ public sealed partial class MinimalApiGenerator {
             FailureReturnExpression("MissingTarget",
                 new Constant($"{entity.Name} not found."),
                 new Constant(missingPath)));
+        // #1504 slice 5 keeps the fail-closed refusal for an HTTP host until Slice 6a wires
+        // principal extraction and actor resolution into generated routes.
+        if (firstPolicySeam is not null && _http) {
+            RefuseUnsupportedHandlerParameter(entity, policyName, firstPolicySeam);
+            return new MethodDefinitionNode(
+                methodNameOverride ?? $"{DomainTypeMapping.ToPascalCase(policyName)}Async",
+                new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
+                parameters,
+                new Block([new Return(missing)]),
+                IsAsync: true);
+        }
         var policy = entity.Policies
             .Concat(entity.Stages.SelectMany(stage => stage.Policies))
             .FirstOrDefault(candidate => string.Equals(candidate.Name, policyName, StringComparison.Ordinal));

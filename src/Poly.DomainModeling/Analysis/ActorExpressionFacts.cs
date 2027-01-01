@@ -11,7 +11,8 @@ internal static class ActorExpressionFacts {
     /// </summary>
     public static bool UsesActor(
         DomainExpression expression, INodeMetadataProvider analysis, HashSet<Policy>? visiting = null) {
-        if (ContainsActorNode(expression))
+        if (ContainsActorNode(expression)
+            || analysis.GetMetadata<ActorSelfPropertyMetadata>(expression) is not null)
             return true;
         if (expression is PropertyAccess property
             && analysis.GetMetadata<PolicyReferenceMetadata>(property) is { } reference) {

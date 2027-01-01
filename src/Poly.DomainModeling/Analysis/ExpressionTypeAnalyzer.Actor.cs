@@ -246,8 +246,6 @@ internal sealed partial class ExpressionTypeAnalyzer {
                 return;
             var isKey = string.Equals(own.Name, entity.Actor!.PrincipalKeyProperty, StringComparison.Ordinal);
             var isClaim = entity.Actor.ClaimProperties.Contains(own.Name, StringComparer.Ordinal);
-            if (!isKey && !isClaim)
-                return;
             context.SetMetadata(property, new ActorSelfPropertyMetadata(
                 entity.Name, own.Name, isKey, isClaim, storage == ActorStorageMode.PrincipalOnly));
             return;

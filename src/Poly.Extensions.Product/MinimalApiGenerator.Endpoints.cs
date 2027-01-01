@@ -145,25 +145,42 @@ public sealed partial class MinimalApiGenerator {
                         FailureCodes.At(_domainName, $"{entity.Name}.{slot.Name}", FailureKind.Required))])));
             }
         }
+        // The route maps the authenticated user to the principal once; the handler resolves actor rows.
+        var createMethod = ModuleMethod(entity, "Create");
+        var needsPrincipal = createMethod?.Parameters?.Any(parameter =>
+            IsPrincipalSeam(parameter) || TryActorSeam(parameter, out _)) == true;
+        var seamArguments = new Dictionary<string, Node>(StringComparer.Ordinal);
+        foreach (var parameter in createMethod?.Parameters ?? []) {
+            if (IsPrincipalSeam(parameter) || TryActorSeam(parameter, out _))
+                seamArguments[parameter.Name] = new Constant(null!);
+        }
         var createArgs = BuildCreateCallArgs(entity,
             prop => new Member(new Variable("dto"), prop.Name),
             slot => IsRequiredLink(slot)
                 ? new Member(new Variable("dto"), CreateLinkMemberName(slot.Name))
                 : new Constant(null!),
-            passAllScalars: dtoParam is not null);
-        var createMethod = ModuleMethod(entity, "Create");
+            passAllScalars: dtoParam is not null,
+            seamArguments: seamArguments);
         var handlerArgs = new List<Node>();
         if (createMethod?.Parameters is { Count: > 0 } createParameters && createParameters.Count == createArgs.Count) {
             for (var i = 0; i < createParameters.Count; i++) {
                 var parameter = createParameters[i];
                 if (string.Equals(parameter.Name, "db", StringComparison.Ordinal)
-                    || IsStoragePortType(parameter.TypeReference))
+                    || IsStoragePortType(parameter.TypeReference)
+                    || IsPrincipalSeam(parameter)
+                    || TryActorSeam(parameter, out _))
                     continue;
                 handlerArgs.Add(createArgs[i]);
             }
         }
         else {
             handlerArgs.AddRange(createArgs);
+        }
+        if (needsPrincipal) {
+            bodyNodes.Insert(0, Init("__principal", new Invoke(
+                new Member(new Variable("__principalMapper"), "Map"),
+                new Variable("user"))));
+            handlerArgs.Add(new Variable("__principal"));
         }
         var actionsParam = new Parameter("actions", new TypeReference($"{entity.Name}Actions"));
 
@@ -252,11 +269,20 @@ public sealed partial class MinimalApiGenerator {
                     CreatedBody(keyValue))));
         }
 
-        statements.Add(new Invoke(
+        List<Parameter> routeParams = dtoParam is null ? [dbParam] : [dtoParam, dbParam];
+        if (needsPrincipal) {
+            routeParams.Add(new Parameter("user", new NamedTypeReference("ClaimsPrincipal")));
+            routeParams.Add(new Parameter("__principalMapper",
+                new NamedTypeReference("IPolyPrincipalMapper", Poly.Extensions.CSharp.CSharpEmit.CSharpNamespace(_domain))));
+        }
+        routeParams.Add(actionsParam);
+        Node mapCall = new Invoke(
             new Member(new TypeReference(AppVar), "MapPost"),
             new Constant(route),
-            new Lambda(dtoParam is null ? [dbParam, actionsParam] : [dtoParam, dbParam, actionsParam],
-                Stmts(bodyNodes))));
+            new Lambda([.. routeParams], Stmts(bodyNodes)));
+        if (needsPrincipal)
+            mapCall = RequireActorAuthorization(mapCall, entity, "Create");
+        statements.Add(mapCall);
     }
 
     /// <summary><c>return Problem(Poly.Runtime.DomainFailure.&lt;kind&gt;(…));</c> for a failure with no module behind it.</summary>

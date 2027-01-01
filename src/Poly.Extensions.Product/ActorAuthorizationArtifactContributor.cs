@@ -1,4 +1,5 @@
 using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 
@@ -14,7 +15,7 @@ public sealed class ActorAuthorizationArtifactContributor : IArtifactContributor
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(catalog);
-        if (!domain.Types.OfType<Entity>().Any(entity => entity.Actor is not null))
+        if (!ActorHostFacts.NeedsPrincipal(domain))
             return ArtifactContribution.From([]);
         if (ActorAuthorizationSource.Generate(domain, analysis, catalog.Index) is not { } source)
             return ArtifactContribution.From([]);

@@ -426,7 +426,8 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
             }
 
             foreach (var propName in flags.SubscriberRefs) {
-                if (!subscriberProps.Contains(propName)) {
+                // A navigation is a subscriber member too: 'assign owner to actor' stamps it (#1504 slice 7).
+                if (!subscriberProps.Contains(propName) && !subscriberRelNames.Contains(propName)) {
                     context.ReportWarning(
                         subscription,
                         $"Subscription effect references property '{propName}' on subscriber entity " +

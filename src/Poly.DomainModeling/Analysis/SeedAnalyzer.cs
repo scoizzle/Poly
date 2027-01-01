@@ -74,6 +74,7 @@ internal sealed class SeedAnalyzer : INodeAnalyzer {
         Dictionary<string, string> seenNaturalKeys) {
         var entities = domain.Types.OfType<Entity>()
             .ToDictionary(entity => entity.Name, StringComparer.Ordinal);
+        var actorReach = new ActorReach(domain, context);
         var records = new List<ValidatedRecord>();
         for (var index = 0; index < seed.Records.Count; index++) {
             var record = seed.Records[index];
@@ -86,6 +87,11 @@ internal sealed class SeedAnalyzer : INodeAnalyzer {
             var structure = context.GetStructure(entity);
             if (structure is null)
                 continue;
+            if (actorReach.CreateReadsActor(entity)) {
+                Report(context, domain,
+                    $"Seed '{seed.Name}' record '{record.Entity}' creates an entity whose create reads 'actor'; seeding runs with no operation principal.",
+                    DomainModelDiagnosticCodes.SeedReadsActor);
+            }
             var slots = structure.CreateSlots
                 .Where(slot => slot.Kind is not (CreateSlotKind.Generated or CreateSlotKind.ActionInitialized))
                 .ToList();

@@ -104,9 +104,13 @@ public sealed partial class MinimalApiGenerator {
     private void AppendSeedMethodStatements(List<Node> statements, string dbContextName) {
         // A root whose Create needs a link is not seeded, whether or not it has a POST route: the seed passes no link, so
         // its create would always fail and be skipped.
+        // A root whose Create reads the actor is not seeded either: seeding runs with no principal, so that
+        // create always fails closed Unauthenticated (#1504 slice 7).
         var seedableEntities = _entities
             .Where(e => GetStorageEntity(e).IsRoot && CreatesDirectly(_entities, e, GetCreateSlots(e), _storageLookup, _domain, _analysis)
-                && GetRequiredLinkSlots(e).Count == 0).ToList();
+                && GetRequiredLinkSlots(e).Count == 0
+                && ModuleMethod(e, "Create")?.Parameters?.Any(parameter =>
+                    IsPrincipalSeam(parameter) || TryActorSeam(parameter, out _)) != true).ToList();
         var bodyNodes = new List<Node>();
 
         // if (db is null) return;
@@ -287,7 +291,7 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
             ContributedFile.Create(domain, "demo.http", httpGen.Generate(), nameof(MinimalApiHostArtifactContributor)),
             ContributedFile.Create(domain, HostAppSettings.FileName,
                 HostAppSettings.For(domain.Extensions.Contains("http", StringComparer.Ordinal)
-                    && domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Any(entity => entity.Actor is not null)),
+                    && Poly.DomainModeling.Analysis.ActorHostFacts.NeedsPrincipal(domain)),
                 nameof(MinimalApiHostArtifactContributor)),
         };
         void AddUnit(CompilationUnitNode unit, string fileName) {

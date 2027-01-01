@@ -49,6 +49,8 @@ public sealed record SessionOptions(
     /// <summary>
     /// Producer-side subscription hooks for this workspace compilation, composed after analysis.
     /// Lowering dispatches every hook whose producer domain and entity match the lowered entity.
+    /// Analysis reads only the principal-carrying ones, which the workspace compiler feeds back
+    /// into its analysis pass so a stage entry that fires one reads <c>actor</c> (#1985).
     /// </summary>
     public IReadOnlyList<SubscriptionHook> SubscriptionHooks { get; init; } = [];
 

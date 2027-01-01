@@ -41,6 +41,12 @@ public sealed record SubscriptionHook(
     /// <summary>Why the commit group crosses a storage boundary, when <see cref="IsBoundary"/> is true.</summary>
     public string? BoundaryReason { get; init; }
 
+    /// <summary>
+    /// True when the consumer handler reads <c>actor</c> (#1504 slice 7): the producer hands its
+    /// operation principal to the handler, which runs synchronously in the same operation.
+    /// </summary>
+    public bool CarriesPrincipal { get; init; }
+
     /// <summary>The collision-safe readable stem allocated for this subscription by the workspace compiler.</summary>
     public string GeneratedName { get; init; } = "";
 }

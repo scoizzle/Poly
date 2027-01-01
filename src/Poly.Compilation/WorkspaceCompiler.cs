@@ -124,67 +124,87 @@ public sealed class WorkspaceCompiler {
         // First pass is analysis-only even for produce: the workspace needs every sibling surface
         // and the consumer plan before it knows the producer subscription hooks. The produce pass
         // below then emits each domain exactly once with its hooks and async interfaces.
-        var workspaceCatalog = _catalog;
-        var failedDomains = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var node in TopologicalOrder(nodes)) {
-            cancel.ThrowIfCancellationRequested();
-            var failed = node.SiblingUses.FirstOrDefault(failedDomains.Contains);
-            if (failed is not null) {
-                var diagnostic = UseDiagnostic(node, failed, DiagnosticCodes.Refused,
-                    $"Domain '{node.Header!.Name}' uses sibling domain '{failed}', which failed to compile.");
-                results[node.Index] = Failed(node, [diagnostic]);
-                failedDomains.Add(node.DomainId!);
-                continue;
-            }
+        // A subscription hook carries the principal when its handler reads `actor`; a producer
+        // stage entry that fires such a hook reads it too, which can change the producer's contract
+        // (`UsesActor`) and, through it, further hooks upstream (#1985). Analysis is re-run with
+        // the principal-carrying hooks until that set is stable.
+        List<CompileResult> AnalyzePass(IReadOnlyList<SubscriptionHook> principalHooks) {
+            var passResults = (CompileResult?[])results.Clone();
+            var workspaceCatalog = _catalog;
+            var failedDomains = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var node in TopologicalOrder(nodes)) {
+                cancel.ThrowIfCancellationRequested();
+                var failed = node.SiblingUses.FirstOrDefault(failedDomains.Contains);
+                if (failed is not null) {
+                    var diagnostic = UseDiagnostic(node, failed, DiagnosticCodes.Refused,
+                        $"Domain '{node.Header!.Name}' uses sibling domain '{failed}', which failed to compile.");
+                    passResults[node.Index] = Failed(node, [diagnostic]);
+                    failedDomains.Add(node.DomainId!);
+                    continue;
+                }
 
-            var options = _options with { Catalog = workspaceCatalog };
-            var compiler = new PolyCompiler(workspaceCatalog, options, _frontEnd);
-            var unit = compiler.AnalyzeParsed(node.ParsedHeader!.Value, node.Source.Text, node.Source.File, cancel, target);
-            if (!unit.Succeeded || unit.Domain is null) {
-                results[node.Index] = unit;
-                failedDomains.Add(node.DomainId!);
-                continue;
-            }
+                var options = _options with { Catalog = workspaceCatalog, SubscriptionHooks = principalHooks };
+                var compiler = new PolyCompiler(workspaceCatalog, options, _frontEnd);
+                var unit = compiler.AnalyzeParsed(node.ParsedHeader!.Value, node.Source.Text, node.Source.File, cancel, target);
+                if (!unit.Succeeded || unit.Domain is null) {
+                    passResults[node.Index] = unit;
+                    failedDomains.Add(node.DomainId!);
+                    continue;
+                }
 
-            if (!usedSiblingIds.Contains(node.DomainId!)) {
-                results[node.Index] = unit;
-                continue;
-            }
+                if (!usedSiblingIds.Contains(node.DomainId!)) {
+                    passResults[node.Index] = unit;
+                    continue;
+                }
 
-            ImportedContract surface;
-            try {
-                surface = _producer.ProduceFamily(unit.Domain);
-            }
-            // BOUNDARY: the producer's documented refusal for an unsupported public shape is
-            // InvalidOperationException; any other exception is a bug and must not become a DSL error.
-            catch (InvalidOperationException ex) {
-                var diagnostic = new DiagnosticBuilder(node.Source.File, node.Source.Text).Unplaced(
-                    Severities.Error, DiagnosticCodes.Refused,
-                    $"Domain '{unit.DomainName ?? node.DomainId}' cannot be exported as a sibling contract: {ex.Message}");
-                results[node.Index] = FailedWith(unit, diagnostic);
-                failedDomains.Add(node.DomainId!);
-                continue;
-            }
+                ImportedContract surface;
+                try {
+                    surface = _producer.ProduceFamily(unit.Domain);
+                }
+                // BOUNDARY: the producer's documented refusal for an unsupported public shape is
+                // InvalidOperationException; any other exception is a bug and must not become a DSL error.
+                catch (InvalidOperationException ex) {
+                    var diagnostic = new DiagnosticBuilder(node.Source.File, node.Source.Text).Unplaced(
+                        Severities.Error, DiagnosticCodes.Refused,
+                        $"Domain '{unit.DomainName ?? node.DomainId}' cannot be exported as a sibling contract: {ex.Message}");
+                    passResults[node.Index] = FailedWith(unit, diagnostic);
+                    failedDomains.Add(node.DomainId!);
+                    continue;
+                }
 
-            if (SurfacePayloadProblem(surface) is { } payloadProblem) {
-                var diagnostic = new DiagnosticBuilder(node.Source.File, node.Source.Text).Unplaced(
-                    Severities.Error, DiagnosticCodes.Refused,
-                    $"Domain '{unit.DomainName ?? node.DomainId}' cannot export public action " +
-                    $"'{payloadProblem.Action}' as a sibling contract: payload type '{payloadProblem.Type}' " +
-                    "is not a primitive or a value type/enum on its surface.");
-                results[node.Index] = FailedWith(unit, diagnostic);
-                failedDomains.Add(node.DomainId!);
-                continue;
-            }
+                if (SurfacePayloadProblem(surface) is { } payloadProblem) {
+                    var diagnostic = new DiagnosticBuilder(node.Source.File, node.Source.Text).Unplaced(
+                        Severities.Error, DiagnosticCodes.Refused,
+                        $"Domain '{unit.DomainName ?? node.DomainId}' cannot export public action " +
+                        $"'{payloadProblem.Action}' as a sibling contract: payload type '{payloadProblem.Type}' " +
+                        "is not a primitive or a value type/enum on its surface.");
+                    passResults[node.Index] = FailedWith(unit, diagnostic);
+                    failedDomains.Add(node.DomainId!);
+                    continue;
+                }
 
-            workspaceCatalog = workspaceCatalog.With(new SiblingDomainLibrary(node.DomainId!, surface));
-            results[node.Index] = unit;
+                workspaceCatalog = workspaceCatalog.With(new SiblingDomainLibrary(node.DomainId!, surface));
+                passResults[node.Index] = unit;
+            }
+            return [.. passResults.Select(result => result!)];
         }
 
-        var completed = results.Select(result => result!).ToList();
+        var completed = AnalyzePass([]);
+        var hooks = ComposeSubscriptionHooks(completed);
+        // Cumulative, so a domain that fails in a later pass cannot shrink the set and loop.
+        var principalHooks = new Dictionary<string, SubscriptionHook>(StringComparer.Ordinal);
+        while (true) {
+            cancel.ThrowIfCancellationRequested();
+            var added = false;
+            foreach (var hook in hooks.Where(hook => hook.CarriesPrincipal))
+                added |= principalHooks.TryAdd(hook.SubscriptionId, hook);
+            if (!added)
+                break;
+            completed = AnalyzePass([.. principalHooks.Values]);
+            hooks = ComposeSubscriptionHooks(completed);
+        }
         RejectDuplicateViewRoutes(completed, nodes);
         RejectUnhostedSeeds(completed, nodes);
-        var hooks = ComposeSubscriptionHooks(completed);
         var asyncByDomain = hooks
             .GroupBy(hook => hook.ProducerDomainName, StringComparer.Ordinal)
             .ToDictionary(
@@ -229,8 +249,8 @@ public sealed class WorkspaceCompiler {
                 continue;
             }
             var asyncInterfaces = AsyncForDomain(domain.Name);
-            // Analysis does not depend on producer subscription hooks: those are lowering/emit
-            // inputs. Reuse the pass-1 domain, analysis and session, changing only the session's
+            // Analysis depends only on the principal-carrying hooks, already fed back above; the
+            // rest are lowering/emit inputs. Reuse the pass-1 domain, analysis and session, changing only the session's
             // hook options so lowering prints the final hook dispatch without re-parsing,
             // re-loading or re-analyzing the document.
             // Pass 1 only analyzes, so the domain has no lowered module yet and attaching the
@@ -537,6 +557,7 @@ public sealed class WorkspaceCompiler {
                     carried) {
                     IsBoundary = entry.IsBoundary,
                     BoundaryReason = entry.BoundaryReason,
+                    CarriesPrincipal = entry.ReadsActor && !entry.IsBoundary,
                 };
                 if (seen.Add(hook.SubscriptionId))
                     hooks.Add(hook);

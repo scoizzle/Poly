@@ -7279,3 +7279,12 @@ Poly.DomainModeling.Ontology.HubPresence.Requires.get -> System.Collections.Gene
 Poly.DomainModeling.Ontology.HubPresence.Requires.init -> void
 Poly.DomainModeling.Ontology.HubSubscription.Requires.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.QualifiedPolicyReference!>!
 Poly.DomainModeling.Ontology.HubSubscription.Requires.init -> void
+Poly.DomainModeling.Lowering.ActorSeamFacts
+static Poly.DomainModeling.Lowering.ActorSeamFacts.AuthFailureCodes(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! module, string! typeName, string! methodName, string! domainName) -> (string? Unauthenticated, string? Forbidden)
+static Poly.DomainModeling.Lowering.ActorSeamFacts.StoresActor(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! module, string! typeName, string! methodName, string! actorEntityName) -> bool
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ReadsActor.get -> bool
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ReadsActor.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.CarriesPrincipal.get -> bool
+Poly.DomainModeling.Analysis.SubscriptionHook.CarriesPrincipal.init -> void
+Poly.DomainModeling.Analysis.ActorHostFacts
+static Poly.DomainModeling.Analysis.ActorHostFacts.NeedsPrincipal(Poly.DomainModeling.Ontology.Domain! domain) -> bool

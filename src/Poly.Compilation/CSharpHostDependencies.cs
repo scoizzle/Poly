@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using System.Text;
 
 using Poly.DomainModeling.Compile;
@@ -106,8 +107,7 @@ public static class CSharpHostDependencies {
         return packages;
     }
 
-    private static bool HasActor(Domain domain) =>
-        domain.Types.OfType<Entity>().Any(entity => entity.Actor is not null);
+    private static bool HasActor(Domain domain) => ActorHostFacts.NeedsPrincipal(domain);
 
     private static bool HasActor(DomainSession session, Domain? domain = null) =>
         (domain ?? session.Domain) is { } resolvedDomain && HasActor(resolvedDomain);

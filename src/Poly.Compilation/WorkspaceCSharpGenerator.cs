@@ -1460,50 +1460,11 @@ public static class WorkspaceCSharpGenerator {
     }
 
     private static (string? Unauth, string? Forbid) AuthFailureCodes(
-        DomainEntry entry, string entityName, string methodName) {
-        if (entry.Catalog is null)
-            return (null, null);
-        string? unauth = null;
-        string? forbid = null;
-        foreach (var type in CatalogTypes(entry.Catalog)) {
-            if (!string.Equals(type.Name, entityName, StringComparison.Ordinal))
-                continue;
-            foreach (var method in type.Methods ?? []) {
-                if (method.Body is null || !string.Equals(method.Name, methodName, StringComparison.Ordinal))
-                    continue;
-                Walk(method.Body);
-            }
-        }
-        return (unauth, forbid);
-        void Walk(Poly.AbstractSyntax.Node? node) {
-            if (node is null)
-                return;
-            if (node is Invoke {
-                    Delegate: Member { Value: var target, MemberName: var kindName },
-                    Arguments: { Length: 4 } arguments
-                }
-                && arguments[3] is Constant { Value: string code }
-                && IsFailureFactoryCall(target, kindName)
-                && code.StartsWith($"{entry.Domain.Name}.", StringComparison.Ordinal)) {
-                if (kindName == "Unauthenticated")
-                    unauth ??= code;
-                else if (kindName == "Forbidden")
-                    forbid ??= code;
-            }
-            foreach (var child in node.Children)
-                Walk(child);
-        }
-    }
-
-    private static bool IsFailureFactoryCall(Poly.AbstractSyntax.Node target, string kindName) {
-        var typeName = target switch {
-            TypeReference reference => reference.TypeName,
-            NamedTypeReference named => named.FullName,
-            _ => null,
-        };
-        return typeName is "Poly.Runtime.DomainFailure" or "DomainFailure"
-            && Enum.TryParse<Poly.DomainModeling.Lowering.FailureKind>(kindName, ignoreCase: false, out _);
-    }
+        DomainEntry entry, string entityName, string methodName) =>
+        entry.Catalog is null
+            ? (null, null)
+            : Poly.DomainModeling.Lowering.ActorSeamFacts.AuthFailureCodes(
+                CatalogTypes(entry.Catalog), entityName, methodName, entry.Domain.Name);
 
     private static HashSet<string> InvokedActionNames(IEnumerable<Effect> effects) {
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -4416,6 +4377,11 @@ public static class WorkspaceCSharpGenerator {
                 argumentParts.Add("__principal");
             argumentParts.Add("ct");
             var arguments = string.Join(", ", argumentParts);
+            var handlerArgumentParts = parameters.Select(p => Escape(p.Name)).ToList();
+            if (action.UsesActor && ModuleMethodNeedsPrincipal(entry.Producer, surface.Entity, action.Name))
+                handlerArgumentParts.Add("__principal");
+            handlerArgumentParts.Add("ct");
+            var handlerArguments = string.Join(", ", handlerArgumentParts);
             var handlerName = Escape(DomainTypeMapping.ToPascalCase(action.Name)
                 + (key.KeyFields.Count == 1 ? "Async" : "ByKeyAsync"));
             EmitTracedMethodPair(CrossDomainPorts.ActionAsyncMethodName(action.Name),
@@ -4434,13 +4400,13 @@ public static class WorkspaceCSharpGenerator {
             }
             sb.AppendLine($"        var actions = _actionsFactory(db);");
             if (!action.IsReadOnly) {
-                sb.AppendLine($"        var __result = await PolyRuntimeStorage.RunCommitGroupTransactionAsync(db, async () => await actions.{handlerName}({arguments}).ConfigureAwait(false), ct).ConfigureAwait(false);");
+                sb.AppendLine($"        var __result = await PolyRuntimeStorage.RunCommitGroupTransactionAsync(db, async () => await actions.{handlerName}({handlerArguments}).ConfigureAwait(false), ct).ConfigureAwait(false);");
                 if (includeCrossDomainReadCache)
                     sb.AppendLine("        CrossDomainReadCache.Invalidate();");
                 sb.AppendLine("        return __result;");
             }
             else {
-                sb.AppendLine($"        return await actions.{handlerName}({arguments}).ConfigureAwait(false);");
+                sb.AppendLine($"        return await actions.{handlerName}({handlerArguments}).ConfigureAwait(false);");
             }
             EmitCoreClose();
         }
@@ -4642,6 +4608,8 @@ public static class WorkspaceCSharpGenerator {
             var parts = new List<string> { "string aggregateId", "long version" };
             for (var index = 0; index < fieldTypes.Count; index++)
                 parts.Add($"{fieldTypes[index]} {SubscriptionHookFacts.CarriedParameterName(index)}");
+            if (hook.CarriesPrincipal)
+                parts.Add("global::Poly.Runtime.Principal? __principal");
             if (includeCt)
                 parts.Add("global::System.Threading.CancellationToken ct = default");
             return string.Join(", ", parts);
@@ -4650,6 +4618,7 @@ public static class WorkspaceCSharpGenerator {
             $"{dep.CSharpType}{(dep.IsOptional ? "?" : "")} {Escape(dep.ParameterName)}{(dep.IsOptional ? " = null" : "")}";
         string DepArgument(HandlerDependency dep) =>
             $"{Escape(dep.ParameterName)}: {Escape(dep.ParameterName)}";
+        var principalArgument = hook.CarriesPrincipal ? ", principal: __principal" : "";
         var extraParameters = externalDeps.Count == 0
             ? ""
             : ", " + string.Join(", ", externalDeps.Select(DepDeclaration));
@@ -4706,7 +4675,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("            if (transactionFailure is not null)");
         sb.AppendLine($"                return DomainResult.Failure(DomainFailure.Constraint(\"Subscription '{EscapeString(hook.SubscriptionId)}' cannot commit atomically with producer domain '{EscapeString(hook.ProducerDomainName)}': it could not join the producer's ambient transaction.\", \"{EscapeString(path)}\"));");
         sb.AppendLine($"            var actions = new {actionsType}({string.Join(", ", actionArguments)});");
-        sb.AppendLine($"            return await actions.{consumerMethod}(aggregateId, version{(hook.CarriedFields.Count == 0 ? "" : ", " + string.Join(", ", hook.CarriedFields.Select((_, index) => SubscriptionHookFacts.CarriedParameterName(index))))}, ct, checkTracked: !ownsDb).ConfigureAwait(false);");
+        sb.AppendLine($"            return await actions.{consumerMethod}(aggregateId, version{(hook.CarriedFields.Count == 0 ? "" : ", " + string.Join(", ", hook.CarriedFields.Select((_, index) => SubscriptionHookFacts.CarriedParameterName(index))))}, ct, checkTracked: !ownsDb{principalArgument}).ConfigureAwait(false);");
         sb.AppendLine("        }");
         sb.AppendLine("        finally");
         sb.AppendLine("        {");

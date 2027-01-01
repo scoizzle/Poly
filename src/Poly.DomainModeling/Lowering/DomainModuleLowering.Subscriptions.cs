@@ -88,6 +88,10 @@ public sealed partial class DomainModuleLowering {
                 SubscriptionHookFacts.CarriedParameterName(index),
                 MapSubscriptionHookFieldType(domain, metadata, field)));
         }
+        if (hook.CarriesPrincipal)
+            parameters.Add(new Parameter(
+                ActorRuntimeNames.PrincipalParameter,
+                new OptionalTypeReference(new NamedTypeReference("Principal", "Poly.Runtime"))));
         return new TypeDefinitionNode(
             SubscriptionHookFacts.InterfaceName(hook),
             Form: TypeDeclarationForm.Interface,

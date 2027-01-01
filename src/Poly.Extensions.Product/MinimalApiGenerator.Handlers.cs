@@ -397,6 +397,24 @@ public sealed partial class MinimalApiGenerator {
             return byName.Keys.FirstOrDefault(name => string.Equals(name, camel, StringComparison.OrdinalIgnoreCase)) ?? camel;
         }
         var entityRefsBySlot = plan.EntityRefs.ToDictionary(r => r.SlotParameterName, StringComparer.Ordinal);
+        var takenNames = new HashSet<string>(parameters.Select(parameter => parameter.Name), StringComparer.Ordinal) {
+            "result", "failure", "db",
+        };
+        foreach (var entityRef in plan.EntityRefs)
+            takenNames.Add(entityRef.LocalName);
+        var seamArguments = new Dictionary<string, Node>(StringComparer.Ordinal);
+        var actorVariables = new Dictionary<string, Variable>(StringComparer.Ordinal);
+        if (plan.PrincipalParameterName is { } principalName) {
+            seamArguments[ActorPrincipalSeamName] = new Variable(principalName);
+            foreach (var actorName in plan.ActorSeams) {
+                var actorVariable = new Variable(FreshLocal(takenNames, "__actor_" + actorName + "Row")) {
+                    DeclaredType = new OptionalTypeReference(new NamedTypeReference(actorName)),
+                };
+                actorVariables[actorName] = actorVariable;
+                seamArguments[ActorSeamPrefix + actorName] = actorVariable;
+            }
+        }
+        var actorUpsertSeams = plan.ActorSeams.Where(actorName => StoresActor(entity, "Create", actorName)).ToList();
         Node Scalar(Property prop) => new Variable(ParamName(prop.Name));
         Node Link(CreateSlot slot) {
             var slotName = DomainTypeMapping.ToCamelCase(slot.Name);
@@ -404,7 +422,7 @@ public sealed partial class MinimalApiGenerator {
                 ? new Variable(entityRef.LocalName)
                 : new Constant(null!);
         }
-        var callArgs = BuildCreateCallArgs(entity, Scalar, Link, passAllScalars: true, dependencies)
+        var callArgs = BuildCreateCallArgs(entity, Scalar, Link, passAllScalars: true, dependencies, seamArguments)
             .Select(arg => arg is Variable { Name: "db" } ? (Node)Db : arg)
             .ToList();
         var resultVar = new Variable("result");
@@ -458,6 +476,25 @@ public sealed partial class MinimalApiGenerator {
                         new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
             }
         }
+        if (plan.PrincipalParameterName is { } createPrincipal) {
+            var principalVariable = new Variable(createPrincipal);
+            var resolutionNodes = new List<Node>();
+            foreach (var actorName in plan.ActorSeams) {
+                locals.Add(actorVariables[actorName]);
+                AddActorResolutionStatements(
+                    resolutionNodes, actorName, actorVariables[actorName], principalVariable,
+                    upsert: actorUpsertSeams.Contains(actorName, StringComparer.Ordinal));
+            }
+            if (actorUpsertSeams.Count > 0) {
+                AddActorUpsertPersistenceStatements(
+                    nodes, locals, takenNames, resolutionNodes, plan.ActorSeams,
+                    actorUpsertSeams.Select(name => actorVariables[name]).ToList(),
+                    principalVariable, new Variable("ct"));
+            }
+            else {
+                nodes.AddRange(resolutionNodes);
+            }
+        }
         var createMoves = MovesOfCreate(entity);
         var createCapturedTargets = CapturedCreatedTargets(entity, createMoves);
         var createSubscriptionDrains = SameDomainSubscriptionDrains(createMoves);
@@ -494,7 +531,7 @@ public sealed partial class MinimalApiGenerator {
             resultVar,
             new Invoke(new Member(resultType, "Failure"), failureVar))));
         List<Node> bodyLocals = [.. locals, resultVar, failureVar];
-        if (DomainModuleLowering.EntityCreateDispatchesSubscriptionHook(_domain, entity)) {
+        if (DomainModuleLowering.EntityCreateDispatchesSubscriptionHook(_domain, entity) || actorUpsertSeams.Count > 0) {
             var lambda = new Lambda([], new Block(nodes, bodyLocals)) { IsAsync = true };
             var call = new Invoke(
                 new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "RunCommitGroupTransactionAsync"),
@@ -525,9 +562,13 @@ public sealed partial class MinimalApiGenerator {
             ? $"Create{entity.Name}Async"
             : "CreateAsync";
 
+    /// <param name="PrincipalParameterName">The handler's principal parameter when the module Create threads the principal seam.</param>
+    /// <param name="ActorSeams">The actor entities whose resolved rows the module Create takes; the handler resolves them.</param>
     private sealed record CreateHandlerPlan(
         IReadOnlyList<Parameter> Parameters,
-        IReadOnlyList<CreateEntityRefParameter> EntityRefs);
+        IReadOnlyList<CreateEntityRefParameter> EntityRefs,
+        string? PrincipalParameterName,
+        IReadOnlyList<string> ActorSeams);
 
     private sealed record CreateEntityRefParameter(
         CreateSlot Slot,
@@ -546,10 +587,22 @@ public sealed partial class MinimalApiGenerator {
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         var raw = new List<(string Name, Node? Type, CreateSlot? Slot)>();
         var method = ModuleMethod(entity, "Create");
+        var needsPrincipal = false;
+        var actorSeams = new List<string>();
         if (method?.Parameters is { Count: > 0 } moduleParameters) {
             foreach (var parameter in moduleParameters) {
                 if (string.Equals(parameter.Name, "db", StringComparison.Ordinal) || IsStoragePortType(parameter.TypeReference))
                     continue;
+                if (IsPrincipalSeam(parameter)) {
+                    needsPrincipal = true;
+                    continue;
+                }
+                if (TryActorSeam(parameter, out var actorSeam)) {
+                    needsPrincipal = true;
+                    if (!actorSeams.Contains(actorSeam, StringComparer.Ordinal))
+                        actorSeams.Add(actorSeam);
+                    continue;
+                }
                 if (ContractInterfaceName(parameter.TypeReference) is { } interfaceName
                     && IsContractInterface(interfaceName))
                     continue;
@@ -605,7 +658,16 @@ public sealed partial class MinimalApiGenerator {
                 slot, entry.Name, localName, target, targetStore, targetKey, keyParameterName,
                 slot.Kind == CreateSlotKind.Required));
         }
-        return new CreateHandlerPlan(parameters, entityRefs);
+        string? principalParameterName = null;
+        if (needsPrincipal) {
+            principalParameterName = "principal";
+            for (var suffix = 2; !takenParameterNames.Add(principalParameterName); suffix++)
+                principalParameterName = "principal" + suffix;
+            parameters.Add(new Parameter(principalParameterName,
+                new OptionalTypeReference(new NamedTypeReference("Principal", "Poly.Runtime")),
+                new Constant(null!)));
+        }
+        return new CreateHandlerPlan(parameters, entityRefs, principalParameterName, actorSeams);
     }
 
     private Node BuildCreateEntityRefLoad(CreateEntityRefParameter entityRef, QueryLoadReadPlan loadPlan) {
@@ -677,7 +739,7 @@ public sealed partial class MinimalApiGenerator {
         }
         var needsPrincipal = firstSeam is not null;
         var actorUpsertSeams = actorSeams
-            .Where(actorName => ActionStampsActorNavigation(entity, action, actorName))
+            .Where(actorName => StoresActor(entity, action.Name, actorName))
             .ToList();
         var keySpecs = new List<(string ParamName, Node Type, Property? Property)>();
         if (declaredKey is { Count: > 0 }) {
@@ -1724,45 +1786,10 @@ public sealed partial class MinimalApiGenerator {
     private const string ActorRefreshClaimsMethodName = "__RefreshClaims";
     private const string ActorCanCreateRowMethodName = "__CanCreateStoredRow";
 
-    private bool ActionStampsActorNavigation(Entity entity, BehaviorAction action, string actorEntityName) {
-        foreach (var definition in entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions))
-            .Where(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal))) {
-            if (EffectsStampActor(definition.Effects, entity, actorEntityName))
-                return true;
-        }
-        return false;
-    }
-
-    private static bool EffectsStampActor(IEnumerable<Effect> effects, Entity entity, string actorEntityName) {
-        foreach (var effect in effects) {
-            switch (effect) {
-                case AssignEffect { Target: PropertyAccess target, Value: ActorReference }:
-                    var navigation = entity.Navigations.FirstOrDefault(candidate =>
-                        string.Equals(candidate.Name, target.Name, StringComparison.Ordinal));
-                    if (navigation is not null
-                        && navigation.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne
-                        && !navigation.SourceOwnsTarget
-                        && string.Equals(navigation.Target.TypeName, actorEntityName, StringComparison.Ordinal))
-                        return true;
-                    break;
-                case CompositeEffect composite:
-                    if (EffectsStampActor(composite.Effects, entity, actorEntityName))
-                        return true;
-                    break;
-                case ConditionalEffect conditional:
-                    if (EffectsStampActor(conditional.ThenEffects, entity, actorEntityName)
-                        || (conditional.ElseEffects is not null
-                            && EffectsStampActor(conditional.ElseEffects, entity, actorEntityName)))
-                        return true;
-                    break;
-                case ForEachEffect forEach:
-                    if (EffectsStampActor(forEach.Body, entity, actorEntityName))
-                        return true;
-                    break;
-            }
-        }
-        return false;
-    }
+    /// <summary>True when the module method can store the resolved actor row, so the handler upserts it first.</summary>
+    private bool StoresActor(Entity entity, string methodName, string actorEntityName) =>
+        _catalog is not null
+        && ActorSeamFacts.StoresActor(_catalog.AllTypes(), entity.Name, methodName, actorEntityName);
 
     private static bool IsPrincipalSeam(Parameter parameter) =>
         string.Equals(parameter.Name, ActorPrincipalSeamName, StringComparison.Ordinal)

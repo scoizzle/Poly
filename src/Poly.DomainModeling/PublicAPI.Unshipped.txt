@@ -7273,3 +7273,9 @@ static Poly.DomainModeling.Ontology.QualifiedPolicyReference.operator ==(Poly.Do
 virtual Poly.DomainModeling.Dispatch.DomainExpressionDispatch<TResult>.QualifiedPolicyReference(Poly.DomainModeling.Ontology.QualifiedPolicyReference! e) -> TResult
 Poly.DomainModeling.Ontology.Contract.ContractEntityAction.UsesActor.get -> bool
 Poly.DomainModeling.Ontology.Contract.ContractEntityAction.UsesActor.init -> void
+Poly.DomainModeling.Ontology.DomainHub.Requires.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.QualifiedPolicyReference!>!
+Poly.DomainModeling.Ontology.DomainHub.Requires.init -> void
+Poly.DomainModeling.Ontology.HubPresence.Requires.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.QualifiedPolicyReference!>!
+Poly.DomainModeling.Ontology.HubPresence.Requires.init -> void
+Poly.DomainModeling.Ontology.HubSubscription.Requires.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.QualifiedPolicyReference!>!
+Poly.DomainModeling.Ontology.HubSubscription.Requires.init -> void

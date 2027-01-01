@@ -65,7 +65,16 @@ public sealed record HttpContractHubMethod(
     string Name,
     string Kind,
     IReadOnlyList<HttpContractParameter> Parameters,
-    string? Response = null);
+    string? Response = null) {
+    /// <summary>Model-derived authorization policy names enforced before the method runs.</summary>
+    public IReadOnlyList<string> Policies { get; init; } = [];
+    /// <summary>D7 model failure codes the method can return when a policy denies it.</summary>
+    public IReadOnlyList<string> FailureCodes { get; init; } = [];
+    /// <summary>The 401 failure code emitted when the caller has no authenticated principal.</summary>
+    public string? UnauthenticatedCode { get; init; }
+    /// <summary>The 403 failure code emitted when the authenticated principal is denied.</summary>
+    public string? ForbiddenCode { get; init; }
+}
 
 /// <summary>One server-to-client realtime hub push message carried by the shared contract.</summary>
 public sealed record HttpContractHubMessage(
@@ -77,7 +86,18 @@ public sealed record HttpContractHub(
     string Name,
     string Path,
     IReadOnlyList<HttpContractHubMethod> Methods,
-    IReadOnlyList<HttpContractHubMessage> Messages);
+    IReadOnlyList<HttpContractHubMessage> Messages) {
+    /// <summary>True when the hub uses actor policies and negotiate/connect requires authentication.</summary>
+    public bool RequiresAuthentication { get; init; }
+    /// <summary>Model-derived authorization policy names required to connect to the hub.</summary>
+    public IReadOnlyList<string> Policies { get; init; } = [];
+    /// <summary>D7 model failure codes for hub connect/negotiate denials.</summary>
+    public IReadOnlyList<string> FailureCodes { get; init; } = [];
+    /// <summary>The 401 failure code emitted for an unauthenticated negotiate/connect.</summary>
+    public string? UnauthenticatedCode { get; init; }
+    /// <summary>The 403 failure code emitted when a hub-level policy denies the principal.</summary>
+    public string? ForbiddenCode { get; init; }
+}
 
 /// <summary>The machine-readable HTTP contract of one domain.</summary>
 public sealed record HttpContractModel(

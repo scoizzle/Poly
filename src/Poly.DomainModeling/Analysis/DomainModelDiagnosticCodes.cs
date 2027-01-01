@@ -215,6 +215,9 @@ internal static class DomainModelDiagnosticCodes {
     /// <summary>A presence declaration does not have the key field plus Text actorName and Boolean proposing.</summary>
     public const string HubPresenceShape = "DMHUB005";
 
+    /// <summary>A hub require names an unknown, non-actor or non-principal-only policy, or repeats one.</summary>
+    public const string HubInvalidPolicy = "DMHUB006";
+
     // In-process port operations (#1826 / #1868).
 
     /// <summary>A port declaration is malformed, duplicated, persistent, missing http, or names an invalid operation/route.</summary>

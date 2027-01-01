@@ -160,7 +160,12 @@ public static class HttpContractEmitter {
                             .Select(parameter => new HttpContractParameter(
                                 parameter.Name, RewriteType(parameter.Type, map), parameter.Constraints))
                             .ToList(),
-                        RewriteNullableType(method.Response, map)))
+                        RewriteNullableType(method.Response, map)) {
+                        Policies = method.Policies,
+                        FailureCodes = method.FailureCodes,
+                        UnauthenticatedCode = method.UnauthenticatedCode,
+                        ForbiddenCode = method.ForbiddenCode,
+                    })
                     .ToList();
                 var messages = hub.Messages
                     .Select(message => new ResolvedHubMessage(
@@ -186,7 +191,13 @@ public static class HttpContractEmitter {
             for (var suffix = 2; !usedHubBaseNames.Add(clientName); suffix++)
                 clientName = preferred + suffix.ToString(CultureInfo.InvariantCulture);
             resolvedHubs.Add(new ResolvedHub(
-                raw.Domain, raw.Hub.Name, raw.Hub.Path, clientName, raw.Methods, raw.Messages));
+                raw.Domain, raw.Hub.Name, raw.Hub.Path, clientName, raw.Methods, raw.Messages) {
+                RequiresAuthentication = raw.Hub.RequiresAuthentication,
+                Policies = raw.Hub.Policies,
+                FailureCodes = raw.Hub.FailureCodes,
+                UnauthenticatedCode = raw.Hub.UnauthenticatedCode,
+                ForbiddenCode = raw.Hub.ForbiddenCode,
+            });
         }
 
         var schemaNames = manifestTypes.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
@@ -290,7 +301,12 @@ public static class HttpContractEmitter {
         string Name,
         string Kind,
         IReadOnlyList<HttpContractParameter> Parameters,
-        string? Response);
+        string? Response) {
+        public IReadOnlyList<string> Policies { get; init; } = [];
+        public IReadOnlyList<string> FailureCodes { get; init; } = [];
+        public string? UnauthenticatedCode { get; init; }
+        public string? ForbiddenCode { get; init; }
+    }
 
     private sealed record ResolvedHubMessage(
         string Name,
@@ -302,7 +318,13 @@ public static class HttpContractEmitter {
         string Path,
         string ClientName,
         IReadOnlyList<ResolvedHubMethod> Methods,
-        IReadOnlyList<ResolvedHubMessage> Messages);
+        IReadOnlyList<ResolvedHubMessage> Messages) {
+        public bool RequiresAuthentication { get; init; }
+        public IReadOnlyList<string> Policies { get; init; } = [];
+        public IReadOnlyList<string> FailureCodes { get; init; } = [];
+        public string? UnauthenticatedCode { get; init; }
+        public string? ForbiddenCode { get; init; }
+    }
 
     private static string ShapeKey(HttpContractType type) {
         var builder = new StringBuilder();
@@ -469,6 +491,8 @@ public static class HttpContractEmitter {
                     writer.WriteString("name", hub.Name);
                     writer.WriteString("domain", hub.Domain);
                     writer.WriteString("path", hub.Path);
+                    WriteHubAuth(writer, hub.RequiresAuthentication, hub.Policies, hub.FailureCodes,
+                        hub.UnauthenticatedCode, hub.ForbiddenCode);
                     writer.WriteStartArray("methods");
                     foreach (var method in hub.Methods) {
                         writer.WriteStartObject();
@@ -484,6 +508,8 @@ public static class HttpContractEmitter {
                         writer.WriteEndArray();
                         if (method.Response is not null)
                             writer.WriteString("response", method.Response);
+                        WriteHubAuth(writer, null, method.Policies, method.FailureCodes,
+                            method.UnauthenticatedCode, method.ForbiddenCode);
                         writer.WriteEndObject();
                     }
                     writer.WriteEndArray();
@@ -511,6 +537,36 @@ public static class HttpContractEmitter {
         return FinishJson(stream);
     }
 
+    private static void WriteHubAuth(
+        Utf8JsonWriter writer,
+        bool? requiresAuthentication,
+        IReadOnlyList<string> policies,
+        IReadOnlyList<string> failureCodes,
+        string? unauthenticatedCode,
+        string? forbiddenCode) {
+        if (requiresAuthentication is false && policies.Count == 0 && failureCodes.Count == 0
+            && unauthenticatedCode is null && forbiddenCode is null)
+            return;
+        if (requiresAuthentication is { } required)
+            writer.WriteBoolean("requiresAuthentication", required);
+        if (policies.Count > 0) {
+            writer.WriteStartArray("policies");
+            foreach (var policy in policies)
+                writer.WriteStringValue(policy);
+            writer.WriteEndArray();
+        }
+        if (failureCodes.Count > 0) {
+            writer.WriteStartArray("failureCodes");
+            foreach (var code in failureCodes)
+                writer.WriteStringValue(code);
+            writer.WriteEndArray();
+        }
+        if (unauthenticatedCode is not null)
+            writer.WriteString("unauthenticatedCode", unauthenticatedCode);
+        if (forbiddenCode is not null)
+            writer.WriteString("forbiddenCode", forbiddenCode);
+    }
+
     private static void WriteHubs(Utf8JsonWriter writer, IReadOnlyList<ResolvedHub> hubs) {
         writer.WriteStartArray("x-poly-hubs");
         foreach (var hub in hubs) {
@@ -518,6 +574,8 @@ public static class HttpContractEmitter {
             writer.WriteString("name", hub.Name);
             writer.WriteString("domain", hub.Domain);
             writer.WriteString("path", hub.Path);
+            WriteHubAuth(writer, hub.RequiresAuthentication, hub.Policies, hub.FailureCodes,
+                hub.UnauthenticatedCode, hub.ForbiddenCode);
             writer.WriteStartArray("methods");
             foreach (var method in hub.Methods) {
                 writer.WriteStartObject();
@@ -533,6 +591,8 @@ public static class HttpContractEmitter {
                 writer.WriteEndArray();
                 if (method.Response is not null)
                     writer.WriteString("response", method.Response);
+                WriteHubAuth(writer, null, method.Policies, method.FailureCodes,
+                    method.UnauthenticatedCode, method.ForbiddenCode);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
@@ -1098,6 +1158,23 @@ public static class HttpContractEmitter {
         return builder.ToString();
     }
 
+    private static void WriteHubAuthArrays(
+        StringBuilder builder,
+        string prefix,
+        IReadOnlyList<string> policies,
+        IReadOnlyList<string> failureCodes) {
+        if (policies.Count > 0) {
+            builder.Append("    public static readonly string[] ").Append(prefix).Append("Policies = new[] { ");
+            builder.Append(string.Join(", ", policies.Select(policy => "\"" + EscapeStringLiteral(policy) + "\"")));
+            builder.Append(" };\n");
+        }
+        if (failureCodes.Count > 0) {
+            builder.Append("    public static readonly string[] ").Append(prefix).Append("FailureCodes = new[] { ");
+            builder.Append(string.Join(", ", failureCodes.Select(code => "\"" + EscapeStringLiteral(code) + "\"")));
+            builder.Append(" };\n");
+        }
+    }
+
     private static void WriteHubClients(
         StringBuilder builder,
         IReadOnlyList<ResolvedHub> hubs,
@@ -1112,6 +1189,22 @@ public static class HttpContractEmitter {
             builder.Append("public sealed class ").Append(className).Append("\n");
             builder.Append("{\n");
             builder.Append("    public const string Path = \"").Append(EscapeStringLiteral(hub.Path)).Append("\";\n");
+            if (hub.RequiresAuthentication)
+                builder.Append("    public const bool RequiresAuthentication = true;\n");
+            if (hub.UnauthenticatedCode is not null)
+                builder.Append("    public const string UnauthenticatedCode = \"").Append(EscapeStringLiteral(hub.UnauthenticatedCode)).Append("\";\n");
+            if (hub.ForbiddenCode is not null)
+                builder.Append("    public const string ForbiddenCode = \"").Append(EscapeStringLiteral(hub.ForbiddenCode)).Append("\";\n");
+            WriteHubAuthArrays(builder, "", hub.Policies, hub.FailureCodes);
+            foreach (var method in hub.Methods) {
+                WriteHubAuthArrays(builder, EscapeIdentifier(method.Name), method.Policies, method.FailureCodes);
+                if (method.UnauthenticatedCode is not null)
+                    builder.Append("    public const string ").Append(EscapeIdentifier(method.Name))
+                        .Append("UnauthenticatedCode = \"").Append(EscapeStringLiteral(method.UnauthenticatedCode)).Append("\";\n");
+                if (method.ForbiddenCode is not null)
+                    builder.Append("    public const string ").Append(EscapeIdentifier(method.Name))
+                        .Append("ForbiddenCode = \"").Append(EscapeStringLiteral(method.ForbiddenCode)).Append("\";\n");
+            }
             builder.Append("    private readonly IPolyHubTransport _transport;\n\n");
             builder.Append("    public ").Append(className).Append("(IPolyHubTransport transport)\n");
             builder.Append("    {\n");

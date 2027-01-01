@@ -575,6 +575,12 @@ public static class WorkspaceCSharpGenerator {
             .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
             .ToList();
         var hasAuth = authDomains.Count > 0;
+        var authHubPaths = hubs
+            .Where(item => HubAuthorizationFacts.UsesActor(item.Hub))
+            .Select(item => item.Hub.Path)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToList();
         var hasActionRoutes = routedActions.Count > 0;
         var hasHostTransaction = routedActions.Any(item =>
             item.PlanAction.MayMutate
@@ -772,6 +778,24 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"        options.Audience = {Escape(builderName)}.Configuration[\"Authentication:JwtBearer:Audience\"];");
             sb.AppendLine($"        options.TokenValidationParameters.ValidIssuer = {Escape(builderName)}.Configuration[\"Authentication:JwtBearer:Issuer\"];");
             sb.AppendLine($"        options.RequireHttpsMetadata = !global::System.String.Equals({Escape(builderName)}.Configuration[\"Authentication:JwtBearer:RequireHttpsMetadata\"], \"false\", global::System.StringComparison.OrdinalIgnoreCase);");
+            if (authHubPaths.Count > 0) {
+                var hubPathCondition = string.Join(" || ",
+                    authHubPaths.Select(path => $"path.StartsWithSegments(\"{EscapeViewString(path)}\")"));
+                sb.AppendLine("        options.Events = new JwtBearerEvents");
+                sb.AppendLine("        {");
+                sb.AppendLine("            OnMessageReceived = context =>");
+                sb.AppendLine("            {");
+                sb.AppendLine("                var path = context.HttpContext.Request.Path;");
+                sb.AppendLine($"                if ({hubPathCondition})");
+                sb.AppendLine("                {");
+                sb.AppendLine("                    var accessToken = context.Request.Query[\"access_token\"].ToString();");
+                sb.AppendLine("                    if (!global::System.String.IsNullOrEmpty(accessToken))");
+                sb.AppendLine("                        context.Token = accessToken;");
+                sb.AppendLine("                }");
+                sb.AppendLine("                return global::System.Threading.Tasks.Task.CompletedTask;");
+                sb.AppendLine("            },");
+                sb.AppendLine("        };");
+            }
             sb.AppendLine("    });");
             sb.AppendLine($"{Escape(builderName)}.Services.AddSingleton<global::Poly.Generated.Host.IPrincipalMapper, global::Poly.Generated.Host.DefaultPrincipalMapper>();");
             sb.AppendLine($"{Escape(builderName)}.Services.AddSingleton<global::Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, global::Poly.Generated.Host.HostAuthorizationMiddlewareResultHandler>();");
@@ -1149,8 +1173,22 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"}}){(routeChain.Length == 0 ? "" : routeChain)};");
             sb.AppendLine();
         }
-        foreach (var (_, hub, hubClass) in hubs)
-            sb.AppendLine($"{Escape(appName)}.MapHub<global::Poly.Generated.Host.{hubClass}>(\"{EscapeViewString(hub.Path)}\");");
+        foreach (var (hubDomain, hub, hubClass) in hubs) {
+            var mapHub = $"{Escape(appName)}.MapHub<global::Poly.Generated.Host.{hubClass}>(\"{EscapeViewString(hub.Path)}\")";
+            if (HubAuthorizationFacts.UsesActor(hub)) {
+                var policyNames = HubAuthorizationFacts.PolicyNames(hubDomain.Domain, hub.Requires);
+                var authorization = policyNames.Count == 0
+                    ? ".RequireAuthorization()"
+                    : ".RequireAuthorization(" + string.Join(", ", policyNames.Select(name => $"\"{EscapeViewString(name)}\"")) + ")";
+                var unauthenticatedCode = HubAuthorizationFacts.ConnectUnauthenticatedCode(hubDomain.Domain, hub);
+                var forbiddenCode = HubAuthorizationFacts.ConnectForbiddenCode(hubDomain.Domain, hub);
+                var metadata = forbiddenCode is null
+                    ? $"new global::Poly.Generated.Host.HostAuthorizationFailure(\"{EscapeViewString(unauthenticatedCode)}\", null)"
+                    : $"new global::Poly.Generated.Host.HostAuthorizationFailure(\"{EscapeViewString(unauthenticatedCode)}\", \"{EscapeViewString(forbiddenCode)}\")";
+                mapHub += authorization + $".WithMetadata({metadata})";
+            }
+            sb.AppendLine(mapHub + ";");
+        }
         if (hubs.Count > 0)
             sb.AppendLine();
         foreach (var (domain, port) in ports) {
@@ -1565,18 +1603,30 @@ public static class WorkspaceCSharpGenerator {
                         await new AuthorizationMiddlewareResultHandler().HandleAsync(next, context, policy, authorizeResult).ConfigureAwait(false);
                         return;
                     }
-                    if (authorizeResult.Challenged)
+                    var challenged = authorizeResult.Challenged;
+                    if (!challenged && authorizeResult.AuthorizationFailure is { } authorizationFailure)
+                    {
+                        foreach (var reason in authorizationFailure.FailureReasons)
+                        {
+                            if (reason.Message.EndsWith(".Unauthenticated", global::System.StringComparison.Ordinal))
+                            {
+                                challenged = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (challenged)
                         await context.ChallengeAsync().ConfigureAwait(false);
                     else
                         await context.ForbidAsync().ConfigureAwait(false);
                     var status = global::Poly.Runtime.DomainFailureStatus.Http(
-                        authorizeResult.Challenged
+                        challenged
                             ? global::Poly.Runtime.DomainFailureKind.Unauthenticated
                             : global::Poly.Runtime.DomainFailureKind.Forbidden);
-                    var code = authorizeResult.Challenged
+                    var code = challenged
                         ? failure?.UnauthenticatedCode ?? "Unauthenticated"
                         : failure?.ForbiddenCode ?? "Forbidden";
-                    var title = authorizeResult.Challenged ? "Unauthorized" : "Forbidden";
+                    var title = challenged ? "Unauthorized" : "Forbidden";
                     context.Response.StatusCode = status;
                     await Results.Problem(
                         statusCode: status,
@@ -2149,12 +2199,25 @@ public static class WorkspaceCSharpGenerator {
         DomainHub hub,
         string hubClassName,
         SurfaceIndex surfaceIndex) {
+        var usesActor = HubAuthorizationFacts.UsesActor(hub);
+        var hasMethodRequires = hub.Subscriptions.Any(subscription => subscription.Requires.Count > 0)
+            || hub.Presence is { Requires.Count: > 0 };
+        var needsAuthorization = usesActor && hasMethodRequires;
+        var needsPrincipalMapper = usesActor && hub.Presence is not null;
+        var needsFailureHelper = usesActor && (needsAuthorization || hub.Presence is not null);
+
+        string PolicyName(QualifiedPolicyReference reference) => HubAuthorizationFacts.PolicyName(domain.Domain, reference);
+        string FailureCode(string elementPath, QualifiedPolicyReference reference) =>
+            HubAuthorizationFacts.FailureCode(domain.Domain, elementPath, reference);
+
         var sb = new StringBuilder();
         sb.AppendLine("// <auto-generated/>");
         sb.AppendLine();
         sb.AppendLine("#nullable enable");
         sb.AppendLine();
         sb.AppendLine("using Microsoft.AspNetCore.SignalR;");
+        if (needsAuthorization)
+            sb.AppendLine("using Microsoft.AspNetCore.Authorization;");
         sb.AppendLine();
         sb.AppendLine("namespace Poly.Generated.Host;");
         sb.AppendLine();
@@ -2177,10 +2240,68 @@ public static class WorkspaceCSharpGenerator {
         if (presence is not null) {
             sb.AppendLine($"    private readonly {hubClassName}PresenceState _presence;");
             sb.AppendLine();
-            sb.AppendLine($"    public {hubClassName}({hubClassName}PresenceState presence)");
+        }
+        if (needsPrincipalMapper)
+            sb.AppendLine("    private readonly global::Poly.Generated.Host.IPrincipalMapper _principalMapper;");
+        if (needsAuthorization)
+            sb.AppendLine("    private readonly global::Microsoft.AspNetCore.Authorization.IAuthorizationService _authorization;");
+        if (presence is not null || needsPrincipalMapper || needsAuthorization)
+            sb.AppendLine();
+        if (presence is not null || needsPrincipalMapper || needsAuthorization) {
+            var constructorParameters = new List<string>();
+            if (presence is not null)
+                constructorParameters.Add($"{hubClassName}PresenceState presence");
+            if (needsPrincipalMapper)
+                constructorParameters.Add("global::Poly.Generated.Host.IPrincipalMapper principalMapper");
+            if (needsAuthorization)
+                constructorParameters.Add("global::Microsoft.AspNetCore.Authorization.IAuthorizationService authorization");
+            sb.AppendLine($"    public {hubClassName}({string.Join(", ", constructorParameters)})");
             sb.AppendLine("    {");
-            sb.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(presence);");
-            sb.AppendLine("        _presence = presence;");
+            if (presence is not null) {
+                sb.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(presence);");
+                sb.AppendLine("        _presence = presence;");
+            }
+            if (needsPrincipalMapper) {
+                sb.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(principalMapper);");
+                sb.AppendLine("        _principalMapper = principalMapper;");
+            }
+            if (needsAuthorization) {
+                sb.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(authorization);");
+                sb.AppendLine("        _authorization = authorization;");
+            }
+            sb.AppendLine("    }");
+            sb.AppendLine();
+        }
+        if (needsFailureHelper) {
+            sb.AppendLine("    private static global::Microsoft.AspNetCore.SignalR.HubException Failure(");
+            sb.AppendLine("        global::Poly.Runtime.DomainFailureKind kind,");
+            sb.AppendLine("        string code) =>");
+            sb.AppendLine("        new global::Microsoft.AspNetCore.SignalR.HubException(");
+            sb.AppendLine("            global::Poly.Runtime.DomainFailureStatus.Http(kind) + \" \" + kind + \": \" + code);");
+            sb.AppendLine();
+        }
+        if (needsAuthorization) {
+            sb.AppendLine("    private async global::System.Threading.Tasks.Task AuthorizeAsync(string policyName, string failureCode)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        var user = this.Context.User;");
+            sb.AppendLine("        if (user is null || user.Identity?.IsAuthenticated != true)");
+            sb.AppendLine("            throw Failure(global::Poly.Runtime.DomainFailureKind.Unauthenticated, failureCode);");
+            sb.AppendLine("        var result = await _authorization.AuthorizeAsync(user, policyName).ConfigureAwait(false);");
+            sb.AppendLine("        if (result.Succeeded)");
+            sb.AppendLine("            return;");
+            sb.AppendLine("        var unauthenticated = false;");
+            sb.AppendLine("        if (result.Failure is { } failure)");
+            sb.AppendLine("        {");
+            sb.AppendLine("            foreach (var reason in failure.FailureReasons)");
+            sb.AppendLine("            {");
+            sb.AppendLine("                if (reason.Message.EndsWith(\".Unauthenticated\", global::System.StringComparison.Ordinal))");
+            sb.AppendLine("                {");
+            sb.AppendLine("                    unauthenticated = true;");
+            sb.AppendLine("                    break;");
+            sb.AppendLine("                }");
+            sb.AppendLine("            }");
+            sb.AppendLine("        }");
+            sb.AppendLine("        throw Failure(unauthenticated ? global::Poly.Runtime.DomainFailureKind.Unauthenticated : global::Poly.Runtime.DomainFailureKind.Forbidden, failureCode);");
             sb.AppendLine("    }");
             sb.AppendLine();
         }
@@ -2192,10 +2313,24 @@ public static class WorkspaceCSharpGenerator {
             if (keyField is null)
                 throw new InvalidOperationException($"Hub '{hub.Name}' subscription '{subscription.Name}' has no key field '{subscription.KeyField}'.");
             var groupCall = $"{hubClassName}Groups.{Escape(DomainTypeMapping.ToPascalCase(subscription.GroupName))}({Escape(keyField.Name)})";
-            sb.AppendLine($"    public global::System.Threading.Tasks.Task {Escape(subscription.Name)}({parameters}) =>");
-            sb.AppendLine(subscription.Subscribe
-                ? $"        this.Groups.AddToGroupAsync(this.Context.ConnectionId, {groupCall});"
-                : $"        this.Groups.RemoveFromGroupAsync(this.Context.ConnectionId, {groupCall});");
+            if (subscription.Requires.Count == 0) {
+                sb.AppendLine($"    public global::System.Threading.Tasks.Task {Escape(subscription.Name)}({parameters}) =>");
+                sb.AppendLine(subscription.Subscribe
+                    ? $"        this.Groups.AddToGroupAsync(this.Context.ConnectionId, {groupCall});"
+                    : $"        this.Groups.RemoveFromGroupAsync(this.Context.ConnectionId, {groupCall});");
+            }
+            else {
+                sb.AppendLine($"    public async global::System.Threading.Tasks.Task {Escape(subscription.Name)}({parameters})");
+                sb.AppendLine("    {");
+                foreach (var reference in subscription.Requires) {
+                    var code = FailureCode($"{hub.Name}.{subscription.Name}", reference);
+                    sb.AppendLine($"        await AuthorizeAsync(\"{EscapeViewString(PolicyName(reference))}\", \"{EscapeViewString(code)}\").ConfigureAwait(false);");
+                }
+                sb.AppendLine(subscription.Subscribe
+                    ? $"        await this.Groups.AddToGroupAsync(this.Context.ConnectionId, {groupCall}).ConfigureAwait(false);"
+                    : $"        await this.Groups.RemoveFromGroupAsync(this.Context.ConnectionId, {groupCall}).ConfigureAwait(false);");
+                sb.AppendLine("    }");
+            }
             sb.AppendLine();
         }
         if (presence is not null) {
@@ -2210,11 +2345,32 @@ public static class WorkspaceCSharpGenerator {
                     CompositionTypeText(domain.Domain, field.Type.TypeName, surfaceIndex),
                     Escape(field.Name)))];
             var allFields = FieldVariables(fields);
-            var joinParameters = string.Join(", ", allFields.Select(field => $"{field.Type} {field.Name}"));
-            var joinArguments = string.Join(", ", allFields.Select(field => field.Name));
-            var recordArguments = string.Join(", ", allFields.Select(field => field.Name).Append("connectionId"));
+            var joinFields = usesActor
+                ? [.. allFields.Where(field => !string.Equals(field.Field.Name, "actorName", StringComparison.Ordinal))]
+                : allFields;
+            var joinParameters = string.Join(", ", joinFields.Select(field => $"{field.Type} {field.Name}"));
+            var joinArgumentNames = new NameAllocator([.. allFields.Select(field => field.Name), "presence", "entries", "context", "connectionId"]);
+            var actorNameVariable = joinArgumentNames.Unique("__actorName");
+            var joinArguments = string.Join(", ", fields.Select(field =>
+                usesActor && string.Equals(field.Name, "actorName", StringComparison.Ordinal)
+                    ? actorNameVariable
+                    : Escape(field.Name)));
+            var presenceElementPath = $"{hub.Name}.{presence.Name}";
+            var presenceDenyCode = presence.Requires.Count > 0
+                ? FailureCode(presenceElementPath, presence.Requires[0])
+                : HubAuthorizationFacts.ConnectUnauthenticatedCode(domain.Domain, hub);
             sb.AppendLine($"    public async global::System.Threading.Tasks.Task Join({joinParameters})");
             sb.AppendLine("    {");
+            foreach (var reference in presence.Requires) {
+                sb.AppendLine($"        await AuthorizeAsync(\"{EscapeViewString(PolicyName(reference))}\", \"{EscapeViewString(FailureCode(presenceElementPath, reference))}\").ConfigureAwait(false);");
+            }
+            if (usesActor) {
+                var userVariable = joinArgumentNames.Unique("actorUser");
+                sb.AppendLine($"        var {userVariable} = this.Context.User;");
+                sb.AppendLine($"        var {actorNameVariable} = {userVariable} is null ? null : _principalMapper.Map({userVariable})?.Id;");
+                sb.AppendLine($"        if ({actorNameVariable} is null)");
+                sb.AppendLine($"            throw Failure(global::Poly.Runtime.DomainFailureKind.Unauthenticated, \"{EscapeViewString(presenceDenyCode)}\");");
+            }
             sb.AppendLine($"        var entries = _presence.Join({groupCall}, this.Context.ConnectionId, {joinArguments});");
             sb.AppendLine($"        await this.Groups.AddToGroupAsync(this.Context.ConnectionId, {groupCall}).ConfigureAwait(false);");
             sb.AppendLine($"        await this.Clients.Group({groupCall}).SendAsync(\"Presence\", {keyName}, entries).ConfigureAwait(false);");
@@ -2222,21 +2378,43 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine();
             var proposing = fields.First(field => string.Equals(field.Name, "proposing", StringComparison.Ordinal));
             var proposingType = CompositionTypeText(domain.Domain, proposing.Type.TypeName, surfaceIndex);
-            sb.AppendLine($"    public async global::System.Threading.Tasks.Task SetProposing({keyType} {keyName}, {proposingType} {Escape(proposing.Name)})");
-            sb.AppendLine("    {");
+            void AppendPresenceAuthorization() {
+                foreach (var reference in presence.Requires) {
+                    sb.AppendLine($"        await AuthorizeAsync(\"{EscapeViewString(PolicyName(reference))}\", \"{EscapeViewString(FailureCode(presenceElementPath, reference))}\").ConfigureAwait(false);");
+                }
+            }
+            if (presence.Requires.Count == 0) {
+                sb.AppendLine($"    public async global::System.Threading.Tasks.Task SetProposing({keyType} {keyName}, {proposingType} {Escape(proposing.Name)})");
+                sb.AppendLine("    {");
+            }
+            else {
+                sb.AppendLine($"    public async global::System.Threading.Tasks.Task SetProposing({keyType} {keyName}, {proposingType} {Escape(proposing.Name)})");
+                sb.AppendLine("    {");
+                AppendPresenceAuthorization();
+            }
             sb.AppendLine($"        var entries = _presence.SetProposing({groupCall}, this.Context.ConnectionId, {keyName}, {Escape(proposing.Name)});");
             sb.AppendLine($"        await this.Clients.Group({groupCall}).SendAsync(\"Presence\", {keyName}, entries).ConfigureAwait(false);");
             sb.AppendLine("    }");
             sb.AppendLine();
             sb.AppendLine($"    public async global::System.Threading.Tasks.Task Leave({keyType} {keyName})");
             sb.AppendLine("    {");
+            AppendPresenceAuthorization();
             sb.AppendLine($"        var entries = _presence.Leave({groupCall}, this.Context.ConnectionId, {keyName});");
             sb.AppendLine($"        await this.Groups.RemoveFromGroupAsync(this.Context.ConnectionId, {groupCall}).ConfigureAwait(false);");
             sb.AppendLine($"        await this.Clients.Group({groupCall}).SendAsync(\"Presence\", {keyName}, entries).ConfigureAwait(false);");
             sb.AppendLine("    }");
             sb.AppendLine();
-            sb.AppendLine($"    public {presenceType}[] GetPresence({keyType} {keyName}) =>");
-            sb.AppendLine($"        _presence.Who({groupCall});");
+            if (presence.Requires.Count == 0) {
+                sb.AppendLine($"    public {presenceType}[] GetPresence({keyType} {keyName}) =>");
+                sb.AppendLine($"        _presence.Who({groupCall});");
+            }
+            else {
+                sb.AppendLine($"    public async global::System.Threading.Tasks.Task<{presenceType}[]> GetPresence({keyType} {keyName})");
+                sb.AppendLine("    {");
+                AppendPresenceAuthorization();
+                sb.AppendLine($"        return _presence.Who({groupCall});");
+                sb.AppendLine("    }");
+            }
             sb.AppendLine();
             sb.AppendLine("    public override async global::System.Threading.Tasks.Task OnDisconnectedAsync(global::System.Exception? exception)");
             sb.AppendLine("    {");

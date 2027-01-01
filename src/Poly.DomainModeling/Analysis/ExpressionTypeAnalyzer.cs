@@ -786,8 +786,10 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 StampPolicyReference(context, pa, props);
                 _meaning.Checks.TryCheck(context, expr, CheckScope(context, expr, props, parameters, enumTypes));
                 return;
+            case QualifiedPolicyReference:
+                return;
             case ActorReference actor:
-                EnsureActorReference(context, actor, preferred: null, reportErrors: true);
+                EnsureActorReference(context, actor, preferred: PreferredActorEntity(props), reportErrors: true);
                 return;
             case ActorHasRole:
                 return;

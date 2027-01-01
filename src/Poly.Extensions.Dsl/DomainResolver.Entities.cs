@@ -328,6 +328,16 @@ public sealed partial class DomainResolver {
                     },
                     StageName: pr.StageName));
             }
+            else if (pr.QualifiedEntity is { } qualifiedEntity) {
+                var qualified = $"{qualifiedEntity}.{pr.PolicyName}";
+                var reference = new QualifiedPolicyReference(qualifiedEntity, pr.PolicyName) {
+                    Location = DslExpressionParser.LocationOf(pr.At),
+                };
+                DomainExpression expression = pr.Negated ? DomainExpression.Not(reference) : reference;
+                var name = pr.Negated ? PolicyNegation.NameOf(qualified) : qualified;
+                changes.Add(new AddPolicyToActionChange(_currentEntityName, pr.ActionName,
+                    new Policy(name, expression), StageName: pr.StageName));
+            }
             else if (pr.Negated) {
                 // require not PolicyName
                 if (_entityPolicies.TryGetValue(pr.PolicyName, out var expr)) {
@@ -362,15 +372,26 @@ public sealed partial class DomainResolver {
         }
 
         foreach (var sr in _pendingStageRequires) {
-            if (!_entityPolicies.TryGetValue(sr.PolicyName, out var expr)) {
+            Policy policy;
+            if (sr.QualifiedEntity is { } qualifiedEntity) {
+                var qualified = $"{qualifiedEntity}.{sr.PolicyName}";
+                var reference = new QualifiedPolicyReference(qualifiedEntity, sr.PolicyName) {
+                    Location = DslExpressionParser.LocationOf(sr.At),
+                };
+                DomainExpression expression = sr.Negated ? DomainExpression.Not(reference) : reference;
+                policy = new Policy(sr.Negated ? PolicyNegation.NameOf(qualified) : qualified, expression);
+            }
+            else if (!_entityPolicies.TryGetValue(sr.PolicyName, out var expr)) {
                 throw GrammarError.Error(
                     $"Stage '{sr.StageName}' requires policy '{sr.PolicyName}' " +
                     $"which is not defined on entity '{_currentEntityName}'.",
                     sr.At.Line, sr.At.Col);
             }
-            var policy = sr.Negated
-                ? new Policy(PolicyNegation.NameOf(sr.PolicyName), DomainExpression.Not(expr))
-                : new Policy(sr.PolicyName, expr);
+            else {
+                policy = sr.Negated
+                    ? new Policy(PolicyNegation.NameOf(sr.PolicyName), DomainExpression.Not(expr))
+                    : new Policy(sr.PolicyName, expr);
+            }
             changes.Add(new AddPolicyToStageChange(_currentEntityName, sr.StageName, policy));
         }
 

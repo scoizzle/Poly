@@ -27,6 +27,7 @@ public sealed class RemovedBindAndEventSyntaxTests {
         await Assert.That(ex).IsNotNull();
         await Assert.That(ex!.Message).Contains("bind");
         await Assert.That(ex.Message).Contains("removed");
+        await Assert.That(ex.Message).Contains("when");
         await Assert.That(ex.Line).IsEqualTo(6);
         await Assert.That(ex.Column).IsGreaterThan(0);
     }

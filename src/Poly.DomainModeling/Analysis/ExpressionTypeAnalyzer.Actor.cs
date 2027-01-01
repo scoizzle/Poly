@@ -15,6 +15,10 @@ internal sealed partial class ExpressionTypeAnalyzer {
     private static bool IsActorEntityName(AnalysisContext context, string? name) =>
         name is not null && EntityNamed(context, name)?.Actor is not null;
 
+    /// <summary>Inside an actor entity's own policy body, <c>actor</c> is that actor entity (#1504 slice 5).</summary>
+    private static string? PreferredActorEntity(Dictionary<string, string>? props) =>
+        props is EntityScope { Entity.Actor: not null } scope ? scope.Entity.Name : null;
+
     private static bool UseActorRoot(DomainExpression expression) => expression switch {
         ActorReference => true,
         MemberAccess member => UseActorRoot(member.Target),
@@ -67,6 +71,7 @@ internal sealed partial class ExpressionTypeAnalyzer {
         type = ExprType.Unresolved;
         if (!UseActorRoot(member))
             return false;
+        var preferredActor = PreferredActorEntity(props);
 
         // Build the member chain from the actor root outwards.
         var chain = new List<MemberAccess>();
@@ -96,6 +101,8 @@ internal sealed partial class ExpressionTypeAnalyzer {
                     return true;
                 }
                 var actors = ActorsDeclaringMember(context, memberName);
+                if (preferredActor is not null)
+                    actors = [.. actors.Where(actor => string.Equals(actor.Name, preferredActor, StringComparison.Ordinal))];
                 if (actors.Count == 0) {
                     if (reportErrors)
                         context.ReportError(step,

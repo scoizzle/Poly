@@ -107,13 +107,20 @@ public sealed class EntityReferenceHandlerGenerationTests {
     public async Task ActionEndpoint_PassesKeyOnce_AndMapsMissingReferenceTo404() {
         var program = ProgramSource();
         var route = MethodSource(program, "app.MapPost(\"/api/tenants/{id}/open\"", "\n});");
-        await Assert.That(route).Contains("if (dto.EntitlementRefId == null)");
-        await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", \"Entitlement not found\", \"entityrefgen.entitlement_not_found\");");
-        await Assert.That(route).Contains("var result = await actions.OpenAsync(id, dto.EntitlementRefId).ConfigureAwait(false);");
+        await Assert.That(route).Contains("var result = await actions.HttpRouteOpenAsync(id, dto.EntitlementRefId).ConfigureAwait(false);");
         await Assert.That(route).Contains("result.Error!.Kind == DomainFailureKind.MissingTarget");
         await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", result.Error!.Message, result.Error!.Code);");
         await Assert.That(route).DoesNotContain("await db.Entitlements");
         await Assert.That(route).DoesNotContain("var entitlementRef");
+
+        var handlers = HandlerSource();
+        var routeHandler = MethodSource(handlers, "HttpRouteOpenAsync(string id", "\n    }\n");
+        await Assert.That(routeHandler).Contains("if (entitlementRefId == null)");
+        await Assert.That(routeHandler).Contains(
+            "return DomainResult<Ledger>.Failure(DomainFailure.MissingTarget(\"Entitlement not found\", null, null, \"entityrefgen.entitlement_not_found\"));");
+        await Assert.That(routeHandler).Contains(
+            "var entitlementRef = await _db.Entitlements.Include(x => x.Tenant).SingleOrDefaultAsync(x => x.Id == entitlementRefId, ct).ConfigureAwait(false);");
+        await Assert.That(routeHandler).DoesNotContain("Entitlement entitlementRef");
     }
 
     [Test]

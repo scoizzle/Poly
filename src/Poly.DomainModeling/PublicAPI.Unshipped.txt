@@ -7271,3 +7271,5 @@ static Poly.DomainModeling.Analysis.ActorPolicyAuthorization.operator ==(Poly.Do
 static Poly.DomainModeling.Ontology.QualifiedPolicyReference.operator !=(Poly.DomainModeling.Ontology.QualifiedPolicyReference? left, Poly.DomainModeling.Ontology.QualifiedPolicyReference? right) -> bool
 static Poly.DomainModeling.Ontology.QualifiedPolicyReference.operator ==(Poly.DomainModeling.Ontology.QualifiedPolicyReference? left, Poly.DomainModeling.Ontology.QualifiedPolicyReference? right) -> bool
 virtual Poly.DomainModeling.Dispatch.DomainExpressionDispatch<TResult>.QualifiedPolicyReference(Poly.DomainModeling.Ontology.QualifiedPolicyReference! e) -> TResult
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.UsesActor.get -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.UsesActor.init -> void

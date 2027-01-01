@@ -704,7 +704,7 @@ public static class PolyRuntimeStorage
             catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
                 var mintedOffset = FindMintedColumn(ex, mintedColumns);
                 if (mintedOffset >= 0 && attempt < MaxMintedIdRetries
-                    && (db is not PolyDbContext retryPolicy || retryPolicy.AllowMintedIdRetry)
+                    && (db is not IPolyDbContext retryPolicy || retryPolicy.AllowMintedIdRetry)
                     && ReassignMintedColumn(db, mintedColumns, mintedOffset))
                     continue;
                 return MapUpdateFailure(db, entity, ex, uniqueColumns, uniqueIndexes);
@@ -750,7 +750,7 @@ public static class PolyRuntimeStorage
             catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
                 var mintedOffset = FindMintedColumn(ex, mintedColumns);
                 if (mintedOffset >= 0 && attempt < MaxMintedIdRetries
-                    && (db is not PolyDbContext retryPolicy || retryPolicy.AllowMintedIdRetry)
+                    && (db is not IPolyDbContext retryPolicy || retryPolicy.AllowMintedIdRetry)
                     && ReassignMintedColumn(db, mintedColumns, mintedOffset))
                     continue;
                 return MapUpdateFailure(db, entity, ex, uniqueColumns, uniqueIndexes);
@@ -1250,7 +1250,7 @@ public static class PolyRuntimeStorage
         if (ambient.Connection is not { } sharedConnection)
             return false;
         var connection = Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetDbConnection(db.Database);
-        var canJoin = db is PolyDbContext shared
+        var canJoin = db is IPolyDbContext shared
             ? shared.CanJoinSharedTransaction(ambient)
             : System.Object.ReferenceEquals(connection, sharedConnection);
         if (!canJoin)
@@ -1454,7 +1454,24 @@ public static class PolyRuntimeStorage
     private static bool IsIdentifierCharacter(char character) =>
         char.IsLetterOrDigit(character) || character == '_';
 
-    private static bool IsUniqueViolation(Microsoft.EntityFrameworkCore.DbUpdateException ex) {
+    /// <summary>Detaches pending Added entries whose CLR entity type name is in <paramref name="entityNames"/>.</summary>
+    public static void DetachPending(
+        Microsoft.EntityFrameworkCore.DbContext db,
+        params string[] entityNames) {
+        foreach (var entry in db.ChangeTracker.Entries()) {
+            if (entry.State != Microsoft.EntityFrameworkCore.EntityState.Added)
+                continue;
+            foreach (var name in entityNames) {
+                if (string.Equals(entry.Metadata.ClrType.Name, name, System.StringComparison.Ordinal)) {
+                    entry.State = Microsoft.EntityFrameworkCore.EntityState.Detached;
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>True when the update failure is a database unique-constraint violation.</summary>
+    public static bool IsUniqueViolation(Microsoft.EntityFrameworkCore.DbUpdateException ex) {
         var inner = ex.InnerException;
         if (inner == null)
             return false;
@@ -1483,59 +1500,41 @@ public static class PolyRuntimeStorage
     }
 }
 
-/// <summary>Shared EF Core DbContext base for generated domains: optimistic-concurrency version bumping around saves.</summary>
-public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
+/// <summary>Contract a generated DbContext implements for shared concurrency and transaction behavior.</summary>
+public interface IPolyDbContext
 {
-    private readonly string _versionPropertyName;
+    bool AllowMintedIdRetry { get; }
+    void DisableMintedIdRetry();
+    bool CanJoinSharedTransaction(System.Data.Common.DbTransaction transaction);
+}
 
-    protected PolyDbContext(
-        Microsoft.EntityFrameworkCore.DbContextOptions options,
-        string versionPropertyName = "Version") : base(options) {
-        System.ArgumentNullException.ThrowIfNull(versionPropertyName);
-        _versionPropertyName = versionPropertyName;
-    }
-
-    /// <summary>The shadow concurrency property name; a domain that already uses <c>Version</c> passes its renamed token.</summary>
-    protected virtual string VersionPropertyName => _versionPropertyName;
-
-    /// <summary>
-    /// False after a request dispatched a subscription hook or cross-domain handler (which can
-    /// write through another context), so a minted-id collision returns the typed Unique failure
-    /// instead of retrying with an id another writer already observed.
-    /// </summary>
-    internal bool AllowMintedIdRetry { get; private set; } = true;
-
-    /// <summary>Stops minted-id collision retry after an external contract-event dispatch observed the id.</summary>
-    public void DisableMintedIdRetry() => this.AllowMintedIdRetry = false;
-
-    /// <summary>True when <paramref name="transaction"/> is active on this context's database target; a provider-aware generated context overrides this for same-target enlistment across connections.</summary>
-    public virtual bool CanJoinSharedTransaction(System.Data.Common.DbTransaction transaction) =>
-        System.Object.ReferenceEquals(Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetDbConnection(this.Database), transaction?.Connection);
-
-    private bool BeforeSave() {
-        var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;
-        this.ChangeTracker.AutoDetectChangesEnabled = false;
+/// <summary>Shared concurrency bookkeeping for generated DbContexts around SaveChanges.</summary>
+public static class PolyDbContextRuntime
+{
+    public static bool BeforeSave(Microsoft.EntityFrameworkCore.DbContext context, string versionPropertyName) {
+        var autoDetect = context.ChangeTracker.AutoDetectChangesEnabled;
+        context.ChangeTracker.AutoDetectChangesEnabled = false;
         if (autoDetect) {
-            this.ChangeTracker.DetectChanges();
+            context.ChangeTracker.DetectChanges();
         }
-        this.BumpVersions();
+        BumpVersions(context, versionPropertyName);
         return autoDetect;
     }
 
-    private Microsoft.EntityFrameworkCore.Metadata.IProperty? VersionProperty(
-        Microsoft.EntityFrameworkCore.Metadata.IEntityType entityType) =>
-        entityType.FindProperty(this.VersionPropertyName);
+    private static Microsoft.EntityFrameworkCore.Metadata.IProperty? VersionProperty(
+        string versionPropertyName, Microsoft.EntityFrameworkCore.Metadata.IEntityType entityType) =>
+        entityType.FindProperty(versionPropertyName);
 
-    private void BumpVersions() {
+    private static void BumpVersions(Microsoft.EntityFrameworkCore.DbContext context, string versionPropertyName) {
         void Bump(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) {
-            var versionProperty = this.VersionProperty(entry.Metadata);
+            var versionProperty = VersionProperty(versionPropertyName, entry.Metadata);
             if (versionProperty != null) {
                 entry.Property(versionProperty).CurrentValue =
                     (long)entry.Property(versionProperty).OriginalValue! + 1L;
             }
         }
         System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>? relationshipChanges = null;
-        foreach (var entry in this.ChangeTracker.Entries()) {
+        foreach (var entry in context.ChangeTracker.Entries()) {
             if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Modified) {
                 Bump(entry);
                 if (RelationshipChanged(entry)) {
@@ -1559,10 +1558,10 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
                 foreach (var foreignKey in entry.Metadata.GetForeignKeys()) {
                     if (!IsAggregateParent(foreignKey) || !ForeignKeyChanged(entry, foreignKey))
                         continue;
-                    var original = this.FindPrincipal(foreignKey, KeyValues(entry, foreignKey, original: true), ref principals);
+                    var original = FindPrincipal(context, foreignKey, KeyValues(entry, foreignKey, original: true), ref principals);
                     if (original is not null)
                         AddParent(original, ref parents);
-                    var current = this.FindPrincipal(foreignKey, KeyValues(entry, foreignKey, original: false), ref principals);
+                    var current = FindPrincipal(context, foreignKey, KeyValues(entry, foreignKey, original: false), ref principals);
                     if (current is not null)
                         AddParent(current, ref parents);
                 }
@@ -1571,7 +1570,7 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
                 foreach (var foreignKey in entry.Metadata.GetForeignKeys()) {
                     if (!IsAggregateParent(foreignKey))
                         continue;
-                    var parent = this.FindPrincipal(foreignKey, KeyValues(entry, foreignKey,
+                    var parent = FindPrincipal(context, foreignKey, KeyValues(entry, foreignKey,
                         original: entry.State == Microsoft.EntityFrameworkCore.EntityState.Deleted), ref principals);
                     if (parent is not null)
                         AddParent(parent, ref parents);
@@ -1583,7 +1582,7 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
         foreach (var root in parents) {
             if (root.State != Microsoft.EntityFrameworkCore.EntityState.Unchanged)
                 continue;
-            var versionProperty = this.VersionProperty(root.Metadata);
+            var versionProperty = VersionProperty(versionPropertyName, root.Metadata);
             if (versionProperty is null)
                 continue;
             root.State = Microsoft.EntityFrameworkCore.EntityState.Modified;
@@ -1640,7 +1639,8 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
         return values;
     }
 
-    private Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry? FindPrincipal(
+    private static Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry? FindPrincipal(
+        Microsoft.EntityFrameworkCore.DbContext context,
         Microsoft.EntityFrameworkCore.Metadata.IForeignKey foreignKey,
         object?[] values,
         ref System.Collections.Generic.Dictionary<(Microsoft.EntityFrameworkCore.Metadata.IEntityType, Microsoft.EntityFrameworkCore.Metadata.IKey), System.Collections.Generic.Dictionary<object?[], Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>>? index) {
@@ -1658,7 +1658,7 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
         if (!index.TryGetValue(slot, out var entries)) {
             entries = new System.Collections.Generic.Dictionary<object?[], Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>(KeyValuesComparer.Instance);
             var keyProperties = foreignKey.PrincipalKey.Properties;
-            foreach (var candidate in this.ChangeTracker.Entries()) {
+            foreach (var candidate in context.ChangeTracker.Entries()) {
                 if (!object.ReferenceEquals(candidate.Metadata, foreignKey.PrincipalEntityType))
                     continue;
                 var key = new object?[keyProperties.Count];
@@ -1707,23 +1707,55 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
         }
     }
 
+}
+
+/// <summary>Shared EF Core DbContext base for generated domains: optimistic-concurrency version bumping around saves.</summary>
+public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext, IPolyDbContext
+{
+
+    private readonly string _versionPropertyName;
+
+    protected PolyDbContext(
+        Microsoft.EntityFrameworkCore.DbContextOptions options,
+        string versionPropertyName = "Version") : base(options) {
+        System.ArgumentNullException.ThrowIfNull(versionPropertyName);
+        _versionPropertyName = versionPropertyName;
+    }
+
+    /// <summary>The shadow concurrency property name; a domain that already uses <c>Version</c> passes its renamed token.</summary>
+    protected virtual string VersionPropertyName => _versionPropertyName;
+
+    /// <summary>
+    /// False after a request dispatched a subscription hook or cross-domain handler (which can
+    /// write through another context), so a minted-id collision returns the typed Unique failure
+    /// instead of retrying with an id another writer already observed.
+    /// </summary>
+    public bool AllowMintedIdRetry { get; private set; } = true;
+
+    /// <summary>Stops minted-id collision retry after an external contract-event dispatch observed the id.</summary>
+    public void DisableMintedIdRetry() => this.AllowMintedIdRetry = false;
+
+    /// <summary>True when <paramref name="transaction"/> is active on this context's database target; a provider-aware generated context overrides this for same-target enlistment across connections.</summary>
+    public virtual bool CanJoinSharedTransaction(System.Data.Common.DbTransaction transaction) =>
+        System.Object.ReferenceEquals(Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetDbConnection(this.Database), transaction?.Connection);
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess) {
-        var autoDetect = this.BeforeSave();
+        var autoDetect = PolyDbContextRuntime.BeforeSave(this, _versionPropertyName);
         try {
             return base.SaveChanges(acceptAllChangesOnSuccess);
         }
         finally {
-            this.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+            ChangeTracker.AutoDetectChangesEnabled = autoDetect;
         }
     }
 
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default) {
-        var autoDetect = this.BeforeSave();
+        var autoDetect = PolyDbContextRuntime.BeforeSave(this, _versionPropertyName);
         try {
             return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
         }
         finally {
-            this.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+            ChangeTracker.AutoDetectChangesEnabled = autoDetect;
         }
     }
 }

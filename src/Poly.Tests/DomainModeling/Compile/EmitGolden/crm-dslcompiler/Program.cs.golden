@@ -306,19 +306,18 @@ app.MapGet("/api/quotes/{id}/lines/{quoteLineId}", async (int id, int quoteLineI
 });
 
 app.MapPost("/api/leads/{email}/convert", async (string email, CrmDbContext db, LeadActions actions) => {
-    var entity = await db.Leads.FirstOrDefaultAsync(e => e.Email == email);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Lead not found", "crm.lead_not_found");
-    }
     try
     {
-        var result = await actions.ConvertAsync(email).ConfigureAwait(false);
+        var result = await actions.HttpRouteConvertAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget && result.Error!.Code == "crm.lead_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -330,19 +329,18 @@ app.MapPost("/api/leads/{email}/convert", async (string email, CrmDbContext db, 
 });
 
 app.MapPost("/api/leads/{email}/disqualify", async (string email, CrmDbContext db, LeadActions actions) => {
-    var entity = await db.Leads.FirstOrDefaultAsync(e => e.Email == email);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Lead not found", "crm.lead_not_found");
-    }
     try
     {
-        var result = await actions.DisqualifyAsync(email).ConfigureAwait(false);
+        var result = await actions.HttpRouteDisqualifyAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget && result.Error!.Code == "crm.lead_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -354,19 +352,18 @@ app.MapPost("/api/leads/{email}/disqualify", async (string email, CrmDbContext d
 });
 
 app.MapPost("/api/accounts/{id}/placehq", async (int id, PlaceHqDto dto, CrmDbContext db, AccountActions actions) => {
-    var entity = await db.Accounts.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
-    }
     try
     {
-        var result = await actions.PlaceHqAsync(id, dto.City, dto.Region).ConfigureAwait(false);
+        var result = await actions.HttpRoutePlaceHqAsync(id, dto.City, dto.Region).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.Ok(result.Value);
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget && result.Error!.Code == "crm.account_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -378,19 +375,18 @@ app.MapPost("/api/accounts/{id}/placehq", async (int id, PlaceHqDto dto, CrmDbCo
 });
 
 app.MapPost("/api/accounts/{id}/addcontact", async (int id, AddContactDto dto, CrmDbContext db, AccountActions actions) => {
-    var entity = await db.Accounts.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
-    }
     try
     {
-        var result = await actions.AddContactAsync(id, dto.Name, dto.Email).ConfigureAwait(false);
+        var result = await actions.HttpRouteAddContactAsync(id, dto.Name, dto.Email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.Ok(result.Value);
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget && result.Error!.Code == "crm.account_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -402,18 +398,9 @@ app.MapPost("/api/accounts/{id}/addcontact", async (int id, AddContactDto dto, C
 });
 
 app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto, CrmDbContext db, AccountActions actions) => {
-    var entity = await db.Accounts.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
-    }
     try
     {
-        if (dto.LeadId == null)
-        {
-            return StatusProblem(404, "Not Found", "Lead not found", "crm.lead_not_found");
-        }
-        var result = await actions.ConvertLeadAsync(id, dto.LeadId).ConfigureAwait(false);
+        var result = await actions.HttpRouteConvertLeadAsync(id, dto.LeadId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.Ok(result.Value);
@@ -434,19 +421,18 @@ app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto,
 });
 
 app.MapPost("/api/accounts/{id}/opendeal", async (int id, OpenDealDto dto, CrmDbContext db, AccountActions actions) => {
-    var entity = await db.Accounts.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
-    }
     try
     {
-        var result = await actions.OpenDealAsync(id, dto.Title, dto.Amount).ConfigureAwait(false);
+        var result = await actions.HttpRouteOpenDealAsync(id, dto.Title, dto.Amount).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.Ok(result.Value);
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget && result.Error!.Code == "crm.account_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -458,19 +444,18 @@ app.MapPost("/api/accounts/{id}/opendeal", async (int id, OpenDealDto dto, CrmDb
 });
 
 app.MapPost("/api/accounts/{id}/archive", async (int id, CrmDbContext db, AccountActions actions) => {
-    var entity = await db.Accounts.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
-    }
     try
     {
-        var result = await actions.ArchiveAsync(id).ConfigureAwait(false);
+        var result = await actions.HttpRouteArchiveAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget && result.Error!.Code == "crm.account_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -482,19 +467,18 @@ app.MapPost("/api/accounts/{id}/archive", async (int id, CrmDbContext db, Accoun
 });
 
 app.MapPost("/api/accounts/{id}/openticket", async (int id, OpenTicketDto dto, CrmDbContext db, AccountActions actions) => {
-    var entity = await db.Accounts.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
-    }
     try
     {
-        var result = await actions.OpenTicketAsync(id, dto.Subject).ConfigureAwait(false);
+        var result = await actions.HttpRouteOpenTicketAsync(id, dto.Subject).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.Ok(result.Value);
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget && result.Error!.Code == "crm.account_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -506,19 +490,18 @@ app.MapPost("/api/accounts/{id}/openticket", async (int id, OpenTicketDto dto, C
 });
 
 app.MapPost("/api/accounts/{id}/restore", async (int id, CrmDbContext db, AccountActions actions) => {
-    var entity = await db.Accounts.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Account not found", "crm.account_not_found");
-    }
     try
     {
-        var result = await actions.RestoreAsync(id).ConfigureAwait(false);
+        var result = await actions.HttpRouteRestoreAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget && result.Error!.Code == "crm.account_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -1124,18 +1107,9 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/reject", async (int id, in
 });
 
 app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbContext db, CampaignActions actions) => {
-    var entity = await db.Campaigns.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Campaign not found", "crm.campaign_not_found");
-    }
     try
     {
-        if (dto.WhoId == null)
-        {
-            return StatusProblem(404, "Not Found", "Contact not found", "crm.contact_not_found");
-        }
-        var result = await actions.EnrollAsync(id, dto.WhoId).ConfigureAwait(false);
+        var result = await actions.HttpRouteEnrollAsync(id, dto.WhoId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.Ok(result.Value);
@@ -1156,19 +1130,18 @@ app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbCon
 });
 
 app.MapPost("/api/campaigns/{id}/end", async (int id, CrmDbContext db, CampaignActions actions) => {
-    var entity = await db.Campaigns.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Campaign not found", "crm.campaign_not_found");
-    }
     try
     {
-        var result = await actions.EndAsync(id).ConfigureAwait(false);
+        var result = await actions.HttpRouteEndAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget && result.Error!.Code == "crm.campaign_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }

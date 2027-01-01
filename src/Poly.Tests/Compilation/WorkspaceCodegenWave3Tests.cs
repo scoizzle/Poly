@@ -276,7 +276,7 @@ public sealed class WorkspaceCodegenWave3Tests {
         var dbContext = files["Durability/DurabilityDbContext.cs"];
         await Assert.That(dbContext).Contains(": PolyDbContext");
         await Assert.That(dbContext).DoesNotContain("BumpVersions");
-        await Assert.That(files["Poly.Runtime/Poly.Runtime.cs"]).Contains("private void BumpVersions()");
+        await Assert.That(files["Poly.Runtime/Poly.Runtime.cs"]).Contains("private static void BumpVersions(Microsoft.EntityFrameworkCore.DbContext context, string versionPropertyName)");
         await Assert.That(files["Poly.Runtime/Poly.Runtime.cs"]).DoesNotContain("BumpVersions(object? entity = null)");
 
         // Read-only wrappers have no dead return branch.

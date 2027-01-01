@@ -59,13 +59,12 @@ public sealed partial class MinimalApiGenerator {
                     $"Actor authorization policy '{item.AuthorizationPolicyName}' has no entity policy '{item.PolicyName}'.");
             if (item.Kind == ActorPolicyKind.ResourceBased) {
                 var moduleMethod = ModuleMethod(entity, policy.Name);
-                var foreignActor = moduleMethod?.Parameters?.FirstOrDefault(parameter =>
-                    parameter.Name.StartsWith("__actor_", StringComparison.Ordinal)
-                    && !string.Equals(parameter.Name["__actor_".Length..], entity.Name, StringComparison.Ordinal));
-                if (foreignActor is not null) {
+                var actorParameter = moduleMethod?.Parameters?.FirstOrDefault(parameter =>
+                    parameter.Name.StartsWith("__actor_", StringComparison.Ordinal));
+                if (actorParameter is not null) {
                     Refusal = new ArtifactRefusal(
-                        $"Actor authorization policy '{item.AuthorizationPolicyName}' reads stored actor state through "
-                        + $"contributed parameter '{foreignActor.Name}', which the generated resource handler cannot supply until Slice 6a resolves the actor row.",
+                        $"Actor authorization policy '{item.AuthorizationPolicyName}' reads stored caller-actor state through "
+                        + $"contributed parameter '{actorParameter.Name}', which the generated resource handler cannot supply until Slice 6a resolves the caller actor row.",
                         DomainElementPath.Resolve(_domain, policy),
                         policy.Location ?? entity.Location ?? _domain.Location);
                     return null;

@@ -39,15 +39,3 @@ internal sealed record ActorMemberMetadata(
 internal sealed record ActorIdentityComparisonMetadata(
     string? LeftKeyProperty,
     string? RightKeyProperty) : IAnalysisMetadata;
-
-/// <summary>
-/// A property read inside an actor entity's own policy body (#1504 slice 5): the principal key or a
-/// claim property reads from the host principal first (and falls back to the stored row when the
-/// actor is stored), mirroring <c>actor.&lt;Member&gt;</c>.
-/// </summary>
-internal sealed record ActorSelfPropertyMetadata(
-    string ActorEntityName,
-    string PropertyName,
-    bool IsKey,
-    bool IsClaim,
-    bool PrincipalOnly) : IAnalysisMetadata;

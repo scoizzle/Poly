@@ -16,11 +16,6 @@ public sealed partial class DomainExpressionLoweringPass {
             p, typeHint: null, EffectiveMeaning, EffectiveForms);
         if (runtime is not null) return LoweredExpression.Of(runtime);
 
-        // An actor key/claim read inside the actor entity's own policy body (#1504 slice 5):
-        // principal-sourced (claims first, stored row fallback) like actor.<Member>.
-        if (_analysis.GetMetadata<ActorSelfPropertyMetadata>(p) is { } actorSelf)
-            return LowerActorSelfProperty(actorSelf);
-
         // A name analysis resolved to a named policy is a call to the generated result-typed
         // policy method (#1549). This precedes the parameter table: a policy wins over a
         // same-named action parameter, matching the named `require` rule (analysis stamped the node).

@@ -22,9 +22,6 @@ internal sealed class ActorPolicyAuthorizationAnalyzer : INodeAnalyzer {
             return;
         var policies = new List<ActorPolicyAuthorization>();
         foreach (var entity in domain.Types.OfType<Entity>()) {
-            var storage = entity.Actor is { } actor
-                ? actor.ClassifyStorage(entity, ActorMetadata.IsReferencedAsEntity(entity, domain))
-                : (ActorStorageMode?)null;
             foreach (var policy in entity.Policies) {
                 if (policy.IsInlineGuard)
                     continue;
@@ -33,7 +30,7 @@ internal sealed class ActorPolicyAuthorizationAnalyzer : INodeAnalyzer {
                 if (!isActorPolicy)
                     continue;
                 var principalOnly = IsPrincipalOnly(
-                    domain, context, entity, storage, policy.Expression,
+                    domain, context, entity, policy.Expression,
                     new HashSet<Policy>(Poly.Interpretation.ReferenceEqualityComparer.Instance));
                 var kind = principalOnly ? ActorPolicyKind.PrincipalOnly : ActorPolicyKind.ResourceBased;
                 policies.Add(new ActorPolicyAuthorization(
@@ -52,7 +49,6 @@ internal sealed class ActorPolicyAuthorizationAnalyzer : INodeAnalyzer {
         Domain domain,
         AnalysisContext context,
         Entity owner,
-        ActorStorageMode? ownerStorage,
         DomainExpression expression,
         HashSet<Policy> visiting) {
         switch (expression) {
@@ -70,26 +66,16 @@ internal sealed class ActorPolicyAuthorizationAnalyzer : INodeAnalyzer {
                     if (!visiting.Add(reference.Policy))
                         return false;
                     try {
-                        var referencedStorage = reference.Owner.Actor is { } actor
-                            ? actor.ClassifyStorage(reference.Owner, ActorMetadata.IsReferencedAsEntity(reference.Owner, domain))
-                            : (ActorStorageMode?)null;
                         return IsPrincipalOnly(
-                            domain, context, reference.Owner, referencedStorage,
+                            domain, context, reference.Owner,
                             reference.Policy.Expression, visiting);
                     }
                     finally {
                         visiting.Remove(reference.Policy);
                     }
                 }
-                if (owner.Actor is not { } ownerActor)
-                    return false;
-                if (owner.Properties.FirstOrDefault(candidate =>
-                        string.Equals(candidate.Name, property.Name, StringComparison.Ordinal)) is not { } own)
-                    return false;
-                if (string.Equals(own.Name, ownerActor.PrincipalKeyProperty, StringComparison.Ordinal))
-                    return true;
-                if (ownerActor.ClaimProperties.Contains(own.Name, StringComparer.Ordinal))
-                    return ownerStorage == ActorStorageMode.PrincipalOnly;
+                // Unqualified property reads in a policy declared on an actor entity are `this`:
+                // the record being acted on (the resource), never aliases of the caller `actor`.
                 return false;
             }
             case MemberAccess member: {
@@ -104,30 +90,30 @@ internal sealed class ActorPolicyAuthorizationAnalyzer : INodeAnalyzer {
                 };
             }
             case Comparison comparison:
-                return IsPrincipalOnly(domain, context, owner, ownerStorage, comparison.Left, visiting)
-                    && IsPrincipalOnly(domain, context, owner, ownerStorage, comparison.Right, visiting);
+                return IsPrincipalOnly(domain, context, owner, comparison.Left, visiting)
+                    && IsPrincipalOnly(domain, context, owner, comparison.Right, visiting);
             case And and:
-                return IsPrincipalOnly(domain, context, owner, ownerStorage, and.Left, visiting)
-                    && IsPrincipalOnly(domain, context, owner, ownerStorage, and.Right, visiting);
+                return IsPrincipalOnly(domain, context, owner, and.Left, visiting)
+                    && IsPrincipalOnly(domain, context, owner, and.Right, visiting);
             case Or or:
-                return IsPrincipalOnly(domain, context, owner, ownerStorage, or.Left, visiting)
-                    && IsPrincipalOnly(domain, context, owner, ownerStorage, or.Right, visiting);
+                return IsPrincipalOnly(domain, context, owner, or.Left, visiting)
+                    && IsPrincipalOnly(domain, context, owner, or.Right, visiting);
             case Not not:
-                return IsPrincipalOnly(domain, context, owner, ownerStorage, not.Operand, visiting);
+                return IsPrincipalOnly(domain, context, owner, not.Operand, visiting);
             case Add add:
-                return IsPrincipalOnly(domain, context, owner, ownerStorage, add.Left, visiting)
-                    && IsPrincipalOnly(domain, context, owner, ownerStorage, add.Right, visiting);
+                return IsPrincipalOnly(domain, context, owner, add.Left, visiting)
+                    && IsPrincipalOnly(domain, context, owner, add.Right, visiting);
             case Subtract subtract:
-                return IsPrincipalOnly(domain, context, owner, ownerStorage, subtract.Left, visiting)
-                    && IsPrincipalOnly(domain, context, owner, ownerStorage, subtract.Right, visiting);
+                return IsPrincipalOnly(domain, context, owner, subtract.Left, visiting)
+                    && IsPrincipalOnly(domain, context, owner, subtract.Right, visiting);
             case Multiply multiply:
-                return IsPrincipalOnly(domain, context, owner, ownerStorage, multiply.Left, visiting)
-                    && IsPrincipalOnly(domain, context, owner, ownerStorage, multiply.Right, visiting);
+                return IsPrincipalOnly(domain, context, owner, multiply.Left, visiting)
+                    && IsPrincipalOnly(domain, context, owner, multiply.Right, visiting);
             case Divide divide:
-                return IsPrincipalOnly(domain, context, owner, ownerStorage, divide.Left, visiting)
-                    && IsPrincipalOnly(domain, context, owner, ownerStorage, divide.Right, visiting);
+                return IsPrincipalOnly(domain, context, owner, divide.Left, visiting)
+                    && IsPrincipalOnly(domain, context, owner, divide.Right, visiting);
             case Negate negate:
-                return IsPrincipalOnly(domain, context, owner, ownerStorage, negate.Operand, visiting);
+                return IsPrincipalOnly(domain, context, owner, negate.Operand, visiting);
             default:
                 return false;
         }

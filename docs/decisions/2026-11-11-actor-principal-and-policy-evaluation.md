@@ -277,6 +277,15 @@ only in the target lowering layer below.
   property; other members read the actor record property. `actor has role "X"` reads roles from the
   principal. `actor.Id` and claim reads may evaluate from the principal alone; bare `actor` and
   entity-property reads require a resolved/stored actor.
+  **Owner ruling 2026-12-31 8:14 PM CT — `this` and `actor` are not aliases.** In a policy declared
+  on an actor entity, `this` (an unqualified property or member read) is the record being acted on
+  — the resource — and `actor` is the caller, exactly as on every other entity. They are never
+  aliases. A policy that reads `this` is resource-dependent and lowers to a resource-based
+  `AuthorizationHandler<TRequirement, TEntity>` with the target record as the resource; a policy
+  that reads only `actor` (roles, claims, `actor.Id`) stays principal-only. Canonical self-or-admin:
+  `Employee: actor { Id: Text key; CanEdit: policy { actor.Id == Id or actor has role "Admin" } }`
+  allows editing one's own record, denies another's record unless the caller has role `Admin`, and
+  fails closed 401 `Unauthenticated` when no principal is supplied.
 - **D5 = A — policies, guards, effects and entity-reference stamping.** v1 covers entity/action/stage
   policies, action/stage `require` guards, action effects and `evaluate_policy`/simulator, including
   scalar audit stamps (`assign ReviewedById to actor.Id`) and navigation stamping

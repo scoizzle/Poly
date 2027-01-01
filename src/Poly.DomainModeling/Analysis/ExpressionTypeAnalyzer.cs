@@ -172,14 +172,6 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         // would report twice. The set is per entity walk (the session re-runs this pass) and keyed
         // on the parameter scope, because an action's parameters change what a name infers to.
         var walked = new WalkedExpressions();
-        if (entity.Actor is not null) {
-            var storage = entity.Actor.ClassifyStorage(entity, ActorMetadata.IsReferencedAsEntity(entity, context.GetTypeLookup()!.Domain));
-            foreach (var policy in entity.Policies.Concat(entity.Stages.SelectMany(stage => stage.Policies)))
-                StampActorSelfProperties(context, entity, storage, policy.Expression);
-            foreach (var action in entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions)))
-                foreach (var policy in action.Policies)
-                    StampActorSelfProperties(context, entity, storage, policy.Expression);
-        }
         foreach (var policy in entity.Policies)
             WalkPolicy(context, policy, props, null, enumTypes, walked);
         foreach (var stage in entity.Stages) {

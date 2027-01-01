@@ -229,31 +229,6 @@ internal sealed partial class ExpressionTypeAnalyzer {
         }
     }
 
-    /// <summary>
-    /// Stamps own key/claim property reads inside an actor entity's policy bodies (#1504 slice 5)
-    /// so lowering reads them with the actor member semantics: key is the principal subject id,
-    /// a claim reads principal claims first and falls back to the stored row when the actor is stored.
-    /// </summary>
-    private static void StampActorSelfProperties(
-        AnalysisContext context, Entity entity, ActorStorageMode storage, DomainExpression expression) {
-        if (expression is PropertyAccess property) {
-            if (context.GetMetadata<ActorSelfPropertyMetadata>(property) is not null
-                || context.GetMetadata<PolicyReferenceMetadata>(property) is not null)
-                return;
-            var own = entity.Properties.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, property.Name, StringComparison.Ordinal));
-            if (own is null)
-                return;
-            var isKey = string.Equals(own.Name, entity.Actor!.PrincipalKeyProperty, StringComparison.Ordinal);
-            var isClaim = entity.Actor.ClaimProperties.Contains(own.Name, StringComparer.Ordinal);
-            context.SetMetadata(property, new ActorSelfPropertyMetadata(
-                entity.Name, own.Name, isKey, isClaim, storage == ActorStorageMode.PrincipalOnly));
-            return;
-        }
-        foreach (var child in expression.Children.OfType<DomainExpression>())
-            StampActorSelfProperties(context, entity, storage, child);
-    }
-
     /// <summary>Resolves the actor type of a bare <c>actor</c> comparison operand from the other operand or the unique actor.</summary>
     private string? ResolveActorComparisonOperand(
         AnalysisContext context,

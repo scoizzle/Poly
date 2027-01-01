@@ -26,7 +26,7 @@ public sealed class ActorPolicyTests {
         Employee: actor {
           Email: Text key
           Department: Text claim
-          Warehouse: policy { Department is "Logistics" and actor has role "warehouse" }
+          Warehouse: policy { actor.Department is "Logistics" and actor has role "warehouse" }
         }
         Order: entity {
           Title: Text
@@ -61,7 +61,7 @@ public sealed class ActorPolicyTests {
         Auditor: actor {
           Subject: Text key
           Region: Text claim
-          IsAuditor: policy { Region is "north" and actor has role "auditor" }
+          IsAuditor: policy { actor.Region is "north" and actor has role "auditor" }
         }
         Store: entity {
           Label: Text
@@ -307,7 +307,7 @@ public sealed class ActorPolicyTests {
             Employee: actor {
               Email: Text key
               Department: Text claim
-              Warehouse: policy { Department is "Logistics" }
+              Warehouse: policy { actor.Department is "Logistics" }
             }
             Order: entity {
               Title: Text
@@ -377,36 +377,91 @@ public sealed class ActorPolicyTests {
         await Assert.That(string.Join("\n", warnings.Select(d => d.ToString()))).IsEmpty();
     }
 
-    [Test]
-    public async Task LocalActorPolicy_ClaimFallback_ReadsActingActorRow_NotTargetRow() {
-        const string poly = """
-            domain ActorLocalPolicy
-            Employee: actor {
-              Email: Text key
-              Department: Text claim
-              Nick: Text optional
-              Logistics: policy { Department is "Logistics" }
-              Rename: action require Logistics { assign Nick to "renamed" }
-            }
-            """;
-        var executor = new ModuleInstanceExecutor(StorageDomain.Lowered(poly));
-        var aliceCreate = executor.Create("Employee", new Dictionary<string, object?> {
-            ["Email"] = "alice", ["Department"] = "Sales",
-        });
-        await Assert.That(aliceCreate.Succeeded).IsTrue();
-        var bobCreate = executor.Create("Employee", new Dictionary<string, object?> {
-            ["Email"] = "bob", ["Department"] = "Logistics",
-        });
-        await Assert.That(bobCreate.Succeeded).IsTrue();
-        var bob = bobCreate.Instance!;
-        var aliceNoClaim = new Principal("alice");
-        var denied = executor.Invoke(bob, "Rename", null, aliceNoClaim);
-        await Assert.That(denied.Succeeded).IsFalse();
-        await Assert.That(denied.Failure!.Kind).IsEqualTo(FailureKind.Forbidden);
+    private const string SelfOrAdminDomain = """
+        domain ActorSelfOrAdmin
+        Employee: actor {
+          Id: Text key
+          Nick: Text optional
+          CanEdit: policy { actor.Id == Id or actor has role "Admin" }
+          Edit: action require CanEdit {
+            assign Nick to "edited"
+          }
+        }
+        """;
 
-        var bobNoClaim = new Principal("bob");
-        var allowed = executor.Invoke(bob, "Rename", null, bobNoClaim);
-        await Assert.That(allowed.Succeeded).IsTrue();
+    [Test]
+    public async Task SelfOrAdminPolicy_ThisIsTargetRecordAndActorIsCaller_OnVmAndPrintedCSharp() {
+        var (domain, analysis) = EvolvedDomain.FromDsl(SelfOrAdminDomain);
+        await Assert.That(analysis.HasErrors).IsFalse();
+        var selfOrAdmin = analysis.GetMetadata<ActorAuthorizationMetadata>(domain)!.Policies
+            .Single(policy => policy.PolicyName == "CanEdit");
+        await Assert.That(selfOrAdmin.Kind).IsEqualTo(ActorPolicyKind.ResourceBased);
+        await Assert.That(selfOrAdmin.ResourceTypeName).IsEqualTo("Employee");
+
+        var executor = new ModuleInstanceExecutor(StorageDomain.Lowered(SelfOrAdminDomain));
+        var aliceCreate = executor.Create("Employee", new Dictionary<string, object?> { ["Id"] = "alice" });
+        await Assert.That(aliceCreate.Succeeded).IsTrue();
+        var bobCreate = executor.Create("Employee", new Dictionary<string, object?> { ["Id"] = "bob" });
+        await Assert.That(bobCreate.Succeeded).IsTrue();
+        var alice = aliceCreate.Instance!;
+        var bob = bobCreate.Instance!;
+        var alicePrincipal = new Principal("alice");
+        var adminPrincipal = new Principal("admin", ["Admin"]);
+
+        var selfEdit = executor.Invoke(alice, "Edit", null, alicePrincipal);
+        await Assert.That(selfEdit.Succeeded).IsTrue();
+        await Assert.That(alice.Bag["Nick"]).IsEqualTo("edited");
+
+        var otherEdit = executor.Invoke(bob, "Edit", null, alicePrincipal);
+        await Assert.That(otherEdit.Succeeded).IsFalse();
+        await Assert.That(otherEdit.Failure!.Kind).IsEqualTo(FailureKind.Forbidden);
+        var adminEdit = executor.Invoke(bob, "Edit", null, adminPrincipal);
+        await Assert.That(adminEdit.Succeeded).IsTrue();
+        await Assert.That(bob.Bag["Nick"]).IsEqualTo("edited");
+
+        var carolCreate = executor.Create("Employee", new Dictionary<string, object?> { ["Id"] = "carol" });
+        await Assert.That(carolCreate.Succeeded).IsTrue();
+        var noPrincipal = executor.Invoke(carolCreate.Instance!, "Edit");
+        await Assert.That(noPrincipal.Succeeded).IsFalse();
+        await Assert.That(noPrincipal.Failure!.Kind).IsEqualTo(FailureKind.Unauthenticated);
+
+        var cs = StorageDomain.Printed(SelfOrAdminDomain);
+        var warnings = ExportedCSharp.CompileWithWarningsAsErrors("ActorSelfOrAdminPrinted", [("ActorSelfOrAdmin.cs", cs)]);
+        await Assert.That(string.Join("\n", warnings.Select(d => d.ToString()))).IsEmpty();
+        var assembly = ExportedCSharp.CompileAndLoad(cs, "ActorSelfOrAdminPrinted");
+        var employeeType = assembly.GetType("Employee")!;
+        var printedAlice = ExportedCSharp.CreateEntity(employeeType, ("Id", "alice"));
+        var printedBob = ExportedCSharp.CreateEntity(employeeType, ("Id", "bob"));
+        var edit = employeeType.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Single(method => method.Name == "Edit");
+        object?[] Arguments(Assembly a, string? principalId, string? role) {
+            var principal = principalId is null
+                ? null
+                : PrintedSupport.New(a, "Principal", principalId,
+                    (IReadOnlyList<string>)(role is null ? Array.Empty<string>() : new[] { role }),
+                    (IReadOnlyDictionary<string, string>)new Dictionary<string, string>());
+            return edit.GetParameters().Select(parameter =>
+                parameter.ParameterType.FullName == "Poly.Runtime.Principal" ? principal : null).ToArray();
+        }
+        static string KindOf(object result) {
+            var error = result.GetType().GetProperty("Error")!.GetValue(result)!;
+            return error.GetType().GetProperty("Kind")!.GetValue(error)!.ToString()!;
+        }
+        var printedSelf = edit.Invoke(printedAlice, Arguments(assembly, "alice", null))!;
+        await Assert.That((bool)printedSelf.GetType().GetProperty("IsSuccess")!.GetValue(printedSelf)!).IsTrue();
+        await Assert.That(employeeType.GetProperty("Nick")!.GetValue(printedAlice)).IsEqualTo("edited");
+
+        var printedOther = edit.Invoke(printedBob, Arguments(assembly, "alice", null))!;
+        await Assert.That((bool)printedOther.GetType().GetProperty("IsSuccess")!.GetValue(printedOther)!).IsFalse();
+        await Assert.That(KindOf(printedOther)).IsEqualTo("Forbidden");
+
+        var printedAdmin = edit.Invoke(printedBob, Arguments(assembly, "admin", "Admin"))!;
+        await Assert.That((bool)printedAdmin.GetType().GetProperty("IsSuccess")!.GetValue(printedAdmin)!).IsTrue();
+
+        var printedBobAgain = ExportedCSharp.CreateEntity(employeeType, ("Id", "carol"));
+        var printedNoPrincipal = edit.Invoke(printedBobAgain, Arguments(assembly, null, null))!;
+        await Assert.That((bool)printedNoPrincipal.GetType().GetProperty("IsSuccess")!.GetValue(printedNoPrincipal)!).IsFalse();
+        await Assert.That(KindOf(printedNoPrincipal)).IsEqualTo("Unauthenticated");
     }
 
     [Test]
@@ -519,7 +574,7 @@ public sealed class ActorPolicyTests {
         var generated = CompileGeneratedAuthorization(ResourceAuthorizationDomain, out var assembly);
         await Assert.That(generated.Source).Contains("options.AddPolicy(\"ActorQualifiedResource.Employee.Warehouse\", policy =>");
         await Assert.That(generated.Source).Contains("AuthorizationHandler<EmployeeWarehouseRequirement, global::ActorQualifiedResource.Employee>");
-        await Assert.That(generated.Source).Contains("resource.Warehouse(resource, principal)");
+        await Assert.That(generated.Source).Contains("resource.Warehouse(principal)");
         await Assert.That(generated.Source).DoesNotContain("DbContext");
         await Assert.That(generated.Source).DoesNotContain("SingleOrDefault");
         await Assert.That(generated.Source).Contains("ActorQualifiedResource.Employee.Warehouse.Unauthenticated");
@@ -547,10 +602,54 @@ public sealed class ActorPolicyTests {
         await Assert.That(anonymous.Failure!.FailureReasons.Count).IsGreaterThan(0);
     }
 
+    [Test]
+    public async Task GeneratedAuthorization_SelfOrAdmin_ResourceHandler_CompilesAndEvaluates() {
+        const string poly = """
+            domain ActorSelfOrAdminAuth
+            uses sqlite
+            Employee: actor {
+              Id: Text key
+              Nick: Text optional
+              CanEdit: policy { actor.Id == Id or actor has role "Admin" }
+              Edit: action require CanEdit {
+                assign Nick to "edited"
+              }
+            }
+            """;
+        var generated = CompileGeneratedAuthorization(poly, out var assembly);
+        await Assert.That(generated.Source).Contains("options.AddPolicy(\"ActorSelfOrAdminAuth.Employee.CanEdit\", policy =>");
+        await Assert.That(generated.Source).Contains("AuthorizationHandler<EmployeeCanEditRequirement, global::ActorSelfOrAdminAuth.Employee>");
+        await Assert.That(generated.Source).Contains("resource.CanEdit(principal)");
+        await Assert.That(generated.Source).DoesNotContain("DbContext");
+        await Assert.That(generated.Source).DoesNotContain("SingleOrDefault");
+
+        var services = new ServiceCollection();
+        using var provider = BuildServices(assembly, services);
+        var authorization = provider.GetRequiredService<IAuthorizationService>();
+        var employeeType = assembly.GetType("ActorSelfOrAdminAuth.Employee")!;
+        var aliceRecord = ExportedCSharp.CreateEntity(employeeType, ("Id", "alice"));
+        var bobRecord = ExportedCSharp.CreateEntity(employeeType, ("Id", "bob"));
+        ClaimsPrincipal User(string id, params string[] roles) {
+            var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, id) };
+            claims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
+            return new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
+        }
+        var alice = User("alice");
+        var admin = User("admin", "Admin");
+
+        var selfResult = await authorization.AuthorizeAsync(alice, aliceRecord, "ActorSelfOrAdminAuth.Employee.CanEdit");
+        await Assert.That(selfResult.Succeeded).IsTrue();
+        var otherResult = await authorization.AuthorizeAsync(alice, bobRecord, "ActorSelfOrAdminAuth.Employee.CanEdit");
+        await Assert.That(otherResult.Succeeded).IsFalse();
+        var adminResult = await authorization.AuthorizeAsync(admin, bobRecord, "ActorSelfOrAdminAuth.Employee.CanEdit");
+        await Assert.That(adminResult.Succeeded).IsTrue();
+        var anonymous = await authorization.AuthorizeAsync(new ClaimsPrincipal(new ClaimsIdentity()), aliceRecord,
+            "ActorSelfOrAdminAuth.Employee.CanEdit");
+        await Assert.That(anonymous.Succeeded).IsFalse();
+    }
+
     private static ServiceProvider BuildServices(Assembly assembly, IServiceCollection services) {
-        var authType = assembly.GetType("ActorAuth.ActorAuthorization")
-            ?? assembly.GetType("ActorQualifiedResource.ActorAuthorization")
-            ?? throw new InvalidOperationException("Generated ActorAuthorization type not found.");
+        var authType = assembly.GetTypes().Single(type => type.Name == "ActorAuthorization");
         var add = authType.GetMethod("AddActorAuthorization", BindingFlags.Public | BindingFlags.Static)
             ?? throw new InvalidOperationException("Generated AddActorAuthorization not found.");
         add.Invoke(null, [services]);

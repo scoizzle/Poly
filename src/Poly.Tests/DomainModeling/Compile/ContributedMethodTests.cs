@@ -8,6 +8,7 @@ using Poly.Extensions.CSharp;
 using Poly.Extensions.Product;
 
 using Poly.Interpretation;
+using Poly.Tests.TestHelpers;
 namespace Poly.Tests.DomainModeling.Compile;
 
 /// <summary>
@@ -128,8 +129,8 @@ public class ContributedMethodTests {
 
         var issue = Method(module, "Lot", "Issue");
         await Assert.That(Names(issue)).IsEqualTo("code,db");
-        // The plain action body threads the contributed port into the child factory.
-        var issueBody = Method(module, "Lot", "Issue");
+        // The action wrapper delegates to its lowered body, which threads the contributed port into the child factory.
+        var issueBody = module.First(t => t.Name == "Lot").Methods!.BodyMethod("Issue");
         await Assert.That(LastArgument(issueBody, "CreateWidgets")).IsEqualTo("db");
 
         var touch = Method(module, "Lot", "Touch");

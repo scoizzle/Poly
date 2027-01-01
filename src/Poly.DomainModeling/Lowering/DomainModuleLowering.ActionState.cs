@@ -46,10 +46,12 @@ public sealed partial class DomainModuleLowering {
         Scalar,
         List,
         Set,
+        ListCopy,
     }
 
     /// <summary>One typed slot in an entity's action-state snapshot. List slots hold their element count and
-    /// restore only the trailing append; set slots hold a copy of the set.</summary>
+    /// restore only the trailing append; ListCopy slots hold a full list copy for lists whose elements can be
+    /// removed or replaced (actor stamp inverses); set slots hold a copy of the set.</summary>
     private sealed record ActionStateSlot(
         string Name,
         Node Type,
@@ -161,7 +163,9 @@ public sealed partial class DomainModuleLowering {
                      p.Setter is not null && p.Getter?.Body is null && !p.IsStatic))
             slots.Add(ClassifyActionStateSlot(entity, prop.Name, prop.MemberType));
         foreach (var field in fields.Where(static f => !f.IsStatic && !f.IsConst && !IsCachedNavigationView(f)))
-            slots.Add(ClassifyActionStateSlot(entity, field.Name, field.MemberType));
+            slots.Add(ClassifyActionStateSlot(
+                entity, field.Name, field.MemberType,
+                fullListSnapshot: IsActorStampInverseField(entity, field.Name, domain)));
 
         var snapshotTypes = new List<TypeDefinitionNode>();
         var plans = catalog.PlansFor(entity.Name);
@@ -352,10 +356,13 @@ public sealed partial class DomainModuleLowering {
     private static Node SnapshotSlot(string fieldName) =>
         new Member(new Variable("state"), fieldName);
 
-    private static ActionStateSlot ClassifyActionStateSlot(Entity entity, string name, Node type) {
+    private static ActionStateSlot ClassifyActionStateSlot(
+        Entity entity, string name, Node type, bool fullListSnapshot = false) {
         var optional = type is OptionalTypeReference;
         var inner = type is OptionalTypeReference opt ? opt.InnerType : type;
         if (TryListElement(inner, out var element)) {
+            if (fullListSnapshot)
+                return new ActionStateSlot(name, type, ActionStateSlotKind.ListCopy, optional, element, null, type);
             Node snapshotType = TypeReference.To(typeof(int));
             if (optional)
                 snapshotType = new OptionalTypeReference(snapshotType);
@@ -385,6 +392,12 @@ public sealed partial class DomainModuleLowering {
                 new Member(new NullForgiving(member), "Count")),
             ActionStateSlotKind.List =>
                 new Member(member, "Count"),
+            ActionStateSlotKind.ListCopy when slot.Optional => new Syntactic.Conditional(
+                new Equal(member, new Constant(null)),
+                new Constant(null),
+                new New(slot.SnapshotType, new NullForgiving(member))),
+            ActionStateSlotKind.ListCopy =>
+                new New(slot.SnapshotType, member),
             ActionStateSlotKind.Set when slot.Optional => new Syntactic.Conditional(
                 new Equal(member, new Constant(null)),
                 new Constant(null),
@@ -431,6 +444,16 @@ public sealed partial class DomainModuleLowering {
                 else {
                     yield return overflow;
                 }
+                break;
+            }
+            case ActionStateSlotKind.ListCopy: {
+                var listType = new NamedTypeReference("List", TypeArguments: [slot.ElementType!]);
+                yield return new Assignment(member, slot.Optional
+                    ? new Syntactic.Conditional(
+                        new Equal(saved, new Constant(null)),
+                        new Constant(null),
+                        new New(listType, new NullForgiving(saved)))
+                    : new New(listType, saved));
                 break;
             }
             case ActionStateSlotKind.Set: {
@@ -2056,7 +2079,7 @@ public sealed partial class DomainModuleLowering {
                     PushEffects(conditional.ThenEffects, action, binders);
                     break;
                 case AssignEffect assign:
-                    CollectAssignedSlot(assign);
+                    CollectAssignedSlot(assign, action);
                     break;
                 case StageTransitionEffect transition:
                     CollectStageTransition(transition.TargetStage.StageName, action);
@@ -2277,7 +2300,7 @@ public sealed partial class DomainModuleLowering {
             }
         }
 
-        private void CollectAssignedSlot(AssignEffect assign) {
+        private void CollectAssignedSlot(AssignEffect assign, Action? action) {
             if (assign.Target is not PropertyAccess target) {
                 throw new InvalidOperationException(
                     $"Assign target on '{_owner.Name}' is not a plain property and cannot be restored soundly.");
@@ -2293,12 +2316,67 @@ public sealed partial class DomainModuleLowering {
                 _selfSlots.Add(property.Name);
                 return;
             }
+            if (FindActorStampNavigation(_owner, _env.Domain, target.Name) is { } navigation) {
+                CollectActorStampWrites(navigation);
+                return;
+            }
             if (string.Equals(target.Name, "CurrentStage", StringComparison.Ordinal) && _owner.Stages.Count > 0) {
                 _selfSlots.Add("CurrentStage");
                 return;
             }
             throw new InvalidOperationException(
                 $"Assign target '{target.Name}' on entity '{_owner.Name}' cannot be restored soundly.");
+        }
+
+        /// <summary>
+        /// An actor navigation stamp (#1504 D5) writes the source's stamp reference, the old and new
+        /// actor rows' paired inverse, and for a singular inverse the prior source that pointed at the
+        /// new actor. Capture all of them so a failed action restores the aggregate and both actor rows.
+        /// </summary>
+        private void CollectActorStampWrites(Relationship navigation) {
+            var stampProperty = ToPascalCase(navigation.Name);
+            _selfSlots.Add(stampProperty);
+            var actorEntity = _env.FindEntity(navigation.Target.TypeName);
+            var inverse = ActorStampFacts.Inverse(_owner, navigation, _env.Domain);
+            if (inverse is null)
+                return;
+            var inverseIsCollection = CreateInWiring.IsCollection(inverse);
+            var inverseSlot = inverseIsCollection
+                ? "_" + DomainTypeMapping.ToCamelCase(ToPascalCase(inverse.Name))
+                : ToPascalCase(inverse.Name);
+            var actorParameter = new Parameter(ActorRuntimeNames.ActorParameter(actorEntity.Name));
+            var oldActor = new Member(_subject, stampProperty);
+            AddTarget(
+                "stamp-new-actor:" + navigation.Name,
+                actorParameter,
+                actorEntity.Name,
+                isCollection: false,
+                nullable: true,
+                [inverseSlot],
+                AlwaysCaptureFilter.Instance);
+            AddTarget(
+                "stamp-old-actor:" + navigation.Name,
+                oldActor,
+                actorEntity.Name,
+                isCollection: false,
+                nullable: true,
+                [inverseSlot],
+                AlwaysCaptureFilter.Instance);
+            if (inverseIsCollection)
+                return;
+            var inverseProperty = ToPascalCase(inverse.Name);
+            Node priorSource = new Syntactic.Conditional(
+                new Equal(actorParameter, new Constant(null)),
+                new Constant(null),
+                new Member(new NullForgiving(actorParameter), inverseProperty));
+            AddTarget(
+                "stamp-prior-source:" + navigation.Name,
+                priorSource,
+                _owner.Name,
+                isCollection: false,
+                nullable: true,
+                [stampProperty],
+                AlwaysCaptureFilter.Instance);
         }
 
         private static bool IsUnsupportedMutableCollectionShapeName(string typeName) =>

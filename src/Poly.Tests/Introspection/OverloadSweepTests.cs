@@ -244,7 +244,16 @@ public class OverloadSweepTests {
     /// line can only appear, never change winner. The run drops these lines before comparing, so every baseline entry is
     /// still compared on what it had; a changed winner anywhere still fails. Each row names its slice and is pinned below.
     /// </summary>
-    private static readonly (string Identity, string Why)[] ExplainedAdditions = [];
+    private static readonly (string Identity, string Why)[] ExplainedAdditions = [
+        ("System.Collections.IList.Clear()",
+         "Action rollback list restore clears a captured list snapshot at a new generated site."),
+        ("System.Collections.IList.RemoveAt(System.Int32)",
+         "Action rollback list restore removes a trailing list entry at a new generated site."),
+        ("System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Count()",
+         "Action rollback list restore reads the list count at a new generated site."),
+        ("System.Nullable`1[[System.Int32, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
+         "Action rollback list restore reads the captured optional count at a new generated site."),
+    ];
 
     /// <summary>
     /// Identities of single-overload methods whose sites a slice adds, removes or moves: the filter hides both the presence
@@ -270,6 +279,10 @@ public class OverloadSweepTests {
          "#1504 slice 2: Poly.Runtime.Principal.CopyClaims reads each claim key while copying."),
         ("System.Collections.Generic.KeyValuePair`2[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
          "#1504 slice 2: Poly.Runtime.Principal.CopyClaims reads each claim value while validating and copying."),
+        ("System.Collections.ICollection.get_Count()",
+         "Action rollback list restore reads the list count through ICollection at new generated sites."),
+        ("System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Add(System.String)",
+         "Action rollback set restore copies a captured set at new generated sites."),
     ];
 
     /// <summary>

@@ -335,6 +335,21 @@ public sealed partial class DomainModuleLowering {
         return false;
     }
 
+    /// <summary>True when <paramref name="fieldName"/> is the collection field of an actor stamp inverse.</summary>
+    internal static bool IsActorStampInverseField(Entity entity, string fieldName, Domain domain) {
+        foreach (var navigation in entity.Navigations) {
+            if (!CreateInWiring.IsCollection(navigation)
+                || !string.Equals(
+                    "_" + DomainTypeMapping.ToCamelCase(ToPascalCase(navigation.Name)),
+                    fieldName,
+                    StringComparison.Ordinal))
+                continue;
+            if (IsActorStampInverse(entity, navigation, domain))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>True when <paramref name="entity"/> has a stampable actor navigation named <paramref name="name"/>.</summary>
     internal static Relationship? FindActorStampNavigation(Entity entity, Domain domain, string name) =>
         entity.Navigations.FirstOrDefault(rel =>

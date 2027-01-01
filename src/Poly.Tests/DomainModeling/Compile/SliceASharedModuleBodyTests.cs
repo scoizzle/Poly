@@ -36,8 +36,10 @@ public class SliceASharedModuleBodyTests {
         await Assert.That(issue).IsNotNull();
         await Assert.That(issue!.Body).IsNotNull();
         var bodyMethod = lotType.Methods.BodyMethod("Issue");
-        await Assert.That(ReferenceEquals(bodyMethod, issue)).IsTrue()
-            .Because("a plain action method is its own body method");
+        await Assert.That(bodyMethod.Name).IsEqualTo(ActionBodies.Prefix + "Issue")
+            .Because("a rollback-scoped action keeps its public wrapper separate from the shared lowered body");
+        await Assert.That(ReferenceEquals(bodyMethod, issue)).IsFalse()
+            .Because("the wrapper owns scope capture/restore while the body holds the lowered effects");
         var body = bodyMethod!.Body!;
 
         // Export-shaped: ThisReference present — not a Parameter("entity")-rooted twin.

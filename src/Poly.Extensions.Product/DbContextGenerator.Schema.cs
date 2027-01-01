@@ -73,9 +73,14 @@ public sealed partial class DbContextGenerator {
             AddTable(table);
             var entity = entityByName[store.Name];
 
-            var shadowKey = ShadowKeyName(entity, store);
-            AddColumn(table, shadowKey, "int", "INTEGER", required: true);
-            lines.Add($"primary-key {table} PK_{table} cols={shadowKey}");
+            if (UsesSharedActorKey(entity, store)) {
+                lines.Add($"primary-key {table} PK_{table} cols={PrimaryKeyPropertyName(entity, store)}");
+            }
+            else {
+                var shadowKey = ShadowKeyName(entity, store);
+                AddColumn(table, shadowKey, "int", "INTEGER", required: true);
+                lines.Add($"primary-key {table} PK_{table} cols={shadowKey}");
+            }
 
             AddColumn(table, _versionProperty, "long", "INTEGER", required: true, defaultValue: "0");
 
@@ -110,12 +115,18 @@ public sealed partial class DbContextGenerator {
                 }
             }
 
+            var primaryKeyProperty = PrimaryKeyPropertyName(entity, store);
+            var primaryKeyIsSharedActor = UsesSharedActorKey(entity, store);
             foreach (var column in store.Columns.Where(static column => column.IsUnique)) {
+                if (primaryKeyIsSharedActor && string.Equals(column.Name, primaryKeyProperty, StringComparison.Ordinal))
+                    continue;
                 var physical = PhysicalColumnName(column);
                 AddIndex(table, $"IX_{table}_{physical}", unique: true, [physical]);
             }
 
-            if (store.KeyIndex is { IsUnique: true } keyIndex) {
+            if (store.KeyIndex is { IsUnique: true } keyIndex
+                && !(primaryKeyIsSharedActor && keyIndex.Columns.Count == 1
+                    && string.Equals(keyIndex.Columns[0].Name, primaryKeyProperty, StringComparison.Ordinal))) {
                 if (keyIndex.Columns.Count == 1 && !keyIndex.Columns[0].IsUnique) {
                     var physical = PhysicalColumnName(keyIndex.Columns[0]);
                     AddIndex(table, $"IX_{table}_{physical}", unique: true, [physical]);
@@ -175,9 +186,22 @@ public sealed partial class DbContextGenerator {
                     var keyName = ShadowFkTargetKeyName(navigation);
                     foreignKeyColumn = ShadowForeignKeyName(entity, navigation, keyName);
                     var principalEntity = entityByName[principalStore.Name];
-                    principalColumn = ShadowKeyName(principalEntity, principalStore);
-                    AddColumn(dependentStore.TableName, foreignKeyColumn, "int", "INTEGER",
-                        required: navigation.IsRequired);
+                    if (UsesSharedActorKey(principalEntity, principalStore)) {
+                        var principalKeyProperty = PrimaryKeyPropertyName(principalEntity, principalStore);
+                        var principalKeyColumn = principalStore.Columns.First(column =>
+                            string.Equals(column.Name, principalKeyProperty, StringComparison.Ordinal));
+                        principalColumn = ResolvePhysicalColumn(principalStore, principalKeyProperty);
+                        AddColumn(dependentStore.TableName, foreignKeyColumn,
+                            principalKeyColumn.ClrTypeName, principalKeyColumn.ColumnType,
+                            required: navigation.IsRequired,
+                            isEnum: principalKeyColumn.IsEnum,
+                            maxLength: principalKeyColumn.MaxLength?.ToString(CultureInfo.InvariantCulture));
+                    }
+                    else {
+                        principalColumn = ShadowKeyName(principalEntity, principalStore);
+                        AddColumn(dependentStore.TableName, foreignKeyColumn, "int", "INTEGER",
+                            required: navigation.IsRequired);
+                    }
                 }
 
                 var foreignKeyName = $"FK_{dependentStore.TableName}_{principalStore.TableName}_{foreignKeyColumn}";
@@ -197,8 +221,8 @@ public sealed partial class DbContextGenerator {
 
                 if (provenScalar) {
                     var principalEntity = entityByName[principalStore.Name];
-                    var shadowKey = ShadowKeyName(principalEntity, principalStore);
-                    if (!string.Equals(navigation.PrincipalKeyPropertyName, shadowKey, StringComparison.Ordinal)) {
+                    var primaryKey = PrimaryKeyPropertyName(principalEntity, principalStore);
+                    if (!string.Equals(navigation.PrincipalKeyPropertyName, primaryKey, StringComparison.Ordinal)) {
                         var alternateKeyName = $"AK_{principalStore.TableName}_{principalColumn}";
                         AddUniqueKey(principalStore.TableName, alternateKeyName, [principalColumn]);
                     }
@@ -342,22 +366,38 @@ public sealed partial class DbContextGenerator {
             var secondKey = join.SecondKey;
             var firstColumn = join.FirstColumn;
             var secondColumn = join.SecondColumn;
-            addColumn(table, firstColumn, "int", "INTEGER", true, false, null, false, null);
-            addColumn(table, secondColumn, "int", "INTEGER", true, false, null, false, null);
+            var firstKeyColumn = firstStore.Columns.FirstOrDefault(column =>
+                string.Equals(column.Name, firstKey, StringComparison.Ordinal));
+            var secondKeyColumn = secondStore.Columns.FirstOrDefault(column =>
+                string.Equals(column.Name, secondKey, StringComparison.Ordinal));
+            addColumn(table, firstColumn,
+                firstKeyColumn?.ClrTypeName ?? "int", firstKeyColumn?.ColumnType ?? "INTEGER",
+                true, firstKeyColumn?.IsEnum ?? false,
+                firstKeyColumn?.MaxLength?.ToString(CultureInfo.InvariantCulture), false, null);
+            addColumn(table, secondColumn,
+                secondKeyColumn?.ClrTypeName ?? "int", secondKeyColumn?.ColumnType ?? "INTEGER",
+                true, secondKeyColumn?.IsEnum ?? false,
+                secondKeyColumn?.MaxLength?.ToString(CultureInfo.InvariantCulture), false, null);
             lines.Add($"primary-key {table} PK_{table} cols={firstColumn},{secondColumn}");
             joinPrimaryKeys.Add((table, [firstColumn, secondColumn]));
+            var firstPrincipalColumn = firstKeyColumn is null
+                ? firstKey
+                : ResolvePhysicalColumn(firstStore, firstKey);
+            var secondPrincipalColumn = secondKeyColumn is null
+                ? secondKey
+                : ResolvePhysicalColumn(secondStore, secondKey);
             var firstForeignKey = new SchemaForeignKey(
                 table, $"FK_{table}_{firstStore.TableName}_{firstColumn}", [firstColumn],
-                firstStore.TableName, [firstKey], true, StorageDeleteBehavior.Cascade.ToString(), false);
+                firstStore.TableName, [firstPrincipalColumn], true, StorageDeleteBehavior.Cascade.ToString(), false);
             var secondForeignKey = new SchemaForeignKey(
                 table, $"FK_{table}_{secondStore.TableName}_{secondColumn}", [secondColumn],
-                secondStore.TableName, [secondKey], true, StorageDeleteBehavior.Cascade.ToString(), false);
+                secondStore.TableName, [secondPrincipalColumn], true, StorageDeleteBehavior.Cascade.ToString(), false);
             foreignKeys.Add(firstForeignKey);
             foreignKeys.Add(secondForeignKey);
             lines.Add($"foreign-key {firstForeignKey.Table} {firstForeignKey.Name} cols={firstColumn} "
-                + $"principal={firstForeignKey.PrincipalTable}({firstKey}) required=true delete=Cascade");
+                + $"principal={firstForeignKey.PrincipalTable}({firstPrincipalColumn}) required=true delete=Cascade");
             lines.Add($"foreign-key {secondForeignKey.Table} {secondForeignKey.Name} cols={secondColumn} "
-                + $"principal={secondForeignKey.PrincipalTable}({secondKey}) required=true delete=Cascade");
+                + $"principal={secondForeignKey.PrincipalTable}({secondPrincipalColumn}) required=true delete=Cascade");
         }
     }
 

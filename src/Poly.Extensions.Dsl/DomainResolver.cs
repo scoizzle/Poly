@@ -42,7 +42,7 @@ public sealed partial class DomainResolver : DslCursor {
     // The document's declared type names, known before any body is parsed (IndexDeclaredTypeNames), so
     // whether `Name: Type` is a property or a navigation never depends on declaration order.
     private readonly HashSet<string> _entityNames = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _actorNames = new(StringComparer.Ordinal);
+    private HashSet<string>? _actorNames;
     private readonly HashSet<string> _enumTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _valueTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _namedTypeNames = new(StringComparer.Ordinal);
@@ -304,7 +304,7 @@ public sealed partial class DomainResolver : DslCursor {
                     _entityNames.Add(head.Name());
                 else if (marked.Kind == TokenKind.Identifier && marked.TextEquals("actor")) {
                     _entityNames.Add(head.Name());
-                    _actorNames.Add(head.Name());
+                    (_actorNames ??= new HashSet<string>(StringComparer.Ordinal)).Add(head.Name());
                 }
                 else if (marked.Kind == TokenKind.Enum)
                     _enumTypeNames.Add(head.Name());
@@ -325,7 +325,7 @@ public sealed partial class DomainResolver : DslCursor {
                     _entityNames.Add(head.Name());
                 else if (third.Kind == TokenKind.Identifier && third.TextEquals("actor")) {
                     _entityNames.Add(head.Name());
-                    _actorNames.Add(head.Name());
+                    (_actorNames ??= new HashSet<string>(StringComparer.Ordinal)).Add(head.Name());
                 }
                 else if (third.Kind == TokenKind.Enum)
                     _enumTypeNames.Add(head.Name());
@@ -438,24 +438,13 @@ public sealed partial class DomainResolver : DslCursor {
             Advance(); // '.'
             var tail = ParseIdentifierList();
             list[0] = list[0] + "." + tail[0];
-            list.AddRange(tail.Skip(1));
+            for (var i = 1; i < tail.Count; i++)
+                list.Add(tail[i]);
             return list;
         }
         while (Current.Kind == TokenKind.Comma) {
             Advance();
             list.Add(ExpectIdentifier(TokenKind.Identifier, "identifier"));
-        }
-        return list;
-    }
-
-    /// <summary>Splits a require list identifier into an optional qualified actor entity and policy name.</summary>
-    private List<(string? QualifiedEntity, string PolicyName)> ParsePolicyReferenceList() {
-        var list = new List<(string? QualifiedEntity, string PolicyName)>();
-        foreach (var item in ParseIdentifierList()) {
-            var dot = item.IndexOf('.');
-            list.Add(dot < 0
-                ? (null, item)
-                : (item[..dot], item[(dot + 1)..]));
         }
         return list;
     }

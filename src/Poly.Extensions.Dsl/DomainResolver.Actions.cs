@@ -112,8 +112,10 @@ public sealed partial class DomainResolver {
                     HasAuthoredName: true));
             }
             else if (IsPolicyRequireListStart(paramList)) {
-                var policies = ParsePolicyReferenceList();
-                foreach (var (qualifiedEntity, policyName) in policies) {
+                foreach (var item in ParseIdentifierList()) {
+                    var dot = item.IndexOf('.');
+                    var qualifiedEntity = dot < 0 ? null : item[..dot];
+                    var policyName = dot < 0 ? item : item[(dot + 1)..];
                     _pendingRequires.Add(new PendingRequire(actionName, stageName, policyName, negated, requireToken,
                         Parameters: paramList, QualifiedEntity: qualifiedEntity));
                 }
@@ -234,14 +236,17 @@ public sealed partial class DomainResolver {
     /// </summary>
     private bool IsQualifiedPolicyReferenceStart(int offset, List<Property>? parameters) {
         var name = Peek(offset).Name();
-        if (_actorNames.Contains(name))
+        if (_actorNames?.Contains(name) == true)
             return true;
-        if (parameters?.Any(parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal)) == true)
-            return false;
-        if (_entityMembers.Any(member =>
-                member.Kind is EntityMemberKind.Property or EntityMemberKind.Navigation
-                && string.Equals(member.Name, name, StringComparison.Ordinal)))
-            return false;
+        if (parameters is not null) {
+            foreach (var parameter in parameters)
+                if (string.Equals(parameter.Name, name, StringComparison.Ordinal))
+                    return false;
+        }
+        foreach (var member in _entityMembers)
+            if (member.Kind is EntityMemberKind.Property or EntityMemberKind.Navigation
+                && string.Equals(member.Name, name, StringComparison.Ordinal))
+                return false;
         if (_entityNames.Contains(name))
             return true;
         return name.Length > 0 && char.IsUpper(name[0]);

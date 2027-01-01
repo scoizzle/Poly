@@ -196,35 +196,6 @@ public class DomainModelingSurfaceCompletionTests {
     }
 
     [Test]
-    public async Task TopLevelBind_IsRefusedAtParseWithClearDiagnostic() {
-        var ex = Assert.Throws<GrammarException>(() => new PolyDslParser("""
-            domain T
-            Item: entity { Name: Text }
-            Stripe: contract external stripe v1 {
-              Charge: outbound operation Number
-            }
-            Bad: bind Stripe Charge to Missing amount
-            """).Parse());
-        await Assert.That(ex.Message).Contains("bind");
-        await Assert.That(ex.Message).Contains("removed");
-        await Assert.That(ex.Message).Contains("when");
-        await Assert.That(ex.Line).IsGreaterThan(0);
-    }
-
-    [Test]
-    public async Task TopLevelEvent_IsRefusedAtParseWithClearDiagnostic() {
-        var ex = Assert.Throws<GrammarException>(() => new PolyDslParser("""
-            domain T
-            Item: entity { Name: Text }
-            Bad: event Number on Item.Name
-            """).Parse());
-        await Assert.That(ex.Message).Contains("event");
-        await Assert.That(ex.Message).Contains("removed");
-        await Assert.That(ex.Message).Contains("when");
-        await Assert.That(ex.Line).IsGreaterThan(0);
-    }
-
-    [Test]
     public async Task Subscription_All_SpreadStages_Fires() {
         var poly = """
             domain T

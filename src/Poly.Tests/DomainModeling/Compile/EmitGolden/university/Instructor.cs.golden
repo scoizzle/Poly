@@ -30,6 +30,28 @@ public class Instructor
         {
             return DomainResult.Failure(DomainFailure.Stage("'GoOnLeave' requires stage 'Ready' on entity 'Instructor'.", "Instructor.GoOnLeave", "Ready", "University.Instructor.GoOnLeave.Stage.Ready"));
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfGoOnLeave();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfGoOnLeave()
+    {
         this.CurrentStage = InstructorStage.Leave;
         return DomainResult.Success();
     }
@@ -39,6 +61,28 @@ public class Instructor
         {
             return DomainResult.Failure(DomainFailure.Stage("'Return' requires stage 'Leave' on entity 'Instructor'.", "Instructor.Return", "Leave", "University.Instructor.Return.Stage.Leave"));
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReturn();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReturn()
+    {
         this.CurrentStage = InstructorStage.Ready;
         return DomainResult.Success();
     }
@@ -58,4 +102,18 @@ public class Instructor
         }
         return DomainResult<Instructor>.Success(new Instructor(name, email));
     }
+    internal __InstructorActionState CaptureActionState() => new __InstructorActionState(this.CurrentStage);
+    internal void RestoreActionState(__InstructorActionState state)
+    {
+        this.CurrentStage = state.F0;
+    }
+}
+
+internal sealed class __InstructorActionState
+{
+    internal __InstructorActionState(InstructorStage p0)
+    {
+        this.F0 = p0;
+    }
+    public InstructorStage F0 { get; private set; }
 }

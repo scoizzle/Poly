@@ -38,6 +38,31 @@ public class Loan
         {
             return DomainResult.Failure(DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active", "Library.Loan.MarkOverdue.Stage.Active"));
         }
+        var __savedThisState = this.CaptureActionState_1();
+        var __savedTarget0 = this.Patron;
+        __PatronActionState __savedTargetState0 = __savedTarget0.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfMarkOverdue();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState(__savedTargetState0);
+                this.RestoreActionState_1(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfMarkOverdue()
+    {
         this.CurrentStage = LoanStage.Overdue;
         var __notify0 = this.NotifyOverdueSubscribers();
         if (!__notify0.IsSuccess)
@@ -52,6 +77,28 @@ public class Loan
         {
             return DomainResult.Failure(DomainFailure.Stage("'Return' requires stage 'Overdue' on entity 'Loan'.", "Loan.Return", "Overdue", "Library.Loan.Return.Stage.Overdue"));
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReturn();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReturn()
+    {
         this.Amount = 0L;
         this.CurrentStage = LoanStage.Returned;
         return DomainResult.Success();
@@ -100,8 +147,22 @@ public class Loan
             return DomainResult<Loan>.Failure(DomainFailure.Range("'Amount' must be <= 500.", "Loan.Amount", null, "Library.Loan.Amount.Range"));
         }
         var __created = new Loan(book, patron, __amount);
-        patron.AttachLoans(__created);
-        return DomainResult<Loan>.Success(__created);
+        var __savedTarget0 = patron;
+        __PatronActionState_1 __savedTargetState0 = __savedTarget0.CaptureActionState_1();
+        var __succeeded = false;
+        try
+        {
+            patron.AttachLoans(__created);
+            __succeeded = true;
+            return DomainResult<Loan>.Success(__created);
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                __savedTarget0.RestoreActionState_1(__savedTargetState0);
+            }
+        }
     }
     private int EnterNotifyCascade()
     {
@@ -116,4 +177,38 @@ public class Loan
     {
         this._notifyDepth = depth;
     }
+    internal __LoanActionState CaptureActionState() => new __LoanActionState(this.Amount, this.CurrentStage);
+    internal void RestoreActionState(__LoanActionState state)
+    {
+        this.Amount = state.F0;
+        this.CurrentStage = state.F1;
+    }
+    internal __LoanActionState_1 CaptureActionState_1() => new __LoanActionState_1(this.CurrentStage, this._notifyDepth);
+    internal void RestoreActionState_1(__LoanActionState_1 state)
+    {
+        this.CurrentStage = state.F0;
+        this._notifyDepth = state.F1;
+    }
+}
+
+internal sealed class __LoanActionState
+{
+    internal __LoanActionState(long p0, LoanStage p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public long F0 { get; private set; }
+    public LoanStage F1 { get; private set; }
+}
+
+internal sealed class __LoanActionState_1
+{
+    internal __LoanActionState_1(LoanStage p0, int p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public LoanStage F0 { get; private set; }
+    public int F1 { get; private set; }
 }

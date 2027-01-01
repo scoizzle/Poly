@@ -33,4 +33,18 @@ public class Schedule
         }
         return DomainResult<Schedule>.Success(new Schedule(day, state));
     }
+    internal __ScheduleActionState CaptureActionState() => new __ScheduleActionState(this.State);
+    internal void RestoreActionState(__ScheduleActionState state)
+    {
+        this.State = state.F0;
+    }
+}
+
+internal sealed class __ScheduleActionState
+{
+    internal __ScheduleActionState(string p0)
+    {
+        this.F0 = p0;
+    }
+    public string F0 { get; private set; }
 }

@@ -58,7 +58,9 @@ public class StageEntryFactsParityTests {
                     assigned.Add(target.MemberName);
                     break;
                 case Invoke { Delegate: Member { Value: ThisReference } callee }
-                    when methods.Contains(callee.MemberName) && visited.Add(callee.MemberName):
+                    when methods.Contains(callee.MemberName)
+                        && !IsRollbackStateHelper(callee.MemberName)
+                        && visited.Add(callee.MemberName):
                     foreach (var method in methods[callee.MemberName])
                         Collect(method.Body);
                     break;
@@ -87,6 +89,12 @@ public class StageEntryFactsParityTests {
         assigned.IntersectWith(propertyNames);
         return assigned;
     }
+
+    private static bool IsRollbackStateHelper(string methodName) =>
+        methodName.StartsWith(
+            Poly.DomainModeling.Lowering.DomainModuleLowering.CaptureActionStateMethodName, StringComparison.Ordinal)
+        || methodName.StartsWith(
+            Poly.DomainModeling.Lowering.DomainModuleLowering.RestoreActionStateMethodName, StringComparison.Ordinal);
 
     private static bool HoldsParameter(Node node, IReadOnlySet<string> ctorParameters) =>
         node is Parameter p && ctorParameters.Contains(p.Name)

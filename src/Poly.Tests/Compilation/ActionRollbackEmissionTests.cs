@@ -676,8 +676,10 @@ public sealed class ActionRollbackEmissionTests {
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
         await Assert.That(files["ParamNested/Shop.cs"]).Contains("CaptureActionState");
+        await Assert.That(files["ParamNested/Shop.cs"]).Contains("__ShopActionState");
         await Assert.That(files["ParamNested/Cart.cs"]).Contains("CaptureActionState");
-        await Assert.That(files["ParamNested/Poly.Types.cs"]).Contains("ActionState");
+        await Assert.That(files["ParamNested/Cart.cs"]).Contains("__CartActionState");
+        await Assert.That(files["ParamNested/Poly.Types.cs"]).DoesNotContain("ActionState");
 
         static object? Property(IReadOnlyDictionary<string, object?> properties, string name) =>
             properties.FirstOrDefault(pair => string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
@@ -740,9 +742,12 @@ public sealed class ActionRollbackEmissionTests {
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
         await Assert.That(files["WhereNested/Top.cs"]).Contains("CaptureActionState");
+        await Assert.That(files["WhereNested/Top.cs"]).Contains("__TopActionState");
         await Assert.That(files["WhereNested/Mid.cs"]).Contains("CaptureActionState");
+        await Assert.That(files["WhereNested/Mid.cs"]).Contains("__MidActionState");
         await Assert.That(files["WhereNested/Leaf.cs"]).Contains("CaptureActionState");
-        await Assert.That(files["WhereNested/Poly.Types.cs"]).Contains("ActionState");
+        await Assert.That(files["WhereNested/Leaf.cs"]).Contains("__LeafActionState");
+        await Assert.That(files["WhereNested/Poly.Types.cs"]).DoesNotContain("ActionState");
 
         static object? Property(IReadOnlyDictionary<string, object?> properties, string name) =>
             properties.FirstOrDefault(pair => string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
@@ -825,8 +830,9 @@ public sealed class ActionRollbackEmissionTests {
             await Assert.That(slice).Contains("__succeeded");
         }
         await Assert.That(parent).Contains("ActionState");
+        await Assert.That(parent).Contains("__ParentActionState");
         var types = files["RollbackSelection/Poly.Types.cs"];
-        await Assert.That(types).Contains("ActionState");
+        await Assert.That(types).DoesNotContain("ActionState");
 
         var detachedCompiled = Compile(("detached.poly", DetachedCreate));
         const string detachedProbe = """
@@ -877,9 +883,10 @@ public sealed class ActionRollbackEmissionTests {
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
         await Assert.That(files["Wide/Thing.cs"]).Contains("CaptureActionState");
         await Assert.That(files["Wide/Thing.cs"]).Contains("RestoreActionState");
+        await Assert.That(files["Wide/Thing.cs"]).Contains("ActionState");
+        await Assert.That(files["Wide/Thing.cs"]).Contains("ThingActionState");
         var types = files["Wide/Poly.Types.cs"];
-        await Assert.That(types).Contains("ActionState");
-        await Assert.That(types).Contains("ThingActionState");
+        await Assert.That(types).DoesNotContain("ActionState");
     }
     private const string FilterReadsChangedState = """
         domain FilterState

@@ -32,7 +32,29 @@ public class Warehouse
     {
         get => this._trucksView ?? (this._trucksView = this._trucks.AsReadOnly());
     }
-    internal DomainResult<Truck> CreateTrucks(string vin, long maxLoad, long? currentLoad = default, TruckStatus? status = default) => Truck.Create(vin, maxLoad, this, currentLoad, status);
+    internal DomainResult<Truck> CreateTrucks(string vin, long maxLoad, long? currentLoad = default, TruckStatus? status = default)
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCreateTrucks(vin, maxLoad, currentLoad, status);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Truck> __BodyOfCreateTrucks(string vin, long maxLoad, long? currentLoad, TruckStatus? status) => Truck.Create(vin, maxLoad, this, currentLoad, status);
     internal void AttachTrucks(Truck child)
     {
         this._trucks.Add(child);
@@ -82,6 +104,28 @@ public class Warehouse
         {
             return DomainResult<Truck>.Failure(__validationFailure0);
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfRegisterTruck(vin, maxLoad);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Truck> __BodyOfRegisterTruck(string vin, long maxLoad)
+    {
         var __create0 = this.CreateTrucks(vin, maxLoad);
         if (!__create0.IsSuccess)
         {
@@ -153,4 +197,28 @@ public class Warehouse
         }
         return DomainResult<Warehouse>.Success(new Warehouse(code, name, zip, capacity, __safetyStock, __status));
     }
+    internal __WarehouseActionState CaptureActionState() => new __WarehouseActionState(this._trucks.Count);
+    internal void RestoreActionState(__WarehouseActionState state)
+    {
+        if (state.F0 == 0)
+        {
+            this._trucks.Clear();
+        }
+        else
+        {
+            while (this._trucks.Count > state.F0)
+            {
+                this._trucks.RemoveAt(this._trucks.Count - 1);
+            }
+        }
+    }
+}
+
+internal sealed class __WarehouseActionState
+{
+    internal __WarehouseActionState(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
 }

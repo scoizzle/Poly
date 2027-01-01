@@ -44,4 +44,28 @@ public class Patron
         }
         return DomainResult<Patron>.Success(new Patron(name));
     }
+    internal __PatronActionState CaptureActionState() => new __PatronActionState(this._fines.Count);
+    internal void RestoreActionState(__PatronActionState state)
+    {
+        if (state.F0 == 0)
+        {
+            this._fines.Clear();
+        }
+        else
+        {
+            while (this._fines.Count > state.F0)
+            {
+                this._fines.RemoveAt(this._fines.Count - 1);
+            }
+        }
+    }
+}
+
+internal sealed class __PatronActionState
+{
+    internal __PatronActionState(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
 }

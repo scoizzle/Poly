@@ -27,6 +27,21 @@ public sealed partial class DomainModuleLowering {
     internal static string ActionStateRestoreMethodName(int planIndex) =>
         planIndex == 0 ? RestoreActionStateMethodName : $"{RestoreActionStateMethodName}_{planIndex}";
 
+    internal static bool IsActionStateTypeName(string entityName, string typeName) {
+        var prefix = $"__{entityName}ActionState";
+        if (!typeName.StartsWith(prefix, StringComparison.Ordinal))
+            return false;
+        if (typeName.Length == prefix.Length)
+            return true;
+        if (typeName[prefix.Length] != '_' || typeName.Length == prefix.Length + 1)
+            return false;
+        for (var i = prefix.Length + 1; i < typeName.Length; i++) {
+            if (typeName[i] is < '0' or > '9')
+                return false;
+        }
+        return true;
+    }
+
     private enum ActionStateSlotKind {
         Scalar,
         List,
@@ -1187,6 +1202,10 @@ public sealed partial class DomainModuleLowering {
         private readonly HashSet<SubscriptionDispatchPlanEntry> _computingSubscriptions =
             new(System.Collections.Generic.ReferenceEqualityComparer.Instance);
         private readonly Dictionary<(string Entity, string Action), ActionPlanResult> _actionPlans = [];
+        private Dictionary<(string Entity, string Action), ActionPlanResult>? _passPlans;
+        private Dictionary<(string Entity, string Action), ActionPlanResult>? _previousPlans;
+        private HashSet<(string Entity, string Action)>? _activeActionKeys;
+        private bool _actionCycleCutUsed;
 
         public sealed record ActionPlanResult(ActionWritePlan Plan, IReadOnlySet<string> Stages);
 
@@ -1350,47 +1369,107 @@ public sealed partial class DomainModuleLowering {
 
         /// <summary>
         /// Builds an action's rollback plan and every nested plan it depends on. Dependencies are resolved
-        /// on an explicit stack so a long acyclic invoke chain does not recurse through the CLR stack; an
-        /// edge back into the active path fails closed as a recursive action rollback plan.
+        /// on an explicit stack so a long acyclic invoke chain does not recurse through the CLR stack. A cycle
+        /// is cut at the back-edge to the ancestor plan's own slots; the planning pass repeats until every
+        /// plan in the cycle is stable, so the cut keeps all state the ancestor subtree already captures.
         /// </summary>
         public ActionPlanResult ActionPlanFor(string entityName, string actionName) {
             var root = (Entity: entityName, Action: actionName);
             if (_actionPlans.TryGetValue(root, out var cached))
                 return cached;
-            var active = new List<(string Entity, string Action)> { root };
-            var activeSet = new HashSet<(string Entity, string Action)> { root };
-            while (active.Count > 0) {
-                var key = active[^1];
-                try {
-                    var entity = FindEntity(key.Entity);
-                    var collector = new RollbackWriteCollector(this, entity, captureRelatedTargets: true);
-                    collector.CollectActionByName(key.Action);
-                    _actionPlans[key] = new ActionPlanResult(collector.BuildPlan(), collector.ReachedStages);
-                    active.RemoveAt(active.Count - 1);
-                    activeSet.Remove(key);
-                }
-                catch (ActionPlanPendingException pending) {
-                    if (_actionPlans.ContainsKey(pending.Key))
-                        continue;
-                    if (!activeSet.Add(pending.Key))
+            var previous = new Dictionary<(string Entity, string Action), ActionPlanResult>();
+            var savedPass = _passPlans;
+            var savedPrevious = _previousPlans;
+            var savedActive = _activeActionKeys;
+            var savedCut = _actionCycleCutUsed;
+            try {
+                for (var pass = 0; ; pass++) {
+                    if (pass > 0)
+                        _subscriptionPlans.Clear();
+                    var passPlans = new Dictionary<(string Entity, string Action), ActionPlanResult>();
+                    var active = new List<(string Entity, string Action)> { root };
+                    var activeSet = new HashSet<(string Entity, string Action)> { root };
+                    _passPlans = passPlans;
+                    _previousPlans = previous;
+                    _activeActionKeys = activeSet;
+                    _actionCycleCutUsed = false;
+                    while (active.Count > 0) {
+                        var key = active[^1];
+                        try {
+                            var entity = FindEntity(key.Entity);
+                            var collector = new RollbackWriteCollector(this, entity, captureRelatedTargets: true);
+                            collector.CollectActionByName(key.Action);
+                            passPlans[key] = new ActionPlanResult(collector.BuildPlan(), collector.ReachedStages);
+                            active.RemoveAt(active.Count - 1);
+                            activeSet.Remove(key);
+                        }
+                        catch (ActionPlanPendingException pending) {
+                            if (passPlans.ContainsKey(pending.Key) || _actionPlans.ContainsKey(pending.Key))
+                                continue;
+                            if (!activeSet.Add(pending.Key))
+                                throw new InvalidOperationException(
+                                    $"Recursive action rollback plan for action '{pending.Key.Entity}.{pending.Key.Action}'.");
+                            active.Add(pending.Key);
+                        }
+                        catch {
+                            active.Clear();
+                            activeSet.Clear();
+                            throw;
+                        }
+                    }
+                    if (!_actionCycleCutUsed || PlansStable(passPlans, previous)) {
+                        foreach (var pair in passPlans)
+                            _actionPlans[pair.Key] = pair.Value;
+                        return _actionPlans[root];
+                    }
+                    if (pass >= 64)
                         throw new InvalidOperationException(
-                            $"Recursive action rollback plan for action '{pending.Key.Entity}.{pending.Key.Action}'.");
-                    active.Add(pending.Key);
-                }
-                catch {
-                    active.Clear();
-                    activeSet.Clear();
-                    throw;
+                            $"Action rollback plan for '{root.Entity}.{root.Action}' did not converge.");
+                    previous = passPlans;
                 }
             }
-            return _actionPlans[root];
+            finally {
+                _passPlans = savedPass;
+                _previousPlans = savedPrevious;
+                _activeActionKeys = savedActive;
+                _actionCycleCutUsed = savedCut;
+            }
         }
 
-        /// <summary>The cached plan, or a pending signal the planner frame resolves and retries on.</summary>
+        private static bool PlansStable(
+            Dictionary<(string Entity, string Action), ActionPlanResult> current,
+            Dictionary<(string Entity, string Action), ActionPlanResult> previous) {
+            if (current.Count != previous.Count)
+                return false;
+            foreach (var pair in current) {
+                if (!previous.TryGetValue(pair.Key, out var prior))
+                    return false;
+                if (!string.Equals(
+                        PlanKey(pair.Value.Plan), PlanKey(prior.Plan), StringComparison.Ordinal)
+                    || !pair.Value.Stages.SetEquals(prior.Stages))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>The cached pass or final plan, or a pending signal the planner frame resolves and retries on.</summary>
         public ActionPlanResult RequireActionPlan(string entityName, string actionName) {
-            if (_actionPlans.TryGetValue((entityName, actionName), out var cached))
+            var key = (entityName, actionName);
+            if (_passPlans is not null && _passPlans.TryGetValue(key, out var passPlan))
+                return passPlan;
+            if (_activeActionKeys is not null && _activeActionKeys.Contains(key)) {
+                _actionCycleCutUsed = true;
+                if (_previousPlans is not null && _previousPlans.TryGetValue(key, out var previous))
+                    return new ActionPlanResult(
+                        ActionWritePlan.SelfOnly(previous.Plan.SelfSlots), previous.Stages);
+                return new ActionPlanResult(
+                    ActionWritePlan.SelfOnly([]), new HashSet<string>(StringComparer.Ordinal));
+            }
+            if (_actionPlans.TryGetValue(key, out var cached))
                 return cached;
-            throw new ActionPlanPendingException((entityName, actionName));
+            if (_passPlans is null)
+                return ActionPlanFor(entityName, actionName);
+            throw new ActionPlanPendingException(key);
         }
 
         public ActionPlanResult RequireActionPlans(string entityName, IReadOnlyList<string> actionNames) {
@@ -1437,6 +1516,7 @@ public sealed partial class DomainModuleLowering {
         private readonly HashSet<string> _visitedStageEffects = new(StringComparer.Ordinal);
         private readonly HashSet<string> _reachedStages = new(StringComparer.Ordinal);
         private readonly Dictionary<string, DomainTypeReference> _freeParameters = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _activeCreatedEntryWrites;
         private readonly Stack<CollectWork> _work = new();
 
         private abstract record CollectWork;
@@ -1455,13 +1535,15 @@ public sealed partial class DomainModuleLowering {
 
         public RollbackWriteCollector(
             RollbackPlanEnvironment env, Entity owner, bool captureRelatedTargets, Node? subject = null,
-            Func<Relationship, Node?>? navigationTarget = null, string? localSubscriberEntityName = null) {
+            Func<Relationship, Node?>? navigationTarget = null, string? localSubscriberEntityName = null,
+            HashSet<string>? activeCreatedEntryWrites = null) {
             _env = env;
             _owner = owner;
             _captureRelatedTargets = captureRelatedTargets;
             _subject = subject ?? new ThisReference();
             _navigationTarget = navigationTarget;
             _localSubscriberEntityName = localSubscriberEntityName;
+            _activeCreatedEntryWrites = activeCreatedEntryWrites ?? new HashSet<string>(StringComparer.Ordinal);
         }
 
         private Node? TargetExpression(Relationship navigation) =>
@@ -2310,43 +2392,52 @@ public sealed partial class DomainModuleLowering {
             Action? action) {
             if (created.InitialStage is not { OnEntryEffects.Count: > 0 } initial)
                 return;
-            var filled = CreateInWiring.FilledNavigation(_owner, ownerNavigation, created);
-            var entryCollector = new RollbackWriteCollector(
-                _env, created, captureRelatedTargets: true,
-                localSubscriberEntityName: _owner.Name,
-                navigationTarget: navigation => {
-                    if (filled is not null
-                        && string.Equals(navigation.Name, filled.Name, StringComparison.Ordinal))
-                        return new ThisReference();
-                    var initializer = initializers.FirstOrDefault(binding =>
-                        string.Equals(binding.PropertyName, navigation.Name, StringComparison.Ordinal));
-                    if (initializer is null)
-                        return null;
-                    return ResolveEntityExpression(
-                        initializer.Expression, _owner, action, _env.Domain, _subject, _navigationTarget)?.Expression;
-                });
-            entryCollector.CollectEffectList(initial.OnEntryEffects, action: null, binders: null);
-            var entryPlan = entryCollector.BuildPlan(includeSelf: false);
-            foreach (var target in entryPlan.Targets) {
-                if (target.Expression is ThisReference
-                    && string.Equals(target.EntityName, _owner.Name, StringComparison.Ordinal)) {
-                    _selfSlots.UnionWith(target.Slots);
-                    if (target.NestedPlan is { } nested)
-                        AddPlanTargets(nested);
-                    continue;
+            var entryKey = $"{_owner.Name}\u001f{ownerNavigation.Name}\u001f{created.Name}";
+            if (!_activeCreatedEntryWrites.Add(entryKey))
+                return;
+            try {
+                var filled = CreateInWiring.FilledNavigation(_owner, ownerNavigation, created);
+                var entryCollector = new RollbackWriteCollector(
+                    _env, created, captureRelatedTargets: true,
+                    localSubscriberEntityName: _owner.Name,
+                    navigationTarget: navigation => {
+                        if (filled is not null
+                            && string.Equals(navigation.Name, filled.Name, StringComparison.Ordinal))
+                            return new ThisReference();
+                        var initializer = initializers.FirstOrDefault(binding =>
+                            string.Equals(binding.PropertyName, navigation.Name, StringComparison.Ordinal));
+                        if (initializer is null)
+                            return null;
+                        return ResolveEntityExpression(
+                            initializer.Expression, _owner, action, _env.Domain, _subject, _navigationTarget)?.Expression;
+                    },
+                    activeCreatedEntryWrites: _activeCreatedEntryWrites);
+                entryCollector.CollectEffectList(initial.OnEntryEffects, action: null, binders: null);
+                var entryPlan = entryCollector.BuildPlan(includeSelf: false);
+                foreach (var target in entryPlan.Targets) {
+                    if (target.Expression is ThisReference
+                        && string.Equals(target.EntityName, _owner.Name, StringComparison.Ordinal)) {
+                        _selfSlots.UnionWith(target.Slots);
+                        if (target.NestedPlan is { } nested)
+                            AddPlanTargets(nested);
+                        continue;
+                    }
+                    if (!_captureRelatedTargets)
+                        continue;
+                    AddTarget(
+                        target.Key,
+                        target.Expression,
+                        target.EntityName,
+                        target.IsCollection,
+                        target.Nullable,
+                        target.Slots,
+                        target.Filter,
+                        target.NestedPlan,
+                        target.NestedArguments);
                 }
-                if (!_captureRelatedTargets)
-                    continue;
-                AddTarget(
-                    target.Key,
-                    target.Expression,
-                    target.EntityName,
-                    target.IsCollection,
-                    target.Nullable,
-                    target.Slots,
-                    target.Filter,
-                    target.NestedPlan,
-                    target.NestedArguments);
+            }
+            finally {
+                _activeCreatedEntryWrites.Remove(entryKey);
             }
         }
 

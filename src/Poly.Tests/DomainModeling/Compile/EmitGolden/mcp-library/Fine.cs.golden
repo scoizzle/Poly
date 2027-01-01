@@ -30,6 +30,28 @@ public class Fine
         {
             return DomainResult.Failure(DomainFailure.Stage("'Resolve' requires stage 'Resolved' on entity 'Fine'.", "Fine.Resolve", "Resolved", "Library.Fine.Resolve.Stage.Resolved"));
         }
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfResolve();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfResolve()
+    {
         this.CurrentStage = FineStage.Paid;
         return DomainResult.Success();
     }
@@ -50,4 +72,18 @@ public class Fine
         }
         return DomainResult<Fine>.Success(new Fine(__amount, reason));
     }
+    internal __FineActionState CaptureActionState() => new __FineActionState(this.CurrentStage);
+    internal void RestoreActionState(__FineActionState state)
+    {
+        this.CurrentStage = state.F0;
+    }
+}
+
+internal sealed class __FineActionState
+{
+    internal __FineActionState(FineStage p0)
+    {
+        this.F0 = p0;
+    }
+    public FineStage F0 { get; private set; }
 }

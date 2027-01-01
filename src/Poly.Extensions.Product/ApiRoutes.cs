@@ -49,6 +49,7 @@ internal static class ApiRouteTable {
         var http = domain.Extensions.Contains("http", StringComparer.Ordinal);
         var entities = domain.Types.OfType<Entity>()
             .Where(entity => !http || entity.Visibility == Visibility.Public)
+            .Where(entity => entity.Actor is null && models.StorageLookup.ContainsKey(entity.Name))
             .ToList();
         bool ActionExposed(Entity entity, string actionName) =>
             !http || entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions))

@@ -354,7 +354,9 @@ public static class RuntimeAnalysisCache {
         Dictionary<(string, string), Node> map) {
         foreach (var entity in domain.Types.OfType<Entity>()) {
             void Cache(Policy policy) {
-                if (policy.IsInlineGuard)
+                if (policy.IsInlineGuard
+                    || policy.Expression is QualifiedPolicyReference
+                    || policy.Expression is Poly.DomainModeling.Ontology.Not { Operand: QualifiedPolicyReference })
                     return;
                 var key = (entity.Name, policy.Name);
                 if (map.ContainsKey(key))

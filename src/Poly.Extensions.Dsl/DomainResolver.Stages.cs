@@ -36,8 +36,8 @@ public sealed partial class DomainResolver {
                 negated = true;
                 Advance();
             }
-            foreach (var policy in ParseIdentifierList())
-                _pendingStageRequires.Add(new PendingStageRequire(name, policy, negated, requireToken));
+            foreach (var (qualifiedEntity, policy) in ParsePolicyReferenceList())
+                _pendingStageRequires.Add(new PendingStageRequire(name, policy, negated, requireToken, qualifiedEntity));
         }
         Expect(TokenKind.LBrace);
 

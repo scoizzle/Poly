@@ -29,6 +29,31 @@ public sealed partial class DomainExpressionLoweringPass {
         return new LoweredExpression(statements, [], value);
     }
 
+    protected override LoweredExpression QualifiedPolicyReference(QualifiedPolicyReference reference) =>
+        throw new InvalidOperationException(
+            $"Qualified policy '{reference.EntityName}.{reference.PolicyName}' can only be lowered as a require guard.");
+
+    /// <summary>
+    /// A key or claim property read inside an actor entity's own policy body (#1504 slice 5).
+    /// The actor key is the principal subject id; a claim reads the host principal first and falls
+    /// back to the stored actor row when the actor is stored. A principal-only actor never reads a row.
+    /// </summary>
+    private LoweredExpression LowerActorSelfProperty(ActorSelfPropertyMetadata metadata) {
+        var statements = new List<Node>();
+        GuardPrincipal(statements);
+        var principal = new Parameter(ActorRuntimeNames.PrincipalParameter);
+        if (metadata.IsKey)
+            return new LoweredExpression(statements, [], new Member(principal, "Id"));
+        var claim = _names.Next("claim");
+        var variables = new List<Variable> { claim };
+        statements.Add(new Assignment(claim, new Invoke(new Member(principal, "Claim"), new Constant(metadata.PropertyName))));
+        if (metadata.PrincipalOnly)
+            return new LoweredExpression(statements, variables, claim);
+        var fallback = new Member(_currentSubject, ResolveName(metadata.PropertyName));
+        var value = new Conditional(new Equal(claim, new Constant(null)), fallback, claim);
+        return new LoweredExpression(statements, variables, value);
+    }
+
     private LoweredExpression LowerActorMember(MemberAccess member, ActorMemberMetadata metadata) {
         if (metadata.Kind is ActorMemberKind.RelatedProperty or ActorMemberKind.RelatedNavigation) {
             var target = Route(member.Target);

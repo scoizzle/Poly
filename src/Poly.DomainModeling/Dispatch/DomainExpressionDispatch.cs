@@ -36,6 +36,7 @@ public abstract class DomainExpressionDispatch<TResult> {
     protected virtual TResult ParameterAccess(ParameterAccess e) => Default();
     protected virtual TResult ActorReference(ActorReference e) => Default();
     protected virtual TResult ActorHasRole(ActorHasRole e) => Default();
+    protected virtual TResult QualifiedPolicyReference(QualifiedPolicyReference e) => Default();
     protected virtual TResult MemberAccess(MemberAccess e) => Default();
     protected virtual TResult Literal(Literal e) => Default();
     protected virtual TResult OwnedAccess(OwnedAccess e) => Default();
@@ -84,6 +85,7 @@ public abstract class DomainExpressionDispatch<TResult> {
         ParameterAccess e => ParameterAccess(e),
         ActorReference e => ActorReference(e),
         ActorHasRole e => ActorHasRole(e),
+        QualifiedPolicyReference e => QualifiedPolicyReference(e),
         MemberAccess e => MemberAccess(e),
         Literal e => Literal(e),
         OwnedAccess e => OwnedAccess(e),

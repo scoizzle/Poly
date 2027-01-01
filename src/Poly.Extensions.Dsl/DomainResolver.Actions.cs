@@ -112,10 +112,10 @@ public sealed partial class DomainResolver {
                     HasAuthoredName: true));
             }
             else if (IsPolicyRequireListStart()) {
-                var policies = ParseIdentifierList();
-                foreach (var p in policies) {
-                    _pendingRequires.Add(new PendingRequire(actionName, stageName, p, negated, requireToken,
-                        Parameters: paramList));
+                var policies = ParsePolicyReferenceList();
+                foreach (var (qualifiedEntity, policyName) in policies) {
+                    _pendingRequires.Add(new PendingRequire(actionName, stageName, policyName, negated, requireToken,
+                        Parameters: paramList, QualifiedEntity: qualifiedEntity));
                 }
             }
             else {
@@ -211,9 +211,19 @@ public sealed partial class DomainResolver {
     /// inline guard expression: a bare identifier followed by another list item, the header's opening brace, or
     /// the next header clause.
     /// </summary>
-    private bool IsPolicyRequireListStart() =>
-        Current.Kind == TokenKind.Identifier
-        && Peek(1).Kind is TokenKind.Comma or TokenKind.LBrace or TokenKind.Require or TokenKind.When or TokenKind.EndOfFile;
+    private bool IsPolicyRequireListStart() => IsPolicyReferenceStartAt(0);
+
+    private bool IsPolicyReferenceStartAt(int offset) {
+        if (Peek(offset).Kind != TokenKind.Identifier)
+            return false;
+        var next = Peek(offset + 1);
+        if (next.Kind == TokenKind.Dot)
+            return Peek(offset + 2).Kind == TokenKind.Identifier && IsPolicyRequireTerminator(Peek(offset + 3).Kind);
+        return IsPolicyRequireTerminator(next.Kind);
+    }
+
+    private static bool IsPolicyRequireTerminator(TokenKind kind) =>
+        kind is TokenKind.Comma or TokenKind.LBrace or TokenKind.Require or TokenKind.When or TokenKind.EndOfFile;
 
     /// <summary>
     /// True when <c>not</c> after <c>require</c> negates a named policy/guard (<c>require not P</c>) rather than
@@ -222,7 +232,7 @@ public sealed partial class DomainResolver {
     /// </summary>
     private bool IsNegatedPolicyRequireStart() =>
         Peek(1).Kind == TokenKind.Identifier
-        && Peek(2).Kind is TokenKind.Comma or TokenKind.LBrace or TokenKind.Require or TokenKind.When or TokenKind.EndOfFile or TokenKind.Colon;
+        && (IsPolicyReferenceStartAt(1) || Peek(2).Kind == TokenKind.Colon);
 
     /// <summary>True at a named inline guard: <c>require Name: expression</c>.</summary>
     private bool IsNamedInlineGuardStart() =>

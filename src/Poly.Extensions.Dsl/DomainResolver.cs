@@ -75,13 +75,15 @@ public sealed partial class DomainResolver : DslCursor {
         DslToken At,
         DomainExpression? InlineExpression = null,
         List<Property>? Parameters = null,
-        bool HasAuthoredName = false);
+        bool HasAuthoredName = false,
+        string? QualifiedEntity = null);
 
     private readonly record struct PendingStageRequire(
         string StageName,
         string PolicyName,
         bool Negated,
-        DslToken At);
+        DslToken At,
+        string? QualifiedEntity = null);
 
     private readonly record struct PendingNav(
         string SourceEntityName,
@@ -425,6 +427,26 @@ public sealed partial class DomainResolver : DslCursor {
             list.Add(ExpectIdentifier(TokenKind.Identifier, "identifier"));
         }
         return list;
+    }
+
+    /// <summary>Parses a require list item: <c>Policy</c> or a qualified actor policy <c>Actor.Policy</c> (#1504 slice 5).</summary>
+    private List<(string? QualifiedEntity, string PolicyName)> ParsePolicyReferenceList() {
+        var list = new List<(string? QualifiedEntity, string PolicyName)>();
+        list.Add(ParseOnePolicyReference());
+        while (Current.Kind == TokenKind.Comma) {
+            Advance();
+            list.Add(ParseOnePolicyReference());
+        }
+        return list;
+    }
+
+    private (string? QualifiedEntity, string PolicyName) ParseOnePolicyReference() {
+        var first = ExpectIdentifier(TokenKind.Identifier, "identifier");
+        if (Current.Kind != TokenKind.Dot)
+            return (null, first);
+        Advance(); // '.'
+        var policy = ExpectIdentifier(TokenKind.Identifier, "policy name");
+        return (first, policy);
     }
 
     /// <summary>

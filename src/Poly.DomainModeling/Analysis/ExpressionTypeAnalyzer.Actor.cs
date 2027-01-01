@@ -15,6 +15,10 @@ internal sealed partial class ExpressionTypeAnalyzer {
     private static bool IsActorEntityName(AnalysisContext context, string? name) =>
         name is not null && EntityNamed(context, name)?.Actor is not null;
 
+    /// <summary>Inside an actor entity's own policy body, <c>actor</c> is that actor entity (#1504 slice 5).</summary>
+    private static string? PreferredActorEntity(Dictionary<string, string>? props) =>
+        props is EntityScope { Entity.Actor: not null } scope ? scope.Entity.Name : null;
+
     private static bool UseActorRoot(DomainExpression expression) => expression switch {
         ActorReference => true,
         MemberAccess member => UseActorRoot(member.Target),
@@ -67,6 +71,7 @@ internal sealed partial class ExpressionTypeAnalyzer {
         type = ExprType.Unresolved;
         if (!UseActorRoot(member))
             return false;
+        var preferredActor = PreferredActorEntity(props);
 
         // Build the member chain from the actor root outwards.
         var chain = new List<MemberAccess>();
@@ -96,6 +101,8 @@ internal sealed partial class ExpressionTypeAnalyzer {
                     return true;
                 }
                 var actors = ActorsDeclaringMember(context, memberName);
+                if (preferredActor is not null)
+                    actors = [.. actors.Where(actor => string.Equals(actor.Name, preferredActor, StringComparison.Ordinal))];
                 if (actors.Count == 0) {
                     if (reportErrors)
                         context.ReportError(step,
@@ -220,6 +227,33 @@ internal sealed partial class ExpressionTypeAnalyzer {
             default:
                 return ExprType.Unresolved;
         }
+    }
+
+    /// <summary>
+    /// Stamps own key/claim property reads inside an actor entity's policy bodies (#1504 slice 5)
+    /// so lowering reads them with the actor member semantics: key is the principal subject id,
+    /// a claim reads principal claims first and falls back to the stored row when the actor is stored.
+    /// </summary>
+    private static void StampActorSelfProperties(
+        AnalysisContext context, Entity entity, ActorStorageMode storage, DomainExpression expression) {
+        if (expression is PropertyAccess property) {
+            if (context.GetMetadata<ActorSelfPropertyMetadata>(property) is not null
+                || context.GetMetadata<PolicyReferenceMetadata>(property) is not null)
+                return;
+            var own = entity.Properties.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, property.Name, StringComparison.Ordinal));
+            if (own is null)
+                return;
+            var isKey = string.Equals(own.Name, entity.Actor!.PrincipalKeyProperty, StringComparison.Ordinal);
+            var isClaim = entity.Actor.ClaimProperties.Contains(own.Name, StringComparer.Ordinal);
+            if (!isKey && !isClaim)
+                return;
+            context.SetMetadata(property, new ActorSelfPropertyMetadata(
+                entity.Name, own.Name, isKey, isClaim, storage == ActorStorageMode.PrincipalOnly));
+            return;
+        }
+        foreach (var child in expression.Children.OfType<DomainExpression>())
+            StampActorSelfProperties(context, entity, storage, child);
     }
 
     /// <summary>Resolves the actor type of a bare <c>actor</c> comparison operand from the other operand or the unique actor.</summary>

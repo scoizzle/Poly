@@ -7212,3 +7212,60 @@ Poly.DomainModeling.Runtime.PolicyRefused.ElementPath.get -> string?
 Poly.DomainModeling.Runtime.PolicyRefused.ElementPath.init -> void
 Poly.DomainModeling.Runtime.PolicyRefused.Guard.get -> string?
 Poly.DomainModeling.Runtime.PolicyRefused.Guard.init -> void
+Poly.DomainModeling.Analysis.ActorAuthorizationMetadata
+Poly.DomainModeling.Analysis.ActorAuthorizationMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.ActorAuthorizationMetadata!
+Poly.DomainModeling.Analysis.ActorAuthorizationMetadata.ActorAuthorizationMetadata(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActorPolicyAuthorization!>! Policies) -> void
+Poly.DomainModeling.Analysis.ActorAuthorizationMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActorPolicyAuthorization!>! policies) -> void
+Poly.DomainModeling.Analysis.ActorAuthorizationMetadata.Equals(Poly.DomainModeling.Analysis.ActorAuthorizationMetadata? other) -> bool
+Poly.DomainModeling.Analysis.ActorAuthorizationMetadata.Policies.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActorPolicyAuthorization!>!
+Poly.DomainModeling.Analysis.ActorAuthorizationMetadata.Policies.init -> void
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.<Clone>$() -> Poly.DomainModeling.Analysis.ActorPolicyAuthorization!
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.ActorPolicyAuthorization(string! EntityName, string! PolicyName, Poly.DomainModeling.Analysis.ActorPolicyKind Kind, string? ResourceTypeName, string! AuthorizationPolicyName, string? PrincipalEvaluatorMethodName) -> void
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.AuthorizationPolicyName.get -> string!
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.AuthorizationPolicyName.init -> void
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.Deconstruct(out string! EntityName, out string! PolicyName, out Poly.DomainModeling.Analysis.ActorPolicyKind Kind, out string? ResourceTypeName, out string! AuthorizationPolicyName, out string? PrincipalEvaluatorMethodName) -> void
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.EntityName.get -> string!
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.EntityName.init -> void
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.Equals(Poly.DomainModeling.Analysis.ActorPolicyAuthorization? other) -> bool
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.Kind.get -> Poly.DomainModeling.Analysis.ActorPolicyKind
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.Kind.init -> void
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.PolicyName.get -> string!
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.PolicyName.init -> void
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.PrincipalEvaluatorMethodName.get -> string?
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.PrincipalEvaluatorMethodName.init -> void
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.ResourceTypeName.get -> string?
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.ResourceTypeName.init -> void
+Poly.DomainModeling.Analysis.ActorPolicyKind
+Poly.DomainModeling.Analysis.ActorPolicyKind.PrincipalOnly = 0 -> Poly.DomainModeling.Analysis.ActorPolicyKind
+Poly.DomainModeling.Analysis.ActorPolicyKind.ResourceBased = 1 -> Poly.DomainModeling.Analysis.ActorPolicyKind
+Poly.DomainModeling.Ontology.QualifiedPolicyReference
+Poly.DomainModeling.Ontology.QualifiedPolicyReference.Deconstruct(out string! EntityName, out string! PolicyName) -> void
+Poly.DomainModeling.Ontology.QualifiedPolicyReference.EntityName.get -> string!
+Poly.DomainModeling.Ontology.QualifiedPolicyReference.EntityName.init -> void
+Poly.DomainModeling.Ontology.QualifiedPolicyReference.Equals(Poly.DomainModeling.Ontology.QualifiedPolicyReference? other) -> bool
+Poly.DomainModeling.Ontology.QualifiedPolicyReference.PolicyName.get -> string!
+Poly.DomainModeling.Ontology.QualifiedPolicyReference.PolicyName.init -> void
+Poly.DomainModeling.Ontology.QualifiedPolicyReference.QualifiedPolicyReference(string! EntityName, string! PolicyName) -> void
+const Poly.DomainModeling.Analysis.ActorAuthorizationMetadata.PrincipalEvaluatorPrefix = "__Authorize" -> string!
+override Poly.DomainModeling.Analysis.ActorAuthorizationMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ActorAuthorizationMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.ActorAuthorizationMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.ActorPolicyAuthorization.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ActorPolicyAuthorization.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.ActorPolicyAuthorization.ToString() -> string!
+override Poly.DomainModeling.Lowering.DomainExpressionRewriteBase.QualifiedPolicyReference(Poly.DomainModeling.Ontology.QualifiedPolicyReference! e) -> Poly.DomainModeling.Ontology.DomainExpression!
+override Poly.DomainModeling.Ontology.QualifiedPolicyReference.<Clone>$() -> Poly.DomainModeling.Ontology.QualifiedPolicyReference!
+override Poly.DomainModeling.Ontology.QualifiedPolicyReference.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.QualifiedPolicyReference.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.QualifiedPolicyReference.MapChildren(System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>! map) -> Poly.DomainModeling.Ontology.DomainExpression!
+override Poly.DomainModeling.Ontology.QualifiedPolicyReference.ToString() -> string!
+override sealed Poly.DomainModeling.Ontology.QualifiedPolicyReference.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+override sealed Poly.DomainModeling.Ontology.QualifiedPolicyReference.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
+static Poly.DomainModeling.Analysis.ActorAuthorizationMetadata.operator !=(Poly.DomainModeling.Analysis.ActorAuthorizationMetadata? left, Poly.DomainModeling.Analysis.ActorAuthorizationMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.ActorAuthorizationMetadata.operator ==(Poly.DomainModeling.Analysis.ActorAuthorizationMetadata? left, Poly.DomainModeling.Analysis.ActorAuthorizationMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.ActorPolicyAuthorization.operator !=(Poly.DomainModeling.Analysis.ActorPolicyAuthorization? left, Poly.DomainModeling.Analysis.ActorPolicyAuthorization? right) -> bool
+static Poly.DomainModeling.Analysis.ActorPolicyAuthorization.operator ==(Poly.DomainModeling.Analysis.ActorPolicyAuthorization? left, Poly.DomainModeling.Analysis.ActorPolicyAuthorization? right) -> bool
+static Poly.DomainModeling.Ontology.QualifiedPolicyReference.operator !=(Poly.DomainModeling.Ontology.QualifiedPolicyReference? left, Poly.DomainModeling.Ontology.QualifiedPolicyReference? right) -> bool
+static Poly.DomainModeling.Ontology.QualifiedPolicyReference.operator ==(Poly.DomainModeling.Ontology.QualifiedPolicyReference? left, Poly.DomainModeling.Ontology.QualifiedPolicyReference? right) -> bool
+virtual Poly.DomainModeling.Dispatch.DomainExpressionDispatch<TResult>.QualifiedPolicyReference(Poly.DomainModeling.Ontology.QualifiedPolicyReference! e) -> TResult

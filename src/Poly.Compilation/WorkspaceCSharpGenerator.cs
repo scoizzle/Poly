@@ -158,6 +158,12 @@ public static class WorkspaceCSharpGenerator {
         var hostProducers = CollectCompositionHostProducers(domains, compositionHttpDomains, compositionPlans);
         foreach (var seedDomain in seedDomains)
             hostProducers.TryAdd(seedDomain.Domain.Name, ProducerFromEntry(seedDomain));
+        foreach (var subscriptionAdapter in subscriptionAdapters) {
+            if (subscriptionAdapter.Producer.HasDbContext)
+                hostProducers.TryAdd(subscriptionAdapter.Producer.Domain.Name, ProducerFromEntry(subscriptionAdapter.Producer));
+            if (subscriptionAdapter.Consumer.HasDbContext)
+                hostProducers.TryAdd(subscriptionAdapter.Consumer.Domain.Name, ProducerFromEntry(subscriptionAdapter.Consumer));
+        }
         var compositionViewsNeedInMemory = hostProducers.Values.Any(ProducerNeedsInMemory);
         var hubTypeNames = new Dictionary<(string Domain, string Hub), string>();
         var usedHubNames = new HashSet<string>(hostTypeNames, StringComparer.Ordinal);
@@ -197,14 +203,19 @@ public static class WorkspaceCSharpGenerator {
             files.Add(new WorkspaceGeneratedFile("Host/CompositionPorts.cs", EmitCompositionPorts(compositionHttpDomains)));
         }
         if (compositionHttpDomains.Count > 0) {
-            if (seedDomains.Count > 0) {
+            if (seedDomains.Count > 0)
                 files.Add(new WorkspaceGeneratedFile("Host/CompositionSeeding.cs", EmitCompositionSeeding(seedDomains)));
-                files.Add(new WorkspaceGeneratedFile("Host/CompositionSchema.cs", EmitCompositionSchema(seedDomains)));
+            if (hostProducers.Count > 0) {
+                var schemaProducers = hostProducers.Values
+                    .OrderBy(producer => producer.Entry.Domain.Name, StringComparer.Ordinal)
+                    .ToList();
+                files.Add(new WorkspaceGeneratedFile("Host/CompositionSchema.cs",
+                    EmitCompositionSchema(schemaProducers, seedDomains.Select(seed => seed.Domain.Name).ToHashSet(StringComparer.Ordinal))));
             }
             files.Add(new WorkspaceGeneratedFile("Host/Program.cs", EmitCompositionProgram()));
             files.Add(new WorkspaceGeneratedFile("Host/appsettings.json", CompositionHostAppSettings));
             files.Add(new WorkspaceGeneratedFile("Host/CompositionHost.cs", EmitCompositionViewHost(
-                domains, compositionHttpDomains, compositionPlans, hostProducers, accessAdapters, surfaceIndex, hubTypeNames)));
+                domains, compositionHttpDomains, compositionPlans, hostProducers, accessAdapters, subscriptionAdapters, surfaceIndex, hubTypeNames)));
             foreach (var viewDomain in compositionHttpDomains) {
                 if (!viewDomain.Domain.Views.Any(view => view.Sources.Count > 0))
                     continue;
@@ -457,6 +468,7 @@ public static class WorkspaceCSharpGenerator {
         IReadOnlyList<CompositionPlan> compositionPlans,
         IReadOnlyDictionary<string, CompositionProducer> producersByName,
         IReadOnlyList<AccessAdapterEntry> accessAdapters,
+        IReadOnlyList<SubscriptionAdapterEntry> subscriptionAdapters,
         SurfaceIndex surfaceIndex,
         IReadOnlyDictionary<(string Domain, string Hub), string> hubTypeNames) {
         var views = new List<(DomainEntry Domain, DomainView View, List<CompositionViewSource> Sources)>();
@@ -613,10 +625,10 @@ public static class WorkspaceCSharpGenerator {
                     $"{Escape(builderName)}.Services.AddSingleton<global::Poly.Generated.Host.{PortInterfaceName(port.Name)}, global::Poly.Generated.Host.{PortFallbackName(port.Name)}>();");
             }
         }
-        if (hasSeeding) {
+        if (hasDatabase)
             sb.AppendLine($"{Escape(builderName)}.Services.AddHostedService<global::Poly.Generated.Host.CompositionSchemaService>();");
+        if (hasSeeding)
             sb.AppendLine($"{Escape(builderName)}.Services.AddHostedService<global::Poly.Generated.Host.CompositionSeedingService>();");
-        }
         if (usesImportedEnum) {
             sb.AppendLine(
                 $"{Escape(builderName)}.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter()));");
@@ -626,9 +638,11 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"{Escape(builderName)}.Services.AddDbContextFactory<{producer.DbContextType}>(options =>");
             sb.AppendLine($"    {provider});");
         }
-        if (hasActionRoutes) {
+        {
             var usedAdapterNames = new HashSet<string>(StringComparer.Ordinal);
             var usedAdapters = new List<AccessAdapterEntry>();
+            string AccessInterfaceType(AccessAdapterEntry adapter) =>
+                $"global::Poly.Generated.{Escape(OwnerNamespace(adapter.OwnerName))}.{Escape(adapter.InterfaceName)}";
             void UseAdapter(AccessAdapterEntry adapter) {
                 if (!usedAdapterNames.Add(adapter.InterfaceName))
                     return;
@@ -636,23 +650,35 @@ public static class WorkspaceCSharpGenerator {
                 foreach (var dependency in RequiredAdapterDependencies(adapter)) {
                     var dependencyAdapter = accessAdapters.FirstOrDefault(candidate =>
                         string.Equals(
-                            $"global::Poly.Generated.{Escape(OwnerNamespace(candidate.OwnerName))}.{Escape(candidate.InterfaceName)}",
+                            AccessInterfaceType(candidate),
                             dependency.CSharpType.TrimEnd('?'),
                             StringComparison.Ordinal));
                     if (dependencyAdapter is not null)
                         UseAdapter(dependencyAdapter);
                 }
             }
-            foreach (var plan in compositionPlans.Where(plan =>
-                viewDomains.Any(domain => string.Equals(domain.Domain.Name, plan.Entry.Domain.Name, StringComparison.Ordinal)))) {
-                foreach (var actionPlan in plan.Actions.Where(action => action.Action.Route is not null)) {
-                    foreach (var adapter in actionPlan.Adapters)
-                        UseAdapter(adapter);
+            if (hasActionRoutes) {
+                foreach (var plan in compositionPlans.Where(plan =>
+                    viewDomains.Any(domain => string.Equals(domain.Domain.Name, plan.Entry.Domain.Name, StringComparison.Ordinal)))) {
+                    foreach (var actionPlan in plan.Actions.Where(action => action.Action.Route is not null)) {
+                        foreach (var adapter in actionPlan.Adapters)
+                            UseAdapter(adapter);
+                    }
+                }
+            }
+            foreach (var subscriptionAdapter in subscriptionAdapters) {
+                var selfType = $"global::{Escape(CSharpEmit.CSharpNamespace(subscriptionAdapter.Producer.Domain))}.{Escape(subscriptionAdapter.InterfaceName)}";
+                foreach (var dependency in subscriptionAdapter.Dependencies) {
+                    if (string.Equals(dependency.CSharpType, selfType, StringComparison.Ordinal))
+                        continue;
+                    var dependencyAdapter = accessAdapters.FirstOrDefault(candidate =>
+                        string.Equals(AccessInterfaceType(candidate), dependency.CSharpType.TrimEnd('?'), StringComparison.Ordinal));
+                    if (dependencyAdapter is not null)
+                        UseAdapter(dependencyAdapter);
                 }
             }
             foreach (var adapter in usedAdapters.OrderBy(item => item.ClassName, StringComparer.Ordinal)) {
-                var interfaceName = adapter.InterfaceName;
-                var interfaceType = $"global::Poly.Generated.{Escape(OwnerNamespace(adapter.OwnerName))}.{Escape(interfaceName)}";
+                var interfaceType = AccessInterfaceType(adapter);
                 var producer = adapter.Producer;
                 var dbContextType = $"global::{CSharpEmit.CSharpNamespace(producer.Domain)}.{Escape(producer.Domain.Name)}DbContext";
                 var dependencies = RequiredAdapterDependencies(adapter);
@@ -670,30 +696,68 @@ public static class WorkspaceCSharpGenerator {
                 }
                 sb.AppendLine($"{Escape(builderName)}.Services.AddTransient<{interfaceType}>(sp => new global::Poly.Generated.Host.{adapter.ClassName}({string.Join(", ", args)}));");
             }
-            foreach (var plan in compositionPlans
-                .Where(plan => viewDomains.Any(domain => string.Equals(domain.Domain.Name, plan.Entry.Domain.Name, StringComparison.Ordinal)))
-                .Where(plan => plan.Actions.Any(action => action.Action.Route is not null))
-                .OrderBy(plan => plan.ClassName, StringComparer.Ordinal)) {
+            foreach (var adapter in subscriptionAdapters.OrderBy(item => item.ClassName, StringComparer.Ordinal)) {
+                var interfaceType = $"global::{Escape(CSharpEmit.CSharpNamespace(adapter.Producer.Domain))}.{Escape(adapter.InterfaceName)}";
+                var selfType = interfaceType;
+                var producerDbType = $"global::{Escape(CSharpEmit.CSharpNamespace(adapter.Producer.Domain))}.{Escape(adapter.Producer.Domain.Name)}DbContext";
+                var consumerDbType = $"global::{Escape(CSharpEmit.CSharpNamespace(adapter.Consumer.Domain))}.{Escape(adapter.Consumer.Domain.Name)}DbContext";
                 var args = new List<string>();
-                foreach (var parameter in plan.CtorParameters) {
-                    if (parameter.DbContextType is { } dbContextType) {
-                        args.Add($"() => sp.GetRequiredService<IDbContextFactory<{dbContextType}>>().CreateDbContext()");
-                    }
-                    else {
-                        var type = parameter.CSharpType.TrimEnd('?');
-                        var service = parameter.IsRequired
-                            ? $"sp.GetRequiredService<{type}>()"
-                            : $"sp.GetService<{type}>()";
-                        args.Add($"{Escape(parameter.Name)}: {service}");
-                    }
+                if (adapter.Hook.IsBoundary)
+                    args.Add($"() => sp.GetRequiredService<IDbContextFactory<{producerDbType}>>().CreateDbContext()");
+                args.Add($"() => sp.GetRequiredService<IDbContextFactory<{consumerDbType}>>().CreateDbContext()");
+                foreach (var dependency in adapter.Dependencies) {
+                    if (string.Equals(dependency.CSharpType, selfType, StringComparison.Ordinal))
+                        continue;
+                    var depType = dependency.IsOptional
+                        ? dependency.CSharpType.TrimEnd('?')
+                        : dependency.CSharpType;
+                    var service = dependency.IsOptional
+                        ? $"sp.GetService<{depType}>()"
+                        : $"sp.GetRequiredService<{depType}>()";
+                    args.Add($"{Escape(dependency.ParameterName)}: {service}");
                 }
-                sb.AppendLine($"{Escape(builderName)}.Services.AddTransient<global::Poly.Generated.Host.{plan.ClassName}>(sp => new global::Poly.Generated.Host.{plan.ClassName}({string.Join(", ", args)}));");
+                sb.AppendLine($"{Escape(builderName)}.Services.AddTransient<{interfaceType}>(sp => new global::Poly.Generated.Host.{adapter.ClassName}({string.Join(", ", args)}));");
+            }
+            if (hasActionRoutes) {
+                foreach (var plan in compositionPlans
+                    .Where(plan => viewDomains.Any(domain => string.Equals(domain.Domain.Name, plan.Entry.Domain.Name, StringComparison.Ordinal)))
+                    .Where(plan => plan.Actions.Any(action => action.Action.Route is not null))
+                    .OrderBy(plan => plan.ClassName, StringComparer.Ordinal)) {
+                    var args = new List<string>();
+                    foreach (var parameter in plan.CtorParameters) {
+                        if (parameter.DbContextType is { } dbContextType) {
+                            args.Add($"() => sp.GetRequiredService<IDbContextFactory<{dbContextType}>>().CreateDbContext()");
+                        }
+                        else {
+                            var type = parameter.CSharpType.TrimEnd('?');
+                            var service = parameter.IsRequired
+                                ? $"sp.GetRequiredService<{type}>()"
+                                : $"sp.GetService<{type}>()";
+                            args.Add($"{Escape(parameter.Name)}: {service}");
+                        }
+                    }
+                    sb.AppendLine($"{Escape(builderName)}.Services.AddTransient<global::Poly.Generated.Host.{plan.ClassName}>(sp => new global::Poly.Generated.Host.{plan.ClassName}({string.Join(", ", args)}));");
+                }
             }
         }
         if (hasDatabase || usesImportedEnum)
             sb.AppendLine();
         sb.AppendLine($"{Escape(configureServicesName)}?.Invoke({Escape(builderName)}.Services);");
         sb.AppendLine($"var {Escape(appName)} = {Escape(builderName)}.Build();");
+        sb.AppendLine($"{Escape(appName)}.Use(async (context, next) =>");
+        sb.AppendLine("{");
+        sb.AppendLine("    try");
+        sb.AppendLine("    {");
+        sb.AppendLine("        await next(context).ConfigureAwait(false);");
+        sb.AppendLine("    }");
+        sb.AppendLine("    catch (global::System.Exception exception) when (!context.Response.HasStarted && exception is not global::Microsoft.AspNetCore.Http.BadHttpRequestException && !(exception is global::System.OperationCanceledException && context.RequestAborted.IsCancellationRequested))");
+        sb.AppendLine("    {");
+        sb.AppendLine("        var logger = context.RequestServices.GetService(typeof(global::Microsoft.Extensions.Logging.ILoggerFactory)) as global::Microsoft.Extensions.Logging.ILoggerFactory;");
+        sb.AppendLine("        if (logger is not null)");
+        sb.AppendLine("            global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(logger.CreateLogger(\"Poly.Generated.Host\"), exception, \"Unhandled error while handling a composition route.\");");
+        sb.AppendLine("        await global::Poly.Generated.Host.ProblemDetailsTransport.Status(500, \"Internal Server Error\").ExecuteAsync(context).ConfigureAwait(false);");
+        sb.AppendLine("    }");
+        sb.AppendLine("});");
         sb.AppendLine();
         if (hasHubNotices) {
             var hubType = "global::Microsoft.AspNetCore.SignalR.Hub";
@@ -844,9 +908,14 @@ public static class WorkspaceCSharpGenerator {
                 lambdaParameters.Add($"{typeText} {Escape(placeholder)}");
                 pathBindings[placeholder] = Escape(placeholder);
             }
+            string? bodyRequestName = null;
+            string? bodyTypeText = null;
+            Property? bodyParameter = null;
             foreach (var body in bodyParameters) {
-                var typeText = CompositionTypeText(domain.Domain, body.Type.TypeName, surfaceIndex);
-                lambdaParameters.Add($"[global::Microsoft.AspNetCore.Mvc.FromBody] {typeText} {Escape(body.Name)}");
+                bodyParameter = body;
+                bodyTypeText = CompositionTypeText(domain.Domain, body.Type.TypeName, surfaceIndex);
+                bodyRequestName = names.Unique("httpRequest");
+                lambdaParameters.Add($"global::Microsoft.AspNetCore.Http.HttpRequest {Escape(bodyRequestName)}");
             }
             var compositionName = names.Unique("composition");
             lambdaParameters.Add($"global::Poly.Generated.Host.{plan.ClassName} {Escape(compositionName)}");
@@ -926,6 +995,19 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine(
                 $"{Escape(appName)}.{mapCall}(\"{EscapeViewString(route.Path)}\", async ({string.Join(", ", lambdaParameters)}) =>");
             sb.AppendLine("{");
+            if (bodyParameter is not null && bodyRequestName is not null && bodyTypeText is not null) {
+                var bodyResultName = names.Unique("bodyResult");
+                var members = BodyMembers(domain.Domain, bodyParameter.Type.TypeName)
+                    .Select(member =>
+                        $"new global::Poly.Generated.Host.ProblemDetailsTransport.BodyMember(\"{EscapeViewString(member.JsonName)}\", \"{EscapeViewString(member.ElementName)}\", {(member.Required ? "true" : "false")})")
+                    .ToList();
+                var memberList = members.Count == 0 ? "[]" : $"[{string.Join(", ", members)}]";
+                sb.AppendLine($"    var {Escape(bodyResultName)} = await global::Poly.Generated.Host.ProblemDetailsTransport.ReadJsonBodyAsync<{bodyTypeText}>(");
+                sb.AppendLine($"        {Escape(bodyRequestName)}, \"{EscapeViewString(domain.Domain.Name)}\", \"{EscapeViewString(bodyParameter.Name)}\", {memberList}, {Escape(tokenNameAction)}).ConfigureAwait(false);");
+                sb.AppendLine($"    if ({Escape(bodyResultName)}.Failure is not null)");
+                sb.AppendLine($"        return global::Poly.Generated.Host.ProblemDetailsTransport.FromDomainFailure({Escape(bodyResultName)}.Failure);");
+                sb.AppendLine($"    var {Escape(bodyParameter.Name)} = {Escape(bodyResultName)}.Value;");
+            }
             if (transactionProducer is not null) {
                 sb.AppendLine(
                     $"    await using var {Escape(transactionDbName!)} = await {Escape(transactionFactoryName!)}.CreateDbContextAsync({Escape(tokenNameAction)}).ConfigureAwait(false);");
@@ -1273,6 +1355,122 @@ public static class WorkspaceCSharpGenerator {
 
         public static class ProblemDetailsTransport
         {
+            public sealed record BodyMember(string JsonName, string ElementName, bool Required);
+
+            public readonly record struct JsonBodyResult<T>(T Value, global::Poly.Runtime.DomainFailure? Failure);
+
+            private static readonly global::System.Text.Json.JsonSerializerOptions JsonOptions = CreateJsonOptions();
+
+            private static global::System.Text.Json.JsonSerializerOptions CreateJsonOptions()
+            {
+                var options = new global::System.Text.Json.JsonSerializerOptions(global::System.Text.Json.JsonSerializerDefaults.Web);
+                options.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter());
+                return options;
+            }
+
+            public static async global::System.Threading.Tasks.Task<JsonBodyResult<T>> ReadJsonBodyAsync<T>(
+                global::Microsoft.AspNetCore.Http.HttpRequest request,
+                string domain,
+                string parameter,
+                global::System.Collections.Generic.IReadOnlyList<BodyMember> members,
+                global::System.Threading.CancellationToken ct)
+            {
+                using var reader = new global::System.IO.StreamReader(request.Body, global::System.Text.Encoding.UTF8);
+                var text = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    return new JsonBodyResult<T>(default!, global::Poly.Runtime.DomainFailure.Required(
+                        "A request body is required.", parameter, null, domain + "." + parameter + ".Required"));
+                }
+                try
+                {
+                    using var document = global::System.Text.Json.JsonDocument.Parse(text);
+                    var root = document.RootElement;
+                    if (root.ValueKind is global::System.Text.Json.JsonValueKind.Null or global::System.Text.Json.JsonValueKind.Undefined)
+                    {
+                        return new JsonBodyResult<T>(default!, global::Poly.Runtime.DomainFailure.Required(
+                            "A request body is required.", parameter, null, domain + "." + parameter + ".Required"));
+                    }
+                    if (root.ValueKind == global::System.Text.Json.JsonValueKind.Object)
+                    {
+                        foreach (var member in members)
+                        {
+                            if (!member.Required || HasJsonProperty(root, member.JsonName))
+                                continue;
+                            var elementPath = parameter + "." + member.ElementName;
+                            return new JsonBodyResult<T>(default!, global::Poly.Runtime.DomainFailure.Required(
+                                "'" + member.ElementName + "' is required.", elementPath, null, domain + "." + elementPath + ".Required"));
+                        }
+                    }
+                    try
+                    {
+                        var configured = request.HttpContext.RequestServices.GetService(
+                            typeof(global::Microsoft.Extensions.Options.IOptions<global::Microsoft.AspNetCore.Http.Json.JsonOptions>))
+                            as global::Microsoft.Extensions.Options.IOptions<global::Microsoft.AspNetCore.Http.Json.JsonOptions>;
+                        var options = configured?.Value.SerializerOptions ?? JsonOptions;
+                        var value = global::System.Text.Json.JsonSerializer.Deserialize<T>(root, options);
+                        if (value is null)
+                        {
+                            return new JsonBodyResult<T>(default!, global::Poly.Runtime.DomainFailure.Required(
+                                "A request body is required.", parameter, null, domain + "." + parameter + ".Required"));
+                        }
+                        return new JsonBodyResult<T>(value, null);
+                    }
+                    catch (global::System.Text.Json.JsonException ex)
+                    {
+                        var propertyName = JsonErrorProperty(ex.Path);
+                        var member = propertyName is null ? null : FindBodyMember(members, propertyName);
+                        if (member is not null)
+                        {
+                            var elementPath = parameter + "." + member.ElementName;
+                            return new JsonBodyResult<T>(default!, global::Poly.Runtime.DomainFailure.Argument(
+                                "'" + member.ElementName + "' is not valid for its expected type.", elementPath, null, domain + "." + elementPath + ".Argument"));
+                        }
+                        return new JsonBodyResult<T>(default!, global::Poly.Runtime.DomainFailure.Argument(
+                            "The request body is not valid JSON for the expected type.", parameter, null, domain + "." + parameter + ".Argument"));
+                    }
+                }
+                catch (global::System.Text.Json.JsonException)
+                {
+                    return new JsonBodyResult<T>(default!, global::Poly.Runtime.DomainFailure.Argument(
+                        "The request body is not valid JSON for the expected type.", parameter, null, domain + "." + parameter + ".Argument"));
+                }
+            }
+
+            private static bool HasJsonProperty(global::System.Text.Json.JsonElement root, string name)
+            {
+                foreach (var property in root.EnumerateObject())
+                {
+                    if (string.Equals(property.Name, name, global::System.StringComparison.OrdinalIgnoreCase)
+                        && property.Value.ValueKind != global::System.Text.Json.JsonValueKind.Null)
+                        return true;
+                }
+                return false;
+            }
+
+            private static BodyMember? FindBodyMember(global::System.Collections.Generic.IReadOnlyList<BodyMember> members, string name)
+            {
+                foreach (var member in members)
+                {
+                    if (string.Equals(member.JsonName, name, global::System.StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(member.ElementName, name, global::System.StringComparison.OrdinalIgnoreCase))
+                        return member;
+                }
+                return null;
+            }
+
+            private static string? JsonErrorProperty(string? path)
+            {
+                if (string.IsNullOrEmpty(path) || !path!.StartsWith("$.", global::System.StringComparison.Ordinal))
+                    return null;
+                var rest = path.Substring(2);
+                var end = rest.IndexOf('.');
+                var bracket = rest.IndexOf('[');
+                if (bracket >= 0 && (end < 0 || bracket < end))
+                    end = bracket;
+                return end < 0 ? rest : rest.Substring(0, end);
+            }
+
             public static global::Microsoft.AspNetCore.Http.IResult FromDomainFailure(
                 global::Poly.Runtime.DomainFailure failure, int? statusOverride = null, string? alias = null)
             {
@@ -1281,8 +1479,13 @@ public static class WorkspaceCSharpGenerator {
                 if (failure.ElementPath is not null) extensions["elementPath"] = failure.ElementPath;
                 if (failure.Guard is not null) extensions["guard"] = failure.Guard;
                 var statusCode = global::Poly.Runtime.DomainFailureStatus.Http(failure.Kind, statusOverride);
+                if (statusOverride is null && failure.Kind == global::Poly.Runtime.DomainFailureKind.MissingTarget)
+                    statusCode = 404;
+                var title = statusCode == 404 && failure.Kind == global::Poly.Runtime.DomainFailureKind.MissingTarget
+                    ? "Not Found"
+                    : failure.Kind.ToString();
                 return global::Microsoft.AspNetCore.Http.Results.Problem(
-                    detail: failure.Message, statusCode: statusCode, title: failure.Kind.ToString(), extensions: extensions);
+                    detail: failure.Message, statusCode: statusCode, title: title, extensions: extensions);
             }
 
             public static global::Microsoft.AspNetCore.Http.IResult Status(
@@ -1300,6 +1503,33 @@ public static class WorkspaceCSharpGenerator {
             }
         }
         """;
+
+    private static IReadOnlyList<(string JsonName, string ElementName, bool Required)> BodyMembers(
+        Domain domain, string typeName) {
+        Poly.DomainModeling.Ontology.ValueType? valueType = domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>()
+            .FirstOrDefault(type => string.Equals(type.Name, typeName, StringComparison.Ordinal));
+        if (valueType is null) {
+            foreach (var contract in domain.ImportedContracts) {
+                valueType = contract.Types.FirstOrDefault(type =>
+                    string.Equals(type.Name, typeName, StringComparison.Ordinal));
+                if (valueType is not null)
+                    break;
+                var key = contract.EntityKeys.FirstOrDefault(candidate =>
+                    string.Equals(candidate.ReferenceTypeName, typeName, StringComparison.Ordinal));
+                if (key is not null) {
+                    valueType = key.ToReferenceValueType();
+                    break;
+                }
+            }
+        }
+        if (valueType is null)
+            return [];
+        return [.. valueType.Properties.Select(property => (
+            JsonName: System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(
+                DomainTypeMapping.ToPascalCase(property.Name)),
+            ElementName: property.Name,
+            Required: !property.Constraints.OfType<OptionalConstraint>().Any()))];
+    }
 
     private static SeedRecord? FindSeedRecord(DomainSeed seed, string entity, IReadOnlyList<object> keyValues) {
         foreach (var record in seed.Records) {
@@ -1489,7 +1719,9 @@ public static class WorkspaceCSharpGenerator {
         return sb.ToString();
     }
 
-    private static string EmitCompositionSchema(IReadOnlyList<DomainEntry> seedDomains) {
+    private static string EmitCompositionSchema(
+        IReadOnlyList<CompositionProducer> producers,
+        IReadOnlySet<string> seedDomains) {
         var sb = new StringBuilder();
         sb.AppendLine("// <auto-generated/>");
         sb.AppendLine();
@@ -1515,28 +1747,67 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("    {");
         sb.AppendLine("        using var scope = _services.CreateScope();");
         sb.AppendLine("        var sp = scope.ServiceProvider;");
-        for (var seedIndex = 0; seedIndex < seedDomains.Count; seedIndex++) {
-            var seedDomain = seedDomains[seedIndex];
-            var producer = ProducerFromEntry(seedDomain);
-            var vendor = CommitBoundaryFacts(seedDomain.Domain);
+        for (var seedIndex = 0; seedIndex < producers.Count; seedIndex++) {
+            var producer = producers[seedIndex];
+            var domain = producer.Entry.Domain;
+            var vendor = CommitBoundaryFacts(domain);
+            var checksSchemaId = seedDomains.Contains(domain.Name);
             sb.AppendLine(
                 $"        await using var db{seedIndex} = await sp.GetRequiredService<IDbContextFactory<{producer.DbContextType}>>().CreateDbContextAsync(cancellationToken).ConfigureAwait(false);");
             if (vendor == "sqlite") {
-                var schemaId = MinimalApiGenerator.SchemaId(seedDomain.Domain, seedDomain.Analysis!)
+                var schemaId = MinimalApiGenerator.SchemaId(domain, producer.Entry.Analysis!)
                     .ToString(System.Globalization.CultureInfo.InvariantCulture);
-                sb.AppendLine($"        var created{seedIndex} = await db{seedIndex}.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false);");
+                sb.AppendLine($"        var creator{seedIndex} = global::Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions.GetService<global::Microsoft.EntityFrameworkCore.Storage.IRelationalDatabaseCreator>(db{seedIndex}.Database);");
+                sb.AppendLine($"        var created{seedIndex} = !await creator{seedIndex}.ExistsAsync(cancellationToken).ConfigureAwait(false);");
+                if (checksSchemaId)
+                    sb.AppendLine($"        var complete{seedIndex} = true;");
                 sb.AppendLine($"        if (created{seedIndex})");
                 sb.AppendLine("        {");
-                sb.AppendLine($"            await db{seedIndex}.Database.ExecuteSqlRawAsync(\"PRAGMA user_version = {schemaId}\", cancellationToken).ConfigureAwait(false);");
+                sb.AppendLine($"            await creator{seedIndex}.CreateAsync(cancellationToken).ConfigureAwait(false);");
+                sb.AppendLine($"            await creator{seedIndex}.CreateTablesAsync(cancellationToken).ConfigureAwait(false);");
                 sb.AppendLine("        }");
                 sb.AppendLine("        else");
                 sb.AppendLine("        {");
-                sb.AppendLine($"            var found{seedIndex} = (await db{seedIndex}.Database.SqlQueryRaw<int>(\"SELECT user_version AS Value FROM pragma_user_version\").ToListAsync(cancellationToken).ConfigureAwait(false)).Single();");
-                sb.AppendLine($"            if (found{seedIndex} == 0)");
-                sb.AppendLine($"                throw new InvalidOperationException(\"The database for seed domain '{EscapeViewString(seedDomain.Domain.Name)}' has tables but no schema id; delete it or run from another directory.\");");
-                sb.AppendLine($"            if (found{seedIndex} != {schemaId})");
-                sb.AppendLine($"                throw new InvalidOperationException(\"The database for seed domain '{EscapeViewString(seedDomain.Domain.Name)}' was created by a different version of the model (schema id \" + found{seedIndex} + \", expected {schemaId}).\");");
+                sb.AppendLine($"            var tables{seedIndex} = db{seedIndex}.Model.GetEntityTypes().Select(entityType => entityType.GetTableName()).Where(name => name != null).Select(name => name!).Distinct().ToList();");
+                sb.AppendLine($"            var existing{seedIndex} = await db{seedIndex}.Database.SqlQueryRaw<string>(\"SELECT name AS Value FROM sqlite_master WHERE type = 'table'\").ToListAsync(cancellationToken).ConfigureAwait(false);");
+                sb.AppendLine($"            var missing{seedIndex} = tables{seedIndex}.Where(table => !existing{seedIndex}.Contains(table, StringComparer.OrdinalIgnoreCase)).ToList();");
+                sb.AppendLine($"            if (missing{seedIndex}.Count == tables{seedIndex}.Count)");
+                sb.AppendLine("            {");
+                sb.AppendLine($"                await creator{seedIndex}.CreateTablesAsync(cancellationToken).ConfigureAwait(false);");
+                sb.AppendLine($"                created{seedIndex} = true;");
+                sb.AppendLine("            }");
+                sb.AppendLine($"            else if (missing{seedIndex}.Count > 0)");
+                sb.AppendLine("            {");
+                if (checksSchemaId)
+                    sb.AppendLine($"                complete{seedIndex} = false;");
+                else
+                    sb.AppendLine($"                throw new InvalidOperationException(\"The database for domain '{EscapeViewString(domain.Name)}' is incomplete (missing tables: \" + string.Join(\", \", missing{seedIndex}) + \"); delete it or run from another directory.\");");
+                sb.AppendLine("            }");
                 sb.AppendLine("        }");
+                if (checksSchemaId) {
+                    sb.AppendLine($"        if (created{seedIndex})");
+                    sb.AppendLine("        {");
+                    sb.AppendLine($"            await db{seedIndex}.Database.ExecuteSqlRawAsync(\"PRAGMA user_version = {schemaId}\", cancellationToken).ConfigureAwait(false);");
+                    sb.AppendLine("        }");
+                    sb.AppendLine("        else");
+                    sb.AppendLine("        {");
+                    sb.AppendLine($"            var found{seedIndex} = (await db{seedIndex}.Database.SqlQueryRaw<int>(\"SELECT user_version AS Value FROM pragma_user_version\").ToListAsync(cancellationToken).ConfigureAwait(false)).Single();");
+                    sb.AppendLine($"            if (found{seedIndex} == 0)");
+                    sb.AppendLine($"                throw new InvalidOperationException(\"The database for seed domain '{EscapeViewString(domain.Name)}' has tables but no schema id; delete it or run from another directory.\");");
+                    sb.AppendLine($"            if (found{seedIndex} != {schemaId})");
+                    sb.AppendLine($"                throw new InvalidOperationException(\"The database for seed domain '{EscapeViewString(domain.Name)}' was created by a different version of the model (schema id \" + found{seedIndex} + \", expected {schemaId}).\");");
+                    sb.AppendLine($"            if (!complete{seedIndex})");
+                    sb.AppendLine($"                throw new InvalidOperationException(\"The database for seed domain '{EscapeViewString(domain.Name)}' is incomplete; delete it or run from another directory.\");");
+                    sb.AppendLine("        }");
+                }
+                else {
+                    sb.AppendLine($"        if (created{seedIndex})");
+                    sb.AppendLine("        {");
+                    sb.AppendLine($"            var version{seedIndex} = (await db{seedIndex}.Database.SqlQueryRaw<int>(\"SELECT user_version AS Value FROM pragma_user_version\").ToListAsync(cancellationToken).ConfigureAwait(false)).Single();");
+                    sb.AppendLine($"            if (version{seedIndex} == 0)");
+                    sb.AppendLine($"                await db{seedIndex}.Database.ExecuteSqlRawAsync(\"PRAGMA user_version = {schemaId}\", cancellationToken).ConfigureAwait(false);");
+                    sb.AppendLine("        }");
+                }
             }
             else {
                 sb.AppendLine($"        await db{seedIndex}.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false);");
@@ -2180,8 +2451,7 @@ public static class WorkspaceCSharpGenerator {
                 $"View producer domain '{producer.Entry.Domain.Name}' uses both sqlite and sqlserver; choose one provider.");
         if (sqlite) {
             var connectionName = EscapeViewString(producer.Entry.Domain.Name);
-            var defaultFile = EscapeViewString(producer.Entry.Domain.Name.ToLowerInvariant() + ".db");
-            return $"{options}.UseSqlite({builder}.Configuration.GetConnectionString(\"{connectionName}\") ?? \"Data Source={defaultFile}\")";
+            return $"{options}.UseSqlite({builder}.Configuration.GetConnectionString(\"{connectionName}\") ?? \"Data Source=poly.db\")";
         }
         if (sqlServer) {
             var connectionName = EscapeViewString(producer.Entry.Domain.Name);

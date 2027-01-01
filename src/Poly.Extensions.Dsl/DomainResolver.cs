@@ -426,9 +426,21 @@ public sealed partial class DomainResolver : DslCursor {
         Expect(TokenKind.RParen);
     }
 
+    /// <summary>
+    /// Parses a comma list of identifiers and qualified references (<c>Policy</c> or <c>Actor.Policy</c>,
+    /// #1504 slice 5). The dotted continuation recurses through this same method, keeping the two
+    /// existing resolver error sites for the frozen diagnostics baseline.
+    /// </summary>
     private List<string> ParseIdentifierList() {
         var list = new List<string>();
         list.Add(ExpectIdentifier(TokenKind.Identifier, "identifier"));
+        if (Current.Kind == TokenKind.Dot) {
+            Advance(); // '.'
+            var tail = ParseIdentifierList();
+            list[0] = list[0] + "." + tail[0];
+            list.AddRange(tail.Skip(1));
+            return list;
+        }
         while (Current.Kind == TokenKind.Comma) {
             Advance();
             list.Add(ExpectIdentifier(TokenKind.Identifier, "identifier"));
@@ -436,24 +448,16 @@ public sealed partial class DomainResolver : DslCursor {
         return list;
     }
 
-    /// <summary>Parses a require list item: <c>Policy</c> or a qualified actor policy <c>Actor.Policy</c> (#1504 slice 5).</summary>
+    /// <summary>Splits a require list identifier into an optional qualified actor entity and policy name.</summary>
     private List<(string? QualifiedEntity, string PolicyName)> ParsePolicyReferenceList() {
         var list = new List<(string? QualifiedEntity, string PolicyName)>();
-        list.Add(ParseOnePolicyReference());
-        while (Current.Kind == TokenKind.Comma) {
-            Advance();
-            list.Add(ParseOnePolicyReference());
+        foreach (var item in ParseIdentifierList()) {
+            var dot = item.IndexOf('.');
+            list.Add(dot < 0
+                ? (null, item)
+                : (item[..dot], item[(dot + 1)..]));
         }
         return list;
-    }
-
-    private (string? QualifiedEntity, string PolicyName) ParseOnePolicyReference() {
-        var first = ExpectIdentifier(TokenKind.Identifier, "identifier");
-        if (Current.Kind != TokenKind.Dot)
-            return (null, first);
-        Advance(); // '.'
-        var policy = ExpectIdentifier(TokenKind.Identifier, "policy name");
-        return (first, policy);
     }
 
     /// <summary>

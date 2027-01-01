@@ -191,7 +191,7 @@ public static class HttpContractEmitter {
         }
         var resolvedHubs = new List<ResolvedHub>();
         var usedHubBaseNames = new HashSet<string>(StringComparer.Ordinal) {
-            "PolyApi", "PolyApiClient", "PolyApiException", "IPolyHubTransport",
+            "PolyApi", "PolyApiClient", "PolyApiException", "IPolyHubTransport", "PolyHubFailure",
         };
         if (hasMessages)
             usedHubBaseNames.Add("PolyApiMessages");
@@ -1509,6 +1509,33 @@ public static class HttpContractEmitter {
         builder.Append("{\n");
         builder.Append("    global::System.Threading.Tasks.Task InvokeAsync(string method, object?[] arguments, global::System.Threading.CancellationToken cancellationToken = default);\n");
         builder.Append("    global::System.Threading.Tasks.Task<T> InvokeAsync<T>(string method, object?[] arguments, global::System.Threading.CancellationToken cancellationToken = default);\n");
+        builder.Append("}\n\n");
+        // #1971 / #1982: a hub failure reaches the client as the JSON error {"status","kind","code"}.
+        builder.Append("public sealed record PolyHubFailure(int Status, string Kind, string Code)\n");
+        builder.Append("{\n");
+        builder.Append("    /// <summary>The structured hub failure an invocation exception carries, or null.</summary>\n");
+        builder.Append("    public static PolyHubFailure? From(global::System.Exception exception)\n");
+        builder.Append("    {\n");
+        builder.Append("        global::System.ArgumentNullException.ThrowIfNull(exception);\n");
+        builder.Append("        var message = exception.Message;\n");
+        builder.Append("        var start = message.IndexOf(\"{\\\"status\\\":\", global::System.StringComparison.Ordinal);\n");
+        builder.Append("        if (start < 0)\n");
+        builder.Append("            return null;\n");
+        builder.Append("        try\n");
+        builder.Append("        {\n");
+        builder.Append("            using var document = global::System.Text.Json.JsonDocument.Parse(message.Substring(start));\n");
+        builder.Append("            var root = document.RootElement;\n");
+        builder.Append("            return new PolyHubFailure(root.GetProperty(\"status\").GetInt32(), root.GetProperty(\"kind\").GetString()!, root.GetProperty(\"code\").GetString()!);\n");
+        builder.Append("        }\n");
+        builder.Append("        catch (global::System.Text.Json.JsonException)\n");
+        builder.Append("        {\n");
+        builder.Append("            return null;\n");
+        builder.Append("        }\n");
+        builder.Append("        catch (global::System.Collections.Generic.KeyNotFoundException)\n");
+        builder.Append("        {\n");
+        builder.Append("            return null;\n");
+        builder.Append("        }\n");
+        builder.Append("    }\n");
         builder.Append("}\n\n");
         foreach (var hub in hubs) {
             var className = EscapeIdentifier(hub.ClientName + "Client");

@@ -111,7 +111,7 @@ public static class WorkspaceCSharpGenerator {
         var contracts = new StringBuilder();
         EmitContractsCore(contracts);
         files.Add(new WorkspaceGeneratedFile("Poly.Runtime/Poly.Runtime.cs", CSharpEmit.RuntimeSource(includeCrossDomainReadCache)));
-        files.Add(new WorkspaceGeneratedFile("Poly.Runtime/Poly.Runtime.Http.cs", DomainFailureStatusSupport.Source()));
+        files.Add(new WorkspaceGeneratedFile("Poly.Runtime/Poly.Runtime.Http.cs", DomainFailureStatusSupport.StatusSource()));
         files.Add(new WorkspaceGeneratedFile("Poly.Runtime/Poly.Runtime.csproj", RuntimeProject()));
         files.Add(new WorkspaceGeneratedFile("Contracts/Contracts.cs", contracts.ToString()));
         files.Add(new WorkspaceGeneratedFile("Contracts/Contracts.csproj", ContractsProject()));
@@ -230,6 +230,7 @@ public static class WorkspaceCSharpGenerator {
                     EmitCompositionProjections(viewDomain, domains)));
             }
             files.Add(new WorkspaceGeneratedFile("Host/ProblemDetailsTransport.cs", EmitProblemDetailsTransport()));
+            files.Add(new WorkspaceGeneratedFile("Host/FailureProblem.cs", DomainFailureStatusSupport.ProblemSource("Poly.Generated.Host")));
         }
         var contractModels = workspaceUnits
             .Where(unit => unit.Domain is not null && unit.Catalog is not null)
@@ -803,6 +804,8 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine();
         sb.AppendLine($"{Escape(configureServicesName)}?.Invoke({Escape(builderName)}.Services);");
         sb.AppendLine($"var {Escape(appName)} = {Escape(builderName)}.Build();");
+        AppendFailureLocalizers(sb, producersByName.Values.Select(producer => producer.Entry.Domain)
+            .Concat(routedActions.Select(routed => routed.Domain.Domain)));
         sb.AppendLine($"{Escape(appName)}.Use(async (context, next) =>");
         sb.AppendLine("{");
         sb.AppendLine("    try");
@@ -861,7 +864,8 @@ public static class WorkspaceCSharpGenerator {
                     .ToList();
                 string Arguments(FailureContractEntry failure) =>
                     $"{failure.Status?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null"}, "
-                    + (failure.Alias is null ? "null" : $"\"{EscapeViewString(failure.Alias)}\"");
+                    + (failure.Alias is null ? "null" : $"\"{EscapeViewString(failure.Alias)}\"")
+                    + (failure.Message is null ? "" : $", \"{EscapeViewString(failure.Message.Text)}\"");
                 sb.AppendLine($"static IResult {helperName}(global::Poly.Runtime.DomainFailure failure)");
                 sb.AppendLine("{");
                 if (codeMappings.Count > 0) {
@@ -1627,10 +1631,12 @@ public static class WorkspaceCSharpGenerator {
                         : failure?.ForbiddenCode ?? "Forbidden";
                     var title = challenged ? "Unauthorized" : "Forbidden";
                     context.Response.StatusCode = status;
-                    await Results.Problem(
-                        statusCode: status,
-                        title: title,
-                        extensions: new global::System.Collections.Generic.Dictionary<string, object?> { ["code"] = code })
+                    var domainFailure = challenged
+                        ? global::Poly.Runtime.DomainFailure.Unauthenticated(title, null, null, code)
+                        : global::Poly.Runtime.DomainFailure.Forbidden(title, null, null, code);
+                    await new global::Poly.Generated.Host.FailureProblem(domainFailure, status, title,
+                        new global::System.Collections.Generic.Dictionary<string, object?> { ["code"] = code },
+                        null, ProblemDetailsTransport.Localize, ProblemDetailsTransport.Titles)
                         .ExecuteAsync(context).ConfigureAwait(false);
                     return;
                 }
@@ -1638,6 +1644,31 @@ public static class WorkspaceCSharpGenerator {
             }
         }
         """;
+
+    /// <summary>
+    /// #1982: installs the failure localizers of the workspace's domains that author messages. A failure is
+    /// localized by its own domain's <c>FailureMessages</c>, found by the domain prefix of its code; the title
+    /// is the first domain's localized title for the kind.
+    /// </summary>
+    private static void AppendFailureLocalizers(StringBuilder sb, IEnumerable<Domain> domains) {
+        var localized = domains
+            .DistinctBy(domain => domain.Name, StringComparer.Ordinal)
+            .OrderBy(domain => domain.Name, StringComparer.Ordinal)
+            .Select(domain => (Domain: domain, Type: FailureMessageCatalogLowering.BuildType(domain)))
+            .Where(entry => entry.Type is not null)
+            .Select(entry => (entry.Domain, TypeName: $"global::{CSharpEmit.CSharpNamespace(entry.Domain)}.{Escape(entry.Type!.Name)}"))
+            .ToList();
+        if (localized.Count == 0)
+            return;
+        sb.AppendLine("global::Poly.Generated.Host.ProblemDetailsTransport.Localize = static (failure, culture) =>");
+        foreach (var (domain, typeName) in localized)
+            sb.AppendLine($"    failure.Code.StartsWith(\"{EscapeViewString(domain.Name)}.\", global::System.StringComparison.Ordinal) ? {typeName}.Localize(failure, culture) :");
+        sb.AppendLine("    failure.MessageTemplate is { } template ? global::Poly.Runtime.FailureMessageFormat.Format(template, failure.Arguments, culture) ?? failure.Message : failure.Message;");
+        var titled = localized.Where(entry => entry.Domain.MessageCatalogs.Count > 0).ToList();
+        if (titled.Count > 0)
+            sb.AppendLine("global::Poly.Generated.Host.ProblemDetailsTransport.Titles = static (kind, culture) => "
+                + string.Join(" ?? ", titled.Select(entry => $"{entry.TypeName}.Title(kind, culture)")) + ";");
+    }
 
     private static string EmitProblemDetailsTransport() => """
         // <auto-generated/>
@@ -1764,8 +1795,14 @@ public static class WorkspaceCSharpGenerator {
                 return end < 0 ? rest : rest.Substring(0, end);
             }
 
+            /// <summary>Localizes a domain failure for a culture (#1982); the Program installs the workspace's domains.</summary>
+            public static global::System.Func<global::Poly.Runtime.DomainFailure, global::System.Globalization.CultureInfo, string>? Localize { get; set; }
+
+            /// <summary>The localized title of a failure kind for a culture (#1982), or null.</summary>
+            public static global::System.Func<string, string, string?>? Titles { get; set; }
+
             public static global::Microsoft.AspNetCore.Http.IResult FromDomainFailure(
-                global::Poly.Runtime.DomainFailure failure, int? statusOverride = null, string? alias = null)
+                global::Poly.Runtime.DomainFailure failure, int? statusOverride = null, string? alias = null, string? messageTemplate = null)
             {
                 var extensions = new global::System.Collections.Generic.Dictionary<string, object?> { ["code"] = failure.Code };
                 if (alias is not null) extensions["alias"] = alias;
@@ -1777,8 +1814,7 @@ public static class WorkspaceCSharpGenerator {
                 var title = statusCode == 404 && failure.Kind == global::Poly.Runtime.DomainFailureKind.MissingTarget
                     ? "Not Found"
                     : failure.Kind.ToString();
-                return global::Microsoft.AspNetCore.Http.Results.Problem(
-                    detail: failure.Message, statusCode: statusCode, title: title, extensions: extensions);
+                return new global::Poly.Generated.Host.FailureProblem(failure, statusCode, title, extensions, messageTemplate, Localize, Titles);
             }
 
             public static global::Microsoft.AspNetCore.Http.IResult Status(
@@ -2275,8 +2311,11 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("    private static global::Microsoft.AspNetCore.SignalR.HubException Failure(");
             sb.AppendLine("        global::Poly.Runtime.DomainFailureKind kind,");
             sb.AppendLine("        string code) =>");
+            // #1971 / #1982: a structured error, the code its own field, so a client never parses wording.
             sb.AppendLine("        new global::Microsoft.AspNetCore.SignalR.HubException(");
-            sb.AppendLine("            global::Poly.Runtime.DomainFailureStatus.Http(kind) + \" \" + kind + \": \" + code);");
+            sb.AppendLine("            \"{\\\"status\\\":\" + global::Poly.Runtime.DomainFailureStatus.Http(kind)");
+            sb.AppendLine("            + \",\\\"kind\\\":\" + global::System.Text.Json.JsonSerializer.Serialize(kind.ToString())");
+            sb.AppendLine("            + \",\\\"code\\\":\" + global::System.Text.Json.JsonSerializer.Serialize(code) + \"}\");");
             sb.AppendLine();
         }
         if (needsAuthorization) {

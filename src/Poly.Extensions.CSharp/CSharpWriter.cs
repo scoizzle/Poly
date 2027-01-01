@@ -3100,6 +3100,9 @@ public sealed class CSharpWriter {
         foreach (var type in RuntimeSupport.Types)
             if (type.Name is not ("Frame" or "CreatedInstance"))
                 map.TryAdd(type.Name, "Poly.Runtime");
+        // The HTTP support unit's types (Poly.Runtime.Http.cs) live in the same namespace.
+        map.TryAdd("DomainFailureStatus", "Poly.Runtime");
+        map.TryAdd("FailureProblem", "Poly.Runtime");
         foreach (var name in CollectionTypeNames)
             map.TryAdd(name, "System.Collections.Generic");
         foreach (var name in new[] {
@@ -3146,7 +3149,7 @@ public sealed class CSharpWriter {
     private static readonly string[] RuntimeTypeNames = BuildRuntimeTypeNames();
 
     private static string[] BuildRuntimeTypeNames() {
-        string[] names = [.. RuntimeSupport.Types.Select(type => type.Name), "IStoragePort", "DateTimeInstant", "ArithmeticOverflow"];
+        string[] names = [.. RuntimeSupport.Types.Select(type => type.Name), "IStoragePort", "DateTimeInstant", "ArithmeticOverflow", "FailureProblem"];
         return [.. names.Distinct(StringComparer.Ordinal)];
     }
 

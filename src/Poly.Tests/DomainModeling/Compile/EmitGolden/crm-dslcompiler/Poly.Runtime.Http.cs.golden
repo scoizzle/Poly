@@ -2,6 +2,8 @@
 
 #nullable enable
 
+using System.Collections.Generic;
+
 namespace Poly.Runtime;
 
 public static class DomainFailureStatus
@@ -83,4 +85,64 @@ public static class DomainFailureStatus
         throw new System.ArgumentOutOfRangeException("kind", kind, "No HTTP status is defined for this domain failure kind.");
     }
     public static int Http(DomainFailureKind kind, int? statusOverride) => statusOverride ?? DomainFailureStatus.Http(kind);
+}
+
+internal sealed class FailureProblem : Microsoft.AspNetCore.Http.IResult
+{
+    private readonly DomainFailure _failure;
+    private readonly int _status;
+    private readonly string _title;
+    private readonly Dictionary<string, object?> _extensions;
+    private readonly string? _routeTemplate;
+    private readonly System.Func<DomainFailure, System.Globalization.CultureInfo, string>? _localize;
+    private readonly System.Func<string, string, string?>? _titles;
+    public FailureProblem(DomainFailure failure, int status, string title, Dictionary<string, object?> extensions, string? routeTemplate, System.Func<DomainFailure, System.Globalization.CultureInfo, string>? localize, System.Func<string, string, string?>? titles)
+    {
+        this._failure = failure;
+        this._status = status;
+        this._title = title;
+        this._extensions = extensions;
+        this._routeTemplate = routeTemplate;
+        this._localize = localize;
+        this._titles = titles;
+    }
+    public async System.Threading.Tasks.Task ExecuteAsync(Microsoft.AspNetCore.Http.HttpContext httpContext)
+    {
+        var culture = System.Globalization.CultureInfo.CurrentUICulture;
+        var detail = (string?)null;
+        var source = httpContext.RequestServices.GetService(typeof(IFailureMessageSource)) as IFailureMessageSource;
+        if (source != null)
+        {
+            var template = await source.TryGetTemplateAsync(this._failure.MessageKey ?? this._failure.Code, culture.Name, httpContext.RequestAborted).ConfigureAwait(false);
+            if (template != null)
+            {
+                detail = FailureMessageFormat.Format(template, this._failure.Arguments, culture);
+            }
+        }
+        if (detail == null && this._routeTemplate != null)
+        {
+            detail = FailureMessageFormat.Format(this._routeTemplate, this._failure.Arguments, culture);
+        }
+        if (detail == null)
+        {
+            detail = (this._localize != null ? this._localize(this._failure, culture) : (this._failure.MessageTemplate != null ? FailureMessageFormat.Format(this._failure.MessageTemplate!, this._failure.Arguments, culture) ?? this._failure.Message : this._failure.Message));
+        }
+        var localizedTitle = (this._titles != null ? this._titles(this._failure.Kind.ToString(), culture.Name) : (string?)null);
+        if (this._failure.MessageKey != null)
+        {
+            this._extensions["messageKey"] = this._failure.MessageKey;
+        }
+        if (this._failure.Arguments != null)
+        {
+            var arguments = new Dictionary<string, object?>();
+            var index = 0;
+            while (index < this._failure.Arguments.Length)
+            {
+                arguments[this._failure.Arguments[index].Name] = this._failure.Arguments[index].Value;
+                index++;
+            }
+            this._extensions["arguments"] = arguments;
+        }
+        await Microsoft.AspNetCore.Http.Results.Problem(detail, null, this._status, localizedTitle ?? this._title, null, this._extensions).ExecuteAsync(httpContext).ConfigureAwait(false);
+    }
 }

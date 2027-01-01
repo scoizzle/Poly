@@ -126,7 +126,13 @@ public sealed class ProjectOutput {
 
         var outputs = (files ?? [.. unit.Files.Select(file => new OutputFile(ContributedFile.Type, file.FileName, file.Source))]).ToList();
         if (workspace is not null) {
-            outputs.RemoveAll(output => string.Equals(output.Name, "Poly.Runtime.Http.cs", StringComparison.Ordinal));
+            // The workspace's runtime library carries the status table; a web project keeps its own FailureProblem.
+            var httpIndex = outputs.FindIndex(output => string.Equals(output.Name, "Poly.Runtime.Http.cs", StringComparison.Ordinal));
+            if (httpIndex >= 0)
+                outputs[httpIndex] = outputs[httpIndex] with {
+                    Name = Poly.Extensions.Product.DomainFailureStatusSupport.ProblemFileName,
+                    Text = Poly.Extensions.Product.DomainFailureStatusSupport.ProblemSource("Poly.Runtime"),
+                };
             if (workspace.ContractAliases.Count > 0 && unit.Domain is { } aliasDomain) {
                 var domainNamespace = CSharpEmit.CSharpNamespace(aliasDomain);
                 for (var index = 0; index < outputs.Count; index++) {

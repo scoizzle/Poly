@@ -3,6 +3,7 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Lowering;
 using Poly.Extensions.CSharp;
 using Poly.Extensions.Http;
 using Poly.Extensions.Storage;
@@ -37,13 +38,22 @@ public sealed partial class MinimalApiGenerator {
     /// <c>StatusProblem(int, string, string?)</c> is the same body for a response with no domain failure behind it
     /// (404, 400, 500). Neither reads failure text.
     /// </summary>
-    private static void AppendProblemMethodStatements(List<Node> statements) {
+    private void AppendProblemMethodStatements(List<Node> statements) {
         var failure = new Variable("failure");
         var extensions = new Variable("extensions");
         const string runtime = "Poly.Runtime";
         Node Extension(string name, string member) => new IfStatement(
             new NotEqual(new Member(failure, member), new Constant(null!)),
             new Block(new Assignment(new IndexAccess(extensions, new Constant(name)), new Member(failure, member))));
+        // #1982: the domain's lowered FailureMessages localizes the detail (and the title, with catalogs).
+        Node localize = new Constant(null!);
+        Node titles = new Constant(null!);
+        if (FailureMessageCatalogLowering.BuildType(_domain) is { } messages) {
+            var messagesType = new TypeReference(messages.Name);
+            localize = new Member(messagesType, "Localize");
+            if (_domain.MessageCatalogs.Count > 0)
+                titles = new Member(messagesType, "Title");
+        }
 
         statements.Add(new MethodDefinitionNode(
             "Problem",
@@ -54,14 +64,15 @@ public sealed partial class MinimalApiGenerator {
                 new Assignment(new IndexAccess(extensions, new Constant("code")), new Member(failure, "Code")),
                 Extension("elementPath", "ElementPath"),
                 Extension("guard", "Guard"),
-                new Return(new Invoke(
-                    new Member(new TypeReference("Results"), "Problem"),
-                    new Member(failure, "Message"),
-                    new Constant(null!),
+                new Return(new New(
+                    new TypeReference($"{runtime}.FailureProblem"),
+                    failure,
                     new Invoke(new Member(new TypeReference($"{runtime}.DomainFailureStatus"), "Http"), new Member(failure, "Kind")),
                     new Invoke(new Member(new Member(failure, "Kind"), "ToString")),
+                    extensions,
                     new Constant(null!),
-                    extensions))),
+                    localize,
+                    titles))),
             IsStatic: true));
 
         statements.Add(new MethodDefinitionNode(

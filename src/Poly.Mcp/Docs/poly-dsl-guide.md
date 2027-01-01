@@ -1746,6 +1746,21 @@ Messages: messages {
 (`Orders.Order.Pay.NotHeld: "…"`). `title <Kind>: "…"` localizes the ProblemDetails `title` for that failure kind.
 A culture falls back to its parent culture (`fr-CA` → `fr`), then to the catalog `locale`.
 
+**Checks** (analysis, fail closed): `DMMSG001` a keyed message whose key no catalog has in its `locale`;
+`DMMSG002` a key declared twice in one culture; `DMMSG003` a catalog template whose placeholders differ from the
+guard's; `DMMSG004` (warning) a catalog entry no failure uses; `DMMSG005` a placeholder the guard's scope cannot
+render; `DMMSG006` a catalog name that collides with a declared type.
+
+**What a caller gets.** The failure code never changes. The simulator renders the default template in the invariant
+culture; `poly_simulate` failures also carry `messageKey` and `messageTemplate`. A generated HTTP host answers in the
+request culture (`Accept-Language`, over the catalog cultures) and picks the `detail` in this order: a registered
+`IFailureMessageSource` (`ValueTask<string?> TryGetTemplateAsync(key, culture, cancellationToken)`, asked only on failure) → the
+route's `failure … or "…"` override → the catalog for the culture, its parent, then `locale` → the inline default →
+the generated wording. ProblemDetails also carries `messageKey` and `arguments`, and the `title` is localized.
+`operations.json` and OpenAPI (`x-poly-messages`) publish the templates; the typed client ships them as
+`PolyApiMessages` with `PolyApiException.Localize(culture)`. A hub failure is JSON `{status, kind, code}`, read with
+`PolyHubFailure.From(exception)`. A placeholder change is informational in the contract diff.
+
 ## 7. Subscriptions (Stage Entry Observables)
 
 ```

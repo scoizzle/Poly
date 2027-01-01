@@ -49,9 +49,10 @@ public sealed class ActorDeclarationTests {
           Email: Text key
           Department: Text claim
           Role: Text claim
+          Title: Text optional
           Active: stage {
             Promote: action {
-              assign Department to "ops"
+              assign Title to "ops"
             }
           }
         }
@@ -485,9 +486,10 @@ public sealed class ActorDeclarationTests {
             Employee: actor {
               Email: Text key
               Department: Text optional claim
+              Title: Text optional
               Active: stage {
                 Rename: action (name: Text) {
-                  assign Department to name
+                  assign Title to name
                 }
               }
               Inactive: stage { }
@@ -501,9 +503,10 @@ public sealed class ActorDeclarationTests {
             Employee: entity {
               Email: Text
               Department: Text optional
+              Title: Text optional
               Active: stage {
                 Rename: action (name: Text) {
-                  assign Department to name
+                  assign Title to name
                 }
               }
               Inactive: stage { }
@@ -516,9 +519,10 @@ public sealed class ActorDeclarationTests {
             domain Emit
             Employee: actor {
               Email: Text key
-              Department: Text claim
+              Department: Text optional claim
+              Title: Text optional
               Rename: action (name: Text) {
-                assign Department to name
+                assign Title to name
               }
             }
             """;
@@ -526,9 +530,10 @@ public sealed class ActorDeclarationTests {
             domain Emit
             Employee: entity {
               Email: Text
-              Department: Text
+              Department: Text optional
+              Title: Text optional
               Rename: action (name: Text) {
-                assign Department to name
+                assign Title to name
               }
             }
             """;
@@ -543,9 +548,18 @@ public sealed class ActorDeclarationTests {
                 DomainProgramProjection.ToSyntax(actorDomain, actorAnalysis.RequireClean()));
             var twinCs = new CSharpGenerator().Generate(
                 DomainProgramProjection.ToSyntax(twinDomain, twinAnalysis.RequireClean()));
-            await Assert.That(actorCs).IsEqualTo(twinCs);
+            // In a host without the storage materialization fact, even a stored actor's emitted
+            // C# is identical to the twin entity; the upsert helpers only appear in a product host.
+            await Assert.That(WithoutActorRowHelpers(actorCs)).IsEqualTo(twinCs);
         }
     }
+
+    private static string WithoutActorRowHelpers(string cs) =>
+        System.Text.RegularExpressions.Regex.Replace(
+            cs,
+            @"\n    internal [^\n]*__(?:NewStoredRow|RefreshClaims|CanCreateStoredRow)\([^\n]*\)(?:\n    \{[\s\S]*?\n    \}|[^\n]*;)",
+            "",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     [Test]
     public async Task Actor_Actions_WithAndWithoutStages_AgreeAcrossHosts() {
@@ -554,30 +568,32 @@ public sealed class ActorDeclarationTests {
             Employee: actor {
               Email: Text key
               Department: Text optional claim
+              Title: Text optional
               Rename: action (name: Text) {
-                assign Department to name
+                assign Title to name
               }
             }
             """;
         var plainOutcomes = await ParityScenario.FromDsl(plain, "ActorParityPlain").AssertAgree(side => {
             side.Create("Employee", ("Email", "a@example.com"));
             side.Invoke("Rename", ("name", "ops"));
-            side.Create("Employee", ("Email", "b@example.com"), ("Department", "eng"));
+            side.Create("Employee", ("Email", "b@example.com"), ("Title", "eng"));
             side.Invoke("Rename", ("name", ""));
         });
         await Assert.That(plainOutcomes[1].Success).IsTrue();
-        await Assert.That(plainOutcomes[1].State["Department"]).IsEqualTo("ops");
+        await Assert.That(plainOutcomes[1].State["Title"]).IsEqualTo("ops");
         await Assert.That(plainOutcomes[3].Success).IsTrue();
-        await Assert.That(plainOutcomes[3].State["Department"]).IsEqualTo("");
+        await Assert.That(plainOutcomes[3].State["Title"]).IsEqualTo("");
 
         const string staged = """
             domain ActorParity
             Employee: actor {
               Email: Text key
               Department: Text optional claim
+              Title: Text optional
               Active: stage {
                 Rename: action (name: Text) {
-                  assign Department to name
+                  assign Title to name
                 }
               }
               Inactive: stage { }
@@ -592,7 +608,7 @@ public sealed class ActorDeclarationTests {
             side.Invoke("Close");
         });
         await Assert.That(stagedOutcomes[1].Success).IsTrue();
-        await Assert.That(stagedOutcomes[1].State["Department"]).IsEqualTo("ops");
+        await Assert.That(stagedOutcomes[1].State["Title"]).IsEqualTo("ops");
         await Assert.That(stagedOutcomes[2].Success).IsTrue();
         await Assert.That(stagedOutcomes[2].State["Stage"]).IsEqualTo("Inactive");
     }

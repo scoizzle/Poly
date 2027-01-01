@@ -36,6 +36,8 @@ public sealed partial class MinimalApiGenerator {
 
     private string ShadowKeyPropertyName(Entity entity) {
         var store = GetStorageEntity(entity);
+        if (DbContextGenerator.UsesSharedActorKey(entity, store))
+            return DbContextGenerator.PrimaryKeyPropertyName(entity, store);
         var taken = entity.Properties.Any(property => string.Equals(property.Name, "Id", StringComparison.Ordinal))
             || store.Columns.Any(column => string.Equals(column.Name, "Id", StringComparison.Ordinal));
         return taken ? "PolyId" : "Id";
@@ -45,6 +47,14 @@ public sealed partial class MinimalApiGenerator {
         if (GetStorageEntity(dependent).Columns.FirstOrDefault(column =>
                 string.Equals(column.Name, propertyName, StringComparison.Ordinal)) is { } column)
             return column.ClrTypeName;
+        return "int";
+    }
+
+    private string PrincipalKeyClrType(Entity principal) {
+        var store = GetStorageEntity(principal);
+        if (principal.Actor is { } actor
+            && store.Columns.FirstOrDefault(column => string.Equals(column.Name, actor.PrincipalKeyProperty, StringComparison.Ordinal)) is { } keyColumn)
+            return keyColumn.ClrTypeName;
         return "int";
     }
 
@@ -74,7 +84,7 @@ public sealed partial class MinimalApiGenerator {
                     : owner.Name + principalKey);
             var clrType = inverse?.ForeignKeyPropertyName is { } scalarFk
                 ? ForeignKeyColumnType(target, scalarFk)
-                : "int";
+                : PrincipalKeyClrType(owner);
             return (foreignKey, principalKey, clrType, true);
         }
         var inverseConfigured = inverse?.ConfiguresForeignKey == true || ownerNav?.ConfiguresForeignKey == false;
@@ -85,7 +95,7 @@ public sealed partial class MinimalApiGenerator {
                 ?? inverse.PropertyName + principalKey;
             var clrType = inverse.ForeignKeyPropertyName is { } scalarFk
                 ? ForeignKeyColumnType(target, scalarFk)
-                : "int";
+                : PrincipalKeyClrType(owner);
             return (foreignKey, principalKey, clrType, true);
         }
         var principalShadowKey = ownerNav?.PrincipalKeyPropertyName ?? ShadowKeyPropertyName(target);
@@ -93,7 +103,7 @@ public sealed partial class MinimalApiGenerator {
             ?? (ownerNav?.PropertyName ?? DomainTypeMapping.ToPascalCase(navigation.Name)) + principalShadowKey;
         var fkType = ownerNav?.ForeignKeyPropertyName is { } ownedScalarFk
             ? ForeignKeyColumnType(owner, ownedScalarFk)
-            : "int";
+            : PrincipalKeyClrType(target);
         return (fk, principalShadowKey, fkType, false);
     }
 

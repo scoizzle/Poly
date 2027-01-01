@@ -96,7 +96,7 @@ public sealed class CompositionActionGenerationTests {
         await Assert.That(program).Contains("global::Poly.Generated.Host.ProblemDetailsTransport.FromDomainFailure(result.Error!)");
         await Assert.That(program).Contains("BeginTransactionAsync");
         await Assert.That(program).Contains("WorkspaceTransactionScope.Enter");
-        await Assert.That(program).Contains("RequireAmbientTransaction");
+        await Assert.That(program).DoesNotContain("RequireAmbientTransaction(");
         await Assert.That(program).Contains("RollbackQuietlyAsync");
         await Assert.That(program).Contains("CommitAsync");
         await Assert.That(program).Contains("AsNoTracking()");
@@ -316,4 +316,109 @@ public sealed class CompositionActionGenerationTests {
             .Contains("public static int Http(DomainFailureKind kind, int? statusOverride)");
     }
 
+    private static string RouteBody(string program, string mapCall) {
+        var start = program.IndexOf(mapCall, StringComparison.Ordinal);
+        if (start < 0)
+            return "";
+        var end = program.IndexOf("});", start, StringComparison.Ordinal);
+        return end < 0 ? program[start..] : program[start..end];
+    }
+
+    private static int Occurrences(string text, string value) {
+        var count = 0;
+        for (var index = text.IndexOf(value, StringComparison.Ordinal); index >= 0;
+             index = text.IndexOf(value, index + value.Length, StringComparison.Ordinal))
+            count++;
+        return count;
+    }
+
+    [Test]
+    public async Task Compile_SingleProducerWriteRoute_ReadsViewThroughTransactionContext() {
+        const string bff = """
+            domain Bff
+            uses authoring
+            uses http
+
+            DraftView: public view (docId: Document.Id) {
+              route GET "/api/documents/{docId}/draft"
+              notFoundNull "bff.draft_not_found"
+              document: Document where Id == docId
+              id: document.Id
+              title: document.Title
+            }
+
+            SaveRequest: public value {
+              text: Document.Title
+            }
+
+            Ops: public entity {
+              doc: Document
+              Save: public action (request: SaveRequest) -> DraftView {
+                route PUT "/api/documents/{docId}/save"
+                invoke doc.Rename(title: request.text)
+              }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("authoring.poly", Authoring),
+                new WorkspaceDocument("bff.poly", bff),
+            ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
+
+        var program = PlanText(WorkspaceCSharpGenerator.Plan(compiled.Documents), "Host/CompositionHost.cs");
+        var route = RouteBody(program, "MapPut(\"/api/documents/{docId}/save\"");
+        await Assert.That(route).Contains("BeginTransactionAsync");
+        await Assert.That(Occurrences(route, "CreateDbContextAsync")).IsEqualTo(1);
+        await Assert.That(route).DoesNotContain("RequireAmbientTransaction(");
+        await Assert.That(route).Contains("await txDb.Set<global::Authoring.Document>().AsNoTracking()");
+    }
+
+    [Test]
+    public async Task Compile_TwoProducerWriteRoute_BeginsTransactionOnViewProducerContext() {
+        const string bff = """
+            domain Bff
+            uses authoring
+            uses zeta
+            uses http
+
+            CounterView: public view (counterId: Counter.Id) {
+              route GET "/api/counters/{counterId}"
+              notFoundNull "bff.counter_not_found"
+              counter: Counter where Id == counterId
+              id: counter.Id
+              total: counter.Total
+            }
+
+            SaveRequest: public value {
+              text: Document.Title
+            }
+
+            Ops: public entity {
+              doc: Document
+              counter: Counter
+              Save: public action (request: SaveRequest) -> CounterView {
+                route PUT "/api/documents/{docId}/counters/{counterId}/save"
+                invoke doc.Rename(title: request.text)
+                invoke counter.Bump
+              }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("authoring.poly", Authoring),
+                new WorkspaceDocument("zeta.poly", Zeta),
+                new WorkspaceDocument("bff.poly", bff),
+            ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
+
+        var program = PlanText(WorkspaceCSharpGenerator.Plan(compiled.Documents), "Host/CompositionHost.cs");
+        var route = RouteBody(program, "MapPut(\"/api/documents/{docId}/counters/{counterId}/save\"");
+        await Assert.That(route).Contains("IDbContextFactory<global::Zeta.ZetaDbContext>");
+        await Assert.That(route).DoesNotContain("IDbContextFactory<global::Authoring.AuthoringDbContext>");
+        await Assert.That(Occurrences(route, "CreateDbContextAsync")).IsEqualTo(1);
+        await Assert.That(route).Contains("await using var txDb = await zetaDbContextFactory.CreateDbContextAsync(ct)");
+        await Assert.That(route).DoesNotContain("RequireAmbientTransaction(");
+        await Assert.That(route).Contains("await txDb.Set<global::Zeta.Counter>().AsNoTracking()");
+    }
 }

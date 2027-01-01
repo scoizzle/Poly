@@ -45,7 +45,7 @@ public sealed class ActorPolicyTests {
           Email: Text key
           Department: Text claim
           Active: Boolean
-          Warehouse: policy { Active and actor has role "warehouse" }
+          Warehouse: policy { actor.Active and actor has role "warehouse" }
         }
         Order: entity {
           Title: Text
@@ -78,11 +78,8 @@ public sealed class ActorPolicyTests {
           Active: Boolean
           Warehouse: policy { Active and actor has role "warehouse" }
         }
-        Order: entity {
-          Title: Text
-          Ship: action require Employee.Warehouse {
-            assign Title to "shipped"
-          }
+        Store: entity {
+          Label: Text
         }
         """;
 
@@ -167,6 +164,7 @@ public sealed class ActorPolicyTests {
         await Assert.That(principalPolicy.ResourceTypeName).IsNull();
         await Assert.That(principalPolicy.AuthorizationPolicyName).IsEqualTo("ActorQualified.Employee.Warehouse");
         await Assert.That(principalPolicy.PrincipalEvaluatorMethodName).IsEqualTo("__AuthorizeWarehouse");
+        await Assert.That(principalPolicy.ReadsThis).IsFalse();
 
         var (resourceDomain, resourceAnalysis) = EvolvedDomain.FromDsl(ResourceQualified);
         var resourceMeta = resourceAnalysis.GetMetadata<ActorAuthorizationMetadata>(resourceDomain)!;
@@ -174,6 +172,7 @@ public sealed class ActorPolicyTests {
         await Assert.That(resourcePolicy.Kind).IsEqualTo(ActorPolicyKind.ResourceBased);
         await Assert.That(resourcePolicy.ResourceTypeName).IsEqualTo("Employee");
         await Assert.That(resourcePolicy.PrincipalEvaluatorMethodName).IsNull();
+        await Assert.That(resourcePolicy.ReadsThis).IsFalse();
     }
 
     [Test]
@@ -331,6 +330,51 @@ public sealed class ActorPolicyTests {
     }
 
     [Test]
+    public async Task QualifiedRequire_ToThisReadingPolicy_IsRefusedInAnalysis() {
+        const string poly = """
+            domain ActorQualifiedRefused
+            Employee: actor {
+              Id: Text key
+              Nick: Text optional
+              CanEdit: policy { actor.Id == Id or actor has role "Admin" }
+            }
+            Order: entity {
+              Title: Text
+              Approve: action require Employee.CanEdit { assign Title to "x" }
+            }
+            """;
+        var errors = EvolvedDomain.ErrorsOf(poly);
+        await Assert.That(errors.Any(d =>
+            d.Code == DomainModelDiagnosticCodes.SemanticReferenceResolution
+            && d.Node is QualifiedPolicyReference
+            && d.Node.Location?.Line is > 0)).IsTrue();
+    }
+
+    [Test]
+    public async Task ActorEntityPolicy_WithoutActorReference_IsNotAnActorPolicy_AndRunsAnonymous() {
+        const string poly = """
+            domain ActorPlainPolicy
+            Employee: actor {
+              Email: Text key
+              Active: Boolean
+              IsActive: policy { Active }
+              Touch: action require IsActive { assign Active to false }
+            }
+            """;
+        var (domain, analysis) = EvolvedDomain.FromDsl(poly);
+        var metadata = analysis.GetMetadata<ActorAuthorizationMetadata>(domain)!;
+        await Assert.That(metadata.Policies.Any(policy => policy.PolicyName == "IsActive")).IsFalse();
+        var executor = new ModuleInstanceExecutor(StorageDomain.Lowered(poly));
+        var created = executor.Create("Employee", new Dictionary<string, object?> {
+            ["Email"] = "alice", ["Active"] = true,
+        });
+        await Assert.That(created.Succeeded).IsTrue();
+        var touched = executor.Invoke(created.Instance!, "Touch");
+        await Assert.That(touched.Succeeded).IsTrue();
+        await Assert.That((bool)created.Instance!.Bag["Active"]!).IsFalse();
+    }
+
+    [Test]
     public async Task QualifiedPolicy_McpSimulate_UsesTheCallerPrincipal() {
         var harness = PolySurfaceHarness.New();
         var workspace = harness.Open("ActorQualified");
@@ -397,6 +441,7 @@ public sealed class ActorPolicyTests {
             .Single(policy => policy.PolicyName == "CanEdit");
         await Assert.That(selfOrAdmin.Kind).IsEqualTo(ActorPolicyKind.ResourceBased);
         await Assert.That(selfOrAdmin.ResourceTypeName).IsEqualTo("Employee");
+        await Assert.That(selfOrAdmin.ReadsThis).IsTrue();
 
         var executor = new ModuleInstanceExecutor(StorageDomain.Lowered(SelfOrAdminDomain));
         var aliceCreate = executor.Create("Employee", new Dictionary<string, object?> { ["Id"] = "alice" });
@@ -641,11 +686,15 @@ public sealed class ActorPolicyTests {
         await Assert.That(selfResult.Succeeded).IsTrue();
         var otherResult = await authorization.AuthorizeAsync(alice, bobRecord, "ActorSelfOrAdminAuth.Employee.CanEdit");
         await Assert.That(otherResult.Succeeded).IsFalse();
+        await Assert.That(otherResult.Failure!.FailureReasons.Any(reason =>
+            reason.Message.EndsWith(".Forbidden", StringComparison.Ordinal))).IsTrue();
         var adminResult = await authorization.AuthorizeAsync(admin, bobRecord, "ActorSelfOrAdminAuth.Employee.CanEdit");
         await Assert.That(adminResult.Succeeded).IsTrue();
         var anonymous = await authorization.AuthorizeAsync(new ClaimsPrincipal(new ClaimsIdentity()), aliceRecord,
             "ActorSelfOrAdminAuth.Employee.CanEdit");
         await Assert.That(anonymous.Succeeded).IsFalse();
+        await Assert.That(anonymous.Failure!.FailureReasons.Any(reason =>
+            reason.Message.EndsWith(".Unauthenticated", StringComparison.Ordinal))).IsTrue();
     }
 
     private static ServiceProvider BuildServices(Assembly assembly, IServiceCollection services) {

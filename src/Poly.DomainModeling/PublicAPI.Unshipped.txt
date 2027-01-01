@@ -7221,10 +7221,10 @@ Poly.DomainModeling.Analysis.ActorAuthorizationMetadata.Policies.get -> System.C
 Poly.DomainModeling.Analysis.ActorAuthorizationMetadata.Policies.init -> void
 Poly.DomainModeling.Analysis.ActorPolicyAuthorization
 Poly.DomainModeling.Analysis.ActorPolicyAuthorization.<Clone>$() -> Poly.DomainModeling.Analysis.ActorPolicyAuthorization!
-Poly.DomainModeling.Analysis.ActorPolicyAuthorization.ActorPolicyAuthorization(string! EntityName, string! PolicyName, Poly.DomainModeling.Analysis.ActorPolicyKind Kind, string? ResourceTypeName, string! AuthorizationPolicyName, string? PrincipalEvaluatorMethodName) -> void
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.ActorPolicyAuthorization(string! EntityName, string! PolicyName, Poly.DomainModeling.Analysis.ActorPolicyKind Kind, string? ResourceTypeName, string! AuthorizationPolicyName, string? PrincipalEvaluatorMethodName, bool ReadsThis) -> void
 Poly.DomainModeling.Analysis.ActorPolicyAuthorization.AuthorizationPolicyName.get -> string!
 Poly.DomainModeling.Analysis.ActorPolicyAuthorization.AuthorizationPolicyName.init -> void
-Poly.DomainModeling.Analysis.ActorPolicyAuthorization.Deconstruct(out string! EntityName, out string! PolicyName, out Poly.DomainModeling.Analysis.ActorPolicyKind Kind, out string? ResourceTypeName, out string! AuthorizationPolicyName, out string? PrincipalEvaluatorMethodName) -> void
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.Deconstruct(out string! EntityName, out string! PolicyName, out Poly.DomainModeling.Analysis.ActorPolicyKind Kind, out string? ResourceTypeName, out string! AuthorizationPolicyName, out string? PrincipalEvaluatorMethodName, out bool ReadsThis) -> void
 Poly.DomainModeling.Analysis.ActorPolicyAuthorization.EntityName.get -> string!
 Poly.DomainModeling.Analysis.ActorPolicyAuthorization.EntityName.init -> void
 Poly.DomainModeling.Analysis.ActorPolicyAuthorization.Equals(Poly.DomainModeling.Analysis.ActorPolicyAuthorization? other) -> bool
@@ -7236,6 +7236,8 @@ Poly.DomainModeling.Analysis.ActorPolicyAuthorization.PrincipalEvaluatorMethodNa
 Poly.DomainModeling.Analysis.ActorPolicyAuthorization.PrincipalEvaluatorMethodName.init -> void
 Poly.DomainModeling.Analysis.ActorPolicyAuthorization.ResourceTypeName.get -> string?
 Poly.DomainModeling.Analysis.ActorPolicyAuthorization.ResourceTypeName.init -> void
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.ReadsThis.get -> bool
+Poly.DomainModeling.Analysis.ActorPolicyAuthorization.ReadsThis.init -> void
 Poly.DomainModeling.Analysis.ActorPolicyKind
 Poly.DomainModeling.Analysis.ActorPolicyKind.PrincipalOnly = 0 -> Poly.DomainModeling.Analysis.ActorPolicyKind
 Poly.DomainModeling.Analysis.ActorPolicyKind.ResourceBased = 1 -> Poly.DomainModeling.Analysis.ActorPolicyKind

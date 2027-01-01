@@ -27,13 +27,15 @@ public enum ActorPolicyKind {
 /// <param name="ResourceTypeName">The resource entity type of a resource-based policy; null for principal-only.</param>
 /// <param name="AuthorizationPolicyName">The stable authorization policy name <c>Domain.Entity.Policy</c>.</param>
 /// <param name="PrincipalEvaluatorMethodName">For a principal-only policy, the generated static evaluator method on the owner entity.</param>
+/// <param name="ReadsThis">True when the policy reads an unqualified property/member of the acted-on record (<c>this</c>), which a qualified <c>require Actor.Policy</c> call site has no target record for.</param>
 public sealed record ActorPolicyAuthorization(
     string EntityName,
     string PolicyName,
     ActorPolicyKind Kind,
     string? ResourceTypeName,
     string AuthorizationPolicyName,
-    string? PrincipalEvaluatorMethodName);
+    string? PrincipalEvaluatorMethodName,
+    bool ReadsThis);
 
 /// <summary>
 /// The named actor policies of a domain, classified by <see cref="ActorPolicyAuthorizationAnalyzer"/>

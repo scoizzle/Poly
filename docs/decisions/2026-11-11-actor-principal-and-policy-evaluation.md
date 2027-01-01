@@ -285,7 +285,11 @@ only in the target lowering layer below.
   that reads only `actor` (roles, claims, `actor.Id`) stays principal-only. Canonical self-or-admin:
   `Employee: actor { Id: Text key; CanEdit: policy { actor.Id == Id or actor has role "Admin" } }`
   allows editing one's own record, denies another's record unless the caller has role `Admin`, and
-  fails closed 401 `Unauthenticated` when no principal is supplied.
+  fails closed 401 `Unauthenticated` when no principal is supplied. A qualified `require Actor.Policy`
+  has only the caller actor at its call site and no target record, so analysis refuses a qualified
+  reference to a policy that reads `this`; it may target only policies that read `actor` without
+  reading `this`. A policy on an actor entity that never reads `actor` is an ordinary entity policy,
+  not an actor authorization policy.
 - **D5 = A — policies, guards, effects and entity-reference stamping.** v1 covers entity/action/stage
   policies, action/stage `require` guards, action effects and `evaluate_policy`/simulator, including
   scalar audit stamps (`assign ReviewedById to actor.Id`) and navigation stamping

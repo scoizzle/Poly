@@ -224,18 +224,8 @@ public sealed partial class MinimalApiGenerator {
                 args.Add("principal");
                 continue;
             }
-            if (parameter.Name.StartsWith("__actor_", StringComparison.Ordinal)
-                && string.Equals(parameter.Name["__actor_".Length..], policy.EntityName, StringComparison.Ordinal)) {
-                args.Add("resource");
-                continue;
-            }
-            if (parameter.Name.StartsWith("__actor_", StringComparison.Ordinal)) {
-                args.Add("null");
-                continue;
-            }
-            // The actor policy body does not use storage or contract seams; any unexpected seam
-            // fails closed with a null argument rather than generating a duplicate query.
-            args.Add("default");
+            throw new System.Diagnostics.UnreachableException(
+                $"Actor authorization policy '{policy.AuthorizationPolicyName}' has an unsupported contributed parameter '{parameter.Name}'.");
         }
         return args;
     }

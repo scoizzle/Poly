@@ -138,6 +138,24 @@ public class DslOutlineTests {
     }
 
     [Test]
+    public async Task Outline_FindsMembersNamedInternal() {
+        const string text = "domain D\nE: entity {\n  internal: Text\n  Open: stage {\n    internal: action { }\n  }\n}";
+        var outline = DslOutline.Build(text);
+
+        var property = outline.Find("E.internal", out var propertyCode, out _);
+        var action = outline.Find("E.Open.internal", out var actionCode, out _);
+
+        await Assert.That(propertyCode).IsNull();
+        await Assert.That(property).IsNotNull();
+        await Assert.That(Slice(text, property!)).IsEqualTo("internal: Text");
+        await Assert.That(actionCode).IsNull();
+        await Assert.That(action).IsNotNull();
+        await Assert.That(Slice(text, action!)).IsEqualTo("internal: action { }");
+        await Assert.That(outline.Find("E", out _, out _)!.Children.Select(c => c.Path).ToArray())
+            .IsEquivalentTo(new[] { "E.internal", "E.Open" });
+    }
+
+    [Test]
     public async Task Token_OffsetAndLengthAreSourceExact() {
         const string text = "A: \"x\\\"y\"\n  B 12 \"open";
         var reader = new DslTokenReader(text);

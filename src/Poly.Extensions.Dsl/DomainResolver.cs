@@ -177,7 +177,8 @@ public sealed partial class DomainResolver : DslCursor {
         // Dispatch is matcher-driven over the "top" rule; unmodeled shapes get
         // the same targeted diagnostics ParseEntity would produce.
         while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.Public || Current.Kind == TokenKind.Internal) {
-            if (Current.Kind == TokenKind.Public || Current.Kind == TokenKind.Internal) {
+            if (Current.Kind == TokenKind.Public
+                || (IsInternalWord(Current) && !PeekIs(TokenKind.Colon))) {
                 if (Peek(1).Kind == TokenKind.Identifier && Peek(1).TextEquals("actor"))
                     ActorSyntax.VisibilityNotAllowed(Current,
                         Peek(2).Kind == TokenKind.Identifier ? Peek(2).Name() : "");
@@ -274,7 +275,7 @@ public sealed partial class DomainResolver : DslCursor {
 
         var tokens = _tree.Tokens;
         for (var i = _tree.HeaderEnd; i + 3 < tokens.Count; i++) {
-            if (tokens[i].Kind == TokenKind.Identifier && tokens[i + 1].Kind == TokenKind.Colon
+            if (tokens[i].Kind is TokenKind.Identifier or TokenKind.Internal && tokens[i + 1].Kind == TokenKind.Colon
                 && tokens[i + 2].Kind == TokenKind.Identifier && tokens[i + 3].Kind == TokenKind.Dot) {
                 _hasPropertyReferences = true;
                 break;

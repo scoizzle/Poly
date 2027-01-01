@@ -1464,7 +1464,7 @@ T	column("CODE")	OK FunctionCall("column",[Literal("CODE",null,Int32:0,Int32:0)]
 T	column("NAME", "VARCHAR2(50)")	OK FunctionCall("column",[Literal("NAME",null,Int32:0,Int32:0),Literal("VARCHAR2(50)",null,Int32:0,Int32:0)],Int32:1,Int32:1)
 T	condition	OK PropertyAccess("condition")
 T	conflicts with an existing property	OK RelationshipNavigation("conflicts",RelationshipNavigation("with",RelationshipNavigation("an",RelationshipNavigation("existing",PropertyAccess("property")))))
-T	contract internal	ERR Trailing tokens after expression: 'internal' @1:10
+T	contract internal	OK RelationshipNavigation("contract",PropertyAccess("internal"))
 T	count Line where Total > 0	OK CountExpr("Line",Comparison(PropertyAccess("Total"),Literal(Int64:0,null,Int32:1,Int32:26),ComparisonKind:GreaterThan))
 T	count bookings < Capacity	OK Comparison(CountExpr("bookings",null),PropertyAccess("Capacity"),ComparisonKind:LessThan)
 T	count disputes where Reason == "fraud" >= 1	OK Comparison(CountExpr("disputes",Comparison(PropertyAccess("Reason"),Literal("fraud",null,Int32:0,Int32:0),ComparisonKind:Equal)),Literal(Int64:1,null,Int32:1,Int32:43),ComparisonKind:GreaterThanOrEqual)

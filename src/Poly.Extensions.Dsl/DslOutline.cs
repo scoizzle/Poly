@@ -78,6 +78,7 @@ public sealed class DslOutline {
 
     private static OutlineResult BuildOutline(string text, List<DslToken> tokens) {
         _ = DropEndOfStream(tokens);
+        DslNameTokens.Normalize(tokens);
         using var builder = new Builder(text, tokens);
         var roots = builder.BuildDocument();
         return new DslOutline(roots, builder.Declarations);
@@ -131,6 +132,7 @@ public sealed class DslOutline {
         };
 
         static SnippetShape Inspect(string fragment, List<DslToken> tokens, bool topLevel) {
+            DslNameTokens.Normalize(tokens);
             using var builder = new Builder(fragment, tokens);
             return builder.InspectFragment(topLevel);
         }
@@ -567,7 +569,9 @@ public sealed class DslOutline {
             }
 
             var isPrimitiveName = t.Kind is DslTokenKind.Text or DslTokenKind.NumberType or DslTokenKind.BooleanType;
-            if ((t.Kind == DslTokenKind.Identifier || isPrimitiveName)
+            var isInternalName = t.Kind == DslTokenKind.Internal
+                && i + 1 < tokens.Count && tokens[i + 1].Kind == DslTokenKind.Colon;
+            if ((t.Kind == DslTokenKind.Identifier || isPrimitiveName || isInternalName)
                 && i + 1 < tokens.Count && tokens[i + 1].Kind == DslTokenKind.Colon) {
                 name = t.Name();
                 skip = 2;

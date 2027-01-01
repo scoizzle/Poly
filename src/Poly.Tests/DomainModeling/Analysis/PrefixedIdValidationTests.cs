@@ -39,11 +39,15 @@ public class PrefixedIdValidationTests {
     }
 
     [Test]
-    public async Task Prefixed_WithLengthTheMintedValueCannotMeet_ReportsSatisfiabilityError() {
-        var codes = ErrorCodes("""
+    [Arguments("Id: Text length(1, 10) prefixed(\"item_\")")]
+    [Arguments("Id: Text prefixed(\"p_\") pattern(\"^p_[0-9a-f]+$\")")]
+    [Arguments("Id: Text prefixed(\"p_\") default(\"x\")")]
+    [Arguments("Id: Text prefixed(\"p_\") optional")]
+    public async Task Prefixed_WithAConstraintTheMintedValueCannotMeet_ReportsConstraintSatisfiabilityError(string idProperty) {
+        var codes = ErrorCodes($$"""
             domain Ids
             Item: entity {
-              Id: Text length(1, 10) prefixed("item_")
+              {{idProperty}}
             }
             """);
 
@@ -67,18 +71,6 @@ public class PrefixedIdValidationTests {
             .ToList();
 
         await Assert.That(errorCodes).IsEmpty();
-    }
-
-    [Test]
-    public async Task Prefixed_WithPattern_ReportsConstraintSatisfiabilityError() {
-        var codes = ErrorCodes("""
-            domain Ids
-            Item: entity {
-              Id: Text prefixed("p_") pattern("^p_[0-9a-f]+$")
-            }
-            """);
-
-        await Assert.That(codes).Contains(DomainModelDiagnosticCodes.ConstraintSatisfiability);
     }
 
     [Test]
@@ -108,30 +100,6 @@ public class PrefixedIdValidationTests {
             """);
 
         await Assert.That(codes).Contains(DomainModelDiagnosticCodes.EffectBinding);
-    }
-
-    [Test]
-    public async Task Prefixed_WithDefault_ReportsConstraintSatisfiabilityError() {
-        var codes = ErrorCodes("""
-            domain Ids
-            Item: entity {
-              Id: Text prefixed("p_") default("x")
-            }
-            """);
-
-        await Assert.That(codes).Contains(DomainModelDiagnosticCodes.ConstraintSatisfiability);
-    }
-
-    [Test]
-    public async Task Prefixed_WithOptional_ReportsConstraintSatisfiabilityError() {
-        var codes = ErrorCodes("""
-            domain Ids
-            Item: entity {
-              Id: Text prefixed("p_") optional
-            }
-            """);
-
-        await Assert.That(codes).Contains(DomainModelDiagnosticCodes.ConstraintSatisfiability);
     }
 
     [Test]

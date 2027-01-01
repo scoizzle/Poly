@@ -56,10 +56,11 @@ public sealed class ProjectOutput {
     private ProjectOutput(
         string directory, string? projectFile, DomainSession session,
         IReadOnlyList<(string, string)> writes, IReadOnlyList<string> removed,
-        bool removeEmptyDirectory = false, bool asLibrary = false) {
+        bool removeEmptyDirectory = false, bool asLibrary = false, Poly.DomainModeling.Ontology.Domain? domain = null) {
         Directory = directory;
         ProjectFile = projectFile;
         Session = session;
+        Domain = domain;
         _writes = writes;
         RemovedFiles = removed;
         _removeEmptyDirectory = removeEmptyDirectory;
@@ -74,6 +75,9 @@ public sealed class ProjectOutput {
 
     /// <summary>The session whose libraries say what <see cref="ProjectFile"/> needs.</summary>
     public DomainSession Session { get; }
+
+    /// <summary>The compiled domain, when one was compiled, for auth/identity package requirements.</summary>
+    public Poly.DomainModeling.Ontology.Domain? Domain { get; }
 
     /// <summary>True when <see cref="ProjectFile"/> is a program to run, not only a library to build.</summary>
     public bool HasHost => ProjectFile is not null && !_asLibrary && CSharpHostDependencies.HasHost(Session);
@@ -178,7 +182,7 @@ public sealed class ProjectOutput {
         string? projectFile = null;
         if (outputs.Any(output => output.Name.EndsWith(".cs", StringComparison.Ordinal))) {
             var project = new OutputFile(ContributedFile.Type, $"{name}.csproj",
-                CSharpHostDependencies.ProjectFile(session, projectReferences, asLibrary: compositionLibrary));
+                CSharpHostDependencies.ProjectFile(session, projectReferences, asLibrary: compositionLibrary, domain: unit.Domain));
             outputs.Add(project);
             projectFile = Path.Combine(directory, project.Name);
         }
@@ -201,7 +205,7 @@ public sealed class ProjectOutput {
         writes.Add((manifestPath, JsonSerializer.Serialize(new { version = ManifestVersion, files = owned }, _manifestJson) + "\n"));
         if (writes.FirstOrDefault(write => new FileInfo(write.Item1).LinkTarget is not null).Item1 is { } link)
             return new ProjectOutputRefusal($"'{link}' is a link, and writing through it would change a file outside the build. Remove it and build again.");
-        return new ProjectOutput(directory, projectFile, session, writes, removed, asLibrary: compositionLibrary);
+        return new ProjectOutput(directory, projectFile, session, writes, removed, asLibrary: compositionLibrary, domain: unit.Domain);
     }
 
     /// <summary>The contract aliases whose simple name is actually referenced by a generated source file.

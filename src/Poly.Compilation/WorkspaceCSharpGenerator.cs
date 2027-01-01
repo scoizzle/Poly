@@ -9,9 +9,11 @@ using Poly.DomainModeling.ContractFill;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Effects;
 using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Contract;
 using Poly.Extensions.CSharp;
+using Poly.Extensions.Http;
 using Poly.Extensions.Product;
 using Poly.Extensions.Storage;
 
@@ -184,7 +186,9 @@ public static class WorkspaceCSharpGenerator {
                     && !usedHubNames.Contains(candidate + "PresenceState");
             }
         }
-        files.Add(new WorkspaceGeneratedFile("Host/Host.csproj", HostProject(emittedDomains, hasCompositionViews, compositionViewsNeedInMemory)));
+        var hasActorDomains = domains.Any(entry => entry.Domain.Types.OfType<Entity>().Any(e => e.Actor is not null));
+        var hostNeedsAuth = compositionHttpDomains.Count > 0 && hasActorDomains;
+        files.Add(new WorkspaceGeneratedFile("Host/Host.csproj", HostProject(emittedDomains, hasCompositionViews, compositionViewsNeedInMemory, hostNeedsAuth)));
         files.Add(new WorkspaceGeneratedFile("Host/WorkspaceHost.cs", host.ToString()));
         files.Add(new WorkspaceGeneratedFile("Host/WorkspaceIntegration.cs", integration.ToString()));
         if (composition is not null)
@@ -214,7 +218,9 @@ public static class WorkspaceCSharpGenerator {
                     EmitCompositionSchema(schemaProducers, seedDomains.Select(seed => seed.Domain.Name).ToHashSet(StringComparer.Ordinal))));
             }
             files.Add(new WorkspaceGeneratedFile("Host/Program.cs", EmitCompositionProgram()));
-            files.Add(new WorkspaceGeneratedFile("Host/appsettings.json", CompositionHostAppSettings));
+            files.Add(new WorkspaceGeneratedFile($"Host/{HostAppSettings.FileName}", HostAppSettings.For(hostNeedsAuth)));
+            if (hostNeedsAuth)
+                files.Add(new WorkspaceGeneratedFile("Host/HostAuthorization.cs", EmitHostAuthorization()));
             files.Add(new WorkspaceGeneratedFile("Host/CompositionHost.cs", EmitCompositionViewHost(
                 domains, compositionHttpDomains, compositionPlans, hostProducers, accessAdapters, subscriptionAdapters, surfaceIndex, hubTypeNames)));
             foreach (var viewDomain in compositionHttpDomains) {
@@ -287,7 +293,8 @@ public static class WorkspaceCSharpGenerator {
     private static string HostProject(
         IReadOnlyList<DomainEntry> domains,
         bool compositionViewHost,
-        bool needsInMemoryProducer) {
+        bool needsInMemoryProducer,
+        bool needsAuth = false) {
         var sb = new StringBuilder();
         sb.AppendLine(compositionViewHost
             ? "<Project Sdk=\"Microsoft.NET.Sdk.Web\">"
@@ -305,6 +312,11 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"    <ProjectReference Include=\"../{Escape(entry.Domain.Name)}/{Escape(entry.Domain.Name)}.csproj\" />");
         if (needsInMemoryProducer)
             sb.AppendLine($"    <PackageReference Include=\"Microsoft.EntityFrameworkCore.InMemory\" Version=\"{PersistenceEmitLibrary.EntityFrameworkCoreVersion}\" />");
+        if (needsAuth) {
+            sb.AppendLine($"    <PackageReference Include=\"Microsoft.AspNetCore.Authentication.JwtBearer\" Version=\"{CSharpHostDependencies.JwtBearerVersion}\" />");
+            sb.AppendLine("    <!-- NU1903 GHSA-jhxf-6qff-p2jg: transitive 10.0.2 is vulnerable; pin past audit. -->");
+            sb.AppendLine($"    <PackageReference Include=\"Microsoft.Bcl.Cryptography\" Version=\"{CSharpHostDependencies.BclCryptographyVersion}\" />");
+        }
         sb.AppendLine("  </ItemGroup>");
         sb.AppendLine("</Project>");
         return sb.ToString();
@@ -558,6 +570,11 @@ public static class WorkspaceCSharpGenerator {
         var publishName = topLevelNames.Unique("PublishHubNotice");
         var configureServicesName = topLevelNames.Unique("configureServices");
 
+        var authDomains = domains
+            .Where(entry => entry.Domain.Types.OfType<Entity>().Any(entity => entity.Actor is not null))
+            .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
+            .ToList();
+        var hasAuth = authDomains.Count > 0;
         var hasActionRoutes = routedActions.Count > 0;
         var hasHostTransaction = routedActions.Any(item =>
             item.PlanAction.MayMutate
@@ -597,6 +614,8 @@ public static class WorkspaceCSharpGenerator {
             header.AppendLine("using System.Threading.Tasks;");
         header.AppendLine("using Microsoft.AspNetCore.Builder;");
         header.AppendLine("using Microsoft.AspNetCore.Http;");
+        if (hasAuth)
+            header.AppendLine("using Microsoft.AspNetCore.Authentication.JwtBearer;");
         if (hasHubNotices)
             header.AppendLine("using Microsoft.AspNetCore.SignalR;");
         if (hasSources)
@@ -741,7 +760,23 @@ public static class WorkspaceCSharpGenerator {
                 }
             }
         }
-        if (hasDatabase || usesImportedEnum)
+        if (hasAuth) {
+            foreach (var domain in authDomains) {
+                var ns = $"global::{Escape(CSharpEmit.CSharpNamespace(domain.Domain))}";
+                sb.AppendLine($"{ns}.ActorAuthorization.AddActorAuthorization({Escape(builderName)}.Services);");
+            }
+            sb.AppendLine($"{Escape(builderName)}.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)");
+            sb.AppendLine("    .AddJwtBearer(options =>");
+            sb.AppendLine("    {");
+            sb.AppendLine($"        options.Authority = {Escape(builderName)}.Configuration[\"Authentication:JwtBearer:Authority\"];");
+            sb.AppendLine($"        options.Audience = {Escape(builderName)}.Configuration[\"Authentication:JwtBearer:Audience\"];");
+            sb.AppendLine($"        options.TokenValidationParameters.ValidIssuer = {Escape(builderName)}.Configuration[\"Authentication:JwtBearer:Issuer\"];");
+            sb.AppendLine($"        options.RequireHttpsMetadata = !global::System.String.Equals({Escape(builderName)}.Configuration[\"Authentication:JwtBearer:RequireHttpsMetadata\"], \"false\", global::System.StringComparison.OrdinalIgnoreCase);");
+            sb.AppendLine("    });");
+            sb.AppendLine($"{Escape(builderName)}.Services.AddSingleton<global::Poly.Generated.Host.IPrincipalMapper, global::Poly.Generated.Host.DefaultPrincipalMapper>();");
+            sb.AppendLine($"{Escape(builderName)}.Services.AddSingleton<global::Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, global::Poly.Generated.Host.HostAuthorizationMiddlewareResultHandler>();");
+        }
+        if (hasDatabase || usesImportedEnum || hasAuth)
             sb.AppendLine();
         sb.AppendLine($"{Escape(configureServicesName)}?.Invoke({Escape(builderName)}.Services);");
         sb.AppendLine($"var {Escape(appName)} = {Escape(builderName)}.Build();");
@@ -759,6 +794,10 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("        await global::Poly.Generated.Host.ProblemDetailsTransport.Status(500, \"Internal Server Error\").ExecuteAsync(context).ConfigureAwait(false);");
         sb.AppendLine("    }");
         sb.AppendLine("});");
+        if (hasAuth) {
+            sb.AppendLine($"{Escape(appName)}.UseAuthentication();");
+            sb.AppendLine($"{Escape(appName)}.UseAuthorization();");
+        }
         sb.AppendLine();
         if (hasHubNotices) {
             var hubType = "global::Microsoft.AspNetCore.SignalR.Hub";
@@ -992,6 +1031,14 @@ public static class WorkspaceCSharpGenerator {
                 if (dbNames.ContainsKey(coordinatorName))
                     dbNames[coordinatorName] = transactionDbName;
             }
+            string? principalContextName = null;
+            string? principalMapperName = null;
+            if (planAction.NeedsPrincipal) {
+                principalContextName = names.Unique("httpContext");
+                principalMapperName = names.Unique("principalMapper");
+                lambdaParameters.Add($"global::Microsoft.AspNetCore.Http.HttpContext {Escape(principalContextName)}");
+                lambdaParameters.Add($"global::Poly.Generated.Host.IPrincipalMapper {Escape(principalMapperName)}");
+            }
             var tokenNameAction = names.Unique("ct");
             lambdaParameters.Add($"CancellationToken {Escape(tokenNameAction)}");
 
@@ -999,6 +1046,10 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine(
                 $"{Escape(appName)}.{mapCall}(\"{EscapeViewString(route.Path)}\", async ({string.Join(", ", lambdaParameters)}) =>");
             sb.AppendLine("{");
+            if (planAction.NeedsPrincipal) {
+                sb.AppendLine(
+                    $"    var __principal = {Escape(principalMapperName!)}.Map({Escape(principalContextName!)}.User);");
+            }
             if (bodyParameter is not null && bodyRequestName is not null && bodyTypeText is not null) {
                 var bodyResultName = names.Unique("bodyResult");
                 var members = BodyMembers(domain.Domain, bodyParameter.Type.TypeName)
@@ -1025,6 +1076,8 @@ public static class WorkspaceCSharpGenerator {
                 callArguments.Add(Escape(create.Name));
             foreach (var parameter in action.Parameters)
                 callArguments.Add(Escape(parameter.Name));
+            if (planAction.NeedsPrincipal)
+                callArguments.Add("__principal: __principal");
             callArguments.Add(Escape(tokenNameAction));
             var resultName = names.Unique("result");
             sb.AppendLine(
@@ -1088,7 +1141,12 @@ public static class WorkspaceCSharpGenerator {
                             responseView, resultExpression, publishName));
                 }
             }
-            sb.AppendLine("});");
+            var routeChain = planAction.NeedsPrincipal
+                ? ".RequireAuthorization().WithMetadata(new global::Poly.Generated.Host.HostAuthorizationFailure("
+                  + (planAction.UnauthenticatedCode is null ? "null" : $"\"{EscapeViewString(planAction.UnauthenticatedCode)}\"") + ", "
+                  + (planAction.ForbiddenCode is null ? "null" : $"\"{EscapeViewString(planAction.ForbiddenCode)}\"") + "))"
+                : "";
+            sb.AppendLine($"}}){(routeChain.Length == 0 ? "" : routeChain)};");
             sb.AppendLine();
         }
         foreach (var (_, hub, hubClass) in hubs)
@@ -1131,19 +1189,6 @@ public static class WorkspaceCSharpGenerator {
         result.AppendLine("}");
         return result.ToString();
     }
-
-    private const string CompositionHostAppSettings = """
-        {
-          "Logging": {
-            "LogLevel": {
-              "Default": "Information",
-              "Microsoft.AspNetCore": "Warning",
-              "Microsoft.EntityFrameworkCore.Database.Command": "Warning"
-            }
-          }
-        }
-
-        """;
 
     private static string EmitCompositionProgram() => """
         // <auto-generated/>
@@ -1352,6 +1397,198 @@ public static class WorkspaceCSharpGenerator {
             _ => text,
         };
     }
+
+    private static bool IsPrincipalType(Poly.AbstractSyntax.Node? typeReference) => typeReference switch {
+        NamedTypeReference { TypeName: "Principal", Namespace: "Poly.Runtime" } => true,
+        NamedTypeReference { FullName: "Poly.Runtime.Principal" } => true,
+        TypeReference { TypeName: "Poly.Runtime.Principal" } => true,
+        OptionalTypeReference optional => IsPrincipalType(optional.InnerType),
+        _ => false,
+    };
+
+    private static bool ModuleMethodNeedsPrincipal(DomainEntry entry, string entityName, string methodName) {
+        if (entry.Catalog is null)
+            return false;
+        foreach (var type in CatalogTypes(entry.Catalog)) {
+            if (!string.Equals(type.Name, entityName, StringComparison.Ordinal))
+                continue;
+            foreach (var method in type.Methods ?? []) {
+                if (!string.Equals(method.Name, methodName, StringComparison.Ordinal))
+                    continue;
+                if (method.Parameters?.Any(parameter => IsPrincipalType(parameter.TypeReference)) == true)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static (string? Unauth, string? Forbid) AuthFailureCodes(
+        DomainEntry entry, string entityName, string methodName) {
+        if (entry.Catalog is null)
+            return (null, null);
+        string? unauth = null;
+        string? forbid = null;
+        foreach (var type in CatalogTypes(entry.Catalog)) {
+            if (!string.Equals(type.Name, entityName, StringComparison.Ordinal))
+                continue;
+            foreach (var method in type.Methods ?? []) {
+                if (method.Body is null || !string.Equals(method.Name, methodName, StringComparison.Ordinal))
+                    continue;
+                Walk(method.Body);
+            }
+        }
+        return (unauth, forbid);
+        void Walk(Poly.AbstractSyntax.Node? node) {
+            if (node is null)
+                return;
+            if (node is Invoke {
+                    Delegate: Member { Value: var target, MemberName: var kindName },
+                    Arguments: { Length: 4 } arguments
+                }
+                && arguments[3] is Constant { Value: string code }
+                && IsFailureFactoryCall(target, kindName)
+                && code.StartsWith($"{entry.Domain.Name}.", StringComparison.Ordinal)) {
+                if (kindName == "Unauthenticated")
+                    unauth ??= code;
+                else if (kindName == "Forbidden")
+                    forbid ??= code;
+            }
+            foreach (var child in node.Children)
+                Walk(child);
+        }
+    }
+
+    private static bool IsFailureFactoryCall(Poly.AbstractSyntax.Node target, string kindName) {
+        var typeName = target switch {
+            TypeReference reference => reference.TypeName,
+            NamedTypeReference named => named.FullName,
+            _ => null,
+        };
+        return typeName is "Poly.Runtime.DomainFailure" or "DomainFailure"
+            && Enum.TryParse<Poly.DomainModeling.Lowering.FailureKind>(kindName, ignoreCase: false, out _);
+    }
+
+    private static HashSet<string> InvokedActionNames(IEnumerable<Effect> effects) {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        void Walk(Effect effect) {
+            if (effect is InvokeActionEffect invoke)
+                names.Add(invoke.ActionName);
+            foreach (var child in effect.Children) {
+                if (child is Effect nested)
+                    Walk(nested);
+            }
+        }
+        foreach (var effect in effects)
+            Walk(effect);
+        return names;
+    }
+
+    private static string EmitHostAuthorization() => """
+        // <auto-generated/>
+
+        #nullable enable
+
+        using Microsoft.AspNetCore.Authentication;
+        using Microsoft.AspNetCore.Authorization;
+        using Microsoft.AspNetCore.Authorization.Policy;
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Poly.Generated.Host;
+
+        public sealed record HostAuthorizationFailure(string? UnauthenticatedCode, string? ForbiddenCode);
+
+        public interface IPrincipalMapper
+        {
+            global::Poly.Runtime.Principal? Map(global::System.Security.Claims.ClaimsPrincipal user);
+        }
+
+        public sealed class DefaultPrincipalMapper : IPrincipalMapper
+        {
+            public global::Poly.Runtime.Principal? Map(global::System.Security.Claims.ClaimsPrincipal user) =>
+                HostAuthorization.ToPrincipal(user);
+        }
+
+        public static class HostAuthorization
+        {
+            public static global::Poly.Runtime.Principal? ToPrincipal(global::System.Security.Claims.ClaimsPrincipal user)
+            {
+                if (user?.Identity?.IsAuthenticated != true)
+                    return null;
+                var id = user.FindFirst(global::System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                    ?? user.FindFirst("sub")?.Value;
+                if (string.IsNullOrWhiteSpace(id))
+                    return null;
+                var roles = new global::System.Collections.Generic.List<string>();
+                foreach (var claim in user.Claims)
+                {
+                    if (claim.Type == global::System.Security.Claims.ClaimTypes.Role || claim.Type == "role")
+                        roles.Add(claim.Value);
+                }
+                var claims = new global::System.Collections.Generic.Dictionary<string, string>(global::System.StringComparer.Ordinal);
+                foreach (var claim in user.Claims)
+                {
+                    if (claim.Type == global::System.Security.Claims.ClaimTypes.Role || claim.Type == "role")
+                        continue;
+                    if (claim.Type is global::System.Security.Claims.ClaimTypes.NameIdentifier or "sub")
+                        continue;
+                    if (!claim.Type.Contains('/'))
+                        claims.TryAdd(claim.Type, claim.Value);
+                }
+                foreach (var claim in user.Claims)
+                {
+                    if (claim.Type == global::System.Security.Claims.ClaimTypes.Role || claim.Type == "role")
+                        continue;
+                    if (claim.Type is global::System.Security.Claims.ClaimTypes.NameIdentifier or "sub")
+                        continue;
+                    var slash = claim.Type.LastIndexOf('/');
+                    if (slash >= 0 && slash + 1 < claim.Type.Length)
+                        claims.TryAdd(claim.Type[(slash + 1)..], claim.Value);
+                }
+                return new global::Poly.Runtime.Principal(id, roles, claims);
+            }
+        }
+
+        public sealed class HostAuthorizationMiddlewareResultHandler : IAuthorizationMiddlewareResultHandler
+        {
+            public async global::System.Threading.Tasks.Task HandleAsync(
+                RequestDelegate next,
+                HttpContext context,
+                AuthorizationPolicy policy,
+                PolicyAuthorizationResult authorizeResult)
+            {
+                if (authorizeResult.Challenged || authorizeResult.Forbidden)
+                {
+                    var failure = context.GetEndpoint()?.Metadata.GetMetadata<HostAuthorizationFailure>();
+                    if (failure is null)
+                    {
+                        await new AuthorizationMiddlewareResultHandler().HandleAsync(next, context, policy, authorizeResult).ConfigureAwait(false);
+                        return;
+                    }
+                    if (authorizeResult.Challenged)
+                        await context.ChallengeAsync().ConfigureAwait(false);
+                    else
+                        await context.ForbidAsync().ConfigureAwait(false);
+                    var status = global::Poly.Runtime.DomainFailureStatus.Http(
+                        authorizeResult.Challenged
+                            ? global::Poly.Runtime.DomainFailureKind.Unauthenticated
+                            : global::Poly.Runtime.DomainFailureKind.Forbidden);
+                    var code = authorizeResult.Challenged
+                        ? failure?.UnauthenticatedCode ?? "Unauthenticated"
+                        : failure?.ForbiddenCode ?? "Forbidden";
+                    var title = authorizeResult.Challenged ? "Unauthorized" : "Forbidden";
+                    context.Response.StatusCode = status;
+                    await Results.Problem(
+                        statusCode: status,
+                        title: title,
+                        extensions: new global::System.Collections.Generic.Dictionary<string, object?> { ["code"] = code })
+                        .ExecuteAsync(context).ConfigureAwait(false);
+                    return;
+                }
+                await next(context).ConfigureAwait(false);
+            }
+        }
+        """;
 
     private static string EmitProblemDetailsTransport() => """
         // <auto-generated/>
@@ -2736,9 +2973,12 @@ public static class WorkspaceCSharpGenerator {
                     && a.Parameters.All(p => ContractValueShape.IsContractOwnedType(surface, p.TypeName)))
                 .OrderBy(a => a.Name, StringComparer.Ordinal)) {
                 var parameters = CrossDomainPorts.MethodParameters(key, action.Parameters);
-                var parameterText = string.Join(", ", parameters.Select(parameter =>
-                    $"{MapType(parameter.TypeName, surface.Name)} {Escape(parameter.Name)}")
-                    .Append("CancellationToken ct = default"));
+                var parameterParts = parameters.Select(parameter =>
+                    $"{MapType(parameter.TypeName, surface.Name)} {Escape(parameter.Name)}").ToList();
+                if (action.UsesActor)
+                    parameterParts.Add("global::Poly.Runtime.Principal? __principal = null");
+                parameterParts.Add("CancellationToken ct = default");
+                var parameterText = string.Join(", ", parameterParts);
                 var result = action.ResultType is null
                     ? "DomainResult"
                     : $"DomainResult<{MapType(action.ResultType, surface.Name)}>";
@@ -2961,6 +3201,9 @@ public static class WorkspaceCSharpGenerator {
         IReadOnlyList<AccessAdapterEntry> MutatingAdapters,
         bool MayMutate) {
         public string MethodName { get; init; } = "";
+        public bool NeedsPrincipal { get; init; }
+        public string? UnauthenticatedCode { get; init; }
+        public string? ForbiddenCode { get; init; }
     }
 
     private sealed record CompositionCtorParameter(
@@ -3055,8 +3298,29 @@ public static class WorkspaceCSharpGenerator {
                     var methodBase = actionEntityCounts[action.Name] == 1
                         ? CrossDomainAccessPlan.AsyncName(action.Name)
                         : entity.Name + CrossDomainAccessPlan.AsyncName(action.Name);
+                    var invoked = InvokedActionNames(action.Effects);
+                    var adapterNeedsPrincipal = orderedAdapters.Any(adapter =>
+                        adapter.Surface.Actions.Any(candidate => candidate.UsesActor
+                            && invoked.Contains(candidate.Name)));
+                    var needsPrincipal = ModuleMethodNeedsPrincipal(entry, entity.Name, action.Name)
+                        || adapterNeedsPrincipal;
+                    (string? Unauth, string? Forbid) codes = (null, null);
+                    if (needsPrincipal) {
+                        codes = AuthFailureCodes(entry, entity.Name, action.Name);
+                        foreach (var adapter in orderedAdapters) {
+                            foreach (var candidate in adapter.Surface.Actions.Where(candidate =>
+                                         candidate.UsesActor && invoked.Contains(candidate.Name))) {
+                                var producerCodes = AuthFailureCodes(adapter.Producer, adapter.Surface.Entity, candidate.Name);
+                                codes = (codes.Unauth ?? producerCodes.Unauth, codes.Forbid ?? producerCodes.Forbid);
+                            }
+                        }
+                        codes = (codes.Unauth ?? codes.Forbid, codes.Forbid);
+                    }
                     actions.Add(new CompositionActionPlan(entity, action, orderedAdapters, mutatingAdapters, mayMutate) {
                         MethodName = Escape(methodBase),
+                        NeedsPrincipal = needsPrincipal,
+                        UnauthenticatedCode = codes.Unauth,
+                        ForbiddenCode = codes.Forbid,
                     });
                 }
             }
@@ -3302,6 +3566,8 @@ public static class WorkspaceCSharpGenerator {
                 var usedParameterNames = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var parameter in action.Parameters)
                     usedParameterNames.Add(Escape(parameter.Name));
+                if (actionPlan.NeedsPrincipal)
+                    usedParameterNames.Add("__principal");
                 foreach (var portName in portNames.Values)
                     usedParameterNames.Add(Escape(portName));
                 var createParameters = createParametersByEntity[(domain.Name, entity.Name)];
@@ -3325,6 +3591,8 @@ public static class WorkspaceCSharpGenerator {
                 }
                 foreach (var parameter in action.Parameters)
                     methodParameters.Add($"{TypeText(domain, parameter.Type.TypeName)} {Escape(parameter.Name)}");
+                if (actionPlan.NeedsPrincipal)
+                    methodParameters.Add("global::Poly.Runtime.Principal? __principal = null");
                 methodParameters.Add($"CancellationToken {Escape(ctName)} = default");
                 var resultType = action.Result.Members.Count == 0
                     || domain.Views.Any(view => string.Equals(
@@ -3337,6 +3605,8 @@ public static class WorkspaceCSharpGenerator {
                     callArguments.Add(
                         $"{Escape(portNames[adapter.InterfaceName])}: {adapterByFieldInterface[adapter.InterfaceName].FieldName}");
                 }
+                if (actionPlan.NeedsPrincipal)
+                    callArguments.Add("__principal: __principal");
                 callArguments.Add($"{Escape(ctName)}: {Escape(ctName)}");
                 var createArgumentList = string.Join(", ", createParameterNames.Select(parameter =>
                     $"{parameter.Label}: {parameter.Variable}"));
@@ -3956,13 +4226,20 @@ public static class WorkspaceCSharpGenerator {
 
         foreach (var action in referencedActions) {
             var parameters = CrossDomainPorts.MethodParameters(key, action.Parameters);
-            var declarations = string.Join(", ", parameters.Select(p =>
-                $"{ContractTypeName(p.TypeName, owner)} {Escape(p.Name)}")
-                .Append("CancellationToken ct = default"));
+            var declarationParts = parameters.Select(p =>
+                $"{ContractTypeName(p.TypeName, owner)} {Escape(p.Name)}").ToList();
+            if (action.UsesActor)
+                declarationParts.Add("global::Poly.Runtime.Principal? __principal = null");
+            declarationParts.Add("CancellationToken ct = default");
+            var declarations = string.Join(", ", declarationParts);
             var resultType = action.ResultType is null
                 ? "DomainResult"
                 : $"DomainResult<{ContractTypeName(action.ResultType, owner)}>";
-            var arguments = string.Join(", ", parameters.Select(p => Escape(p.Name)).Append("ct"));
+            var argumentParts = parameters.Select(p => Escape(p.Name)).ToList();
+            if (action.UsesActor)
+                argumentParts.Add("__principal");
+            argumentParts.Add("ct");
+            var arguments = string.Join(", ", argumentParts);
             var handlerName = Escape(DomainTypeMapping.ToPascalCase(action.Name)
                 + (key.KeyFields.Count == 1 ? "Async" : "ByKeyAsync"));
             EmitTracedMethodPair(CrossDomainPorts.ActionAsyncMethodName(action.Name),

@@ -12,6 +12,7 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.Compilation;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Queries;
+using Poly.DomainModeling.Runtime;
 using Poly.Extensions.Storage;
 using Poly.Mcp.Sessions;
 using Poly.Mcp.Surface;
@@ -959,7 +960,8 @@ internal sealed class PolicyTool(ISessionStore store, ILogger<PolicyTool> logger
         [Description("Session ID")] string sessionId,
         [Description("Name of the entity that has the policy")] string entityName,
         [Description("Name of the policy to evaluate")] string policyName,
-        [Description("Instance ID from create_instance. Required.")] string instanceId) {
+        [Description("Instance ID from create_instance. Required.")] string instanceId,
+        [Description("Optional host-supplied principal for this evaluation.")] Principal? principal = null) {
         if (!store.TryGet(sessionId, out var state))
             return new DomainToolResponse(
                 Success: false,
@@ -1008,7 +1010,7 @@ internal sealed class PolicyTool(ISessionStore store, ILogger<PolicyTool> logger
                 Affordances: ["get_entity_detail", "list_instances"]);
 
         (bool Result, DomainToolResponse? Failure) evaluation =
-            executor.TryEvaluatePolicy(existingInstance, policy.Name) switch {
+            executor.TryEvaluatePolicy(existingInstance, policy.Name, principal) switch {
                 PolicyEvaluated evaluated => (evaluated.Value, null),
                 PolicyRefused refused => (false, new DomainToolResponse(
                     Success: false,

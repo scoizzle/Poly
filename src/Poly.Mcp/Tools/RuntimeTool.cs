@@ -239,15 +239,17 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
             "guid strings, and wrong-typed values fail the call. A singular navigation takes the id of an " +
             "existing instance of its target, e.g. {\"Name\":\"Grace\",\"account\":\"<account id>\"}: a " +
             "required one must be given here, an optional one may be.")]
-        string? propertiesJson = null) =>
-        CreateInstance(sessionId, entityName, propertiesJson, aliases: null);
+        string? propertiesJson = null,
+        [Description("Optional host-supplied principal for this operation.")] Principal? principal = null) =>
+        CreateInstance(sessionId, entityName, propertiesJson, aliases: null, principal);
 
     /// <summary>
     /// <see cref="CreateInstance(string, string, string?)"/>, with a scenario's step aliases: a navigation
     /// value that names an alias is the instance that alias was given to.
     /// </summary>
     internal DomainToolResponse CreateInstance(
-        string sessionId, string entityName, string? propertiesJson, IReadOnlyDictionary<string, string>? aliases) {
+        string sessionId, string entityName, string? propertiesJson, IReadOnlyDictionary<string, string>? aliases,
+        Principal? principal = null) {
         if (!store.TryGet(sessionId, out var state))
             return Failure_NotFound(sessionId);
         logger.LogDebug("create_instance {SessionId} {Entity}", sessionId, entityName);
@@ -344,7 +346,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
         ModuleOutcome outcome;
         try {
             outcome = state.Executor.Create(
-                entityName, propertyValues ?? new Dictionary<string, object?>(StringComparer.Ordinal));
+                entityName, propertyValues ?? new Dictionary<string, object?>(StringComparer.Ordinal), principal);
         }
         catch (Exception ex) when (ex is ConstraintFailureException or VmStackOverflowException) {
             return new DomainToolResponse(
@@ -682,8 +684,9 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
         [Description("Name of the action to invoke")] string actionName,
         [Description("Optional JSON object of action parameter values, " +
             "e.g. {\"amount\":100,\"reason\":\"urgent\"}")]
-        string? argsJson = null) =>
-        InvokeAction(sessionId, instanceId, actionName, argsJson, aliases: null);
+        string? argsJson = null,
+        [Description("Optional host-supplied principal for this operation.")] Principal? principal = null) =>
+        InvokeAction(sessionId, instanceId, actionName, argsJson, aliases: null, namesResult: false, principal);
 
     /// <summary>
     /// <see cref="InvokeAction(string, string, string, string?)"/>, with a scenario's step aliases: a
@@ -694,7 +697,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
     /// </summary>
     internal DomainToolResponse InvokeAction(
         string sessionId, string instanceId, string actionName, string? argsJson,
-        IReadOnlyDictionary<string, string>? aliases, bool namesResult = false) {
+        IReadOnlyDictionary<string, string>? aliases, bool namesResult = false, Principal? principal = null) {
         if (!store.TryGet(sessionId, out var state))
             return Failure_NotFound(sessionId);
 
@@ -776,7 +779,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
         // body throws its refusal (and where the run's depth guard stops).
         ModuleOutcome outcome;
         try {
-            outcome = executor.Invoke(instance, actionName, args);
+            outcome = executor.Invoke(instance, actionName, args, principal);
         }
         catch (Exception ex) when (ex is ConstraintFailureException or VmStackOverflowException) {
             return new DomainToolResponse(

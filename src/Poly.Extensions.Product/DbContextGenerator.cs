@@ -59,7 +59,7 @@ public sealed partial class DbContextGenerator {
         _includeOutbox = includeOutbox;
         _includeInbox = includeInbox;
         _domain = domain;
-        _entities = domain.Types.OfType<Entity>().ToList();
+        _entities = domain.Types.OfType<Entity>().Where(entity => storageModel.Entities.Any(store => string.Equals(store.Name, entity.Name, StringComparison.Ordinal))).ToList();
         _contextName = $"{domain.Name}DbContext";
         _storageModel = storageModel ?? throw new ArgumentNullException(nameof(storageModel));
         _dialect = _storageModel.Dialect;

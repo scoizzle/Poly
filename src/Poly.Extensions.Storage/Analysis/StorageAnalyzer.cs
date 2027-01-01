@@ -126,8 +126,11 @@ public sealed class StorageAnalyzer {
         var storageEntities = new List<StorageEntity>();
         var foreignKeyProofs = BuildProvenForeignKeys();
 
-        foreach (var entity in _entities)
+        foreach (var entity in _entities) {
+            if (ActorStorageModeOf(entity) == ActorStorageMode.PrincipalOnly)
+                continue;
             storageEntities.Add(BuildStorageEntity(entity, aggLookup, topology, foreignKeyProofs));
+        }
 
         var scopedUniqueIndexes = DeriveScopedUniqueIndexes(storageEntities);
 
@@ -135,7 +138,42 @@ public sealed class StorageAnalyzer {
         return new StorageModel(_domain.Name, storageEntities, rels) {
             Dialect = _dialect,
             ScopedUniqueIndexes = scopedUniqueIndexes,
+            ActorStorage = BuildActorStorageContracts(storageEntities),
         };
+    }
+
+    private ActorStorageMode? ActorStorageModeOf(Entity entity) {
+        if (entity.Actor is not { } actor)
+            return null;
+        return StructureOf(entity)?.ActorStorage
+            ?? actor.ClassifyStorage(entity, ActorMetadata.IsReferencedAsEntity(entity, _domain));
+    }
+
+    private IReadOnlyList<ActorStorageContract> BuildActorStorageContracts(
+        IReadOnlyList<StorageEntity> storageEntities) {
+        var stores = storageEntities.ToDictionary(store => store.Name, StringComparer.Ordinal);
+        var contracts = new List<ActorStorageContract>();
+        foreach (var entity in _entities) {
+            if (entity.Actor is not { } actor)
+                continue;
+            var meta = StructureOf(entity);
+            var mode = meta?.ActorStorage
+                ?? actor.ClassifyStorage(entity, ActorMetadata.IsReferencedAsEntity(entity, _domain));
+            if (mode == ActorStorageMode.PrincipalOnly) {
+                contracts.Add(new ActorStorageContract(
+                    entity.Name, mode, TableName: null, actor.PrincipalKeyProperty,
+                    actor.ClaimProperties, [], SharedKeyLink: false));
+                continue;
+            }
+            var store = stores[entity.Name];
+            IReadOnlyList<string> columns = mode == ActorStorageMode.PrincipalSnapshot
+                ? [actor.PrincipalKeyProperty, .. actor.ClaimProperties]
+                : [.. store.Columns.Select(column => column.Name)];
+            contracts.Add(new ActorStorageContract(
+                entity.Name, mode, store.TableName, actor.PrincipalKeyProperty,
+                actor.ClaimProperties, columns, SharedKeyLink: true));
+        }
+        return contracts;
     }
 
     private sealed record ForeignKeyProof(string ForeignKeyPropertyName, string PrincipalKeyPropertyName);

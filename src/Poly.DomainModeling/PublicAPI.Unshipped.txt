@@ -5245,8 +5245,6 @@ static Poly.DomainModeling.Lowering.ValuePayloadGuardWriter.Guards(Poly.DomainMo
 Poly.DomainModeling.Lowering.StatelessActionFacts
 static Poly.DomainModeling.Lowering.StatelessActionFacts.EntityMethodName(string! actionName) -> string!
 static Poly.DomainModeling.Lowering.StatelessActionFacts.IsStateless(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action) -> bool
-Poly.DomainModeling.Runtime.ModuleInstanceExecutor.InvokeStateless(string! entityName, string! actionName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
-Poly.DomainModeling.Runtime.ModuleInstanceExecutor.InvokeModuleMethod(Poly.DomainModeling.Runtime.ModuleInstance! target, string! methodName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
 Poly.DomainModeling.Analysis.DirectRelationshipFacts
 static Poly.DomainModeling.Analysis.DirectRelationshipFacts.IsCrossDomain(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Relationship! relationship) -> bool
 static Poly.DomainModeling.Analysis.DirectRelationshipFacts.TryResolveTarget(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Relationship! relationship, out Poly.DomainModeling.Ontology.Contract.ImportedContract! contract, out Poly.DomainModeling.Ontology.Contract.ContractEntityKey! key) -> bool
@@ -7102,3 +7100,115 @@ Poly.DomainModeling.Queries.EntityDetail.Actor.init -> void
 override sealed Poly.DomainModeling.Ontology.ActorMetadata.Equals(Poly.DomainModeling.Ontology.DomainObject? other) -> bool
 override sealed Poly.DomainModeling.Evolution.SetEntityActorChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
 Poly.DomainModeling.Queries.ActorDetail.<Clone>$() -> Poly.DomainModeling.Queries.ActorDetail!
+Poly.DomainModeling.Runtime.ActorResolution
+Poly.DomainModeling.Runtime.ActorResolution.Instance.init -> void
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.EvaluatePolicy(Poly.DomainModeling.Runtime.ModuleInstance! instance, string! policyName, Poly.DomainModeling.Runtime.Principal? principal = null) -> bool
+Poly.DomainModeling.Runtime.ActorResolution.Equals(Poly.DomainModeling.Runtime.ActorResolution? other) -> bool
+Poly.DomainModeling.Runtime.ActorResolution.Instance.get -> Poly.DomainModeling.Runtime.ModuleInstance?
+static Poly.DomainModeling.Runtime.ActorResolutionRequest.operator ==(Poly.DomainModeling.Runtime.ActorResolutionRequest? left, Poly.DomainModeling.Runtime.ActorResolutionRequest? right) -> bool
+Poly.DomainModeling.Runtime.ActorResolutionRequest.Principal.init -> void
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.Create(string! entityName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>! values, Poly.DomainModeling.Runtime.Principal? principal = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
+Poly.DomainModeling.Runtime.OrdinalKeyActorResolver.OrdinalKeyActorResolver() -> void
+static Poly.DomainModeling.Runtime.ActorResolution.operator ==(Poly.DomainModeling.Runtime.ActorResolution? left, Poly.DomainModeling.Runtime.ActorResolution? right) -> bool
+static Poly.DomainModeling.Runtime.ActorResolution.Ambiguous.get -> Poly.DomainModeling.Runtime.ActorResolution!
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.InvokeStateless(string! entityName, string! actionName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null, Poly.DomainModeling.Runtime.Principal? principal = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
+static Poly.DomainModeling.Runtime.ActorResolution.Missing.get -> Poly.DomainModeling.Runtime.ActorResolution!
+Poly.DomainModeling.Runtime.ActorResolutionRequest.Equals(Poly.DomainModeling.Runtime.ActorResolutionRequest? other) -> bool
+Poly.DomainModeling.Runtime.ActorResolution.Deconstruct(out Poly.DomainModeling.Runtime.ActorResolutionStatus Status, out Poly.DomainModeling.Runtime.ModuleInstance? Instance) -> void
+Poly.DomainModeling.Runtime.ActorResolutionRequest.ClaimProperties.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Runtime.ActorResolutionRequest
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.ResolveActor(string! actorEntityName, Poly.DomainModeling.Runtime.Principal? principal = null) -> Poly.DomainModeling.Runtime.ActorResolution!
+override Poly.DomainModeling.Runtime.ActorResolution.Equals(object? obj) -> bool
+static Poly.DomainModeling.Runtime.ActorResolution.Resolved(Poly.DomainModeling.Runtime.ModuleInstance! instance) -> Poly.DomainModeling.Runtime.ActorResolution!
+Poly.DomainModeling.Runtime.ActorResolutionRequest.ActorEntityName.get -> string!
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.InvokeModuleMethod(Poly.DomainModeling.Runtime.ModuleInstance! target, string! methodName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null, Poly.DomainModeling.Runtime.Principal? principal = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
+Poly.DomainModeling.Runtime.ActorResolutionStatus.Missing = 2 -> Poly.DomainModeling.Runtime.ActorResolutionStatus
+Poly.DomainModeling.Runtime.ActorResolutionRequest.PrincipalKeyProperty.init -> void
+Poly.DomainModeling.Runtime.Principal
+Poly.DomainModeling.Runtime.ActorResolutionRequest.Deconstruct(out Poly.DomainModeling.Runtime.Principal? Principal, out string! ActorEntityName, out string! PrincipalKeyProperty, out System.Collections.Generic.IReadOnlyList<string!>! ClaimProperties, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Runtime.ModuleInstance!>! Candidates) -> void
+Poly.DomainModeling.Runtime.ActorResolutionStatus
+Poly.DomainModeling.Runtime.ActorResolutionRequest.Candidates.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Runtime.ModuleInstance!>!
+Poly.DomainModeling.Runtime.ActorResolutionRequest.ActorResolutionRequest(Poly.DomainModeling.Runtime.Principal? Principal, string! ActorEntityName, string! PrincipalKeyProperty, System.Collections.Generic.IReadOnlyList<string!>! ClaimProperties, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Runtime.ModuleInstance!>! Candidates) -> void
+Poly.DomainModeling.Runtime.ActorResolution.<Clone>$() -> Poly.DomainModeling.Runtime.ActorResolution!
+Poly.DomainModeling.Runtime.ActorResolutionStatus.NoPrincipal = 0 -> Poly.DomainModeling.Runtime.ActorResolutionStatus
+override Poly.DomainModeling.Runtime.ActorResolution.ToString() -> string!
+Poly.DomainModeling.Runtime.Principal.Claims.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+Poly.DomainModeling.Runtime.ActorResolutionRequest.Candidates.init -> void
+Poly.DomainModeling.Runtime.ActorResolutionRequest.<Clone>$() -> Poly.DomainModeling.Runtime.ActorResolutionRequest!
+override Poly.DomainModeling.Runtime.ActorResolution.GetHashCode() -> int
+Poly.DomainModeling.Runtime.Principal.Principal(string! id, System.Collections.Generic.IReadOnlyList<string!>? roles = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? claims = null) -> void
+Poly.DomainModeling.Runtime.ActorResolution.IsResolved.get -> bool
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.TryEvaluatePolicy(Poly.DomainModeling.Runtime.ModuleInstance! instance, string! policyName, Poly.DomainModeling.Runtime.Principal? principal = null) -> Poly.DomainModeling.Runtime.PolicyEvaluationResult
+Poly.DomainModeling.Runtime.ActorResolution.Status.get -> Poly.DomainModeling.Runtime.ActorResolutionStatus
+override Poly.DomainModeling.Runtime.ActorResolutionRequest.ToString() -> string!
+Poly.DomainModeling.Runtime.ActorResolutionRequest.Principal.get -> Poly.DomainModeling.Runtime.Principal?
+Poly.DomainModeling.Runtime.ActorResolutionStatus.Resolved = 1 -> Poly.DomainModeling.Runtime.ActorResolutionStatus
+Poly.DomainModeling.Runtime.OrdinalKeyActorResolver.Resolve(Poly.DomainModeling.Runtime.ActorResolutionRequest! request) -> Poly.DomainModeling.Runtime.ActorResolution!
+Poly.DomainModeling.Runtime.ActorResolutionStatus.Ambiguous = 3 -> Poly.DomainModeling.Runtime.ActorResolutionStatus
+Poly.DomainModeling.Runtime.OrdinalKeyActorResolver
+static Poly.DomainModeling.Runtime.ActorResolution.NoPrincipal.get -> Poly.DomainModeling.Runtime.ActorResolution!
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.Invoke(Poly.DomainModeling.Runtime.ModuleInstance! target, string! actionName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null, Poly.DomainModeling.Runtime.Principal? principal = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
+Poly.DomainModeling.Runtime.Principal.Id.get -> string!
+Poly.DomainModeling.Runtime.IActorResolver
+Poly.DomainModeling.Runtime.IActorResolver.Resolve(Poly.DomainModeling.Runtime.ActorResolutionRequest! request) -> Poly.DomainModeling.Runtime.ActorResolution!
+Poly.DomainModeling.Runtime.ActorResolutionRequest.ActorEntityName.init -> void
+Poly.DomainModeling.Runtime.ActorResolution.ActorResolution(Poly.DomainModeling.Runtime.ActorResolutionStatus Status, Poly.DomainModeling.Runtime.ModuleInstance? Instance) -> void
+Poly.DomainModeling.Runtime.Principal.Roles.get -> System.Collections.Generic.IReadOnlyList<string!>!
+static Poly.DomainModeling.Runtime.ActorResolutionRequest.operator !=(Poly.DomainModeling.Runtime.ActorResolutionRequest? left, Poly.DomainModeling.Runtime.ActorResolutionRequest? right) -> bool
+override Poly.DomainModeling.Runtime.ActorResolutionRequest.GetHashCode() -> int
+Poly.DomainModeling.Runtime.ActorResolutionRequest.PrincipalKeyProperty.get -> string!
+static Poly.DomainModeling.Runtime.ActorResolution.operator !=(Poly.DomainModeling.Runtime.ActorResolution? left, Poly.DomainModeling.Runtime.ActorResolution? right) -> bool
+override Poly.DomainModeling.Runtime.ActorResolutionRequest.Equals(object? obj) -> bool
+Poly.DomainModeling.Runtime.ActorResolution.Status.init -> void
+Poly.DomainModeling.Ontology.ActorMetadata.ClassifyStorage(Poly.DomainModeling.Ontology.Entity! entity, bool referencedAsEntity) -> Poly.DomainModeling.Ontology.ActorStorageMode
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.ModuleInstanceExecutor(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Runtime.IActorResolver! actorResolver) -> void
+static Poly.DomainModeling.Runtime.OrdinalKeyActorResolver.Instance.get -> Poly.DomainModeling.Runtime.OrdinalKeyActorResolver!
+static Poly.DomainModeling.Ontology.ActorMetadata.IsReferencedAsEntity(Poly.DomainModeling.Ontology.Entity! actor, Poly.DomainModeling.Ontology.Domain! domain) -> bool
+Poly.DomainModeling.Runtime.ActorResolutionRequest.ClaimProperties.init -> void
+*REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.Create(string! entityName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>! values) -> Poly.DomainModeling.Runtime.ModuleOutcome!
+*REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.EvaluatePolicy(Poly.DomainModeling.Runtime.ModuleInstance! instance, string! policyName) -> bool
+*REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.Invoke(Poly.DomainModeling.Runtime.ModuleInstance! target, string! actionName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
+*REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.TryEvaluatePolicy(Poly.DomainModeling.Runtime.ModuleInstance! instance, string! policyName) -> Poly.DomainModeling.Runtime.PolicyEvaluationResult
+Poly.DomainModeling.Lowering.FailureKind.Forbidden = 17 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Unauthenticated = 16 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Ontology.ActorHasRole
+Poly.DomainModeling.Ontology.ActorHasRole.ActorHasRole(string! Role) -> void
+Poly.DomainModeling.Ontology.ActorHasRole.Deconstruct(out string! Role) -> void
+Poly.DomainModeling.Ontology.ActorHasRole.Equals(Poly.DomainModeling.Ontology.ActorHasRole? other) -> bool
+Poly.DomainModeling.Ontology.ActorHasRole.Role.get -> string!
+Poly.DomainModeling.Ontology.ActorHasRole.Role.init -> void
+Poly.DomainModeling.Ontology.ActorReference
+Poly.DomainModeling.Ontology.ActorReference.ActorReference() -> void
+Poly.DomainModeling.Ontology.ActorReference.Equals(Poly.DomainModeling.Ontology.ActorReference? other) -> bool
+Poly.DomainModeling.Runtime.Principal.Claim(string! name) -> string?
+Poly.DomainModeling.Runtime.Principal.HasRole(string! role) -> bool
+override Poly.DomainModeling.Lowering.DomainExpressionRewriteBase.ActorHasRole(Poly.DomainModeling.Ontology.ActorHasRole! e) -> Poly.DomainModeling.Ontology.DomainExpression!
+override Poly.DomainModeling.Lowering.DomainExpressionRewriteBase.ActorReference(Poly.DomainModeling.Ontology.ActorReference! e) -> Poly.DomainModeling.Ontology.DomainExpression!
+override Poly.DomainModeling.Ontology.ActorHasRole.<Clone>$() -> Poly.DomainModeling.Ontology.ActorHasRole!
+override Poly.DomainModeling.Ontology.ActorHasRole.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.ActorHasRole.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.ActorHasRole.MapChildren(System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>! map) -> Poly.DomainModeling.Ontology.DomainExpression!
+override Poly.DomainModeling.Ontology.ActorHasRole.ToString() -> string!
+override Poly.DomainModeling.Ontology.ActorReference.<Clone>$() -> Poly.DomainModeling.Ontology.ActorReference!
+override Poly.DomainModeling.Ontology.ActorReference.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.ActorReference.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.ActorReference.MapChildren(System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>! map) -> Poly.DomainModeling.Ontology.DomainExpression!
+override Poly.DomainModeling.Ontology.ActorReference.ToString() -> string!
+override sealed Poly.DomainModeling.Ontology.ActorHasRole.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+override sealed Poly.DomainModeling.Ontology.ActorHasRole.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
+override sealed Poly.DomainModeling.Ontology.ActorReference.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+override sealed Poly.DomainModeling.Ontology.ActorReference.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
+static Poly.DomainModeling.Ontology.ActorHasRole.operator !=(Poly.DomainModeling.Ontology.ActorHasRole? left, Poly.DomainModeling.Ontology.ActorHasRole? right) -> bool
+static Poly.DomainModeling.Ontology.ActorHasRole.operator ==(Poly.DomainModeling.Ontology.ActorHasRole? left, Poly.DomainModeling.Ontology.ActorHasRole? right) -> bool
+static Poly.DomainModeling.Ontology.ActorReference.operator !=(Poly.DomainModeling.Ontology.ActorReference? left, Poly.DomainModeling.Ontology.ActorReference? right) -> bool
+static Poly.DomainModeling.Ontology.ActorReference.operator ==(Poly.DomainModeling.Ontology.ActorReference? left, Poly.DomainModeling.Ontology.ActorReference? right) -> bool
+virtual Poly.DomainModeling.Dispatch.DomainExpressionDispatch<TResult>.ActorHasRole(Poly.DomainModeling.Ontology.ActorHasRole! e) -> TResult
+virtual Poly.DomainModeling.Dispatch.DomainExpressionDispatch<TResult>.ActorReference(Poly.DomainModeling.Ontology.ActorReference! e) -> TResult
+Poly.DomainModeling.Runtime.PolicyRefused.Kind.get -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Runtime.PolicyRefused.Kind.init -> void
+Poly.DomainModeling.Runtime.PolicyRefused.Code.get -> string?
+Poly.DomainModeling.Runtime.PolicyRefused.Code.init -> void
+Poly.DomainModeling.Runtime.PolicyRefused.ElementPath.get -> string?
+Poly.DomainModeling.Runtime.PolicyRefused.ElementPath.init -> void
+Poly.DomainModeling.Runtime.PolicyRefused.Guard.get -> string?
+Poly.DomainModeling.Runtime.PolicyRefused.Guard.init -> void

@@ -29,7 +29,9 @@ public enum DomainFailureKind
     Conflict = 12,
     Constraint = 13,
     MissingHandler = 14,
-    MissingTarget = 15
+    MissingTarget = 15,
+    Unauthenticated = 16,
+    Forbidden = 17
 }
 
 public interface IDomainResult
@@ -72,6 +74,8 @@ public sealed record DomainFailure
     public static DomainFailure Constraint(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Constraint, message, elementPath, guard, code ?? "Constraint");
     public static DomainFailure MissingHandler(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.MissingHandler, message, elementPath, guard, code ?? "MissingHandler");
     public static DomainFailure MissingTarget(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.MissingTarget, message, elementPath, guard, code ?? "MissingTarget");
+    public static DomainFailure Unauthenticated(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Unauthenticated, message, elementPath, guard, code ?? "Unauthenticated");
+    public static DomainFailure Forbidden(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Forbidden, message, elementPath, guard, code ?? "Forbidden");
     public DomainFailure At(string elementPath)
     {
         if (elementPath == null || elementPath.Length == 0)
@@ -228,6 +232,77 @@ public static class KeyCodec
             return ((System.IFormattable)part).ToString(null, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
         }
         throw new System.ArgumentException("A storage key part must be a string, IFormattable, bool or char, not " + part.GetType().FullName + ".", "part");
+    }
+}
+
+public sealed class Principal
+{
+    public Principal(string id, IReadOnlyList<string>? roles = null, IReadOnlyDictionary<string, string>? claims = null)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            throw new System.ArgumentException("A principal id is required.", "id");
+        }
+        this.Id = id;
+        this.Roles = Principal.CopyRoles(roles);
+        this.Claims = Principal.CopyClaims(claims);
+    }
+    public string Id { get; }
+    public IReadOnlyList<string> Roles { get; }
+    public IReadOnlyDictionary<string, string> Claims { get; }
+    private static IReadOnlyList<string> CopyRoles(IReadOnlyList<string>? roles)
+    {
+        List<string> copy = new List<string>();
+        if (roles != null)
+        {
+            foreach (var role in roles)
+            {
+                if (role == null)
+                {
+                    throw new System.ArgumentException("A role element must not be null.", "roles");
+                }
+                copy.Add(role);
+            }
+        }
+        return copy;
+    }
+    private static IReadOnlyDictionary<string, string> CopyClaims(IReadOnlyDictionary<string, string>? claims)
+    {
+        Dictionary<string, string> copy = new Dictionary<string, string>();
+        if (claims != null)
+        {
+            foreach (var claim in claims)
+            {
+                if (claim.Value == null)
+                {
+                    throw new System.ArgumentException("A claim value must not be null.", "claims");
+                }
+                copy.Add(claim.Key, claim.Value);
+            }
+        }
+        return copy;
+    }
+    public bool HasRole(string role)
+    {
+        foreach (var candidate in this.Roles)
+        {
+            if (candidate == role)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+    public string? Claim(string name)
+    {
+        foreach (var claim in this.Claims)
+        {
+            if (claim.Key == name)
+            {
+                return claim.Value;
+            }
+        }
+        return null;
     }
 }
 

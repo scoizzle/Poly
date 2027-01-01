@@ -15,13 +15,15 @@ public sealed partial class ModuleInstanceExecutor {
     /// <paramref name="values"/> are property values by name (case-insensitive) from the
     /// tool layer: JSON-ish scalars, instance ids for entity-typed values.
     /// </summary>
-    public ModuleOutcome Create(string entityName, IReadOnlyDictionary<string, object?> values) {
+    public ModuleOutcome Create(
+        string entityName, IReadOnlyDictionary<string, object?> values, Principal? principal = null) {
         ArgumentException.ThrowIfNullOrEmpty(entityName);
         ArgumentNullException.ThrowIfNull(values);
         using var span = PolyTracing.Start("simulate.create");
         span?.SetTag("domain", _domain.Name);
         span?.SetTag("entity", entityName);
         lock (_gate) {
+            return WithPrincipal(principal, () => {
             var outcome = TracedOperation("create", entityName, "Create", () => {
                 SyncSubscriptionBodies();
                 _born.Clear();
@@ -43,6 +45,16 @@ public sealed partial class ModuleInstanceExecutor {
                     var parameter = parameters[i];
                     if (RuntimeSupport.IsStoragePort(parameter.TypeReference)) {
                         args[i] = _port;
+                        continue;
+                    }
+                    if (RuntimeSupport.IsPrincipal(parameter.TypeReference)) {
+                        known.Add(parameter.Name);
+                        args[i] = PrincipalArgument();
+                        continue;
+                    }
+                    if (ActorRuntimeNames.TryActorEntity(parameter.Name, out var createActorEntity)) {
+                        known.Add(parameter.Name);
+                        args[i] = ResolveActor(createActorEntity).Instance?.Bag;
                         continue;
                     }
                     known.Add(parameter.Name);
@@ -197,6 +209,7 @@ public sealed partial class ModuleInstanceExecutor {
             }, constraintThrows: true);
             span?.SetTag("succeeded", outcome.Succeeded);
             return outcome;
+            });
         }
     }
     /// <summary>

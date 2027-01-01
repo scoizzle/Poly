@@ -34,6 +34,8 @@ namespace Poly.DomainModeling.Runtime;
 public sealed partial class ModuleInstanceExecutor {
     private readonly object _gate = new();
     private readonly Domain _domain;
+    private readonly IActorResolver _actorResolver;
+    private Principal? _principal;
     private readonly ITypeSystem _moduleTypeSystem;
     private readonly AnalysisResult _analysis;
     private IReadOnlyList<TypeDefinitionNode> _module;
@@ -81,21 +83,33 @@ public sealed partial class ModuleInstanceExecutor {
     /// </summary>
     private const int SimulatorValueStackSlots = 4096;
 
-    public ModuleInstanceExecutor(Domain domain) : this(domain, new VmTraceOptions()) { }
+    public ModuleInstanceExecutor(Domain domain) : this(domain, new VmTraceOptions(), OrdinalKeyActorResolver.Instance) { }
+
+    /// <summary>
+    /// Creates an executor with a host-supplied actor resolver (#1504 D3); the default is
+    /// <see cref="OrdinalKeyActorResolver"/>.
+    /// </summary>
+    public ModuleInstanceExecutor(Domain domain, IActorResolver actorResolver)
+        : this(domain, new VmTraceOptions(), actorResolver) { }
 
     /// <summary>
     /// Creates an executor with explicit trace options for every VM execution it runs.
     /// Structure-only by default; <see cref="VmTraceOptions.IncludeValues"/> opts this
     /// host in to raw trace values and messages.
     /// </summary>
-    internal ModuleInstanceExecutor(Domain domain, VmTraceOptions traceOptions) {
+    internal ModuleInstanceExecutor(Domain domain, VmTraceOptions traceOptions)
+        : this(domain, traceOptions, OrdinalKeyActorResolver.Instance) { }
+
+    internal ModuleInstanceExecutor(Domain domain, VmTraceOptions traceOptions, IActorResolver actorResolver) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(traceOptions);
+        ArgumentNullException.ThrowIfNull(actorResolver);
         using var span = PolyTracing.Start("simulate.executor");
         span?.SetTag("domain", domain.Name);
         try {
             _domain = domain;
             _traceOptions = traceOptions;
+            _actorResolver = actorResolver;
             _module = [.. RuntimeAnalysisCache.GetOrLower(domain).Select(BindParameterBodies)];
             span?.SetTag("module.types", _module.Count);
             _moduleEntities = MapModuleEntities(_module);
@@ -234,6 +248,76 @@ public sealed partial class ModuleInstanceExecutor {
     /// <summary>The executor's journaled session storage port.</summary>
     internal ModuleStoragePort Port => _port;
 
+    /// <summary>
+    /// The principal supplied to the operation currently running on this executor, or null.
+    /// Host entry points set it for the duration of one operation and restore the previous
+    /// value, so nested module calls see the same principal without ambient static state.
+    /// </summary>
+    internal Principal? CurrentPrincipal => _principal;
+
+    /// <summary>Runs <paramref name="run"/> with <paramref name="principal"/> as the operation principal.</summary>
+    private T WithPrincipal<T>(Principal? principal, Func<T> run) {
+        var previous = _principal;
+        _principal = principal;
+        try {
+            return run();
+        }
+        finally {
+            _principal = previous;
+        }
+    }
+
+    /// <summary>
+    /// Resolves a principal to one registered actor instance of <paramref name="actorEntityName"/>
+    /// (#1504 D3): ordinal equality on the actor's <c>PrincipalKeyProperty</c>; zero or more than
+    /// one match fails closed. A null principal never resolves an actor. When
+    /// <paramref name="principal"/> is omitted the operation's current principal is used.
+    /// </summary>
+    public ActorResolution ResolveActor(string actorEntityName, Principal? principal = null) {
+        ArgumentException.ThrowIfNullOrEmpty(actorEntityName);
+        lock (_gate) {
+            var entity = _domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, actorEntityName, StringComparison.Ordinal))
+                ?? throw new ArgumentException($"Entity '{actorEntityName}' not found in domain '{_domain.Name}'.", nameof(actorEntityName));
+            if (entity.Actor is not { } actor)
+                throw new ArgumentException($"Entity '{actorEntityName}' is not an actor.", nameof(actorEntityName));
+            var effective = principal ?? _principal;
+            if (effective is null)
+                return ActorResolution.NoPrincipal;
+            // Principal-only actors have no stored row: identity comes from the principal itself,
+            // never from scanning registered instances (#1504 D3).
+            var mode = _analysis.GetMetadata<EntityStructureMetadata>(entity)?.ActorStorage
+                ?? actor.ClassifyStorage(entity, ActorMetadata.IsReferencedAsEntity(entity, _domain));
+            if (mode == ActorStorageMode.PrincipalOnly)
+                return ActorResolution.Missing;
+            var candidates = _order
+                .Where(instance => string.Equals(instance.EntityName, entity.Name, StringComparison.Ordinal))
+                .ToList();
+            return _actorResolver.Resolve(new ActorResolutionRequest(
+                effective,
+                entity.Name,
+                actor.PrincipalKeyProperty,
+                actor.ClaimProperties,
+                candidates));
+        }
+    }
+
+    /// <summary>
+    /// The VM-side value of a contributed <c>principal</c> parameter: a bag tagged with the
+    /// declared <c>Poly.Runtime.Principal</c> type, or null when this operation has no principal.
+    /// </summary>
+    private object? PrincipalArgument() {
+        if (_principal is not { } principal)
+            return null;
+        if (_declarations.GetTypeDefinition(RuntimeSupport.Type("Principal")) is not AstTypeDefinition type)
+            throw new InvalidOperationException("The support scaffold declares no Poly.Runtime.Principal type.");
+        return SyntaxBagTypes.CreateBag(type, new Dictionary<string, object?>(StringComparer.Ordinal) {
+            ["Id"] = principal.Id,
+            ["Roles"] = principal.Roles,
+            ["Claims"] = principal.Claims,
+        });
+    }
+
     /// <summary>A supplied storage-port argument is honoured only when this host can dispatch
     /// it: the executor's own <see cref="IPort"/>, or a Syntax bag tagged as implementing
     /// <c>Poly.Runtime.IStoragePort</c>. Anything else falls back to the session port.</summary>
@@ -336,8 +420,8 @@ public sealed partial class ModuleInstanceExecutor {
     /// <see cref="ConstraintFailureException"/> rethrows it with the same text, as the executor did before the
     /// Try form existed. A test oracle reaches it by name.
     /// </summary>
-    public bool EvaluatePolicy(ModuleInstance instance, string policyName) =>
-        TryEvaluatePolicy(instance, policyName) switch {
+    public bool EvaluatePolicy(ModuleInstance instance, string policyName, Principal? principal = null) =>
+        TryEvaluatePolicy(instance, policyName, principal) switch {
             PolicyEvaluated evaluated => evaluated.Value,
             PolicyRefused refusal => throw new ConstraintFailureException(refusal.Message),
         };
@@ -350,25 +434,79 @@ public sealed partial class ModuleInstanceExecutor {
     /// failure state, with that exception's text.
     /// </summary>
     public PolicyEvaluationResult TryEvaluatePolicy(
-        ModuleInstance instance, string policyName) {
+        ModuleInstance instance, string policyName, Principal? principal = null) {
         ArgumentNullException.ThrowIfNull(instance);
         ArgumentException.ThrowIfNullOrEmpty(policyName);
         lock (_gate) {
             RequireRegisteredArgument(instance);
-            if (!RuntimeAnalysisCache.TryGetPolicyBody(_domain, instance.EntityName, policyName, out var body)
-                || body is null)
-                throw new InvalidOperationException(
-                    $"Policy body '{policyName}' is missing on entity '{instance.EntityName}'.");
-            var outcome = TryCompile(instance.EntityName, $"policy:{policyName}", body, []);
-            return outcome switch {
-                CompiledBody compiled => EvaluateCompiled(instance, policyName, compiled),
-                InvokeChainTooDeep refusal =>
-                    // LOCAL: a policy compile refusal unwinds to this entry; the caller sees the exception it always did.
-                    throw Rethrown(refusal.Exception),
-                StackBudgetSpent refusal => throw Rethrown(refusal.Exception),
-                CompileRejected refusal => throw Rethrown(refusal.Exception),
-            };
+            return WithPrincipal(principal, () => {
+                if (!RuntimeAnalysisCache.TryGetPolicyBody(_domain, instance.EntityName, policyName, out var body)
+                    || body is null)
+                    throw new InvalidOperationException(
+                        $"Policy body '{policyName}' is missing on entity '{instance.EntityName}'.");
+                if (TryActorPolicyMethod(instance.EntityName, policyName, out var actorMethod)) {
+                    var seamArgs = BindSeamArguments(actorMethod.Parameters ?? []);
+                    var actorRun = RequireRan(
+                        TryRun(instance.EntityName, actorMethod, instance.Bag, seamArgs),
+                        $"Policy '{policyName}' has an invoke chain too deep for the simulator to compile or run.");
+                    if (actorRun.Value is not IDictionary<string, object?> actorResultBag)
+                        throw new InvalidOperationException(
+                            $"Policy '{policyName}' on '{instance.EntityName}' did not return a DomainResult.");
+                    if (ReadResultFailure(actorResultBag) is { } actorFailure)
+                        return new PolicyRefused(actorFailure.Message) {
+                            Kind = actorFailure.Kind,
+                            Code = actorFailure.Code,
+                            ElementPath = actorFailure.ElementPath,
+                            Guard = actorFailure.Guard,
+                        };
+                    return new PolicyEvaluated(ReadResultValue(actorResultBag) is true);
+                }
+                var outcome = TryCompile(instance.EntityName, $"policy:{policyName}", body, []);
+                return outcome switch {
+                    CompiledBody compiled => EvaluateCompiled(instance, policyName, compiled),
+                    InvokeChainTooDeep refusal =>
+                        // LOCAL: a policy compile refusal unwinds to this entry; the caller sees the exception it always did.
+                        throw Rethrown(refusal.Exception),
+                    StackBudgetSpent refusal => throw Rethrown(refusal.Exception),
+                    CompileRejected refusal => throw Rethrown(refusal.Exception),
+                };
+            });
         }
+    }
+
+    private bool TryActorPolicyMethod(string entityName, string policyName, out MethodDefinitionNode method) {
+        method = null!;
+        var candidate = FindMethod(entityName, DomainModuleLowering.PolicyResultMethodName(policyName), isStatic: false);
+        if (candidate?.Parameters is not { Count: > 0 } parameters)
+            return false;
+        var usesActor = parameters.Any(static parameter =>
+            string.Equals(parameter.Name, ActorRuntimeNames.PrincipalParameter, StringComparison.Ordinal)
+            || ActorRuntimeNames.TryActorEntity(parameter.Name, out _));
+        if (!usesActor)
+            return false;
+        method = candidate;
+        return true;
+    }
+
+    private object?[] BindSeamArguments(IReadOnlyList<Parameter> parameters) {
+        var args = new object?[parameters.Count];
+        for (var i = 0; i < parameters.Count; i++) {
+            var parameter = parameters[i];
+            if (RuntimeSupport.IsStoragePort(parameter.TypeReference)) {
+                args[i] = _port;
+                continue;
+            }
+            if (RuntimeSupport.IsPrincipal(parameter.TypeReference)) {
+                args[i] = PrincipalArgument();
+                continue;
+            }
+            if (ActorRuntimeNames.TryActorEntity(parameter.Name, out var actorEntity)) {
+                args[i] = ResolveActor(actorEntity).Instance?.Bag;
+                continue;
+            }
+            args[i] = null;
+        }
+        return args;
     }
 
     private PolicyEvaluationResult EvaluateCompiled(
@@ -1116,5 +1254,17 @@ public union PolicyEvaluationResult(PolicyEvaluated, PolicyRefused);
 /// <summary>The policy body ran and produced <paramref name="Value"/>.</summary>
 public sealed record PolicyEvaluated(bool Value);
 
-/// <summary>The policy body raised a <see cref="ConstraintFailureException"/>; <paramref name="Message"/> is its text.</summary>
-public sealed record PolicyRefused(string Message);
+/// <summary>The policy body refused: <paramref name="Kind"/> and <paramref name="Code"/> carry the typed failure (for example an actor <see cref="FailureKind.Unauthenticated"/> or <see cref="FailureKind.Forbidden"/>), with the policy's element path and guard when it has them.</summary>
+public sealed record PolicyRefused(string Message) {
+    /// <summary>The typed failure kind of the refusal; actor auth refusals carry their D7 kind.</summary>
+    public FailureKind Kind { get; init; } = FailureKind.Constraint;
+
+    /// <summary>The model-derived failure code when the refusal carries one.</summary>
+    public string? Code { get; init; }
+
+    /// <summary>The element path when the refusal names one.</summary>
+    public string? ElementPath { get; init; }
+
+    /// <summary>The guard or policy name when the refusal names one.</summary>
+    public string? Guard { get; init; }
+}

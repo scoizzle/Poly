@@ -269,7 +269,7 @@ public sealed class Wave11EntityReferenceHandlerIntegrationTests {
         """;
 
     [Test]
-    [NotInParallel]
+    [ParallelLimiter<ChildProcessTestLimit>]
     public async Task Http_ActionWithEntityReference_ResolvesKeyOnceAndMapsMissingTo404() {
         var fixture = new PackOracleDomain("EntityRefHttp1646", HttpFixture, "/api/plans");
         await using var oracle = await PackOracle.BootAsync(fixture);

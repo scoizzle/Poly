@@ -9,7 +9,7 @@ namespace Poly.IntegrationTests.Hosting;
 /// records in dependency order, serves the seeded view, and a second boot on the same database
 /// is an idempotent no-op (no duplicate rows, existing edits untouched).
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public sealed class CompositionSeedHostIntegrationTests {
     private const string Authoring = """
         domain Authoring
@@ -66,7 +66,7 @@ public sealed class CompositionSeedHostIntegrationTests {
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
 
         var solutionBuild = await PolyProcess.RunAsync(new ChildSpec("build",
-            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", .. PolyProcess.IsolatedBuildSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });
@@ -93,7 +93,7 @@ public sealed class CompositionSeedHostIntegrationTests {
         await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), ProgramSource);
 
         var run = await PolyProcess.RunAsync(new ChildSpec("run",
-            ["--project", Path.Combine(harness, "Harness.csproj")]) {
+            ["--project", Path.Combine(harness, "Harness.csproj"), .. PolyProcess.IsolatedRunSwitches]) {
             Env = PolyProcess.Children.Env(new Dictionary<string, string?> {
                 ["HARNESS_DOTNET"] = PackOracle.LauncherPath(),
             }),

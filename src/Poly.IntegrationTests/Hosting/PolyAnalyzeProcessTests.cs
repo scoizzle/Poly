@@ -6,7 +6,7 @@ using Poly.Tests.Hosting;
 namespace Poly.IntegrationTests.Hosting;
 
 /// <summary><c>poly analyze</c> as a built command on the pinned public C# and PL/SQL fixtures.</summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public class PolyAnalyzeProcessTests {
     private static Task<ProcessResult> Analyze(params string[] args) =>
         PolyProcess.RunAsync(new ChildSpec(PolyProcess.HostFiles("Poly").Dll, ["analyze", .. args]));

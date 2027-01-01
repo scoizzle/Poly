@@ -8,7 +8,7 @@ namespace Poly.IntegrationTests.Hosting;
 /// DTO names across domain hosts live in each domain's namespace and compile together, and
 /// workspace integration adapters reject a missing required cross-domain port at composition.
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public sealed class HttpHostPortAndDtoIntegrationTests {
     private static async Task<string> BuildWorkspace(string directory, params (string File, string Text)[] documents) {
         foreach (var (file, text) in documents)
@@ -17,7 +17,7 @@ public sealed class HttpHostPortAndDtoIntegrationTests {
         var build = await PolyProcess.BuildAsync(directory, output);
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
         var solutionBuild = await PolyProcess.RunAsync(new ChildSpec("build",
-            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", .. PolyProcess.IsolatedBuildSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });
@@ -83,7 +83,7 @@ public sealed class HttpHostPortAndDtoIntegrationTests {
             }
             """);
         var build = await PolyProcess.RunAsync(new ChildSpec("build",
-            [harnessProject, "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            [harnessProject, "-warnaserror", .. PolyProcess.IsolatedBuildSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });
@@ -91,7 +91,7 @@ public sealed class HttpHostPortAndDtoIntegrationTests {
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(buildLog);
         await Assert.That(buildLog.Contains(": warning ", StringComparison.OrdinalIgnoreCase)).IsFalse().Because(buildLog);
         var run = await PolyProcess.RunAsync(new ChildSpec("run",
-            ["--project", harnessProject, "-nodeReuse:false", "--property:UseSharedCompilation=false"]) {
+            ["--project", harnessProject, .. PolyProcess.IsolatedRunSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });
@@ -175,7 +175,7 @@ public sealed class HttpHostPortAndDtoIntegrationTests {
             }
             """);
         var run = await PolyProcess.RunAsync(new ChildSpec("run",
-            ["--project", harnessProject, "-nodeReuse:false", "--property:UseSharedCompilation=false"]) {
+            ["--project", harnessProject, .. PolyProcess.IsolatedRunSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });

@@ -6,7 +6,7 @@ using Poly.Tests.Hosting;
 namespace Poly.IntegrationTests.Hosting;
 
 /// <summary>The review commands as the built <c>poly</c> host: outline, refs, graph, dead and eval.</summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public class PolyReviewProcessTests {
     private static Task<ProcessResult> Review(params string[] args) =>
         PolyProcess.RunAsync(new ChildSpec(PolyProcess.HostFiles("Poly").Dll, args));
@@ -66,7 +66,7 @@ public class PolyReviewProcessTests {
         Write(app, "Use.cs", "public class Use { public int M() => Lib.Thing.Value(); }");
         var restore = await PolyProcess.RunAsync(new ChildSpec("restore", [Path.Combine(app, "App.csproj"), "-nodeReuse:false"]));
         await Assert.That(restore.ExitCode).IsEqualTo(0).Because(restore.Stdout + restore.Stderr);
-        var build = await PolyProcess.RunAsync(new ChildSpec("build", [Path.Combine(app, "App.csproj"), "-nodeReuse:false"]));
+        var build = await PolyProcess.RunAsync(new ChildSpec("build", [Path.Combine(app, "App.csproj"), .. PolyProcess.IsolatedBuildSwitches]));
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
 
         var jsonRun = await Review("refs", "Lib.Thing.Value", Path.Combine(app, "App.csproj"), "--callers", "--format", "json");

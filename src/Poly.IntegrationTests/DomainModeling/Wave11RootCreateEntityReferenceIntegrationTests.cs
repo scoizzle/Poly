@@ -290,7 +290,7 @@ public sealed class Wave11RootCreateEntityReferenceIntegrationTests {
     }
 
     [Test]
-    [NotInParallel]
+    [ParallelLimiter<ChildProcessTestLimit>]
     public async Task Http_RootCreateWithRequiredSeed_ResolvesKeyOnceAndMapsMissingTo404() {
         var fixture = new PackOracleDomain("RootCreateHttp1662", HttpFixture, "/api/procedureseeds");
         await using var oracle = await PackOracle.BootAsync(fixture);

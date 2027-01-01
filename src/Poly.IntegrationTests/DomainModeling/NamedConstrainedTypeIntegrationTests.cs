@@ -125,7 +125,7 @@ public sealed class NamedConstrainedTypeIntegrationTests {
     }
 
     [Test]
-    [NotInParallel("ChildProcessSlots")]
+    [ParallelLimiter<ChildProcessTestLimit>]
     [Timeout(300_000)]
     public async Task HttpHost_ReturnsScalarJson_AndInheritedParameterLengthIsTypedLengthAtParameterPath(CancellationToken cancellationToken) {
         _ = cancellationToken;
@@ -234,7 +234,7 @@ public sealed class NamedConstrainedTypeIntegrationTests {
     }
 
     [Test]
-    [NotInParallel("ChildProcessSlots")]
+    [ParallelLimiter<ChildProcessTestLimit>]
     [Timeout(300_000)]
     public async Task CrossDomain_PropertyReferenceAndPublicNamedType_BuildWorkspaceCleanAndCarryEffectiveRules(CancellationToken cancellationToken) {
         _ = cancellationToken;
@@ -284,7 +284,7 @@ public sealed class NamedConstrainedTypeIntegrationTests {
     }
 
     [Test]
-    [NotInParallel("ChildProcessSlots")]
+    [ParallelLimiter<ChildProcessTestLimit>]
     [Timeout(300_000)]
     public async Task NamedTypeKey_BootsAndServesDetailAndActionRoutes_ForStringAndNumberKeys(CancellationToken cancellationToken) {
         _ = cancellationToken;
@@ -342,7 +342,7 @@ public sealed class NamedConstrainedTypeIntegrationTests {
     }
 
     [Test]
-    [NotInParallel("ChildProcessSlots")]
+    [ParallelLimiter<ChildProcessTestLimit>]
     [Timeout(300_000)]
     public async Task DefaultOnNamedColumns_BootsAndServesGet_AndEfDefaultsUseValueObject(CancellationToken cancellationToken) {
         _ = cancellationToken;

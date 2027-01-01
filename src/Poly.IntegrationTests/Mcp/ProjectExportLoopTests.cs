@@ -11,8 +11,8 @@ namespace Poly.IntegrationTests.Mcp;
 /// Blank workspace to a served app, through one <c>poly mcp</c> process: author, check, simulate, export the
 /// project, build and call it, then rename an entity and export over the same directory.
 /// </summary>
-// Runs SDK builds and boots a child: runs alone, so it cannot starve other classes.
-[NotInParallel]
+// Runs SDK builds and boots a child: one of the width-limited child-process classes.
+[ParallelLimiter<ChildProcessTestLimit>]
 public class ProjectExportLoopTests {
     private const string Billing = """
         domain Billing

@@ -44,6 +44,18 @@ internal static class PolyProcess {
     public const int StderrHeadChars = 4 * 1024;
     public const int StderrTailChars = 32 * 1024;
     public static readonly TimeSpan BatchTimeout = TimeSpan.FromSeconds(120);
+
+    /// <summary>The MSBuild switches an SDK build child takes. The build uses one node, and no build node outlives the
+    /// child: concurrent tests each building a small generated workspace must not each start a node per core, which
+    /// doubled the CPU a build spent and starved every other test. Compiles go to <see cref="CompilerServer"/>, the
+    /// one compiler server this test run owns, instead of starting and JIT-compiling a compiler per project.</summary>
+    public static readonly string[] IsolatedBuildSwitches =
+        ["-nodeReuse:false", "-maxCpuCount:1", $"--property:SharedCompilationId={CompilerServer.Id}"];
+
+    /// <summary>The same for <c>dotnet run</c>, which hands any switch it does not know, such as
+    /// <c>-nodeReuse:false</c> or <c>-maxCpuCount</c>, to the program instead of to MSBuild. Node reuse is off for
+    /// every child through <see cref="Children.Env"/>.</summary>
+    public static readonly string[] IsolatedRunSwitches = [$"--property:SharedCompilationId={CompilerServer.Id}"];
     private static readonly TimeSpan _killWait = TimeSpan.FromSeconds(10);
 
     public static async Task<ProcessResult> RunAsync(ChildSpec spec, CancellationToken ct = default) {
@@ -246,6 +258,8 @@ internal static class PolyProcess {
             env["DOTNET_GCHeapHardLimit"] = "0x40000000";
             env["DOTNET_DbgEnableMiniDump"] = "0";
             env["DOTNET_EnableCrashReport"] = "0";
+            // No MSBuild node outlives a child build, whatever command line the child was given.
+            env["MSBUILDDISABLENODEREUSE"] = "1";
             if (extra is not null)
                 foreach (var (key, value) in extra)
                     env[key] = value;

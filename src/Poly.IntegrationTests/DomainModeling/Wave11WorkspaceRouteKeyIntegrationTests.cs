@@ -12,7 +12,7 @@ namespace Poly.IntegrationTests.DomainModeling;
 /// <c>key(...)</c> has no <c>unique</c> builds a working HTTP host, routes and DTOs by that key,
 /// and resolves an entity-reference action parameter by that same declared Text key.
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public sealed class Wave11WorkspaceRouteKeyIntegrationTests {
     private const string Fixture = """
         domain WorkspaceKeys

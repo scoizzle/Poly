@@ -3,7 +3,7 @@ using Poly.Tests.Hosting;
 namespace Poly.IntegrationTests.Hosting;
 
 /// <summary><c>poly build --verify-compile</c>: opt-in SDK compile check of generated C#.</summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public class PolyCliCompileVerificationTests {
     private static Task<ProcessResult> Poly(params string[] args) =>
         PolyProcess.RunAsync(new ChildSpec(PolyProcess.HostFiles("Poly").Dll, args) {

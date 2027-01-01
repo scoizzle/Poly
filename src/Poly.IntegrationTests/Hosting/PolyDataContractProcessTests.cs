@@ -6,7 +6,7 @@ using Poly.Tests.Hosting;
 namespace Poly.IntegrationTests.Hosting;
 
 /// <summary><c>poly analyze</c> data-contract surfaces: contract maps, cross-boundary join, filters, formats and exit codes.</summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public class PolyDataContractProcessTests {
     private const string Attributes = """
         namespace Demo {

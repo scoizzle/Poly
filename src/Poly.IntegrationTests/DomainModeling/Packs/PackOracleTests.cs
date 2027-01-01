@@ -15,12 +15,12 @@ namespace Poly.IntegrationTests.DomainModeling.Packs;
 /// <c>OracleSubset</c> (the two PR-tier domains, OQ-10) or <c>OracleFull</c>. The harness's own
 /// mechanics (cache, timeout, orphan hook, sweep) carry no oracle category.
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public class PackOracleTests {
     [After(Class)]
     public static async Task NoRecordedChildSurvivesTheClass() {
         // Every child this class ever booted, checked by pid (kill -0 semantics), not by a machine-wide pgrep.
-        var alive = PackOracle.RecordedChildPids.Where(PackOracle.IsRecordedChildAlive).ToArray();
+        var alive = PackOracle.RecordedChildPidsOf(typeof(PackOracleTests)).Where(PackOracle.IsRecordedChildAlive).ToArray();
         await Assert.That(alive).IsEmpty();
     }
 

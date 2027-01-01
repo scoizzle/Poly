@@ -68,12 +68,12 @@ public sealed record CompiledApp(string Directory, string AppDll, string DomainN
 /// would share one file and none could be stopped.
 ///
 /// Bounds, all of them because a spawn-heavy harness froze the machine once:
-/// at most two live children; one gated poly compile (30 s) and one gated Roslyn emit (30 s); a 25 s slot
+/// at most <see cref="ChildProcessGate.Capacity"/> live children; one gated poly compile (30 s) and one gated Roslyn emit (30 s); a 25 s slot
 /// wait, 30 s readiness, 10 s kill wait and 10 s per-request HTTP budget. A worst-case boot is
 /// 30 + 30 + 25 + 30 + 10 + 10 = 135 s. That number bounds one boot, not one test: it excludes the compile
 /// gate wait (compiles serialise in-process), a cache-hit rebuild, child runtime startup and JIT, and the
 /// first-use sweep. The 25 s slot wait is the shared <see cref="ChildProcessGate"/> budget, so a booted
-/// oracle and a test-host child contend for the same two slots. 135 s sits inside the assembly's 180 s test
+/// oracle and a test-host child contend for the same slots. 135 s sits inside the assembly's 180 s test
 /// timeout with 45 s of margin; the tests that boot twice carry their own explicit <c>[Timeout]</c>.
 /// </summary>
 public sealed class PackOracle : IAsyncDisposable {
@@ -93,7 +93,7 @@ public sealed class PackOracle : IAsyncDisposable {
     private static readonly SemaphoreSlim _childSlots = ChildProcessGate.Slots;
     private static readonly ConcurrentDictionary<string, Lazy<Task<CompiledApp>>> _apps = new();
     private static readonly ConcurrentDictionary<PackOracle, byte> _live = new();
-    private static readonly ConcurrentBag<int> _recordedChildPids = [];
+    private static readonly ConcurrentDictionary<int, Type?> _recordedChildOwners = new();
     private static readonly ConcurrentDictionary<int, DateTime> _recordedChildStarts = new();
     private static readonly AsyncLocal<string?> _launcherOverride = new();
     private static readonly Lazy<bool> _initialised = new(Initialise);
@@ -154,8 +154,13 @@ public sealed class PackOracle : IAsyncDisposable {
 
     public string PidFilePath => _pidFilePath;
 
-    /// <summary>Every child pid this process ever started, for the "no survivor" check.</summary>
-    public static IReadOnlyCollection<int> RecordedChildPids => _recordedChildPids;
+    /// <summary>Every child the harness started in this run, whichever class (or none) started it.</summary>
+    public static IReadOnlyCollection<int> RecordedChildPids => [.. _recordedChildOwners.Keys];
+
+    /// <summary>Every child pid a test of <paramref name="testClass"/> ever started, for that class's "no survivor"
+    /// check. Scoped to the class: another class's child, live while this one ends, is not this class's survivor.</summary>
+    public static IReadOnlyCollection<int> RecordedChildPidsOf(Type testClass) =>
+        [.. _recordedChildOwners.Where(entry => entry.Value == testClass).Select(static entry => entry.Key)];
 
     /// <summary>
     /// True only when the recorded pid still names the child this harness started. A process that
@@ -239,7 +244,7 @@ public sealed class PackOracle : IAsyncDisposable {
             }
             catch (OperationCanceledException) when (!testToken.IsCancellationRequested) {
                 throw new TimeoutException(
-                    $"No child slot free within {_slotWait.TotalSeconds:0} s (at most 2 live children).");
+                    $"No child slot free within {_slotWait.TotalSeconds:0} s (at most {ChildProcessGate.Capacity} live children).");
             }
         }
 
@@ -278,7 +283,7 @@ public sealed class PackOracle : IAsyncDisposable {
             var launchedUtc = DateTime.UtcNow;
             process.Start();
             started = true;
-            _recordedChildPids.Add(process.Id);
+            _recordedChildOwners[process.Id] = TestContext.Current?.Metadata.TestDetails.ClassType;
             _recordedChildStarts[process.Id] = SafeStartTimeUtc(process);
             // Drain both pipes before any file work: a chatty child must never block on a full pipe while
             // the harness reads StartTime and writes the pidfile.

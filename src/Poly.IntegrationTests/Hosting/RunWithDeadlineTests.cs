@@ -7,7 +7,7 @@ namespace Poly.IntegrationTests.Hosting;
 
 /// <summary>#1265: scripts/run-with-deadline.sh is the CI gate. Fixture-driven checks of its deadline, memory,
 /// swap, exit-code, straggler and TERM contracts, driven through temporary meminfo and /proc fixtures.</summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public class RunWithDeadlineTests {
     private const string MissingMeminfo = "no-such-meminfo";
 

@@ -9,7 +9,7 @@ namespace Poly.IntegrationTests.Hosting;
 /// receives Decomposition Published stage entry statefully through the direct run relationship, and Cutover
 /// confirms container proof by directly calling ParityReport.CheckContainerReady.
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public class UiBackendHostEventBridgeIntegrationTests {
     [Test]
     [Timeout(600_000)]
@@ -25,7 +25,7 @@ public class UiBackendHostEventBridgeIntegrationTests {
         var build = await PolyProcess.BuildAsync(directory, output);
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
         var solutionBuild = await PolyProcess.RunAsync(new ChildSpec("build",
-            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", .. PolyProcess.IsolatedBuildSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });
@@ -276,7 +276,7 @@ public class UiBackendHostEventBridgeIntegrationTests {
             """);
 
         var run = await PolyProcess.RunAsync(new ChildSpec("run",
-            ["--project", Path.Combine(harness, "Harness.csproj"), "-nodeReuse:false", "--property:UseSharedCompilation=false"]) {
+            ["--project", Path.Combine(harness, "Harness.csproj"), .. PolyProcess.IsolatedRunSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });

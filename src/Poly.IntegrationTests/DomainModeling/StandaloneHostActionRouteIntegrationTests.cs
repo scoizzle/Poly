@@ -11,7 +11,7 @@ namespace Poly.IntegrationTests.DomainModeling;
 /// The standalone per-domain host's action route loads the record once, still returns the missing-record
 /// 404 before invalid-input validation, and keeps the 404 status/body stable.
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public sealed class StandaloneHostActionRouteIntegrationTests {
     private const string Fixture = """
         domain ActionRouteOnce

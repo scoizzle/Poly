@@ -208,6 +208,12 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     private void WalkPolicy(
         AnalysisContext context, Policy policy, Dictionary<string, string> props, Dictionary<string, string>? parameters,
         Dictionary<string, EnumType> enumTypes, WalkedExpressions walked) {
+        // An authored message's placeholders (#1982) read the guard's own scope.
+        foreach (var argument in policy.Message?.Arguments ?? []) {
+            if (walked.Contains(argument.Value, parameters, props)) continue;
+            WalkExpression(context, argument.Value, props, parameters, enumTypes, walked);
+            InferType(context, argument.Value, props, parameters, enumTypes);
+        }
         if (walked.Contains(policy.Expression, parameters, props)) return;
         WalkExpression(context, policy.Expression, props, parameters, enumTypes, walked);
         var type = InferType(context, policy.Expression, props, parameters, enumTypes);

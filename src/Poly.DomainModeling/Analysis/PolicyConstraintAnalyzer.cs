@@ -43,11 +43,14 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
 
         foreach (var policy in entity.Policies) {
             ValidatePolicyPropertyReferences(context, lookup, policy.Expression, entity, entityPropMap, visited);
+            ValidateMessageArguments(context, lookup, policy, entity, entityPropMap, visited, null);
         }
 
         foreach (var stage in entity.Stages) {
             foreach (var policy in stage.Policies) {
                 ValidatePolicyPropertyReferences(context, lookup, policy.Expression, entity, entityPropMap, visited);
+                ValidateMessageArguments(context, lookup, policy, entity, entityPropMap, visited, null);
+            ValidateMessageArguments(context, lookup, policy, entity, entityPropMap, visited, null);
             }
         }
 
@@ -56,6 +59,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
             foreach (var policy in action.Policies) {
                 ValidatePolicyPropertyReferences(context, lookup, policy.Expression, entity, entityPropMap, visited,
                     policy.IsInlineGuard ? parameters : null, policy.IsInlineGuard);
+                ValidateMessageArguments(context, lookup, policy, entity, entityPropMap, visited, parameters);
             }
         }
         foreach (var stage in entity.Stages) {
@@ -64,9 +68,19 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
                 foreach (var policy in action.Policies) {
                     ValidatePolicyPropertyReferences(context, lookup, policy.Expression, entity, entityPropMap, visited,
                         policy.IsInlineGuard ? parameters : null, policy.IsInlineGuard);
+                    ValidateMessageArguments(context, lookup, policy, entity, entityPropMap, visited, parameters);
                 }
             }
         }
+    }
+
+    // An authored message's placeholders (#1982) read the guard's scope: a guard on an action also sees its parameters.
+    private static void ValidateMessageArguments(
+        AnalysisContext context, DomainTypeLookupMetadata? lookup, Policy policy, Entity entity,
+        Dictionary<string, Property> entityPropMap, HashSet<Node> visited, Dictionary<string, Property>? parameters) {
+        foreach (var argument in policy.Message?.Arguments ?? [])
+            ValidatePolicyPropertyReferences(context, lookup, argument.Value, entity, entityPropMap, visited,
+                parameters, inlineGuard: parameters is not null);
     }
 
     private static Dictionary<string, Property>? BuildParameterMap(Action action) =>

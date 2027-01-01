@@ -44,12 +44,14 @@ internal sealed class ActorReach {
     public bool CreateReadsActor(Entity entity) => Reads(CreateKey(entity.Name));
 
     /// <summary>
-    /// True when a subscription handler running <paramref name="effects"/> on <paramref name="owner"/>
+    /// True when the handler of <paramref name="subscription"/> on <paramref name="owner"/>
     /// can read the actor: its effects, or the stage policies lowering guards every handler with.
     /// </summary>
-    public bool HandlerReadsActor(Entity owner, IReadOnlyList<Effect> effects) {
+    public bool HandlerReadsActor(Entity owner, StageSubscription subscription) {
         var edges = new HashSet<string>(StringComparer.Ordinal);
-        if (StagePoliciesReadActor(owner) || Collect(owner, effects, edges))
+        var peer = TargetOf(owner, subscription.RelationshipName);
+        if (StagePoliciesReadActor(owner)
+            || Collect(owner, subscription.Effects, edges, Bind(null, subscription.PeerBinding, peer)))
             return true;
         return edges.Any(Reads);
     }
@@ -77,7 +79,7 @@ internal sealed class ActorReach {
                 var direct = StagePoliciesReadActor(entity);
                 foreach (var (action, _) in group) {
                     direct |= action.Policies.Any(policy => PolicyReadsActor(entity, policy));
-                    direct |= Collect(entity, action.Effects, edges);
+                    direct |= Collect(entity, action.Effects, edges, ParameterBinders(action));
                 }
                 _direct[key] = direct;
             }
@@ -112,7 +114,9 @@ internal sealed class ActorReach {
                 foreach (var stageName in subscription.StageNames) {
                     var key = NotifyKey(navigation.Target.TypeName, stageName);
                     var edges = Edges(key);
-                    var reads = StagePoliciesReadActor(subscriber) | Collect(subscriber, subscription.Effects, edges);
+                    var reads = StagePoliciesReadActor(subscriber)
+                        | Collect(subscriber, subscription.Effects, edges,
+                            Bind(null, subscription.PeerBinding, navigation.Target.TypeName));
                     _direct[key] = (_direct.TryGetValue(key, out var prior) && prior) || reads;
                 }
             }
@@ -155,21 +159,27 @@ internal sealed class ActorReach {
     /// Adds the bodies <paramref name="effects"/> run to <paramref name="edges"/> and returns true
     /// when an effect reads the actor itself.
     /// </summary>
-    private bool Collect(Entity owner, IEnumerable<Effect> effects, HashSet<string> edges) {
+    /// <param name="binders">Names bound to a local entity in scope: loop and peer binders, entity-typed action parameters.</param>
+    private bool Collect(
+        Entity owner, IEnumerable<Effect> effects, HashSet<string> edges,
+        IReadOnlyDictionary<string, string>? binders = null) {
         var reads = false;
         foreach (var effect in effects) {
             switch (effect) {
                 case InvokeActionEffect invoke:
                     if (invoke.TargetRelationship is null)
                         edges.Add(ActionKey(owner.Name, invoke.ActionName));
-                    else if (TargetOf(owner, invoke.TargetRelationship) is { } invokeTarget)
+                    else if (TargetOf(owner, invoke.TargetRelationship, binders) is { } invokeTarget)
                         edges.Add(ActionKey(invokeTarget, invoke.ActionName));
                     else
                         reads |= ImportedActionUsesActor(owner, invoke.TargetRelationship, invoke.ActionName);
                     break;
                 case ForEachInvokeEffect fanOut:
-                    if (TargetOf(owner, fanOut.RelationshipName) is { } fanOutTarget)
+                    if (TargetOf(owner, fanOut.RelationshipName, binders) is { } fanOutTarget) {
                         edges.Add(ActionKey(fanOutTarget, fanOut.ActionName));
+                        reads |= fanOut.Predicate is ForEachNamedPolicy named
+                            && ActorPolicies(_entities[fanOutTarget]).Contains(named.PolicyName);
+                    }
                     break;
                 case StageTransitionEffect transition:
                     edges.Add(EntryKey(owner.Name, transition.TargetStage.StageName));
@@ -181,18 +191,18 @@ internal sealed class ActorReach {
                         edges.Add(CreateKey(create.Type.TypeName));
                     break;
                 case CreateEntityInRelationshipEffect createIn:
-                    if (TargetOf(owner, createIn.RelationshipName) is { } createTarget)
+                    if (TargetOf(owner, createIn.RelationshipName, binders) is { } createTarget)
                         edges.Add(CreateKey(createTarget));
                     break;
                 case ConditionalEffect conditional:
-                    reads |= Collect(owner, conditional.ThenEffects, edges);
-                    reads |= Collect(owner, conditional.ElseEffects ?? [], edges);
+                    reads |= Collect(owner, conditional.ThenEffects, edges, binders);
+                    reads |= Collect(owner, conditional.ElseEffects ?? [], edges, binders);
                     break;
                 case CompositeEffect composite:
-                    reads |= Collect(owner, composite.Effects, edges);
+                    reads |= Collect(owner, composite.Effects, edges, binders);
                     break;
                 case ForEachEffect loop:
-                    reads |= Collect(owner, loop.Body, edges);
+                    reads |= Collect(owner, loop.Body, edges, Bind(binders, loop.BinderName, TargetOf(owner, loop.RelationshipName, binders)));
                     break;
             }
             reads |= ExpressionsReadActor(owner, effect);
@@ -227,6 +237,10 @@ internal sealed class ActorReach {
         if (expression is QualifiedPolicyReference || ActorExpressionFacts.ContainsActorNode(expression))
             return true;
         if (expression is PropertyAccess property && ActorPolicies(owner).Contains(property.Name))
+            return true;
+        // A binder's or navigation's policy (`x.Approved`) may belong to any local entity: over-approximate.
+        if (expression is MemberAccess member
+            && _entities.Values.Any(entity => ActorPolicies(entity).Contains(member.MemberName)))
             return true;
         foreach (var child in expression.Children.OfType<DomainExpression>()) {
             if (ExpressionReadsActor(owner, child))
@@ -267,6 +281,31 @@ internal sealed class ActorReach {
         var properties = DirectRelationshipFacts.GetProperties(_domain, entity, _analysis);
         return actorPolicies.Any(policy => ConstructionInvariantFacts.Classify(entity, structure, policy, properties).IsInvariant);
     }
+
+    private static IReadOnlyDictionary<string, string>? Bind(
+        IReadOnlyDictionary<string, string>? binders, string? name, string? entityName) {
+        if (string.IsNullOrEmpty(name) || entityName is null)
+            return binders;
+        var bound = binders is null
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : new Dictionary<string, string>(binders, StringComparer.Ordinal);
+        bound[name] = entityName;
+        return bound;
+    }
+
+    /// <summary>Entity-typed action parameters, which an effect can invoke through (<c>invoke param.Action</c>).</summary>
+    private IReadOnlyDictionary<string, string>? ParameterBinders(Action action) {
+        IReadOnlyDictionary<string, string>? binders = null;
+        foreach (var parameter in action.Parameters) {
+            if (_entities.ContainsKey(parameter.Type.TypeName))
+                binders = Bind(binders, parameter.Name, parameter.Type.TypeName);
+        }
+        return binders;
+    }
+
+    private string? TargetOf(Entity owner, string relationshipName, IReadOnlyDictionary<string, string>? binders) =>
+        TargetOf(owner, relationshipName)
+        ?? (binders is not null && binders.TryGetValue(relationshipName, out var bound) ? bound : null);
 
     private string? TargetOf(Entity owner, string relationshipName) {
         var navigation = owner.Navigations.FirstOrDefault(candidate =>

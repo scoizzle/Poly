@@ -665,4 +665,48 @@ public sealed class SubscriberObservableAnalysisTests {
         await Assert.That(document.Diagnostics.Select(d => d.Code))
             .Contains(DomainModelDiagnosticCodes.SubscriptionBoundaryReadsActor).Because(Diagnostics(result));
     }
+
+    [Test]
+    public async Task Analyze_BoundarySubscriptionInvokingActorActionThroughLoopBinder_IsRefused() {
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            Run: internal entity key(Id) {
+              Id: Text
+              Draft: stage {
+                Publish: internal action { transition to Published }
+              }
+              Published: stage { }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlserver
+            uses producer
+
+            Employee: actor {
+              Email: Text key length(1, 64)
+            }
+
+            Task: entity key(Id) {
+              Id: Text length(1, 64)
+              Note: Text optional length(1, 64)
+              Ping: action { assign Note to actor.Id }
+            }
+
+            Tracker: entity key(Id) {
+              Id: Text length(1, 64)
+              run: Run optional
+              tasks: many Task
+              when run Published {
+                for t in tasks { invoke t.Ping }
+              }
+            }
+            """;
+        var result = Compile(("producer.poly", producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Diagnostics.Select(d => d.Code))
+            .Contains(DomainModelDiagnosticCodes.SubscriptionBoundaryReadsActor).Because(Diagnostics(result));
+    }
 }

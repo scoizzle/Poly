@@ -348,7 +348,7 @@ The registry is host bookkeeping beside the bag. The effects are the module.
 | **Relationship navigation** | Runtime: `ExistsRelated` guard + `GetRelatedOne` + TypeCast (unlinked → false). C#: `this.Rel!.Leaf` (unlinked → `NullReferenceException`) | Same answer on both paths |
 | **Effect lowering** | One operation tree (`this.Create` / `CreateIn` / `EnsureUnique`). Named invoke looks up `session.Lower` cache. Sequential transitions update `SourceStageName`. | Bind an EF Store so C# factories do not wrap `Stay.Create` / `CreateNav` |
 | **ParameterAccess in DSL** | Product spelling is a **bare identifier** (`PropertyAccess`) | L3 — no separate parameter authoring syntax |
-| **Clock keywords** | Clocks lower to BCL members (`DateTime.UtcNow`, `DateOnly.FromDateTime`, `Guid.NewGuid`); VM executes them | Injectable `TimeProvider` (not a product seam) |
+| **Clock keywords** | Clocks lower to BCL members (`DateTime.UtcNow`, `DateOnly.FromDateTime`, `Guid.CreateVersion7`); VM executes them | Injectable `TimeProvider` (not a product seam) |
 
 ## 10. Related Documents
 

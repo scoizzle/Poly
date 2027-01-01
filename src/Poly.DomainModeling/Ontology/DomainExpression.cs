@@ -177,6 +177,18 @@ public sealed record ActorHasRole(string Role) : DomainExpression {
 }
 
 /// <summary>
+/// A qualified reference to an entity-level actor policy, <c>Employee.Warehouse</c>
+/// (#1504 D5/slice 5). It appears only as a <c>require</c> guard; analysis resolves the
+/// target actor entity and policy, and lowering evaluates that policy against the resolved
+/// actor or the principal for a principal-only policy.
+/// </summary>
+public sealed record QualifiedPolicyReference(string EntityName, string PolicyName) : DomainExpression {
+    public sealed override IEnumerable<Node> Children => [];
+    public override DomainExpression MapChildren(Func<DomainExpression, DomainExpression> map) => this;
+    public override string ToString() => $"{EntityName}.{PolicyName}";
+}
+
+/// <summary>
 /// Reads a member of a value (for example a bound event payload parameter:
 /// <c>request.completed</c>). The target lowers in the enclosing scope; the member is
 /// a declared property of the target value type.

@@ -38,6 +38,7 @@ public abstract class DomainExpressionRewriteBase : DomainExpressionDispatch<Dom
     protected override DomainExpression ParameterAccess(ParameterAccess e) => e;
     protected override DomainExpression ActorReference(ActorReference e) => e;
     protected override DomainExpression ActorHasRole(ActorHasRole e) => e;
+    protected override DomainExpression QualifiedPolicyReference(QualifiedPolicyReference e) => e;
     protected override DomainExpression MemberAccess(MemberAccess e) =>
         e with { Id = e.Id, Target = Route(e.Target) };
     protected override DomainExpression Literal(Literal e) => e;

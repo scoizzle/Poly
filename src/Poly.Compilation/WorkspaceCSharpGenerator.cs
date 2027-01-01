@@ -974,7 +974,8 @@ public static class WorkspaceCSharpGenerator {
             if (planAction.MayMutate && responseView is not null && responseSources.Count > 0
                 && planAction.MutatingAdapters.Count > 0) {
                 var coordinatorAdapter = planAction.MutatingAdapters
-                    .OrderBy(adapter => adapter.Producer.Domain.Name, StringComparer.Ordinal)
+                    .OrderBy(adapter => dbNames.ContainsKey(adapter.Producer.Domain.Name) ? 0 : 1)
+                    .ThenBy(adapter => adapter.Producer.Domain.Name, StringComparer.Ordinal)
                     .ThenBy(adapter => adapter.InterfaceName, StringComparer.Ordinal)
                     .First();
                 transactionProducer = ProducerFromEntry(coordinatorAdapter.Producer);
@@ -989,6 +990,8 @@ public static class WorkspaceCSharpGenerator {
                 transactionDbName = names.Unique("txDb");
                 transactionName = names.Unique("tx");
                 transactionScopeName = names.Unique("txScope");
+                if (dbNames.ContainsKey(coordinatorName))
+                    dbNames[coordinatorName] = transactionDbName;
             }
             var tokenNameAction = names.Unique("ct");
             lambdaParameters.Add($"CancellationToken {Escape(tokenNameAction)}");
@@ -1061,6 +1064,9 @@ public static class WorkspaceCSharpGenerator {
                 else {
                     foreach (var producer in viewProducers) {
                         var producerName = producer.Entry.Domain.Name;
+                        if (transactionProducer is not null
+                            && string.Equals(producerName, transactionProducer.Entry.Domain.Name, StringComparison.Ordinal))
+                            continue;
                         sb.AppendLine(
                             $"    await using var {Escape(dbNames[producerName])} = await {Escape(factoryNames[producerName])}.CreateDbContextAsync({Escape(tokenNameAction)}).ConfigureAwait(false);");
                         if (transactionProducer is not null) {

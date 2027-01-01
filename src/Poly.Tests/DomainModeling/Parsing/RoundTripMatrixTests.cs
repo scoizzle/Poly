@@ -283,10 +283,11 @@ public sealed class RoundTripMatrixTests {
     [Test]
     public async Task Matrix_IsLarge_AndEveryDimensionHasCells() {
         var cells = RoundTripMatrixCells.All;
-        await Assert.That(cells.Count).IsEqualTo(336);
+        // #1942: `internal` is an ordinary member name now, so it left KeywordTargets (204 -> 200).
+        await Assert.That(cells.Count).IsEqualTo(332);
         var expected = new Dictionary<string, int> {
             ["nav"] = 16,
-            ["keyword-target"] = 204,
+            ["keyword-target"] = 200,
             ["visibility"] = 9,
             ["require"] = 5,
             ["comparison"] = 6,

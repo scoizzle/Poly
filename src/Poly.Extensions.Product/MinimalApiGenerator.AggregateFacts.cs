@@ -28,6 +28,7 @@ public sealed partial class MinimalApiGenerator {
 
     private readonly List<TypeDefinitionNode> _actionLoadRecords = [];
     private readonly HashSet<string> _actionLoadRecordNames = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _actionLoadRecordByAction = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The facts the lowered facts method takes, each translated to an EF scalar subquery over the root row
@@ -149,11 +150,14 @@ public sealed partial class MinimalApiGenerator {
 
     /// <summary>The handler's nested positional record for one action's projection.</summary>
     private string AddActionLoadRecord(Entity entity, BehaviorAction action, HandlerFactPlan plan) {
+        if (_actionLoadRecordByAction.TryGetValue(action.Name, out var existing))
+            return existing;
         var stem = DomainTypeMapping.ToPascalCase(action.Name) + "Load";
         var name = stem;
         for (var suffix = 2; !IsFreeLoadRecordName(name); suffix++)
             name = stem + suffix;
         _actionLoadRecordNames.Add(name);
+        _actionLoadRecordByAction[action.Name] = name;
         var parameters = new List<Parameter> { new("Entity", new NamedTypeReference(entity.Name)) };
         foreach (var fact in plan.Facts)
             parameters.Add(new Parameter(fact.PropertyName, fact.TypeReference));

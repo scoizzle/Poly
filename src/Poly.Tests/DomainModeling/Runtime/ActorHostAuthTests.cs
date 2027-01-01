@@ -75,7 +75,13 @@ public sealed class ActorHostAuthTests {
         await Assert.That(program).Contains("UseAuthorization");
         await Assert.That(program).Contains("RequireAuthorization");
         await Assert.That(program).Contains("principalMapper.Map(user)");
+        await Assert.That(program).Contains("HttpRouteClaimAsync(id, __principal)");
         await Assert.That(program).DoesNotContain("MapIdentityApi");
+        var handlers = files.Single(file => file.FileName == "ActorHostStoredHandlers.cs").Source;
+        await Assert.That(handlers).Contains("HttpRouteClaimAsync(string id, Principal? principal = null, CancellationToken ct = default)");
+        var settings = files.Single(file => file.FileName == "appsettings.json").Source;
+        await Assert.That(settings).Contains("\"Authentication\"");
+        await Assert.That(settings).Contains("\"JwtBearer\"");
     }
 
     [Test]

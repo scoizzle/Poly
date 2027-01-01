@@ -108,7 +108,9 @@ public sealed partial class MinimalApiGenerator {
         sb.AppendLine("                await context.ChallengeAsync().ConfigureAwait(false);");
         sb.AppendLine("            else");
         sb.AppendLine("                await context.ForbidAsync().ConfigureAwait(false);");
-        sb.AppendLine("            var status = authorizeResult.Challenged ? 401 : 403;");
+        sb.AppendLine(_http
+            ? "            var status = global::Poly.Runtime.DomainFailureStatus.Http(authorizeResult.Challenged ? global::Poly.Runtime.DomainFailureKind.Unauthenticated : global::Poly.Runtime.DomainFailureKind.Forbidden);"
+            : "            var status = authorizeResult.Challenged ? 401 : 403;");
         sb.AppendLine("            var code = authorizeResult.Challenged");
         sb.AppendLine("                ? failure?.UnauthenticatedCode ?? \"Unauthenticated\"");
         sb.AppendLine("                : failure?.ForbiddenCode ?? \"Forbidden\";");

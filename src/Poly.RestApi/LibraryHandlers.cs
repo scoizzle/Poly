@@ -91,6 +91,40 @@ internal sealed class PatronActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Loan>> HttpRouteCheckOutAsync(string email, string? bookId, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Patron", "CheckOut", ct, () => this.HttpRouteCheckOutAsyncCore(email, bookId, ct)) : this.HttpRouteCheckOutAsyncCore(email, bookId, ct));
+
+    private async Task<DomainResult<Loan>> HttpRouteCheckOutAsyncCore(string email, string? bookId, CancellationToken ct = default)
+    {
+        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return DomainResult<Loan>.Failure(DomainFailure.MissingTarget("Patron not found", null, null, "library.patron_not_found"));
+        }
+        if (bookId == null)
+        {
+            return DomainResult<Loan>.Failure(DomainFailure.MissingTarget("Book not found", null, null, "library.book_not_found"));
+        }
+        var validationFailure = Patron.__ValidateCheckOut(bookId);
+        if (validationFailure != null)
+        {
+            return DomainResult<Loan>.Failure(validationFailure);
+        }
+        var book = await _db.Books.SingleOrDefaultAsync(x => x.ISBN == bookId, ct).ConfigureAwait(false);
+        if (book == null)
+        {
+            return DomainResult<Loan>.Failure(DomainFailure.MissingTarget("Book not found.", "Book.isbn", null, "Library.Book.isbn.MissingTarget"));
+        }
+        var result = entity.CheckOut(book);
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult<Loan>.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public Task<DomainResult> SuspendAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Patron", "Suspend", ct, () => this.SuspendAsyncCore(email, ct)) : this.SuspendAsyncCore(email, ct));
 
     private async Task<DomainResult> SuspendAsyncCore(string email, CancellationToken ct = default)
@@ -99,6 +133,26 @@ internal sealed class PatronActions
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email", null, "Library.Patron.email.MissingTarget"));
+        }
+        var result = entity.Suspend();
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> HttpRouteSuspendAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Patron", "Suspend", ct, () => this.HttpRouteSuspendAsyncCore(email, ct)) : this.HttpRouteSuspendAsyncCore(email, ct));
+
+    private async Task<DomainResult> HttpRouteSuspendAsyncCore(string email, CancellationToken ct = default)
+    {
+        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found", null, null, "library.patron_not_found"));
         }
         var result = entity.Suspend();
         if (!result.IsSuccess)
@@ -131,6 +185,26 @@ internal sealed class PatronActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> HttpRouteCloseAccountAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Patron", "CloseAccount", ct, () => this.HttpRouteCloseAccountAsyncCore(email, ct)) : this.HttpRouteCloseAccountAsyncCore(email, ct));
+
+    private async Task<DomainResult> HttpRouteCloseAccountAsyncCore(string email, CancellationToken ct = default)
+    {
+        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found", null, null, "library.patron_not_found"));
+        }
+        var result = entity.CloseAccount();
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public Task<DomainResult> ReinstateAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Patron", "Reinstate", ct, () => this.ReinstateAsyncCore(email, ct)) : this.ReinstateAsyncCore(email, ct));
 
     private async Task<DomainResult> ReinstateAsyncCore(string email, CancellationToken ct = default)
@@ -139,6 +213,27 @@ internal sealed class PatronActions
         if (loaded == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email", null, "Library.Patron.email.MissingTarget"));
+        }
+        var entity = loaded.Entity;
+        var result = entity.__ReinstateWithFacts(new PatronReinstateFacts(loaded.AnyLoansStatus));
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> HttpRouteReinstateAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Patron", "Reinstate", ct, () => this.HttpRouteReinstateAsyncCore(email, ct)) : this.HttpRouteReinstateAsyncCore(email, ct));
+
+    private async Task<DomainResult> HttpRouteReinstateAsyncCore(string email, CancellationToken ct = default)
+    {
+        var loaded = await _db.Patrons.Where(x => x.Email == email).Select(x => new ReinstateLoad(x, x.Loans.Any(item0 => Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, "BINARY") == "Overdue"))).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        if (loaded == null)
+        {
+            return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found", null, null, "library.patron_not_found"));
         }
         var entity = loaded.Entity;
         var result = entity.__ReinstateWithFacts(new PatronReinstateFacts(loaded.AnyLoansStatus));

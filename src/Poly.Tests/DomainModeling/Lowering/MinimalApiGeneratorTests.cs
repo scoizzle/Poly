@@ -335,8 +335,9 @@ public partial class MinimalApiGeneratorTests {
             .OfType<InvocationExpressionSyntax>()
             .Where(i => i.Expression.ToString().EndsWith("HandlerSupport.SaveAsync", StringComparison.Ordinal))
             .ToList();
-        // Patron.Create + Patron.CheckOut; Loan.Return is a read-only action and omits the save.
-        await Assert.That(saveCalls.Count).IsEqualTo(2);
+        // Patron.Create once, and Patron.CheckOut once in each of its two generated handler variants
+        // (the direct handler and the route-ordered handler); Loan.Return is read-only and omits the save.
+        await Assert.That(saveCalls.Count).IsEqualTo(3);
         var sharedSaveCalls = handlerRoot.DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Where(i => i.Expression.ToString().EndsWith("PolyRuntimeStorage.SaveAsync", StringComparison.Ordinal))
@@ -1207,10 +1208,8 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(rendered).Contains("public long? TicketId");
         await Assert.That(rendered).Contains("public int? MemberId");
         await Assert.That(rendered.Contains("public string TicketId")).IsFalse();
-        await Assert.That(rendered).Contains("if (dto.TicketId == null)");
-        await Assert.That(rendered).Contains("if (dto.MemberId == null)");
-        await Assert.That(rendered).Contains("await actions.JoinAsync(email, dto.TicketId)");
-        await Assert.That(rendered).Contains("await actions.PassAsync(email, dto.MemberId)");
+        await Assert.That(rendered).Contains("await actions.HttpRouteJoinAsync(email, dto.TicketId)");
+        await Assert.That(rendered).Contains("await actions.HttpRoutePassAsync(email, dto.MemberId)");
         await Assert.That(rendered).DoesNotContain("await db.Tickets.FirstOrDefaultAsync(e => e.Seq == dto.TicketId)");
         await Assert.That(rendered).DoesNotContain("await db.Members.FindAsync(dto.MemberId)");
     }

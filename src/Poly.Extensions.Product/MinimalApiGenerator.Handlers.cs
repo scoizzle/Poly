@@ -652,6 +652,28 @@ public sealed partial class MinimalApiGenerator {
         var takenNames = new HashSet<string>(StringComparer.Ordinal) { "ct" };
         foreach (var actionParameter in action.Parameters)
             takenNames.Add(actionParameter.Name);
+        var moduleParameters = ModuleMethod(entity, action.Name)?.Parameters ?? [];
+        var actorSeams = new List<string>();
+        string? firstSeam = null;
+        foreach (var moduleParameter in moduleParameters) {
+            if (IsPrincipalSeam(moduleParameter)) {
+                firstSeam ??= moduleParameter.Name;
+                continue;
+            }
+            if (TryActorSeam(moduleParameter, out var seamActor)) {
+                firstSeam ??= moduleParameter.Name;
+                if (!actorSeams.Contains(seamActor, StringComparer.Ordinal))
+                    actorSeams.Add(seamActor);
+            }
+        }
+        // #1504 slice 4: the EF handler resolves and upserts actor rows and takes the host
+        // principal. The HTTP route's principal extraction stays in slice 6a, so an http host
+        // still refuses an action whose lowered signature needs the host principal.
+        if (firstSeam is not null && _http) {
+            RefuseUnsupportedHandlerParameter(entity, action.Name, firstSeam);
+            return null;
+        }
+        var needsPrincipal = firstSeam is not null;
         var keySpecs = new List<(string ParamName, Node Type, Property? Property)>();
         if (declaredKey is { Count: > 0 }) {
             foreach (var keyProperty in declaredKey) {
@@ -701,6 +723,15 @@ public sealed partial class MinimalApiGenerator {
             var parameterNode = new Parameter(parameter.Name, HandlerParameterType(parameter.DomainType));
             parameters.Add(parameterNode);
             actionParamNodes.Add(parameterNode);
+        }
+        string? principalParamName = null;
+        if (needsPrincipal) {
+            principalParamName = "principal";
+            for (var suffix = 2; !takenNames.Add(principalParamName); suffix++)
+                principalParamName = "principal" + suffix;
+            parameters.Add(new Parameter(principalParamName,
+                new OptionalTypeReference(new NamedTypeReference("Principal", "Poly.Runtime")),
+                new Constant(null!)));
         }
         var ct = CancellationTokenParameter();
         parameters.Add(ct);
@@ -922,9 +953,26 @@ public sealed partial class MinimalApiGenerator {
         else
             nodes.AddRange(restoreCall);
 
+        var seamArguments = new Dictionary<string, Node>(StringComparer.Ordinal);
+        if (needsPrincipal && principalParamName is not null) {
+            var seamNodes = sharesTransaction ? actionNodes : nodes;
+            var seamLocals = sharesTransaction ? actionLocals : locals;
+            var principalVariable = new Variable(principalParamName);
+            seamArguments[ActorPrincipalSeamName] = principalVariable;
+            foreach (var actorName in actorSeams) {
+                var actorVariable = new Variable(FreshLocal(takenNames, "__actor_" + actorName + "Row")) {
+                    DeclaredType = new OptionalTypeReference(new NamedTypeReference(actorName)),
+                };
+                seamLocals.Add(actorVariable);
+                seamArguments[ActorSeamPrefix + actorName] = actorVariable;
+                AddActorResolutionStatements(
+                    seamNodes, actorName, actorVariable, principalVariable,
+                    upsert: ActionStampsActorNavigation(entity, action, actorName));
+            }
+        }
         var invokeArgs = factPlan is not null
-            ? TryBuildFactsInvokeArguments(entity, action, factPlan, actionParamNodes, loadedVar!, dependencies)
-            : TryBuildActionInvokeArguments(entity, action, actionParamNodes, dependencies);
+            ? TryBuildFactsInvokeArguments(entity, action, factPlan, actionParamNodes, loadedVar!, dependencies, seamArguments)
+            : TryBuildActionInvokeArguments(entity, action, actionParamNodes, dependencies, seamArguments);
         if (invokeArgs is null)
             return null;
         var resultVar = new Variable("result");
@@ -1565,7 +1613,7 @@ public sealed partial class MinimalApiGenerator {
     private Node RouteKeyPredicate(Entity entity, StorageEntity store, RouteKey key, Node row, Node keyValue) {
         if (key.Property is { } property)
             return PropertyKeyEquality(property, row, keyValue);
-        var shadow = DbContextGenerator.ShadowKeyName(entity, store);
+        var shadow = DbContextGenerator.PrimaryKeyPropertyName(entity, store);
         var propertyCall = new Invoke(
             new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
             row,
@@ -1575,12 +1623,140 @@ public sealed partial class MinimalApiGenerator {
         return new Equal(propertyCall, keyValue);
     }
 
+    private const string ActorPrincipalSeamName = "__principal";
+    private const string ActorSeamPrefix = "__actor_";
+    private const string ActorNewRowMethodName = "__NewStoredRow";
+    private const string ActorRefreshClaimsMethodName = "__RefreshClaims";
+    private const string ActorCanCreateRowMethodName = "__CanCreateStoredRow";
+
+    private bool ActionStampsActorNavigation(Entity entity, BehaviorAction action, string actorEntityName) {
+        foreach (var definition in entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions))
+            .Where(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal))) {
+            if (EffectsStampActor(definition.Effects, entity, actorEntityName))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool EffectsStampActor(IEnumerable<Effect> effects, Entity entity, string actorEntityName) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case AssignEffect { Target: PropertyAccess target, Value: ActorReference }:
+                    var navigation = entity.Navigations.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, target.Name, StringComparison.Ordinal));
+                    if (navigation is not null
+                        && navigation.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne
+                        && !navigation.SourceOwnsTarget
+                        && string.Equals(navigation.Target.TypeName, actorEntityName, StringComparison.Ordinal))
+                        return true;
+                    break;
+                case CompositeEffect composite:
+                    if (EffectsStampActor(composite.Effects, entity, actorEntityName))
+                        return true;
+                    break;
+                case ConditionalEffect conditional:
+                    if (EffectsStampActor(conditional.ThenEffects, entity, actorEntityName)
+                        || (conditional.ElseEffects is not null
+                            && EffectsStampActor(conditional.ElseEffects, entity, actorEntityName)))
+                        return true;
+                    break;
+                case ForEachEffect forEach:
+                    if (EffectsStampActor(forEach.Body, entity, actorEntityName))
+                        return true;
+                    break;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsPrincipalSeam(Parameter parameter) =>
+        string.Equals(parameter.Name, ActorPrincipalSeamName, StringComparison.Ordinal)
+        || IsPrincipalType(parameter.TypeReference);
+
+    private static bool IsPrincipalType(Node? typeReference) => typeReference switch {
+        NamedTypeReference { TypeName: "Principal", Namespace: "Poly.Runtime" } => true,
+        NamedTypeReference { FullName: "Poly.Runtime.Principal" } => true,
+        TypeReference { TypeName: "Poly.Runtime.Principal" } => true,
+        OptionalTypeReference optional => IsPrincipalType(optional.InnerType),
+        _ => false,
+    };
+
+    private static bool TryActorSeam(Parameter parameter, out string actorEntityName) {
+        if (parameter.Name.StartsWith(ActorSeamPrefix, StringComparison.Ordinal)
+            && parameter.Name.Length > ActorSeamPrefix.Length) {
+            actorEntityName = parameter.Name[ActorSeamPrefix.Length..];
+            return true;
+        }
+        actorEntityName = "";
+        return false;
+    }
+
+    /// <summary>
+    /// Emits the one tracked lookup for a stored actor (#1504 D3/D5) inside the handler's unit of
+    /// work: <c>db.Set&lt;Actor&gt;().SingleOrDefaultAsync(x =&gt; x.Key == principal.Id)</c>. A
+    /// stamping action inserts a missing row when it can be created from the principal key and claim
+    /// snapshot and refreshes an existing row's claim snapshot; a non-stamping action only resolves
+    /// an existing row, matching the simulator. No Include, no lazy load, one round trip.
+    /// </summary>
+    private void AddActorResolutionStatements(
+        List<Node> nodes, string actorEntityName, Variable actorVariable, Variable principalVariable,
+        bool upsert) {
+        var actorEntity = _domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, actorEntityName, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException($"Actor entity '{actorEntityName}' was not found.");
+        if (actorEntity.Actor is not { } actor)
+            throw new InvalidOperationException($"Entity '{actorEntityName}' is not an actor.");
+        var actorType = new NamedTypeReference(actorEntityName);
+        var lambdaParam = new Parameter("x");
+        var predicate = new Equal(
+            new Member(new Variable("x"), actor.PrincipalKeyProperty),
+            new Member(principalVariable, "Id"));
+        var set = new Invoke(new Member(Db, "Set")) { TypeArguments = [actorType] };
+        var lookup = ConfiguredAwait(new Invoke(
+            new Member(set, "SingleOrDefaultAsync"),
+            new Lambda([lambdaParam], predicate),
+            new Variable("ct")));
+        nodes.Add(new Assignment(actorVariable, new Constant(null!)));
+        if (!upsert) {
+            nodes.Add(new IfStatement(
+                new NotEqual(principalVariable, new Constant(null!)),
+                new Block([new Assignment(actorVariable, lookup)])));
+            return;
+        }
+        nodes.Add(new IfStatement(
+            new NotEqual(principalVariable, new Constant(null!)),
+            new Block([
+                new Assignment(actorVariable, lookup),
+                new IfStatement(
+                    new Equal(actorVariable, new Constant(null!)),
+                    new Block([
+                        new IfStatement(
+                            new Invoke(
+                                new Member(new NamedTypeReference(actorEntityName), ActorCanCreateRowMethodName),
+                                principalVariable),
+                            new Block([
+                                new Assignment(actorVariable, new Invoke(
+                                    new Member(new NamedTypeReference(actorEntityName), ActorNewRowMethodName),
+                                    new Member(principalVariable, "Id"), principalVariable)),
+                                new Invoke(new Member(set, "Add"), actorVariable),
+                            ])),
+                    ]),
+                    new Block([
+                        new Invoke(new Member(actorVariable, ActorRefreshClaimsMethodName), principalVariable),
+                    ])),
+            ])));
+    }
+
     private List<Node>? TryBuildActionInvokeArguments(
         Entity entity, BehaviorAction action, IReadOnlyList<Parameter> actionParameters,
-        IReadOnlyDictionary<string, ContractDependency> dependencies) {
+        IReadOnlyDictionary<string, ContractDependency> dependencies,
+        IReadOnlyDictionary<string, Node>? seamArguments = null) {
         var authored = new Dictionary<string, Node>(StringComparer.Ordinal);
         for (var i = 0; i < action.Parameters.Count && i < actionParameters.Count; i++)
             authored[action.Parameters[i].Name] = new Variable(actionParameters[i].Name);
+        if (seamArguments is not null)
+            foreach (var (name, node) in seamArguments)
+                authored[name] = node;
         return TryBuildActionInvokeArguments(entity, action, authored, dependencies);
     }
 
@@ -1675,7 +1851,9 @@ public sealed partial class MinimalApiGenerator {
             foreach (var parameter in parameters) {
                 if (authored.Contains(parameter.Name)
                     || string.Equals(parameter.Name, "db", StringComparison.Ordinal)
-                    || IsStoragePortType(parameter.TypeReference))
+                    || IsStoragePortType(parameter.TypeReference)
+                    || IsPrincipalSeam(parameter)
+                    || TryActorSeam(parameter, out _))
                     continue;
                 if (ContractInterfaceName(parameter.TypeReference) is not { } interfaceName
                     || !IsContractInterface(interfaceName)) {

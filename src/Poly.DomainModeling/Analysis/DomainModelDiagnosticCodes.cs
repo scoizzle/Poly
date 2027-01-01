@@ -745,6 +745,22 @@ internal static class DomainModelDiagnosticCodes {
     public const string UnguardedStageTransition = "DMEFF024";
 
     /// <summary>
+    /// A scalar effect assigns an actor stamp (<c>assign ReviewerId to actor.Id</c>) instead of
+    /// navigating to the actor entity (#1504 D5). Navigation stamping is the idiom: its typed
+    /// foreign key, inverse and shared-key stored row replace the loose scalar id. A warning; the
+    /// effect stays supported and the message names the navigation form as the fix-it.
+    /// </summary>
+    public const string ActorScalarStamp = "DMEFF025";
+
+    /// <summary>
+    /// A domain effect writes an actor's <c>claim</c> property (#1504, interim pending #1936).
+    /// Claim properties mirror the host principal and are read-only to domain logic until the
+    /// owner decides otherwise; the stored snapshot is refreshed from the principal on upsert.
+    /// An error.
+    /// </summary>
+    public const string ActorClaimReadOnly = "DMEFF026";
+
+    /// <summary>
     /// A <c>match</c> arm condition (#409) is not Boolean. An error.
     /// </summary>
     public const string MatchConditionNotBoolean = "DMMAT001";

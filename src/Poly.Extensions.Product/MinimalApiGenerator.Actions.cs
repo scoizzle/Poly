@@ -107,7 +107,7 @@ public sealed partial class MinimalApiGenerator {
                         : new Invoke(
                             new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
                             new Variable("entity"),
-                            new Constant(DbContextGenerator.ShadowKeyName(entity, store))) {
+                            new Constant(DbContextGenerator.PrimaryKeyPropertyName(entity, store))) {
                             TypeArguments = [ClrTypeNode(key.ClrType)],
                         };
                 }

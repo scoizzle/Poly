@@ -15,6 +15,14 @@ namespace Poly.DomainModeling.Lowering;
 // AssignEffect and its assign-time constraint-check machinery.
 public sealed partial class EffectLoweringPass {
     protected override Node Assign(AssignEffect a) {
+        if (a.Target is PropertyAccess stampTarget
+            && DomainModuleLowering.FindActorStampNavigation(_entity, _domain, stampTarget.Name) is { } stampNav) {
+            var actorValue = _expressionPass.LowerExpression(a.Value, Subject);
+            var stampCall = new Invoke(
+                new Member(Subject, DomainModuleLowering.ActorStampMethodName(stampNav)),
+                [actorValue.Value]);
+            return LoweredExpression.Before([actorValue], stampCall);
+        }
         var target = _expressionPass.LowerAssignmentTarget(a.Target, Subject);
         // The target property decides the value's type: enum members, string literals,
         // the default(...) fold, Decimal literals and clock/session folds all adapt here.

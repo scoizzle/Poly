@@ -236,7 +236,7 @@ public sealed partial class MinimalApiGenerator {
                 new Member(new Variable(resultVarName), "Value"));
             bodyNodes.Add(Init("createdId", new Member(
                 new Invoke(new Member(entry, "Property"),
-                    new Constant(DbContextGenerator.ShadowKeyName(entity, GetStorageEntity(entity)))) {
+                    new Constant(DbContextGenerator.PrimaryKeyPropertyName(entity, GetStorageEntity(entity)))) {
                     TypeArguments = [ClrTypeNode(key.ClrType)]
                 },
                 "CurrentValue")));

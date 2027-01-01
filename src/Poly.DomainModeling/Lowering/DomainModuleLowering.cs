@@ -101,6 +101,9 @@ public sealed partial class DomainModuleLowering {
         // ── Relationships ─────────────────────────────────────────
         AddNavigationMembers(entity, domain, domainRelationships, metadata, subscriberSubs,
             props, fields, methods);
+        AddActorStampMethods(entity, domain, domainRelationships, methods);
+        AddActorInverseMethods(entity, domain, domainRelationships, methods);
+        AddActorRowMethods(entity, domain, metadata, esm, methods);
         if (NeedsCreatedChildCapture(entity, metadata.GetModuleMetadata<NavigationPlanMetadata>()))
             AddCreatedChildCaptureMembers(fields, methods);
         var subscriptionHooks = SubscriptionHooksForEntity(domain, entity);

@@ -438,7 +438,7 @@ public sealed partial class MinimalApiGenerator {
             keyExpr = new Member(
                 new Invoke(
                     new Member(entryCall, "Property"),
-                    new Constant(DbContextGenerator.ShadowKeyName(entity, store))) {
+                    new Constant(DbContextGenerator.PrimaryKeyPropertyName(entity, store))) {
                     TypeArguments = [ClrTypeNode(routeKey.ClrType)],
                 },
                 "CurrentValue");
@@ -662,7 +662,7 @@ public sealed partial class MinimalApiGenerator {
             return new Member(
                 new Invoke(
                     new Member(entryCall, "Property"),
-                    new Constant(DbContextGenerator.ShadowKeyName(entity, store))) {
+                    new Constant(DbContextGenerator.PrimaryKeyPropertyName(entity, store))) {
                     TypeArguments = [ClrTypeNode(routeKey.ClrType)],
                 },
                 "CurrentValue");

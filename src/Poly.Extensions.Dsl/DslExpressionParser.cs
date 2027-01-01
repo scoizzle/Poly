@@ -247,6 +247,16 @@ public sealed class DslExpressionParser {
                         match.Tokens[0]);
                     break;
                 case "duration": Leaf(match, FoldUnresolvedDuration(match)); break;
+                case "actor":
+                    Leaf(match, new ActorReference {
+                        Location = SpanOf(match.Tokens[0], match.Tokens[^1]),
+                    });
+                    break;
+                case "actor-role":
+                    Leaf(match, new ActorHasRole(CaptureToken(match, "roleName").Unescape()) {
+                        Location = SpanOf(match.Tokens[0], match.Tokens[^1]),
+                    });
+                    break;
                 case "match": StartMatch(match); break;
                 case "call": StartCall(match); break;
                 case "exists":
@@ -323,7 +333,7 @@ public sealed class DslExpressionParser {
         private void Leaf(MatchResult<DslToken, DslTokenKind> match, DomainExpression value, int height = 0) {
             _c.Consume(match);
             _last = match.Tokens[^1];
-            if (string.Equals(match.PatternName, "ident", StringComparison.Ordinal))
+            if (match.PatternName is "ident" or "actor")
                 value = ConsumeDotted(value);
             Return(value, height);
         }

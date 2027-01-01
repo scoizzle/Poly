@@ -26,4 +26,10 @@ public enum FailureKind {
     Constraint = 13,
     MissingHandler = 14,
     MissingTarget = 15,
+
+    /// <summary>No host principal was supplied, or the actor could not be resolved, where an actor policy or guard requires one (401-class, #1504 D7).</summary>
+    Unauthenticated = 16,
+
+    /// <summary>A resolved principal was denied by an actor policy or actor guard (403-class, #1504 D7).</summary>
+    Forbidden = 17,
 }

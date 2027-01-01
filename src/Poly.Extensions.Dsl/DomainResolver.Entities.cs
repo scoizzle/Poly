@@ -325,12 +325,15 @@ public sealed partial class DomainResolver {
             // The require token is the anchor for both refusals: the cursor has already passed the
             // entity's '}', so the current token is the next declaration.
             if (pr.InlineExpression is { } inline) {
+                if (!pr.HasAuthoredName)
+                    RefuseCodeKeyedMessageOnUnnamedGuard(pr);
                 var expression = pr.Negated ? DomainExpression.Not(inline) : inline;
                 var guardName = pr.HasAuthoredName ? pr.PolicyName : $"__require_{_guardSequence++}";
                 changes.Add(new AddPolicyToActionChange(_currentEntityName, pr.ActionName,
                     new Policy(guardName, expression) {
                         IsInlineGuard = true,
                         HasAuthoredName = pr.HasAuthoredName,
+                        Message = pr.Message,
                     },
                     StageName: pr.StageName));
             }
@@ -342,14 +345,14 @@ public sealed partial class DomainResolver {
                 DomainExpression expression = pr.Negated ? DomainExpression.Not(reference) : reference;
                 var name = pr.Negated ? PolicyNegation.NameOf(qualified) : qualified;
                 changes.Add(new AddPolicyToActionChange(_currentEntityName, pr.ActionName,
-                    new Policy(name, expression), StageName: pr.StageName));
+                    new Policy(name, expression) { Message = pr.Message }, StageName: pr.StageName));
             }
             else if (pr.Negated) {
                 // require not PolicyName
                 if (_entityPolicies.TryGetValue(pr.PolicyName, out var expr)) {
                     var policyName = PolicyNegation.NameOf(pr.PolicyName);
                     changes.Add(new AddPolicyToActionChange(_currentEntityName, pr.ActionName,
-                        new Policy(policyName, DomainExpression.Not(expr)), StageName: pr.StageName));
+                        new Policy(policyName, DomainExpression.Not(expr)) { Message = pr.Message }, StageName: pr.StageName));
                 }
                 else if (IsDeclaredRequireGuardName(pr)) {
                     // #1514: a declared property or action parameter is an inline guard, not an undefined policy.
@@ -364,7 +367,7 @@ public sealed partial class DomainResolver {
                 // require PolicyName
                 if (_entityPolicies.TryGetValue(pr.PolicyName, out var expr)) {
                     changes.Add(new AddPolicyToActionChange(_currentEntityName, pr.ActionName,
-                        new Policy(pr.PolicyName, expr), StageName: pr.StageName));
+                        new Policy(pr.PolicyName, expr) { Message = pr.Message }, StageName: pr.StageName));
                 }
                 else if (IsDeclaredRequireGuardName(pr)) {
                     // #1514: a declared property or action parameter is an inline guard, not an undefined policy.
@@ -385,7 +388,7 @@ public sealed partial class DomainResolver {
                     Location = DslExpressionParser.LocationOf(sr.At),
                 };
                 DomainExpression expression = sr.Negated ? DomainExpression.Not(reference) : reference;
-                policy = new Policy(sr.Negated ? PolicyNegation.NameOf(qualified) : qualified, expression);
+                policy = new Policy(sr.Negated ? PolicyNegation.NameOf(qualified) : qualified, expression) { Message = sr.Message };
             }
             else if (!_entityPolicies.TryGetValue(sr.PolicyName, out var expr)) {
                 throw GrammarError.Error(
@@ -395,8 +398,8 @@ public sealed partial class DomainResolver {
             }
             else {
                 policy = sr.Negated
-                    ? new Policy(PolicyNegation.NameOf(sr.PolicyName), DomainExpression.Not(expr))
-                    : new Policy(sr.PolicyName, expr);
+                    ? new Policy(PolicyNegation.NameOf(sr.PolicyName), DomainExpression.Not(expr)) { Message = sr.Message }
+                    : new Policy(sr.PolicyName, expr) { Message = sr.Message };
             }
             changes.Add(new AddPolicyToStageChange(_currentEntityName, sr.StageName, policy));
         }
@@ -437,10 +440,11 @@ public sealed partial class DomainResolver {
     }
 
     private AddPolicyToActionChange AddInlineRequireGuard(PendingRequire pr, bool negated) {
+        RefuseCodeKeyedMessageOnUnnamedGuard(pr);
         var guard = DomainExpression.Property(pr.PolicyName);
         var expression = negated ? DomainExpression.Not(guard) : guard;
         return new AddPolicyToActionChange(_currentEntityName, pr.ActionName,
-            new Policy($"__require_{_guardSequence++}", expression) { IsInlineGuard = true },
+            new Policy($"__require_{_guardSequence++}", expression) { IsInlineGuard = true, Message = pr.Message },
             StageName: pr.StageName);
     }
 

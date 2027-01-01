@@ -3213,6 +3213,30 @@ Order: entity {
     transition to Active
   }
 }
+##### guide/valid/domain Shop #2	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	D464F2F2
+domain Shop
+
+Order: entity {
+  Code: Text
+  Held: Boolean default(false)
+  NotHeld: policy { Held is false }
+  Pay: action (amount: Number)
+    require InvalidAmount: amount > 0 or "Amount must be positive, got {amount}"
+    require NotHeld or Messages.orders.held {
+    transition to Paid
+  }
+  Paid: stage {
+  }
+}
+
+Messages: messages {
+  locale "en"
+  orders.held: "Order {Code} is on hold"
+  title Forbidden: "Not allowed"
+  culture "fr" {
+    orders.held: "La commande {Code} est bloquée"
+  }
+}
 ##### guide/fragment/Pending: stage {	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	16D37957
 domain GuideStageSubscriptions
 

@@ -185,6 +185,20 @@ public sealed class HubAuthHostIntegrationTests {
                 return port;
             }
 
+            // A hub failure is the structured error {"status","kind","code"} (#1971), never wording to parse;
+            // SignalR prefixes a HubException's message with its own sentence, so read from the object.
+            private static bool IsHubFailure(string error, int status, string kind, string code)
+            {
+                var start = error.IndexOf("{\"status\":", StringComparison.Ordinal);
+                if (start < 0)
+                    return false;
+                using var document = JsonDocument.Parse(error.Substring(start));
+                var root = document.RootElement;
+                return root.GetProperty("status").GetInt32() == status
+                    && root.GetProperty("kind").GetString() == kind
+                    && root.GetProperty("code").GetString() == code;
+            }
+
             private static string? JsonString(JsonElement root, string propertyName)
             {
                 foreach (var property in root.EnumerateObject()) {
@@ -342,8 +356,7 @@ public sealed class HubAuthHostIntegrationTests {
                             && root.TryGetProperty("invocationId", out var id) && id.GetString() == "admin-1", cts.Token);
                         Check(adminSub.TryGetProperty("error", out var adminSubError)
                             && adminSubError.ValueKind == JsonValueKind.String
-                            && adminSubError.GetString()!.Contains(AdminSubscribeCode, StringComparison.Ordinal)
-                            && adminSubError.GetString()!.Contains("Forbidden", StringComparison.Ordinal),
+                            && IsHubFailure(adminSubError.GetString()!, 403, "Forbidden", AdminSubscribeCode),
                             $"member SubscribeAdmin expected Forbidden {AdminSubscribeCode}, got {adminSub}");
 
                         // Join derives actorName from the authenticated principal (alice), never the client.
@@ -396,8 +409,7 @@ public sealed class HubAuthHostIntegrationTests {
                             && root.TryGetProperty("invocationId", out var id) && id.GetString() == "badjoin-1", cts.Token);
                         Check(deniedJoin.TryGetProperty("error", out var deniedError)
                             && deniedError.ValueKind == JsonValueKind.String
-                            && deniedError.GetString()!.Contains(AdminPresenceCode, StringComparison.Ordinal)
-                            && deniedError.GetString()!.Contains("Forbidden", StringComparison.Ordinal),
+                            && IsHubFailure(deniedError.GetString()!, 403, "Forbidden", AdminPresenceCode),
                             $"member admin Join expected Forbidden {AdminPresenceCode}, got {deniedJoin}");
                     }
                     {

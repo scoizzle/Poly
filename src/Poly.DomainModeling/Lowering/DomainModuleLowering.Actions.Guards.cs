@@ -75,7 +75,7 @@ public sealed partial class DomainModuleLowering {
                         $"{entity.Name}.{name}",
                         $"'{name}' blocked by policy '{qualified.EntityName}.{qualified.PolicyName}'." + (messageSuffix?.Invoke(stage) ?? ""),
                         resultType, failureReturn, domain, analysis,
-                        action: action, entity: entity));
+                        action: action, entity: entity, use: policy));
                     continue;
                 }
                 var negated = PolicyNegation.TryGetNegated(policy.Name, out var realName);
@@ -90,7 +90,12 @@ public sealed partial class DomainModuleLowering {
                     resultType, failureReturn,
                     IsInfalliblePolicy(entity, policyDefinition, domain, analysis),
                     inlinePolicy?.Invoke(policyDefinition), domain.Name,
-                    usesActor: ActorExpressionFacts.UsesActor(policyDefinition.Expression, analysis)));
+                    usesActor: ActorExpressionFacts.UsesActor(policyDefinition.Expression, analysis),
+                    authored: code => AuthoredMessageFor(policy, policyDefinition, code, domain,
+                        action is null
+                            ? EntityMessageArgumentLowering(entity, domain, analysis, subject)
+                            : ActionMessageArgumentLowering(action, entity, domain, analysis, new LocalNames(), resultType,
+                                realName, subject))));
             }
         }
 
@@ -166,7 +171,9 @@ public sealed partial class DomainModuleLowering {
         INodeMetadataProvider analysis,
         Poly.DomainModeling.Ontology.Action? action,
         Entity entity,
-        LocalNames? names = null) {
+        LocalNames? names = null,
+        Policy? use = null,
+        Node? actionResultType = null) {
         var actorEntity = domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
             string.Equals(candidate.Name, qualified.EntityName, StringComparison.Ordinal))
             ?? throw new InvalidOperationException(
@@ -187,8 +194,25 @@ public sealed partial class DomainModuleLowering {
 
         Node Unauthenticated(string message) => failureReturn(new FailureLowering.Spec(
             FailureKind.Unauthenticated, new Constant(message), elementPath, guardLabel, Code: code));
-        Node Failure() => failureReturn(new FailureLowering.Spec(
-            FailureKind.Forbidden, new Constant(refusalMessage), elementPath, guardLabel, Code: code));
+        // #1982: the require's own tail renders in the action's scope; otherwise the actor policy's own tail
+        // renders over the resolved actor, which only a resource-based policy has.
+        FailureLowering.AuthoredMessage? Authored() {
+            if (use?.Message is not null && action is not null)
+                return AuthoredMessageFor(use, null, code, domain,
+                    ActionMessageArgumentLowering(action, entity, domain, analysis, names ?? new LocalNames(),
+                        actionResultType ?? resultType, guardLabel, new ThisReference()));
+            if (policy.Message is not null && classification.Kind != ActorPolicyKind.PrincipalOnly)
+                return AuthoredMessageFor(policy, null, code, domain,
+                    EntityMessageArgumentLowering(actorEntity, domain, analysis,
+                        new Parameter(ActorRuntimeNames.ActorParameter(actorEntity.Name))));
+            return null;
+        }
+        Node Failure() {
+            var authored = Authored();
+            return WithAuthoredStatements(failureReturn(new FailureLowering.Spec(
+                FailureKind.Forbidden, new Constant(refusalMessage), elementPath, guardLabel, Code: code, Authored: authored)),
+                authored);
+        }
 
         body.Add(new IfStatement(
             new Equal(new Parameter(ActorRuntimeNames.PrincipalParameter), new Constant(null)),
@@ -236,11 +260,14 @@ public sealed partial class DomainModuleLowering {
     private static Node PolicyGuardBlock(
         Node subject, string policyName, bool negated, string elementPath, string refusalMessage,
         Node resultType, Func<FailureLowering.Spec, Node> failureReturn, bool infallible,
-        LoweredExpression? inlined = null, string? domainName = null, bool usesActor = false) {
-        var policyFailure = failureReturn(new FailureLowering.Spec(
+        LoweredExpression? inlined = null, string? domainName = null, bool usesActor = false,
+        Func<string, FailureLowering.AuthoredMessage?>? authored = null) {
+        var code = FailureCodes.Element(domainName, elementPath, policyName);
+        var message = authored?.Invoke(code);
+        var policyFailure = WithAuthoredStatements(failureReturn(new FailureLowering.Spec(
             usesActor ? FailureKind.Forbidden : FailureKind.Policy,
             new Constant(refusalMessage), elementPath, policyName,
-            Code: FailureCodes.Element(domainName, elementPath, policyName)));
+            Code: code, Authored: message)), message);
         var body = new List<Node>();
         if (inlined is not null) {
             // The policy reads an aggregate fact: its predicate inline, with the fact parameter in place of the
@@ -454,7 +481,7 @@ public sealed partial class DomainModuleLowering {
                     $"{entity.Name}.{action.Name}",
                     $"'{action.Name}' blocked by policy '{qualified.EntityName}.{qualified.PolicyName}'.",
                     actionResultType, FailureReturn, domain, analysis,
-                    action: action, entity: entity, names: methodNames));
+                    action: action, entity: entity, names: methodNames, use: policy));
                 continue;
             }
             if (policy.IsInlineGuard) {
@@ -470,12 +497,16 @@ public sealed partial class DomainModuleLowering {
                 guardLocals.AddRange(lowered.Variables);
                 var inlineUsesActor = ActorExpressionFacts.UsesActor(policy.Expression, analysis);
                 var guardFaultKind = inlineUsesActor ? FailureKind.Forbidden : FailureKind.Policy;
-                var guardFailure = FailureReturn(new FailureLowering.Spec(
+                var guardCode = FailureCodes.Element(domain.Name, $"{entity.Name}.{action.Name}",
+                    guardCodeId ?? FailureCodes.Kind(guardFaultKind));
+                var guardMessage = AuthoredMessageFor(policy, null, guardCode, domain,
+                    ActionMessageArgumentLowering(action, entity, domain, analysis, methodNames, actionResultType, guardText,
+                        new ThisReference()));
+                var guardFailure = WithAuthoredStatements(FailureReturn(new FailureLowering.Spec(
                     guardFaultKind,
                     new Constant($"'{action.Name}' blocked by guard '{guardText}'."),
                     $"{entity.Name}.{action.Name}", guardText,
-                    Code: FailureCodes.Element(domain.Name, $"{entity.Name}.{action.Name}",
-                        guardCodeId ?? FailureCodes.Kind(guardFaultKind))));
+                    Code: guardCode, Authored: guardMessage)), guardMessage);
                 if (lowered.Value is Constant { Value: false }) {
                     guardNodes.Add(guardFailure);
                     return new ActionBodyParts(guardNodes, guardLocals, new Block([], []));
@@ -497,7 +528,10 @@ public sealed partial class DomainModuleLowering {
                 actionResultType, FailureReturn,
                 IsInfalliblePolicy(entity, policyDefinition, domain, analysis),
                 InlinePolicy(policyDefinition), domain.Name,
-                usesActor: ActorExpressionFacts.UsesActor(policyDefinition.Expression, analysis)));
+                usesActor: ActorExpressionFacts.UsesActor(policyDefinition.Expression, analysis),
+                authored: code => AuthoredMessageFor(policy, policyDefinition, code, domain,
+                    ActionMessageArgumentLowering(action, entity, domain, analysis, methodNames, actionResultType, realName,
+                        new ThisReference()))));
         }
 
         EmitStagePolicyGuards(action, entity, policyStageName, stageEnumTypeName, guardNodes, actionResultType, FailureReturn, domain, analysis,
@@ -523,8 +557,9 @@ public sealed partial class DomainModuleLowering {
                 continue;
             guardNodes.AddRange(lowered.Statements);
             guardLocals.AddRange(lowered.Variables);
-            var failure = FailureReturn(PostconditionFailure(action, entity, guardName, domain.Name, guardCodeId,
-                ActorExpressionFacts.UsesActor(postcondition.Require.Expression, analysis)));
+            var failure = PostconditionFailureReturn(postcondition.Require, action, entity, guardName, domain, guardCodeId,
+                ActorExpressionFacts.UsesActor(postcondition.Require.Expression, analysis), analysis, methodNames,
+                actionResultType, FailureReturn);
             if (lowered.Value is Constant { Value: false }) {
                 guardNodes.Add(failure);
                 return new ActionBodyParts(guardNodes, guardLocals, new Block([], []));
@@ -599,8 +634,9 @@ public sealed partial class DomainModuleLowering {
                 var require = postcondition.Require;
                 var guardName = PostconditionGuardName(require, analysis);
                 var guardCodeId = PostconditionGuardCodeId(require);
-                var failure = FailureReturn(PostconditionFailure(action, entity, guardName, domain.Name, guardCodeId,
-                ActorExpressionFacts.UsesActor(postcondition.Require.Expression, analysis)));
+                var failure = PostconditionFailureReturn(require, action, entity, guardName, domain, guardCodeId,
+                    ActorExpressionFacts.UsesActor(postcondition.Require.Expression, analysis), analysis, methodNames,
+                    actionResultType, FailureReturn);
                 if (require.IsInlineGuard) {
                     var lowered = LowerInlineGuard(
                         require.Expression, action, entity, domain, analysis, methodNames, actionResultType, guardName,
@@ -622,7 +658,10 @@ public sealed partial class DomainModuleLowering {
                     PostconditionMessage(action, realName), actionResultType, FailureReturn,
                     IsInfalliblePolicy(entity, policyDefinition, domain, analysis),
                     InlinePolicy(policyDefinition), domain.Name,
-                    usesActor: ActorExpressionFacts.UsesActor(policyDefinition.Expression, analysis)));
+                    usesActor: ActorExpressionFacts.UsesActor(policyDefinition.Expression, analysis),
+                    authored: code => AuthoredMessageFor(require, policyDefinition, code, domain,
+                        ActionMessageArgumentLowering(action, entity, domain, analysis, methodNames, actionResultType, realName,
+                            new ThisReference()))));
             }
             nodes.InsertRange(nodes.Count - 1, postChecks);
             var postStageName = stageEnumTypeName is null
@@ -659,6 +698,23 @@ public sealed partial class DomainModuleLowering {
 
     private static string PostconditionMessage(Action action, string guardName) =>
         $"'{action.Name}' blocked by policy '{guardName}'. Its effects would leave it false.";
+
+    /// <summary>A postcondition's refusal with the require's authored message (#1982), if any.</summary>
+    private static Node PostconditionFailureReturn(
+        Policy require, Action action, Entity entity, string guardName, Domain domain, string? guardCodeId,
+        bool usesActor, INodeMetadataProvider analysis, LocalNames names, Node actionResultType,
+        Func<FailureLowering.Spec, Node> failureReturn) {
+        var spec = PostconditionFailure(action, entity, guardName, domain.Name, guardCodeId, usesActor);
+        var definition = require.IsInlineGuard
+            ? null
+            : entity.Policies.FirstOrDefault(candidate => string.Equals(candidate.Name,
+                PolicyNegation.TryGetNegated(require.Name, out var realName) ? realName : require.Name,
+                StringComparison.Ordinal));
+        var authored = AuthoredMessageFor(require, definition, spec.Code!, domain,
+            ActionMessageArgumentLowering(action, entity, domain, analysis, names, actionResultType, guardName,
+                new ThisReference()));
+        return WithAuthoredStatements(failureReturn(spec with { Authored = authored }), authored);
+    }
 
     private static FailureLowering.Spec PostconditionFailure(
         Action action, Entity entity, string guardName, string? domainName = null, string? guardCodeId = null,

@@ -307,6 +307,18 @@ public sealed partial class MinimalApiGenerator {
     private readonly string BuilderVar = "builder";
     private readonly string AppVar = "app";
 
+    /// <summary>The catalogs' cultures, the first catalog's locale first (the default request culture).</summary>
+    private IReadOnlyList<string> CatalogCultures() {
+        var cultures = new List<string>();
+        foreach (var catalog in _domain.MessageCatalogs) {
+            foreach (var culture in catalog.Cultures.Prepend(catalog.Locale)) {
+                if (!cultures.Contains(culture, StringComparer.OrdinalIgnoreCase))
+                    cultures.Add(culture);
+            }
+        }
+        return cultures;
+    }
+
     private static Node ConfiguredAwait(Node awaitable) =>
         new Await(new Invoke(new Member(awaitable, "ConfigureAwait"), new Constant(false)));
 
@@ -522,6 +534,16 @@ public sealed partial class MinimalApiGenerator {
                     new Member(new TypeReference(AppVar), "Services"),
                     "CreateScope"))),
             new Block(scopeBody, [.. scopeVariables])));
+
+        // #1982: a request's Accept-Language picks the failure-message culture among the catalogs' cultures.
+        if (CatalogCultures() is { Count: > 0 } cultures) {
+            var supported = cultures.Select(static culture => (Node)new Constant(culture)).ToArray();
+            Node options = new New(new TypeReference("Microsoft.AspNetCore.Builder.RequestLocalizationOptions"));
+            options = new Invoke(new Member(options, "SetDefaultCulture"), new Constant(cultures[0]));
+            options = new Invoke(new Member(options, "AddSupportedCultures"), supported);
+            options = new Invoke(new Member(options, "AddSupportedUICultures"), supported);
+            topLevelStatements.Add(new Invoke(new Member(new TypeReference(AppVar), "UseRequestLocalization"), options));
+        }
 
         if (NeedsActorAuth) {
             topLevelStatements.Add(new Invoke(new Member(new TypeReference(AppVar), "UseAuthentication")));

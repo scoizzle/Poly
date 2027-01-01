@@ -140,7 +140,7 @@ static IResult Problem(Poly.Runtime.DomainFailure failure)
     {
         extensions["guard"] = failure.Guard;
     }
-    return Results.Problem(failure.Message, null, Poly.Runtime.DomainFailureStatus.Http(failure.Kind), failure.Kind.ToString(), null, extensions);
+    return new Poly.Runtime.FailureProblem(failure, Poly.Runtime.DomainFailureStatus.Http(failure.Kind), failure.Kind.ToString(), extensions, null, null, null);
 }
 
 

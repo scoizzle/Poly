@@ -126,6 +126,7 @@ public sealed class ProjectOutput {
 
         var outputs = (files ?? [.. unit.Files.Select(file => new OutputFile(ContributedFile.Type, file.FileName, file.Source))]).ToList();
         if (workspace is not null) {
+            // The workspace's runtime library carries the status table; a web project keeps its own FailureProblem.
             outputs.RemoveAll(output => string.Equals(output.Name, "Poly.Runtime.Http.cs", StringComparison.Ordinal));
             if (workspace.ContractAliases.Count > 0 && unit.Domain is { } aliasDomain) {
                 var domainNamespace = CSharpEmit.CSharpNamespace(aliasDomain);

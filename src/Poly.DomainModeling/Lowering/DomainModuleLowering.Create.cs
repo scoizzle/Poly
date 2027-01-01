@@ -923,7 +923,9 @@ public sealed partial class DomainModuleLowering {
                 createResultType,
                 spec => FailureLowering.Return(createResultType, spec),
                 IsInfalliblePolicy(entity, policy, domain, metadata),
-                usesActor: ActorExpressionFacts.UsesActor(policy.Expression, metadata)));
+                usesActor: ActorExpressionFacts.UsesActor(policy.Expression, metadata),
+                authored: code => AuthoredMessageFor(policy, null, code, domain,
+                    EntityMessageArgumentLowering(entity, domain, metadata, createdLocal))));
         }
 
         // Creating an entity in a subscribed initial stage fires the create-time subscription hook

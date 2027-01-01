@@ -171,13 +171,20 @@ public sealed partial class DomainModuleLowering {
                 guardCodeId: guardCodeId);
             guards.AddRange(lowered.Statements);
             locals.AddRange(lowered.Variables);
-            var failure = new Return(FailureLowering.Call(new FailureLowering.Spec(
+            var code = FailureCodes.Element(domain.Name, $"{entity.Name}.{action.Name}",
+                guardCodeId ?? FailureCodes.Kind(FailureKind.Policy));
+            var definition = policy.IsInlineGuard
+                ? null
+                : entity.Policies.FirstOrDefault(candidate => string.Equals(candidate.Name, guard, StringComparison.Ordinal));
+            var authored = DomainModuleLowering.AuthoredMessageFor(policy, definition, code, domain,
+                ActionMessageArgumentLowering(action, entity, domain, analysis, names, actionResultType, guard, new ThisReference()));
+            var failure = WithAuthoredStatements(new Return(FailureLowering.Call(new FailureLowering.Spec(
                 FailureKind.Policy,
                 new Constant(message),
                 $"{entity.Name}.{action.Name}",
                 guard,
-                FailureCodes.Element(domain.Name, $"{entity.Name}.{action.Name}",
-                    guardCodeId ?? FailureCodes.Kind(FailureKind.Policy)))));
+                code,
+                authored))), authored);
             if (lowered.Value is Constant { Value: true })
                 continue;
             if (lowered.Value is Constant { Value: false }) {

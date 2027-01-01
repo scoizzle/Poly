@@ -148,6 +148,11 @@ public sealed partial class DomainDslPrinter {
             _sb.AppendLine();
         }
 
+        foreach (var catalog in domain.MessageCatalogs) {
+            PrintMessageCatalog(catalog);
+            _sb.AppendLine();
+        }
+
         foreach (var function in domain.Functions) {
             PrintFunction(function);
             _sb.AppendLine();

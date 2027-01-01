@@ -151,7 +151,7 @@ public sealed class EmitFileReferenceTests {
 
     private static string ExpectedTreeType(string fileName) => fileName switch {
         "Poly.Types.cs" => "scaffolding",
-        "Program.cs" or "Poly.Runtime.cs" or "Poly.Runtime.Http.cs" => GeneratedTree.Type,
+        "Program.cs" or "Poly.Runtime.cs" or "Poly.Runtime.Http.cs" or "Poly.Runtime.Problem.cs" => GeneratedTree.Type,
         _ when fileName.EndsWith("DbContext.cs", StringComparison.Ordinal) => GeneratedTree.Type,
         _ when fileName.EndsWith("Handlers.cs", StringComparison.Ordinal) => GeneratedTree.Type,
         _ when fileName.EndsWith("Dtos.cs", StringComparison.Ordinal) => GeneratedTree.Type,

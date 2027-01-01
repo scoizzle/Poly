@@ -1,5 +1,6 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
+using Poly.Interpretation;
 
 namespace Poly.DomainModeling.Lowering;
 
@@ -18,19 +19,46 @@ internal static class FailureLowering {
     /// <summary>One failure before it is placed in a body. <see cref="Kind"/> is the closed failure-kind vocabulary;
     /// <see cref="Code"/> is the model-derived stable code (<see cref="FailureCodes"/>).</summary>
     internal readonly record struct Spec(
-        FailureKind Kind, Node Message, string? ElementPath = null, string? Guard = null, string? Code = null);
+        FailureKind Kind, Node Message, string? ElementPath = null, string? Guard = null, string? Code = null,
+        AuthoredMessage? Authored = null);
 
-    /// <summary><c>Poly.Runtime.DomainFailure.&lt;Kind&gt;(message[, path[, guard[, code]]])</c>.</summary>
+    /// <summary>
+    /// An authored failure message (#1982): the default template (the inline template, or the catalog's
+    /// locale entry), the catalog key a host localizes by (null for an inline template) and the captured
+    /// placeholder values, already lowered in the guard's scope. <see cref="Statements"/> and
+    /// <see cref="Variables"/> compute those values and belong just before the failure.
+    /// </summary>
+    internal sealed record AuthoredMessage(
+        string Template,
+        string? Key,
+        IReadOnlyList<(string Name, Node Value)> Arguments,
+        IReadOnlyList<Node> Statements,
+        IReadOnlyList<Variable> Variables);
+
+    /// <summary><c>Poly.Runtime.DomainFailure.&lt;Kind&gt;(message[, path[, guard[, code]]])</c>, then
+    /// <c>.Templated(template, key, [arguments])</c> for an authored message.</summary>
     internal static Node Call(Spec spec) {
         var factory = new Member(new TypeReference("Poly.Runtime.DomainFailure"), spec.Kind.ToString());
-        if (spec.Code is not null)
-            return new Invoke(factory, spec.Message, new Constant(spec.ElementPath),
-                new Constant(spec.Guard), new Constant(spec.Code));
-        if (spec.Guard is not null)
-            return new Invoke(factory, spec.Message, new Constant(spec.ElementPath), new Constant(spec.Guard));
-        if (spec.ElementPath is not null)
-            return new Invoke(factory, spec.Message, new Constant(spec.ElementPath));
-        return new Invoke(factory, spec.Message);
+        Node call = spec.Code is not null
+            ? new Invoke(factory, spec.Message, new Constant(spec.ElementPath), new Constant(spec.Guard), new Constant(spec.Code))
+            : spec.Guard is not null
+                ? new Invoke(factory, spec.Message, new Constant(spec.ElementPath), new Constant(spec.Guard))
+                : spec.ElementPath is not null
+                    ? new Invoke(factory, spec.Message, new Constant(spec.ElementPath))
+                    : new Invoke(factory, spec.Message);
+        if (spec.Authored is not { } authored)
+            return call;
+        var argumentType = new TypeReference("Poly.Runtime.FailureMessageArgument");
+        Node arguments = authored.Arguments.Count == 0
+            ? new Constant(null)
+            : new TypeCast(
+                new CollectionExpression([.. authored.Arguments.Select(argument => new CollectionElement(
+                    new New(argumentType,
+                        new Constant(argument.Name),
+                        new TypeCast(argument.Value, new OptionalTypeReference(TypeReference.To(typeof(object)))))))]),
+                new CollectionTypeReference(argumentType, CollectionKind.Array));
+        return new Invoke(new Member(call, "Templated"),
+            new Constant(authored.Template), new Constant(authored.Key), arguments);
     }
 
     /// <summary><c>return resultType.Failure(&lt;call&gt;)</c>; in a validation method returning

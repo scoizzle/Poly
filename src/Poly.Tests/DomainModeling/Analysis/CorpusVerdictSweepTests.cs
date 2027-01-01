@@ -179,6 +179,7 @@ guide fence // Not product: -> Number from assign alone (analysis error) = skip 
 guide fence PlaceOrder: action { = ok
 guide fence invoke Validate                              # self-only = DSL0001
 guide fence PositiveTotal: policy { Total > 0 } = ok
+guide fence domain Shop (2) = ok
 guide fence Pending: stage { = ok
 guide fence // Notification-only — peer values not needed = skip (illustration)
 guide fence IsAdult: policy { Age >= 18 } = ok

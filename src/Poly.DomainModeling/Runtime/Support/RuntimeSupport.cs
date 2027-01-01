@@ -14,6 +14,7 @@ public static class RuntimeSupport {
         [
             DomainFailureKindSupport.Definition(),
             .. DomainResultSupport.Build(),
+            .. FailureMessageSupport.Build(),
             .. PortSupport.Build(),
             PrincipalSupport.Definition(),
             ArithmeticOverflowSupport.Definition(),

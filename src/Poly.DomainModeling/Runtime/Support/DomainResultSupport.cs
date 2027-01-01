@@ -50,8 +50,11 @@ internal static class DomainResultSupport {
         var elementPath = new Parameter("elementPath", Optional(StrType));
         var guard = new Parameter("guard", Optional(StrType));
         var code = new Parameter("code", StrType);
+        var messageKey = new Parameter("messageKey", Optional(StrType));
+        var messageTemplate = new Parameter("messageTemplate", Optional(StrType));
+        var arguments = new Parameter("arguments", Optional(FailureMessageSupport.ArgumentsType));
         var ctor = new ConstructorDefinitionNode(
-            [kind, message, elementPath, guard, code],
+            [kind, message, elementPath, guard, code, messageKey, messageTemplate, arguments],
             B(
                 Set(ThisMember("Kind"), kind),
                 RequireNotNull(message, "message"),
@@ -59,7 +62,10 @@ internal static class DomainResultSupport {
                 Set(ThisMember("ElementPath"), Cond(StrIsNullOrEmpty(elementPath), Null, elementPath)),
                 Set(ThisMember("Guard"), guard),
                 RequireNotNull(code, "code"),
-                Set(ThisMember("Code"), code)),
+                Set(ThisMember("Code"), code),
+                Set(ThisMember("MessageKey"), messageKey),
+                Set(ThisMember("MessageTemplate"), messageTemplate),
+                Set(ThisMember("Arguments"), arguments)),
             AccessModifier: AccessModifier.Private);
 
         var factories = Enum.GetValues<FailureKind>()
@@ -77,11 +83,15 @@ internal static class DomainResultSupport {
                 AutoProperty("ElementPath", Optional(StrType)),
                 AutoProperty("Guard", Optional(StrType)),
                 AutoProperty("Code", StrType),
+                AutoProperty("MessageKey", Optional(StrType)),
+                AutoProperty("MessageTemplate", Optional(StrType)),
+                AutoProperty("Arguments", Optional(FailureMessageSupport.ArgumentsType)),
             ],
             Methods: [
                 .. factories,
                 AtMethod(),
                 WithPathMethod(),
+                TemplatedMethod(),
                 RenderMethod(),
             ],
             Form: TypeDeclarationForm.Record,
@@ -100,7 +110,34 @@ internal static class DomainResultSupport {
                 message,
                 elementPath,
                 guard,
-                new Coalesce(code, new Constant(kindName))))), isStatic: true);
+                new Coalesce(code, new Constant(kindName)),
+                Null,
+                Null,
+                Null))), isStatic: true);
+    }
+
+    /// <summary>
+    /// <c>Templated(template, key, arguments)</c> (#1982): the failure with its authored message. The message is
+    /// the default template rendered in the invariant culture (a host localizes it later from the key, template
+    /// and arguments it keeps); a template that does not render keeps today's generated wording.
+    /// </summary>
+    private static MethodDefinitionNode TemplatedMethod() {
+        var template = new Parameter("template", StrType);
+        var messageKey = new Parameter("messageKey", Optional(StrType));
+        var arguments = new Parameter("arguments", Optional(FailureMessageSupport.ArgumentsType));
+        var rendered = Call(N("FailureMessageFormat"), "Format", template, arguments,
+            TypeMember(TypeReference.To(typeof(System.Globalization.CultureInfo)), "InvariantCulture"));
+        return Method("Templated", N("DomainFailure"), [template, messageKey, arguments], B(
+            RequireNotNull(template, "template"),
+            Ret(new New(N("DomainFailure"),
+                ThisMember("Kind"),
+                new Coalesce(rendered, ThisMember("Message")),
+                ThisMember("ElementPath"),
+                ThisMember("Guard"),
+                ThisMember("Code"),
+                messageKey,
+                template,
+                arguments))));
     }
 
 
@@ -120,7 +157,10 @@ internal static class DomainResultSupport {
                 ThisMember("Message"),
                 path,
                 ThisMember("Guard"),
-                ThisMember("Code")))
+                ThisMember("Code"),
+                ThisMember("MessageKey"),
+                ThisMember("MessageTemplate"),
+                ThisMember("Arguments")))
         ], [path]));
     }
 
@@ -135,7 +175,10 @@ internal static class DomainResultSupport {
                 ThisMember("Message"),
                 elementPath,
                 ThisMember("Guard"),
-                ThisMember("Code")))
+                ThisMember("Code"),
+                ThisMember("MessageKey"),
+                ThisMember("MessageTemplate"),
+                ThisMember("Arguments")))
         ]));
     }
 

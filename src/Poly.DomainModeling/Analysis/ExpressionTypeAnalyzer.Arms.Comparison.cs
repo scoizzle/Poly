@@ -29,6 +29,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         Dictionary<string, EnumType> enumTypes,
         string? leftScopePath = null) {
         StampComparisonSites(context, cmp, leftProps, rightProps, parameters, enumTypes);
+        ResolveActorComparisonOperand(context, cmp.Left, cmp.Right, rightProps, parameters, enumTypes, reportErrors: true);
+        ResolveActorComparisonOperand(context, cmp.Right, cmp.Left, leftProps, parameters, enumTypes, reportErrors: true);
         StampComparedMatch(context, cmp.Left, cmp.Right, rightProps, parameters, enumTypes);
         StampComparedMatch(context, cmp.Right, cmp.Left, leftProps, parameters, enumTypes);
         var left = InferType(context, cmp.Left, leftProps, parameters, enumTypes);
@@ -39,6 +41,14 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         // property of the same name, matching the related entity's own scope (master).
         right = AsEnumMember(cmp.Right, right, left, leftProps, parameters, enumTypes);
 
+        if (cmp.Kind is ComparisonKind.Equal or ComparisonKind.NotEqual
+            && (UseActorRoot(cmp.Left) || UseActorRoot(cmp.Right))
+            && cmp.Left is not Literal { Value: null } && cmp.Right is not Literal { Value: null }) {
+            var leftActorKey = IsActorOperandType(context, left) ? EntityNamed(context, left.DomainName)?.Actor?.PrincipalKeyProperty : null;
+            var rightActorKey = IsActorOperandType(context, right) ? EntityNamed(context, right.DomainName)?.Actor?.PrincipalKeyProperty : null;
+            if (leftActorKey is not null || rightActorKey is not null)
+                context.SetMetadata(cmp, new ActorIdentityComparisonMetadata(leftActorKey, rightActorKey));
+        }
         if (cmp.Kind is ComparisonKind.Equal or ComparisonKind.NotEqual)
             context.SetMetadata(cmp, new GuardComparisonMetadata(
                 Family(left) is TypeFamily.Enum || Family(right) is TypeFamily.Enum,
@@ -70,8 +80,15 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         if (cmp.Right is Literal { Value: bool })
             StampOptionalBoolean(context, cmp.Left, left);
         // The null rule is for `==` and `!=`: an ordering against `null` is never defined.
-        if (MixedDateGranularity(left, right)
-            || (IsTyped(left) && IsTyped(right) && !Compatible(left, right) && !NullEqualityInsideHop(cmp, left, right, leftProps))
+        var actorIdentity = (cmp.Left is ActorReference && Family(right) is TypeFamily.Text)
+            || (cmp.Right is ActorReference && Family(left) is TypeFamily.Text);
+        var actorOrdering = IsOrdering(cmp.Kind)
+            && (cmp.Left is ActorReference || cmp.Right is ActorReference
+                || IsActorOperandType(context, left) || IsActorOperandType(context, right));
+        if (actorOrdering)
+            Report(context, cmp, "ordering is not defined for actor references");
+        else if (MixedDateGranularity(left, right)
+            || (IsTyped(left) && IsTyped(right) && !Compatible(left, right) && !actorIdentity && !NullEqualityInsideHop(cmp, left, right, leftProps))
             || (IsOrdering(cmp.Kind) && (Family(left) is TypeFamily.Null || Family(right) is TypeFamily.Null)))
             Report(context, cmp,
                 $"comparison between incompatible types '{Describe(left)}' and '{Describe(right)}'");

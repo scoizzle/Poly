@@ -38,6 +38,8 @@ internal static class PrincipalSupport {
             Methods: [
                 CopyRoles(),
                 CopyClaims(),
+                HasRole(),
+                Claim(),
             ]) { IsSealed = true };
     }
 
@@ -63,6 +65,34 @@ internal static class PrincipalSupport {
             ], [copy]),
             isStatic: true,
             access: AccessModifier.Private);
+    }
+
+    private static MethodDefinitionNode HasRole() {
+        var role = Param("role", StrType);
+        var candidate = new Variable("candidate");
+        return Method(
+            "HasRole",
+            BoolType,
+            [role],
+            new Block([
+                new ForEachLoop(candidate, Prop(new ThisReference(), "Roles"),
+                    B(If(Eq(candidate, role), B(Ret(True))))),
+                Ret(False),
+            ]));
+    }
+
+    private static MethodDefinitionNode Claim() {
+        var name = Param("name", StrType);
+        var claim = new Variable("claim");
+        return Method(
+            "Claim",
+            Optional(StrType),
+            [name],
+            new Block([
+                new ForEachLoop(claim, Prop(new ThisReference(), "Claims"),
+                    B(If(Eq(Prop(claim, "Key"), name), B(Ret(Prop(claim, "Value")))))),
+                Ret(Null),
+            ]));
     }
 
     private static MethodDefinitionNode CopyClaims() {

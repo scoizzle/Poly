@@ -52,6 +52,11 @@ public sealed partial class ModuleInstanceExecutor {
                         args[i] = PrincipalArgument();
                         continue;
                     }
+                    if (ActorRuntimeNames.TryActorEntity(parameter.Name, out var createActorEntity)) {
+                        known.Add(parameter.Name);
+                        args[i] = ResolveActor(createActorEntity).Instance?.Bag;
+                        continue;
+                    }
                     known.Add(parameter.Name);
                     var property = effectiveProperties.FirstOrDefault(p =>
                         string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase));

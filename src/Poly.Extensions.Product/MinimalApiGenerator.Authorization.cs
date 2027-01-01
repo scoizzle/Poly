@@ -74,6 +74,7 @@ public sealed partial class MinimalApiGenerator {
         sb.AppendLine();
         sb.AppendLine("#nullable enable");
         sb.AppendLine();
+        sb.AppendLine("using Microsoft.AspNetCore.Authentication;");
         sb.AppendLine("using Microsoft.AspNetCore.Authorization;");
         sb.AppendLine("using Microsoft.AspNetCore.Authorization.Policy;");
         sb.AppendLine("using Microsoft.AspNetCore.Http;");
@@ -98,6 +99,15 @@ public sealed partial class MinimalApiGenerator {
         sb.AppendLine("        if (authorizeResult.Challenged || authorizeResult.Forbidden)");
         sb.AppendLine("        {");
         sb.AppendLine("            var failure = context.GetEndpoint()?.Metadata.GetMetadata<PolyAuthorizationFailure>();");
+        sb.AppendLine("            if (failure is null)");
+        sb.AppendLine("            {");
+        sb.AppendLine("                await new AuthorizationMiddlewareResultHandler().HandleAsync(next, context, policy, authorizeResult).ConfigureAwait(false);");
+        sb.AppendLine("                return;");
+        sb.AppendLine("            }");
+        sb.AppendLine("            if (authorizeResult.Challenged)");
+        sb.AppendLine("                await context.ChallengeAsync().ConfigureAwait(false);");
+        sb.AppendLine("            else");
+        sb.AppendLine("                await context.ForbidAsync().ConfigureAwait(false);");
         sb.AppendLine("            var status = authorizeResult.Challenged ? 401 : 403;");
         sb.AppendLine("            var code = authorizeResult.Challenged");
         sb.AppendLine("                ? failure?.UnauthenticatedCode ?? \"Unauthenticated\"");

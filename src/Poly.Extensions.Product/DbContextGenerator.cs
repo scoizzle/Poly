@@ -310,7 +310,7 @@ public sealed partial class DbContextGenerator {
         usings = usings.Distinct(StringComparer.Ordinal).ToList();
 
         var baseOptions = new List<Expression> { new Parameter("options") };
-        if (!string.Equals(_versionProperty, VersionProperty, StringComparison.Ordinal))
+        if (!_usesIdentity && !string.Equals(_versionProperty, VersionProperty, StringComparison.Ordinal))
             baseOptions.Add(new Constant(_versionProperty));
         Node contextBase;
         Node? ctorBody;
@@ -400,6 +400,8 @@ public sealed partial class DbContextGenerator {
                         Body: new Block([
                             new Assignment(new Member(new ThisReference(), "Id"), new Member(new Variable("principal"), "Id")),
                             new Assignment(new Member(new ThisReference(), "UserName"), new Member(new Variable("principal"), "Id")),
+                            new Assignment(new Member(new ThisReference(), "NormalizedUserName"),
+                                new Invoke(new Member(new Member(new Variable("principal"), "Id"), "ToUpperInvariant"))),
                         ]))
                 ],
                 AccessModifier: AccessModifier.Public) { IsSealed = true });

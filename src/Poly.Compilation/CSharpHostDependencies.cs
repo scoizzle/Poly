@@ -16,6 +16,11 @@ public static class CSharpHostDependencies {
     /// <summary>The target framework the generated code targets.</summary>
     public const string TargetFramework = "net11.0";
 
+    /// <summary>Approved host Identity/auth package versions (#1504 slice 6a).</summary>
+    internal const string IdentityEntityFrameworkCoreVersion = "11.0.1";
+    internal const string JwtBearerVersion = "11.0.1";
+    internal const string BclCryptographyVersion = "11.0.1";
+
     /// <summary>True when the session's libraries emit a program, not only a class library.</summary>
     public static bool HasHost(DomainSession session) => Host(session) is not null;
 
@@ -60,7 +65,7 @@ public static class CSharpHostDependencies {
         foreach (var package in Packages(session, hasHost, domain))
             text.Append($"    <PackageReference Include=\"{package.Id}\" Version=\"{package.Version}\" />\n");
         text.Append("  </ItemGroup>\n");
-        if (HasStoredActor(session, domain) && !hasHost)
+        if (HasActor(session, domain) && !hasHost)
             text.Append("\n  <ItemGroup>\n    <FrameworkReference Include=\"Microsoft.AspNetCore.App\" />\n  </ItemGroup>\n");
         if (projectReferences is { Count: > 0 }) {
             text.Append("\n  <ItemGroup>\n");
@@ -87,14 +92,14 @@ public static class CSharpHostDependencies {
         if ((domain ?? session.Domain) is { } resolvedDomain) {
             if (HasStoredActor(resolvedDomain) && !packages.Any(package =>
                     string.Equals(package.Id, "Microsoft.AspNetCore.Identity.EntityFrameworkCore", StringComparison.Ordinal)))
-                packages.Add(new PackageRequirement("Microsoft.AspNetCore.Identity.EntityFrameworkCore", "11.0.1"));
+                packages.Add(new PackageRequirement("Microsoft.AspNetCore.Identity.EntityFrameworkCore", IdentityEntityFrameworkCoreVersion));
             if (hasHost && HasActor(resolvedDomain)) {
                 if (!packages.Any(package =>
                         string.Equals(package.Id, "Microsoft.AspNetCore.Authentication.JwtBearer", StringComparison.Ordinal)))
-                    packages.Add(new PackageRequirement("Microsoft.AspNetCore.Authentication.JwtBearer", "11.0.1", HostOnly: true));
+                    packages.Add(new PackageRequirement("Microsoft.AspNetCore.Authentication.JwtBearer", JwtBearerVersion, HostOnly: true));
                 if (!packages.Any(package =>
                         string.Equals(package.Id, "Microsoft.Bcl.Cryptography", StringComparison.Ordinal)))
-                    packages.Add(new PackageRequirement("Microsoft.Bcl.Cryptography", "11.0.1"));
+                    packages.Add(new PackageRequirement("Microsoft.Bcl.Cryptography", BclCryptographyVersion));
             }
             packages = [.. packages.OrderBy(package => package.Id, StringComparer.Ordinal)];
         }
@@ -103,6 +108,9 @@ public static class CSharpHostDependencies {
 
     private static bool HasActor(Domain domain) =>
         domain.Types.OfType<Entity>().Any(entity => entity.Actor is not null);
+
+    private static bool HasActor(DomainSession session, Domain? domain = null) =>
+        (domain ?? session.Domain) is { } resolvedDomain && HasActor(resolvedDomain);
 
     private static bool HasStoredActor(DomainSession session, Domain? domain = null) =>
         (domain ?? session.Domain) is { } resolvedDomain && HasStoredActor(resolvedDomain);

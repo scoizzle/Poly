@@ -301,9 +301,9 @@ public static class WorkspaceCSharpGenerator {
         if (needsInMemoryProducer)
             sb.AppendLine($"    <PackageReference Include=\"Microsoft.EntityFrameworkCore.InMemory\" Version=\"{PersistenceEmitLibrary.EntityFrameworkCoreVersion}\" />");
         if (needsAuth) {
-            sb.AppendLine("    <PackageReference Include=\"Microsoft.AspNetCore.Authentication.JwtBearer\" Version=\"11.0.1\" />");
+            sb.AppendLine($"    <PackageReference Include=\"Microsoft.AspNetCore.Authentication.JwtBearer\" Version=\"{CSharpHostDependencies.JwtBearerVersion}\" />");
             sb.AppendLine("    <!-- NU1903 GHSA-jhxf-6qff-p2jg: transitive 10.0.2 is vulnerable; pin past audit. -->");
-            sb.AppendLine("    <PackageReference Include=\"Microsoft.Bcl.Cryptography\" Version=\"11.0.1\" />");
+            sb.AppendLine($"    <PackageReference Include=\"Microsoft.Bcl.Cryptography\" Version=\"{CSharpHostDependencies.BclCryptographyVersion}\" />");
         }
         sb.AppendLine("  </ItemGroup>");
         sb.AppendLine("</Project>");
@@ -1432,6 +1432,7 @@ public static class WorkspaceCSharpGenerator {
 
         #nullable enable
 
+        using Microsoft.AspNetCore.Authentication;
         using Microsoft.AspNetCore.Authorization;
         using Microsoft.AspNetCore.Authorization.Policy;
         using Microsoft.AspNetCore.Http;
@@ -1503,6 +1504,15 @@ public static class WorkspaceCSharpGenerator {
                 if (authorizeResult.Challenged || authorizeResult.Forbidden)
                 {
                     var failure = context.GetEndpoint()?.Metadata.GetMetadata<HostAuthorizationFailure>();
+                    if (failure is null)
+                    {
+                        await new AuthorizationMiddlewareResultHandler().HandleAsync(next, context, policy, authorizeResult).ConfigureAwait(false);
+                        return;
+                    }
+                    if (authorizeResult.Challenged)
+                        await context.ChallengeAsync().ConfigureAwait(false);
+                    else
+                        await context.ForbidAsync().ConfigureAwait(false);
                     var status = authorizeResult.Challenged ? 401 : 403;
                     var code = authorizeResult.Challenged
                         ? failure?.UnauthenticatedCode ?? "Unauthenticated"

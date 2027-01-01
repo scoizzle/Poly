@@ -56,6 +56,28 @@ public class ProjectOutputTests {
         await Assert.That(stdout).Contains(Path.Combine(Output(dir), "Shop.csproj"));
     }
 
+    [Test]
+    public async Task Project_PrincipalOnlyActorLibrary_ReferencesAspNetCoreSharedFrameworkForAuthorization() {
+        var dir = HostingTestSupport.TempDir();
+        var (exit, _, _) = Build(dir, """
+            domain Shop
+            uses sqlite
+            Auditor: actor {
+              Subject: Text key
+              Region: Text claim
+            }
+            Item: entity {
+              Name: Text length(1, 20)
+            }
+            """);
+        await Assert.That(exit).IsEqualTo(0);
+        var project = Project(dir);
+        await Assert.That(project.Root!.Attribute("Sdk")!.Value).IsEqualTo("Microsoft.NET.Sdk");
+        await Assert.That(project.Descendants("FrameworkReference")
+            .Any(element => element.Attribute("Include")?.Value == "Microsoft.AspNetCore.App")).IsTrue();
+        await Assert.That(Packages(project)).DoesNotContain("Microsoft.AspNetCore.Identity.EntityFrameworkCore");
+    }
+
     /// <summary>#1328: an entity whose file is named like a DbContext asks for no EF Core package.</summary>
     [Test]
     public async Task Project_EntityNamedAppDbContext_NeedsNoPackage() {

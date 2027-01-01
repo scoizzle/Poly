@@ -382,14 +382,19 @@ public sealed class InternalDomainProducer {
     private static bool EffectsUseActor(
         IEnumerable<Effect> effects, HashSet<string> actorPolicies) {
         foreach (var effect in effects) {
-            foreach (var child in effect.Children) {
-                if (child is Poly.DomainModeling.Ontology.DomainExpression expression
-                    && ExpressionUsesActor(expression, actorPolicies))
-                    return true;
-                if (child is Effect nested
-                    && EffectsUseActor([nested], actorPolicies))
-                    return true;
-            }
+            if (NodeUsesActor(effect, actorPolicies))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool NodeUsesActor(Poly.AbstractSyntax.Node node, HashSet<string> actorPolicies) {
+        if (node is Poly.DomainModeling.Ontology.DomainExpression expression
+            && ExpressionUsesActor(expression, actorPolicies))
+            return true;
+        foreach (var child in node.Children) {
+            if (child is not null && NodeUsesActor(child, actorPolicies))
+                return true;
         }
         return false;
     }

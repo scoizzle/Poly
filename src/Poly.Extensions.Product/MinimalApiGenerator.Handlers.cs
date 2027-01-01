@@ -1831,8 +1831,7 @@ public sealed partial class MinimalApiGenerator {
                     exVariable),
                 new LessThan(attempt, new Constant(2))),
         };
-        var tryBody = new Block(resolutionNodes, [.. resolutionNodes.OfType<Variable>()]);
-        tryBody = new Block([.. resolutionNodes, new BreakStatement()], []);
+        var tryBody = new Block([.. resolutionNodes, new BreakStatement()], []);
         // locals used inside the loop body were declared in the enclosing action scope; only metrics stay inside.
         sink.Add(new WhileLoop(new Constant(true), new Block([
             new TryCatchFinally(tryBody, [catchClause]),

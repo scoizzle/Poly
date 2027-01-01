@@ -88,6 +88,56 @@ public sealed class ActorHostAuthTests {
     }
 
     [Test]
+    public async Task StoredActor_EntityNamedUser_IsRefusedInsteadOfCollidingWithIdentityDbSet() {
+        const string poly = """
+            domain ActorUserCollision
+            uses sqlite
+            User: actor {
+              Email: Text key
+              Nick: Text optional
+            }
+            Document: public entity key(Id) {
+              Id: Text unique
+              Owner: User optional
+              Claim: public action {
+                assign Owner to actor
+              }
+            }
+            """;
+        var compiled = new Poly.Compilation.HostCompilation(
+                ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .Compile(poly, Poly.Compilation.CompileMode.All, Poly.Compilation.DbmsPack.Sqlite);
+        await Assert.That(compiled.Success).IsFalse();
+        await Assert.That(compiled.Errors!.Any(error => error.Contains("collides", StringComparison.Ordinal))).IsTrue();
+    }
+
+    [Test]
+    public async Task StoredActor_PropertyNamedVersion_KeepsAValidIdentityBaseConstructorCall() {
+        const string poly = """
+            domain ActorVersion
+            uses sqlite
+            Employee: actor {
+              Email: Text key
+              Nick: Text optional
+            }
+            Document: public entity key(Id) {
+              Id: Text unique
+              Title: Text
+              Version: Number optional
+              Claim: public action {
+                assign Title to actor.Id
+              }
+            }
+            """;
+        var files = Compile(poly.Replace("uses http\n", "", StringComparison.Ordinal));
+        var context = files.Single(file => file.FileName == "ActorVersionDbContext.cs").Source;
+        await Assert.That(context).Contains(": base(options)");
+        await Assert.That(context).DoesNotContain("base(options, \"PolyVersion\")");
+        using var model = EfModel.Create(poly.Replace("uses http\n", "", StringComparison.Ordinal), "ActorVersion");
+        await Assert.That(model.Db.Model.FindEntityType("ActorVersion.Document")).IsNotNull();
+    }
+
+    [Test]
     public async Task ResourceAuthorizationHandler_ResolvesStoredCallerActorRow() {
         const string poly = """
             domain ActorForeignPolicyEval

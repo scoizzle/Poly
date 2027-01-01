@@ -296,7 +296,7 @@ public sealed class CrossDomainDirectCallIntegrationTests {
               </PropertyGroup>
               <ItemGroup>
                 <ProjectReference Include="../out/Host/Host.csproj" />
-                <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
+                <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
               </ItemGroup>
             </Project>
             """);

@@ -71,20 +71,19 @@ app.MapGet("/api/orders/{id}/lines/{orderLineId}", async (int id, int orderLineI
 });
 
 app.MapPost("/api/orders/{id}/addline", async (int id, AddLineDto dto, TDbCtx db, OrderActions actions) => {
-    var entity = await db.Orders.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Order not found", "t.order_not_found");
-    }
     try
     {
-        var result = await actions.AddLineAsync(id, dto.Q).ConfigureAwait(false);
+        var result = await actions.HttpRouteAddLineAsync(id, dto.Q).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         else
         {
+            if (result.Error!.Kind == Poly.Runtime.DomainFailureKind.MissingTarget && result.Error!.Code == "t.order_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }

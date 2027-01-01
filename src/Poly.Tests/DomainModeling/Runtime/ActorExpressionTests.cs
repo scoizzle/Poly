@@ -750,13 +750,16 @@ public sealed class ActorExpressionTests {
     }
 
     [Test]
-    public async Task GeneratedHttpHandler_RefusesActorGuardUntilSlice6a() {
+    public async Task GeneratedHttpHandler_ThreadsPrincipalAndRequiresAuthorization() {
         var compiled = new Compiler(Poly.Extensions.Product.ProductCatalog.Create, Poly.Extensions.Product.ProductCatalog.ImplicitIds)
             .AddHostId("http")
             .Compile(ApprovalDomain, CompileMode.All, DbmsPack.Sqlite);
-        await Assert.That(compiled.Success).IsFalse();
-        await Assert.That(compiled.Errors!.Any(e =>
-            e.Contains("has contributed parameter '__", StringComparison.Ordinal)
-            && e.Contains("cannot supply", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(compiled.Success).IsTrue().Because(string.Join("; ", compiled.Errors ?? []));
+        var program = compiled.Files!.Single(file => file.FileName == "Program.cs").Source;
+        await Assert.That(program).Contains("AddActorAuthorization");
+        await Assert.That(program).Contains("AddJwtBearer");
+        await Assert.That(program).Contains("UseAuthentication");
+        var handlers = compiled.Files!.Single(file => file.FileName == "ActorApprovalHandlers.cs").Source;
+        await Assert.That(handlers).Contains("Principal? principal");
     }
 }

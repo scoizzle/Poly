@@ -39,11 +39,11 @@ public class ProjectOutputTests {
         .Select(reference => $"{reference.Attribute("Include")!.Value} {reference.Attribute("Version")!.Value}"));
 
     [Test]
-    [Arguments("uses sqlite\nuses http\n", "Microsoft.NET.Sdk.Web", "Microsoft.EntityFrameworkCore.Sqlite 11.0.0,SQLitePCLRaw.lib.e_sqlite3 2.1.13")]
-    [Arguments("uses sqlserver\nuses http\n", "Microsoft.NET.Sdk.Web", "Microsoft.EntityFrameworkCore.SqlServer 11.0.0")]
-    [Arguments("uses persistence\nuses http\n", "Microsoft.NET.Sdk.Web", "Microsoft.EntityFrameworkCore.InMemory 11.0.0,Microsoft.EntityFrameworkCore.Relational 11.0.0")]
-    [Arguments("uses sqlite\n", "Microsoft.NET.Sdk", "Microsoft.EntityFrameworkCore.Sqlite 11.0.0,SQLitePCLRaw.lib.e_sqlite3 2.1.13")]
-    [Arguments("", "Microsoft.NET.Sdk", "Microsoft.EntityFrameworkCore.Relational 11.0.0")]
+    [Arguments("uses sqlite\nuses http\n", "Microsoft.NET.Sdk.Web", "Microsoft.EntityFrameworkCore.Sqlite 11.0.1,SQLitePCLRaw.lib.e_sqlite3 2.1.13")]
+    [Arguments("uses sqlserver\nuses http\n", "Microsoft.NET.Sdk.Web", "Microsoft.EntityFrameworkCore.SqlServer 11.0.1")]
+    [Arguments("uses persistence\nuses http\n", "Microsoft.NET.Sdk.Web", "Microsoft.EntityFrameworkCore.InMemory 11.0.1,Microsoft.EntityFrameworkCore.Relational 11.0.1")]
+    [Arguments("uses sqlite\n", "Microsoft.NET.Sdk", "Microsoft.EntityFrameworkCore.Sqlite 11.0.1,SQLitePCLRaw.lib.e_sqlite3 2.1.13")]
+    [Arguments("", "Microsoft.NET.Sdk", "Microsoft.EntityFrameworkCore.Relational 11.0.1")]
     [Arguments("uses temporal\n", "Microsoft.NET.Sdk", "")]
     public async Task Project_FollowsTheLoadedLibraries(string uses, string sdk, string packages) {
         var dir = HostingTestSupport.TempDir();
@@ -54,6 +54,28 @@ public class ProjectOutputTests {
         await Assert.That(project.Root!.Attribute("Sdk")!.Value).IsEqualTo(sdk);
         await Assert.That(Packages(project)).IsEqualTo(packages);
         await Assert.That(stdout).Contains(Path.Combine(Output(dir), "Shop.csproj"));
+    }
+
+    [Test]
+    public async Task Project_PrincipalOnlyActorLibrary_ReferencesAspNetCoreSharedFrameworkForAuthorization() {
+        var dir = HostingTestSupport.TempDir();
+        var (exit, _, _) = Build(dir, """
+            domain Shop
+            uses sqlite
+            Auditor: actor {
+              Subject: Text key
+              Region: Text claim
+            }
+            Item: entity {
+              Name: Text length(1, 20)
+            }
+            """);
+        await Assert.That(exit).IsEqualTo(0);
+        var project = Project(dir);
+        await Assert.That(project.Root!.Attribute("Sdk")!.Value).IsEqualTo("Microsoft.NET.Sdk");
+        await Assert.That(project.Descendants("FrameworkReference")
+            .Any(element => element.Attribute("Include")?.Value == "Microsoft.AspNetCore.App")).IsTrue();
+        await Assert.That(Packages(project)).DoesNotContain("Microsoft.AspNetCore.Identity.EntityFrameworkCore");
     }
 
     /// <summary>#1328: an entity whose file is named like a DbContext asks for no EF Core package.</summary>

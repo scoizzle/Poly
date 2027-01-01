@@ -510,7 +510,7 @@ public sealed class ActorPolicyTests {
     }
 
     [Test]
-    public async Task GeneratedAuthorization_ForeignStoredActorPolicy_RefusedUntilSlice6a() {
+    public async Task GeneratedAuthorization_ForeignStoredActorPolicy_CompilesAndResolvesCallerRow() {
         const string poly = """
             domain ActorForeignPolicy
             uses sqlite
@@ -534,18 +534,17 @@ public sealed class ActorPolicyTests {
         var models = Poly.Extensions.Product.DerivedDomainModels.Require(domain, result.Analysis!);
         var generator = new Poly.Extensions.Product.MinimalApiGenerator(
             domain, result.Analysis!, models, vendor: "sqlite", catalog: result.Catalog?.Index);
-        var threw = false;
-        try {
-            _ = generator.GenerateHostUnits($"{domain.Name}DbContext");
-        }
-        catch (InvalidOperationException exception) {
-            threw = exception.Message.Contains("cannot supply", StringComparison.Ordinal);
-        }
-        await Assert.That(threw).IsTrue();
+        var units = generator.GenerateHostUnits($"{domain.Name}DbContext");
+        var source = units.AuthorizationSource!;
+        await Assert.That(source).Contains("_db.Set<global::ActorForeignPolicy.Employee>()");
+        await Assert.That(source).Contains("SingleOrDefaultAsync");
+        await Assert.That(source).Contains("resource.Boss(__actorRow0, principal)");
+        await Assert.That(source).Contains("AddScoped<global::Microsoft.AspNetCore.Authorization.IAuthorizationHandler");
+        await Assert.That(result.Files.Any(file => file.FileName == "ActorForeignPolicyAuthorization.cs")).IsTrue();
     }
 
     [Test]
-    public async Task HttpHost_ActorPolicyQuery_StillRefusedUntilSlice6a() {
+    public async Task HttpHost_ActorPolicyQuery_IsGeneratedWithHostAuth() {
         const string poly = """
             domain ActorHttpPolicy
             uses sqlite
@@ -564,9 +563,12 @@ public sealed class ActorPolicyTests {
                 Poly.Extensions.Product.ProductCatalog.ImplicitIds)
             .AddHostId("http")
             .Compile(poly, Poly.Compilation.CompileMode.All, Poly.Compilation.DbmsPack.Sqlite);
-        await Assert.That(compiled.Success).IsFalse();
-        await Assert.That(compiled.Errors!.Any(error =>
-            error.Contains("cannot supply", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(compiled.Success).IsTrue().Because(string.Join("; ", compiled.Errors ?? []));
+        var program = compiled.Files!.Single(file => file.FileName == "Program.cs").Source;
+        await Assert.That(program).Contains("AddActorAuthorization");
+        await Assert.That(program).Contains("AddJwtBearer");
+        await Assert.That(program).Contains("UseAuthentication");
+        await Assert.That(program).Contains("UseAuthorization");
     }
 
     [Test]
@@ -727,7 +729,8 @@ public sealed class ActorPolicyTests {
             ?? throw new InvalidOperationException("No generated authorization source.");
         var files = result.Files
             .Where(file => file.FileName.EndsWith(".cs", StringComparison.Ordinal)
-                && !string.Equals(file.FileName, "Program.cs", StringComparison.Ordinal))
+                && !string.Equals(file.FileName, "Program.cs", StringComparison.Ordinal)
+                && !string.Equals(file.FileName, $"{domain.Name}Authorization.cs", StringComparison.Ordinal))
             .Select(file => (file.FileName, file.Source))
             .ToList();
         if (!files.Any(file => string.Equals(file.FileName, "Poly.Runtime.cs", StringComparison.Ordinal)))

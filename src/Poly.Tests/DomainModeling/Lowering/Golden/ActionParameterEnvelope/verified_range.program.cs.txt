@@ -61,20 +61,19 @@ app.MapPost("/api/gauges", async (GaugeDto dto, TDbCtx db, GaugeActions actions)
 });
 
 app.MapPost("/api/gauges/{id}/setlevel", async (int id, SetLevelDto dto, TDbCtx db, GaugeActions actions) => {
-    var entity = await db.Gauges.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Gauge not found", "t.gauge_not_found");
-    }
     try
     {
-        var result = await actions.SetLevelAsync(id, dto.V).ConfigureAwait(false);
+        var result = await actions.HttpRouteSetLevelAsync(id, dto.V).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         else
         {
+            if (result.Error!.Kind == Poly.Runtime.DomainFailureKind.MissingTarget && result.Error!.Code == "t.gauge_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -86,20 +85,19 @@ app.MapPost("/api/gauges/{id}/setlevel", async (int id, SetLevelDto dto, TDbCtx 
 });
 
 app.MapPost("/api/gauges/{id}/setpeak", async (int id, SetPeakDto dto, TDbCtx db, GaugeActions actions) => {
-    var entity = await db.Gauges.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Gauge not found", "t.gauge_not_found");
-    }
     try
     {
-        var result = await actions.SetPeakAsync(id, dto.V).ConfigureAwait(false);
+        var result = await actions.HttpRouteSetPeakAsync(id, dto.V).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         else
         {
+            if (result.Error!.Kind == Poly.Runtime.DomainFailureKind.MissingTarget && result.Error!.Code == "t.gauge_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }
@@ -111,20 +109,19 @@ app.MapPost("/api/gauges/{id}/setpeak", async (int id, SetPeakDto dto, TDbCtx db
 });
 
 app.MapPost("/api/gauges/{id}/surge", async (int id, TDbCtx db, GaugeActions actions) => {
-    var entity = await db.Gauges.FindAsync(id);
-    if (entity == null)
-    {
-        return StatusProblem(404, "Not Found", "Gauge not found", "t.gauge_not_found");
-    }
     try
     {
-        var result = await actions.SurgeAsync(id).ConfigureAwait(false);
+        var result = await actions.HttpRouteSurgeAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.NoContent();
         }
         else
         {
+            if (result.Error!.Kind == Poly.Runtime.DomainFailureKind.MissingTarget && result.Error!.Code == "t.gauge_not_found")
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message, result.Error!.Code);
+            }
             return Problem(result.Error!);
         }
     }

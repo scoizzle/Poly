@@ -20,6 +20,7 @@
     <ProjectReference Include="../Poly.Extensions.Dsl/Poly.Extensions.Dsl.csproj" />
     <ProjectReference Include="../Poly.Extensions.Storage/Poly.Extensions.Storage.csproj" />
     <ProjectReference Include="../Poly.Extensions.Product/Poly.Extensions.Product.csproj" />
+    <ProjectReference Include="../Poly.Extensions.Http/Poly.Extensions.Http.csproj" />
     <ProjectReference Include="../Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />
 </ItemGroup>
 

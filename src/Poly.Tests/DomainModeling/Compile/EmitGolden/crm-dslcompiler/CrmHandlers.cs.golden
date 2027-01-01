@@ -85,6 +85,26 @@ internal sealed class LeadActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> HttpRouteConvertAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Lead", "Convert", ct, () => this.HttpRouteConvertAsyncCore(email, ct)) : this.HttpRouteConvertAsyncCore(email, ct));
+
+    private async Task<DomainResult> HttpRouteConvertAsyncCore(string email, CancellationToken ct = default)
+    {
+        var entity = await _db.Leads.Include(x => x.Account).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return DomainResult.Failure(DomainFailure.MissingTarget("Lead not found", null, null, "crm.lead_not_found"));
+        }
+        var result = entity.Convert();
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Lead", email, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public Task<DomainResult> DisqualifyAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Lead", "Disqualify", ct, () => this.DisqualifyAsyncCore(email, ct)) : this.DisqualifyAsyncCore(email, ct));
 
     private async Task<DomainResult> DisqualifyAsyncCore(string email, CancellationToken ct = default)
@@ -93,6 +113,26 @@ internal sealed class LeadActions
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email", null, "Crm.Lead.email.MissingTarget"));
+        }
+        var result = entity.Disqualify();
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Lead", email, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> HttpRouteDisqualifyAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Lead", "Disqualify", ct, () => this.HttpRouteDisqualifyAsyncCore(email, ct)) : this.HttpRouteDisqualifyAsyncCore(email, ct));
+
+    private async Task<DomainResult> HttpRouteDisqualifyAsyncCore(string email, CancellationToken ct = default)
+    {
+        var entity = await _db.Leads.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return DomainResult.Failure(DomainFailure.MissingTarget("Lead not found", null, null, "crm.lead_not_found"));
         }
         var result = entity.Disqualify();
         if (!result.IsSuccess)
@@ -185,6 +225,31 @@ internal sealed class AccountActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Site>> HttpRoutePlaceHqAsync(int id, string city, string region, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "PlaceHq", ct, () => this.HttpRoutePlaceHqAsyncCore(id, city, region, ct)) : this.HttpRoutePlaceHqAsyncCore(id, city, region, ct));
+
+    private async Task<DomainResult<Site>> HttpRoutePlaceHqAsyncCore(int id, string city, string region, CancellationToken ct = default)
+    {
+        var entity = await _db.Accounts.Include(x => x.Hq).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return DomainResult<Site>.Failure(DomainFailure.MissingTarget("Account not found", null, null, "crm.account_not_found"));
+        }
+        var validationFailure = Account.__ValidatePlaceHq(city, region);
+        if (validationFailure != null)
+        {
+            return DomainResult<Site>.Failure(validationFailure);
+        }
+        var result = entity.PlaceHq(city, region);
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult<Site>.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public Task<DomainResult<Contact>> AddContactAsync(int id, string name, string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "AddContact", ct, () => this.AddContactAsyncCore(id, name, email, ct)) : this.AddContactAsyncCore(id, name, email, ct));
 
     private async Task<DomainResult<Contact>> AddContactAsyncCore(int id, string name, string email, CancellationToken ct = default)
@@ -198,6 +263,31 @@ internal sealed class AccountActions
         if (entity == null)
         {
             return DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id", null, "Crm.Account.id.MissingTarget"));
+        }
+        var result = entity.AddContact(name, email);
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult<Contact>.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Contact>> HttpRouteAddContactAsync(int id, string name, string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "AddContact", ct, () => this.HttpRouteAddContactAsyncCore(id, name, email, ct)) : this.HttpRouteAddContactAsyncCore(id, name, email, ct));
+
+    private async Task<DomainResult<Contact>> HttpRouteAddContactAsyncCore(int id, string name, string email, CancellationToken ct = default)
+    {
+        var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Account not found", null, null, "crm.account_not_found"));
+        }
+        var validationFailure = Account.__ValidateAddContact(name, email);
+        if (validationFailure != null)
+        {
+            return DomainResult<Contact>.Failure(validationFailure);
         }
         var result = entity.AddContact(name, email);
         if (!result.IsSuccess)
@@ -240,6 +330,40 @@ internal sealed class AccountActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Contact>> HttpRouteConvertLeadAsync(int id, string? leadId, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "ConvertLead", ct, () => this.HttpRouteConvertLeadAsyncCore(id, leadId, ct)) : this.HttpRouteConvertLeadAsyncCore(id, leadId, ct));
+
+    private async Task<DomainResult<Contact>> HttpRouteConvertLeadAsyncCore(int id, string? leadId, CancellationToken ct = default)
+    {
+        var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Account not found", null, null, "crm.account_not_found"));
+        }
+        if (leadId == null)
+        {
+            return DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Lead not found", null, null, "crm.lead_not_found"));
+        }
+        var validationFailure = Account.__ValidateConvertLead(leadId);
+        if (validationFailure != null)
+        {
+            return DomainResult<Contact>.Failure(validationFailure);
+        }
+        var lead = await _db.Leads.SingleOrDefaultAsync(x => x.Email == leadId, ct).ConfigureAwait(false);
+        if (lead == null)
+        {
+            return DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email", null, "Crm.Lead.email.MissingTarget"));
+        }
+        var result = entity.ConvertLead(lead);
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult<Contact>.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public Task<DomainResult<Opportunity>> OpenDealAsync(int id, string title, long amount, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "OpenDeal", ct, () => this.OpenDealAsyncCore(id, title, amount, ct)) : this.OpenDealAsyncCore(id, title, amount, ct));
 
     private async Task<DomainResult<Opportunity>> OpenDealAsyncCore(int id, string title, long amount, CancellationToken ct = default)
@@ -265,6 +389,31 @@ internal sealed class AccountActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Opportunity>> HttpRouteOpenDealAsync(int id, string title, long amount, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "OpenDeal", ct, () => this.HttpRouteOpenDealAsyncCore(id, title, amount, ct)) : this.HttpRouteOpenDealAsyncCore(id, title, amount, ct));
+
+    private async Task<DomainResult<Opportunity>> HttpRouteOpenDealAsyncCore(int id, string title, long amount, CancellationToken ct = default)
+    {
+        var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return DomainResult<Opportunity>.Failure(DomainFailure.MissingTarget("Account not found", null, null, "crm.account_not_found"));
+        }
+        var validationFailure = Account.__ValidateOpenDeal(title);
+        if (validationFailure != null)
+        {
+            return DomainResult<Opportunity>.Failure(validationFailure);
+        }
+        var result = entity.OpenDeal(title, amount);
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult<Opportunity>.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public Task<DomainResult> ArchiveAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "Archive", ct, () => this.ArchiveAsyncCore(id, ct)) : this.ArchiveAsyncCore(id, ct));
 
     private async Task<DomainResult> ArchiveAsyncCore(int id, CancellationToken ct = default)
@@ -273,6 +422,26 @@ internal sealed class AccountActions
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id", null, "Crm.Account.id.MissingTarget"));
+        }
+        var result = entity.Archive();
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> HttpRouteArchiveAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "Archive", ct, () => this.HttpRouteArchiveAsyncCore(id, ct)) : this.HttpRouteArchiveAsyncCore(id, ct));
+
+    private async Task<DomainResult> HttpRouteArchiveAsyncCore(int id, CancellationToken ct = default)
+    {
+        var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return DomainResult.Failure(DomainFailure.MissingTarget("Account not found", null, null, "crm.account_not_found"));
         }
         var result = entity.Archive();
         if (!result.IsSuccess)
@@ -310,6 +479,31 @@ internal sealed class AccountActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<Ticket>> HttpRouteOpenTicketAsync(int id, string subject, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "OpenTicket", ct, () => this.HttpRouteOpenTicketAsyncCore(id, subject, ct)) : this.HttpRouteOpenTicketAsyncCore(id, subject, ct));
+
+    private async Task<DomainResult<Ticket>> HttpRouteOpenTicketAsyncCore(int id, string subject, CancellationToken ct = default)
+    {
+        var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return DomainResult<Ticket>.Failure(DomainFailure.MissingTarget("Account not found", null, null, "crm.account_not_found"));
+        }
+        var validationFailure = Account.__ValidateOpenTicket(subject);
+        if (validationFailure != null)
+        {
+            return DomainResult<Ticket>.Failure(validationFailure);
+        }
+        var result = entity.OpenTicket(subject);
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult<Ticket>.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public Task<DomainResult> RestoreAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "Restore", ct, () => this.RestoreAsyncCore(id, ct)) : this.RestoreAsyncCore(id, ct));
 
     private async Task<DomainResult> RestoreAsyncCore(int id, CancellationToken ct = default)
@@ -318,6 +512,26 @@ internal sealed class AccountActions
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id", null, "Crm.Account.id.MissingTarget"));
+        }
+        var result = entity.Restore();
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> HttpRouteRestoreAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Account", "Restore", ct, () => this.HttpRouteRestoreAsyncCore(id, ct)) : this.HttpRouteRestoreAsyncCore(id, ct));
+
+    private async Task<DomainResult> HttpRouteRestoreAsyncCore(int id, CancellationToken ct = default)
+    {
+        var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return DomainResult.Failure(DomainFailure.MissingTarget("Account not found", null, null, "crm.account_not_found"));
         }
         var result = entity.Restore();
         if (!result.IsSuccess)
@@ -838,6 +1052,40 @@ internal sealed class CampaignActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult<CampaignMember>> HttpRouteEnrollAsync(int id, string? whoId, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Campaign", "Enroll", ct, () => this.HttpRouteEnrollAsyncCore(id, whoId, ct)) : this.HttpRouteEnrollAsyncCore(id, whoId, ct));
+
+    private async Task<DomainResult<CampaignMember>> HttpRouteEnrollAsyncCore(int id, string? whoId, CancellationToken ct = default)
+    {
+        var entity = await _db.Campaigns.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return DomainResult<CampaignMember>.Failure(DomainFailure.MissingTarget("Campaign not found", null, null, "crm.campaign_not_found"));
+        }
+        if (whoId == null)
+        {
+            return DomainResult<CampaignMember>.Failure(DomainFailure.MissingTarget("Contact not found", null, null, "crm.contact_not_found"));
+        }
+        var validationFailure = Campaign.__ValidateEnroll(whoId);
+        if (validationFailure != null)
+        {
+            return DomainResult<CampaignMember>.Failure(validationFailure);
+        }
+        var who = await _db.Contacts.SingleOrDefaultAsync(x => x.Email == whoId, ct).ConfigureAwait(false);
+        if (who == null)
+        {
+            return DomainResult<CampaignMember>.Failure(DomainFailure.MissingTarget("Contact not found.", "Contact.email", null, "Crm.Contact.email.MissingTarget"));
+        }
+        var result = entity.Enroll(who);
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Campaign", id, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult<CampaignMember>.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public Task<DomainResult> EndAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Campaign", "End", ct, () => this.EndAsyncCore(id, ct)) : this.EndAsyncCore(id, ct));
 
     private async Task<DomainResult> EndAsyncCore(int id, CancellationToken ct = default)
@@ -846,6 +1094,26 @@ internal sealed class CampaignActions
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Campaign not found.", "Campaign.id", null, "Crm.Campaign.id.MissingTarget"));
+        }
+        var result = entity.End();
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Campaign", id, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task<DomainResult> HttpRouteEndAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Crm", "Campaign", "End", ct, () => this.HttpRouteEndAsyncCore(id, ct)) : this.HttpRouteEndAsyncCore(id, ct));
+
+    private async Task<DomainResult> HttpRouteEndAsyncCore(int id, CancellationToken ct = default)
+    {
+        var entity = await _db.Campaigns.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return DomainResult.Failure(DomainFailure.MissingTarget("Campaign not found", null, null, "crm.campaign_not_found"));
         }
         var result = entity.End();
         if (!result.IsSuccess)

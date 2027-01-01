@@ -285,6 +285,10 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
                 nameof(MinimalApiHostArtifactContributor),
                 [programTree.Descriptor.Id]),
             ContributedFile.Create(domain, "demo.http", httpGen.Generate(), nameof(MinimalApiHostArtifactContributor)),
+            ContributedFile.Create(domain, HostAppSettings.FileName,
+                HostAppSettings.For(domain.Extensions.Contains("http", StringComparer.Ordinal)
+                    && domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Any(entity => entity.Actor is not null)),
+                nameof(MinimalApiHostArtifactContributor)),
         };
         void AddUnit(CompilationUnitNode unit, string fileName) {
             if (unit.Types.Count == 0)
@@ -302,14 +306,6 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
         AddUnit(units.Dtos, $"{domain.Name}Dtos.cs");
         AddUnit(units.HostAccess, $"{domain.Name}HostAccess.cs");
         AddUnit(units.Projections, $"{domain.Name}Projections.cs");
-        if (!string.IsNullOrEmpty(units.AuthorizationSource)) {
-            var authorizationFile = $"{domain.Name}Authorization.cs";
-            artifacts.Add(ContributedFile.Create(
-                domain,
-                authorizationFile,
-                units.AuthorizationSource!,
-                nameof(MinimalApiHostArtifactContributor)));
-        }
         // The HTTP status table belongs to HTTP domains only; a storage-only domain never prints it.
         if (http is not null) {
             var httpUnit = DomainFailureStatusSupport.Unit();

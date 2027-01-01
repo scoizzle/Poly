@@ -922,7 +922,8 @@ public sealed partial class DomainModuleLowering {
                 $"'{entity.Name}.Create' blocked by policy '{policy.Name}'.",
                 createResultType,
                 spec => FailureLowering.Return(createResultType, spec),
-                IsInfalliblePolicy(entity, policy, domain, metadata)));
+                IsInfalliblePolicy(entity, policy, domain, metadata),
+                usesActor: ActorExpressionFacts.UsesActor(policy.Expression, metadata)));
         }
 
         // Creating an entity in a subscribed initial stage fires the create-time subscription hook

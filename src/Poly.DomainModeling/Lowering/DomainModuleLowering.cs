@@ -209,6 +209,8 @@ public sealed partial class DomainModuleLowering {
 
     private static bool IsInfallibleExpression(
         DomainExpression expression, Domain domain, INodeMetadataProvider analysis, HashSet<Policy> visiting) {
+        if (ActorExpressionFacts.ContainsActorNode(expression))
+            return false;
         if (analysis.GetMetadata<CrossDomainMemberReadMetadata>(expression) is not null)
             return false;
         if (expression is Poly.DomainModeling.Ontology.Add

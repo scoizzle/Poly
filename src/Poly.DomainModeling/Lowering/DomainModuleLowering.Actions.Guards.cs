@@ -80,7 +80,8 @@ public sealed partial class DomainModuleLowering {
                     $"'{name}' blocked by policy '{realName}'." + (messageSuffix?.Invoke(stage) ?? ""),
                     resultType, failureReturn,
                     IsInfalliblePolicy(entity, policyDefinition, domain, analysis),
-                    inlinePolicy?.Invoke(policyDefinition), domain.Name));
+                    inlinePolicy?.Invoke(policyDefinition), domain.Name,
+                    usesActor: ActorExpressionFacts.UsesActor(policyDefinition.Expression, analysis)));
             }
         }
 
@@ -129,9 +130,10 @@ public sealed partial class DomainModuleLowering {
     private static Node PolicyGuardBlock(
         Node subject, string policyName, bool negated, string elementPath, string refusalMessage,
         Node resultType, Func<FailureLowering.Spec, Node> failureReturn, bool infallible,
-        LoweredExpression? inlined = null, string? domainName = null) {
+        LoweredExpression? inlined = null, string? domainName = null, bool usesActor = false) {
         var policyFailure = failureReturn(new FailureLowering.Spec(
-            FailureKind.Policy, new Constant(refusalMessage), elementPath, policyName,
+            usesActor ? FailureKind.Forbidden : FailureKind.Policy,
+            new Constant(refusalMessage), elementPath, policyName,
             Code: FailureCodes.Element(domainName, elementPath, policyName)));
         var body = new List<Node>();
         if (inlined is not null) {
@@ -351,12 +353,14 @@ public sealed partial class DomainModuleLowering {
                     continue;
                 guardNodes.AddRange(lowered.Statements);
                 guardLocals.AddRange(lowered.Variables);
+                var inlineUsesActor = ActorExpressionFacts.UsesActor(policy.Expression, analysis);
+                var guardFaultKind = inlineUsesActor ? FailureKind.Forbidden : FailureKind.Policy;
                 var guardFailure = FailureReturn(new FailureLowering.Spec(
-                    FailureKind.Policy,
+                    guardFaultKind,
                     new Constant($"'{action.Name}' blocked by guard '{guardText}'."),
                     $"{entity.Name}.{action.Name}", guardText,
                     Code: FailureCodes.Element(domain.Name, $"{entity.Name}.{action.Name}",
-                        guardCodeId ?? FailureCodes.Kind(FailureKind.Policy))));
+                        guardCodeId ?? FailureCodes.Kind(guardFaultKind))));
                 if (lowered.Value is Constant { Value: false }) {
                     guardNodes.Add(guardFailure);
                     return new ActionBodyParts(guardNodes, guardLocals, new Block([], []));
@@ -377,7 +381,8 @@ public sealed partial class DomainModuleLowering {
                 $"'{action.Name}' blocked by policy '{realName}'.",
                 actionResultType, FailureReturn,
                 IsInfalliblePolicy(entity, policyDefinition, domain, analysis),
-                InlinePolicy(policyDefinition), domain.Name));
+                InlinePolicy(policyDefinition), domain.Name,
+                usesActor: ActorExpressionFacts.UsesActor(policyDefinition.Expression, analysis)));
         }
 
         EmitStagePolicyGuards(action, entity, policyStageName, stageEnumTypeName, guardNodes, actionResultType, FailureReturn, domain, analysis,
@@ -403,7 +408,8 @@ public sealed partial class DomainModuleLowering {
                 continue;
             guardNodes.AddRange(lowered.Statements);
             guardLocals.AddRange(lowered.Variables);
-            var failure = FailureReturn(PostconditionFailure(action, entity, guardName, domain.Name, guardCodeId));
+            var failure = FailureReturn(PostconditionFailure(action, entity, guardName, domain.Name, guardCodeId,
+                ActorExpressionFacts.UsesActor(postcondition.Require.Expression, analysis)));
             if (lowered.Value is Constant { Value: false }) {
                 guardNodes.Add(failure);
                 return new ActionBodyParts(guardNodes, guardLocals, new Block([], []));
@@ -478,7 +484,8 @@ public sealed partial class DomainModuleLowering {
                 var require = postcondition.Require;
                 var guardName = PostconditionGuardName(require, analysis);
                 var guardCodeId = PostconditionGuardCodeId(require);
-                var failure = FailureReturn(PostconditionFailure(action, entity, guardName, domain.Name, guardCodeId));
+                var failure = FailureReturn(PostconditionFailure(action, entity, guardName, domain.Name, guardCodeId,
+                ActorExpressionFacts.UsesActor(postcondition.Require.Expression, analysis)));
                 if (require.IsInlineGuard) {
                     var lowered = LowerInlineGuard(
                         require.Expression, action, entity, domain, analysis, methodNames, actionResultType, guardName,
@@ -499,7 +506,8 @@ public sealed partial class DomainModuleLowering {
                     new ThisReference(), realName, negated, $"{entity.Name}.{action.Name}",
                     PostconditionMessage(action, realName), actionResultType, FailureReturn,
                     IsInfalliblePolicy(entity, policyDefinition, domain, analysis),
-                    InlinePolicy(policyDefinition), domain.Name));
+                    InlinePolicy(policyDefinition), domain.Name,
+                    usesActor: ActorExpressionFacts.UsesActor(policyDefinition.Expression, analysis)));
             }
             nodes.InsertRange(nodes.Count - 1, postChecks);
             var postStageName = stageEnumTypeName is null
@@ -538,11 +546,13 @@ public sealed partial class DomainModuleLowering {
         $"'{action.Name}' blocked by policy '{guardName}'. Its effects would leave it false.";
 
     private static FailureLowering.Spec PostconditionFailure(
-        Action action, Entity entity, string guardName, string? domainName = null, string? guardCodeId = null) =>
-        new(FailureKind.Policy, new Constant(PostconditionMessage(action, guardName)),
+        Action action, Entity entity, string guardName, string? domainName = null, string? guardCodeId = null,
+        bool usesActor = false) =>
+        new(usesActor ? FailureKind.Forbidden : FailureKind.Policy,
+            new Constant(PostconditionMessage(action, guardName)),
             $"{entity.Name}.{action.Name}", guardName,
             Code: FailureCodes.Element(domainName, $"{entity.Name}.{action.Name}",
-                guardCodeId ?? FailureCodes.Kind(FailureKind.Policy)));
+                guardCodeId ?? FailureCodes.Kind(usesActor ? FailureKind.Forbidden : FailureKind.Policy)));
 
     /// <summary>The last node that can produce the action's return value; trailing <c>collection.Add</c> calls are void
     /// bookkeeping emitted after a create and are skipped so Success wraps the entity, not the Add call.</summary>

@@ -25,7 +25,9 @@ public enum DomainFailureKind
     Conflict = 12,
     Constraint = 13,
     MissingHandler = 14,
-    MissingTarget = 15
+    MissingTarget = 15,
+    Unauthenticated = 16,
+    Forbidden = 17
 }
 
 public interface IDomainResult
@@ -68,6 +70,8 @@ public sealed record DomainFailure
     public static DomainFailure Constraint(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Constraint, message, elementPath, guard, code ?? "Constraint");
     public static DomainFailure MissingHandler(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.MissingHandler, message, elementPath, guard, code ?? "MissingHandler");
     public static DomainFailure MissingTarget(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.MissingTarget, message, elementPath, guard, code ?? "MissingTarget");
+    public static DomainFailure Unauthenticated(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Unauthenticated, message, elementPath, guard, code ?? "Unauthenticated");
+    public static DomainFailure Forbidden(string message, string? elementPath = null, string? guard = null, string? code = null) => new DomainFailure(DomainFailureKind.Forbidden, message, elementPath, guard, code ?? "Forbidden");
     public DomainFailure At(string elementPath)
     {
         if (elementPath == null || elementPath.Length == 0)
@@ -273,6 +277,28 @@ public sealed class Principal
             }
         }
         return copy;
+    }
+    public bool HasRole(string role)
+    {
+        foreach (var candidate in this.Roles)
+        {
+            if (candidate == role)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+    public string? Claim(string name)
+    {
+        foreach (var claim in this.Claims)
+        {
+            if (claim.Key == name)
+            {
+                return claim.Value;
+            }
+        }
+        return null;
     }
 }
 

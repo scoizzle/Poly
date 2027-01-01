@@ -992,8 +992,8 @@ public sealed class WorkspaceSimulator {
                 CrossDomainMissingTargetPath(contract, surface), null);
         return producer.Executor.TryEvaluatePolicy(instance, policy, _principal) switch {
             PolicyEvaluated evaluated => CrossDomainSuccess(evaluated.Value),
-            PolicyRefused refused => CrossDomainFailure(FailureKind.Constraint, refused.Message,
-                CrossDomainMissingTargetPath(contract, surface), null),
+            PolicyRefused refused => CrossDomainFailure(refused.Kind, refused.Message,
+                refused.ElementPath ?? CrossDomainMissingTargetPath(contract, surface), refused.Guard, refused.Code),
         };
     }
 

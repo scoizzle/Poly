@@ -29,6 +29,10 @@ public sealed partial class DomainExpressionLoweringPass {
         return new LoweredExpression(statements, [], value);
     }
 
+    protected override LoweredExpression QualifiedPolicyReference(QualifiedPolicyReference reference) =>
+        throw new InvalidOperationException(
+            $"Qualified policy '{reference.EntityName}.{reference.PolicyName}' can only be lowered as a require guard.");
+
     private LoweredExpression LowerActorMember(MemberAccess member, ActorMemberMetadata metadata) {
         if (metadata.Kind is ActorMemberKind.RelatedProperty or ActorMemberKind.RelatedNavigation) {
             var target = Route(member.Target);

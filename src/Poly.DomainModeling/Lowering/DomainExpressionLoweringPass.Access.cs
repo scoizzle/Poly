@@ -19,11 +19,24 @@ public sealed partial class DomainExpressionLoweringPass {
         // A name analysis resolved to a named policy is a call to the generated result-typed
         // policy method (#1549). This precedes the parameter table: a policy wins over a
         // same-named action parameter, matching the named `require` rule (analysis stamped the node).
-        if (_analysis.GetMetadata<PolicyReferenceMetadata>(p) is { } policyReference)
-            return InlineFactPolicy(policyReference) ?? (DomainModuleLowering.IsInfalliblePolicy(
+        if (_analysis.GetMetadata<PolicyReferenceMetadata>(p) is { } policyReference) {
+            if (InlineFactPolicy(policyReference) is { } inlined)
+                return inlined;
+            if (_analysis.GetMetadata<ActorAuthorizationMetadata>(_domain)?.Policies.FirstOrDefault(candidate =>
+                    candidate.Kind == ActorPolicyKind.PrincipalOnly
+                    && candidate.PrincipalEvaluatorMethodName is not null
+                    && string.Equals(candidate.EntityName, policyReference.Owner.Name, StringComparison.Ordinal)
+                    && string.Equals(candidate.PolicyName, policyReference.Policy.Name, StringComparison.Ordinal))
+                is { } principalOnly) {
+                return LoweredExpression.Of(new Invoke(
+                    new Member(new NamedTypeReference(policyReference.Owner.Name), principalOnly.PrincipalEvaluatorMethodName!),
+                    new Parameter(ActorRuntimeNames.PrincipalParameter)));
+            }
+            return DomainModuleLowering.IsInfalliblePolicy(
                 policyReference.Owner, policyReference.Policy, _domain, _analysis)
                 ? LoweredExpression.Of(new Invoke(new Member(_currentSubject, policyReference.Policy.Name)))
-                : LowerPolicyCall(policyReference.Policy.Name));
+                : LowerPolicyCall(policyReference.Policy.Name);
+        }
 
         // Parameter-backed names (action parameters, peer binders, loop/function binders)
         // render as the bound parameter, never as a member of the current subject.

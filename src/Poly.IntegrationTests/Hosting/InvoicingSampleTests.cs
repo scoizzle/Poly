@@ -8,8 +8,8 @@ namespace Poly.IntegrationTests.Hosting;
 /// lifecycle and the refusals documented in demo/invoicing/README.md. Answers are asserted by status, media
 /// type, and the problem's title, elementPath and guard; message text is never asserted.
 /// </summary>
-// Boots children and runs an SDK build that hold shared child slots: runs alone, so it cannot starve other classes.
-[NotInParallel]
+// Boots children and runs an SDK build that hold shared child slots: one of the width-limited child-process classes.
+[ParallelLimiter<ChildProcessTestLimit>]
 public class InvoicingSampleTests {
     private const string Customer = """{"Code":"ACME","Name":"Acme","Email":"ap@acme.test","CreditLimit":1000}""";
     private const string Draft = """{"Number":"INV-0001","Currency":"EUR"}""";
@@ -27,7 +27,7 @@ public class InvoicingSampleTests {
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
         var project = Path.Combine(SampleDirectory, "Invoicing.csproj");
         var build = await PolyProcess.RunAsync(new ChildSpec("build",
-            [project, "-c", configuration, "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            [project, "-c", configuration, .. PolyProcess.IsolatedBuildSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(6),
         });

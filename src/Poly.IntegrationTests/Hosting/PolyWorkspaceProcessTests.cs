@@ -4,7 +4,7 @@ using Poly.Tests.Hosting;
 namespace Poly.IntegrationTests.Hosting;
 
 /// <summary>Directory-as-workspace compilation through the built <c>poly</c> host: sibling uses resolve in one workspace.</summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public class PolyWorkspaceProcessTests {
     private const string Billing = """
         domain Billing

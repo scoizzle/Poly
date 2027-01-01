@@ -6,7 +6,7 @@ using Poly.Tests.Hosting;
 namespace Poly.IntegrationTests.Hosting;
 
 /// <summary><c>poly conversions</c> as a built command: project evaluation by a real MSBuild, and one real answer.</summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public class PolyConversionsProcessTests {
     private static Task<ProcessResult> Conversions(params string[] args) =>
         PolyProcess.RunAsync(new ChildSpec(PolyProcess.HostFiles("Poly").Dll, ["conversions", .. args]));

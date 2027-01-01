@@ -6,7 +6,7 @@ using Poly.Tests.Hosting;
 namespace Poly.IntegrationTests.Hosting;
 
 /// <summary><c>poly conversions --lang x86_64</c> as the built command, reading the checked-in ELF fixture.</summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public class X86ConversionsProcessTests {
     private static string Fixture() {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

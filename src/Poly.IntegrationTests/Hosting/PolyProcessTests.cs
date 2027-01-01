@@ -2,7 +2,7 @@ namespace Poly.IntegrationTests.TestHelpers;
 
 /// <summary>The child-process runner's one smoke: a child that outlives its timeout is killed, so the suite cannot
 /// leak children.</summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public class PolyProcessTests {
     [Test]
     public async Task Run_TimesOut_KillsChild() {

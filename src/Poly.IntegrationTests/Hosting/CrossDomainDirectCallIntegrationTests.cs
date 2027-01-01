@@ -11,7 +11,7 @@ namespace Poly.IntegrationTests.Hosting;
 /// shared transaction, roll back caller and producer on either side's failure, and reject non-public
 /// targets or missing relationships at compile time.
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public sealed class CrossDomainDirectCallIntegrationTests {
     private const string Ledger = """
         domain Ledger
@@ -276,7 +276,7 @@ public sealed class CrossDomainDirectCallIntegrationTests {
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
 
         var solutionBuild = await PolyProcess.RunAsync(new ChildSpec("build",
-            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", .. PolyProcess.IsolatedBuildSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });
@@ -303,7 +303,7 @@ public sealed class CrossDomainDirectCallIntegrationTests {
         await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), ProgramSource);
 
         var run = await PolyProcess.RunAsync(new ChildSpec("run",
-            ["--project", Path.Combine(harness, "Harness.csproj"), "-nodeReuse:false", "--property:UseSharedCompilation=false"]) {
+            ["--project", Path.Combine(harness, "Harness.csproj"), .. PolyProcess.IsolatedRunSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });

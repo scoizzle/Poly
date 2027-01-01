@@ -9,7 +9,7 @@ public static class MatrixObservations {
     private static readonly ConcurrentDictionary<string, Lazy<Task<DomainObservation>>> Runs = new();
     private static readonly ConcurrentBag<int> Booted = new();
 
-    /// <summary>The children this matrix booted. <c>PackOracle.RecordedChildPids</c> is process-wide, so another class's live child must not fail this class.</summary>
+    /// <summary>The children this matrix booted. Like <c>PackOracle.RecordedChildPidsOf</c>, scoped to one class: another class's live child must not fail this class.</summary>
     public static IReadOnlyCollection<int> BootedChildPids => Booted;
 
     public static Task<DomainObservation> ObserveAsync(string provider, GoldenDomain golden) =>

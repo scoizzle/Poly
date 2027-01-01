@@ -9,8 +9,8 @@ namespace Poly.IntegrationTests.Hosting;
 /// that turns central package management, implicit usings and warnings-as-errors on, so a project that leans on
 /// its surroundings fails here.
 /// </summary>
-// Runs SDK builds and boots a child: runs alone, so it cannot starve other classes.
-[NotInParallel]
+// Runs SDK builds and boots a child: one of the width-limited child-process classes.
+[ParallelLimiter<ChildProcessTestLimit>]
 public class EmittedProjectTests {
     private const string Entities = """
 
@@ -63,7 +63,7 @@ public class EmittedProjectTests {
     /// <summary>Builds the directory as a user would, naming no project file, and expects no warning.</summary>
     internal static async Task SdkBuild(string directory) {
         var result = await PolyProcess.RunAsync(new ChildSpec("build",
-            [directory, "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            [directory, "-warnaserror", .. PolyProcess.IsolatedBuildSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });

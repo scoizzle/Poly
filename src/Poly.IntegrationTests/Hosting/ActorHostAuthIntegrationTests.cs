@@ -12,7 +12,7 @@ namespace Poly.IntegrationTests.Hosting;
 /// test authentication handler through <c>CompositionHost.Build(..., configureServices)</c>; no
 /// real tokens or identity provider.
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public sealed class ActorHostAuthIntegrationTests {
     private const string Authoring = """
         domain DocAuth
@@ -85,7 +85,7 @@ public sealed class ActorHostAuthIntegrationTests {
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
 
         var solutionBuild = await PolyProcess.RunAsync(new ChildSpec("build",
-            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", .. PolyProcess.IsolatedBuildSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });
@@ -130,7 +130,7 @@ public sealed class ActorHostAuthIntegrationTests {
         await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), ProgramSource);
 
         var run = await PolyProcess.RunAsync(new ChildSpec("run",
-            ["--project", Path.Combine(harness, "Harness.csproj")]) {
+            ["--project", Path.Combine(harness, "Harness.csproj"), .. PolyProcess.IsolatedRunSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(5),
         });

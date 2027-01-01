@@ -8,7 +8,7 @@ namespace Poly.IntegrationTests.Hosting;
 /// composition host, binds its path/body, validates modeled request constraints, calls the
 /// embedding host's DI-registered port implementation and maps failures to ProblemDetails.
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public sealed class CompositionPortHostIntegrationTests {
     private const string Bff = """
         domain Bff
@@ -43,7 +43,7 @@ public sealed class CompositionPortHostIntegrationTests {
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
 
         var solutionBuild = await PolyProcess.RunAsync(new ChildSpec("build",
-            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", .. PolyProcess.IsolatedBuildSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });
@@ -69,7 +69,7 @@ public sealed class CompositionPortHostIntegrationTests {
         await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), ProgramSource);
 
         var run = await PolyProcess.RunAsync(new ChildSpec("run",
-            ["--project", Path.Combine(harness, "Harness.csproj")]) {
+            ["--project", Path.Combine(harness, "Harness.csproj"), .. PolyProcess.IsolatedRunSwitches]) {
             Env = PolyProcess.Children.Env(new Dictionary<string, string?> {
                 ["HARNESS_DOTNET"] = PackOracle.LauncherPath(),
             }),

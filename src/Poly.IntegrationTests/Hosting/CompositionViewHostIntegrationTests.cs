@@ -8,7 +8,7 @@ namespace Poly.IntegrationTests.Hosting;
 /// serves the view route end to end: a present source projects the view DTO directly and a
 /// missing source answers 404 Problem with the view's notFoundNull code.
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public sealed class CompositionViewHostIntegrationTests {
     private const string Authoring = """
         domain Authoring
@@ -49,7 +49,7 @@ public sealed class CompositionViewHostIntegrationTests {
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
 
         var solutionBuild = await PolyProcess.RunAsync(new ChildSpec("build",
-            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", .. PolyProcess.IsolatedBuildSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });
@@ -80,7 +80,7 @@ public sealed class CompositionViewHostIntegrationTests {
         await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), ProgramSource);
 
         var run = await PolyProcess.RunAsync(new ChildSpec("run",
-            ["--project", Path.Combine(harness, "Harness.csproj"), "--", hostDll!]) {
+            ["--project", Path.Combine(harness, "Harness.csproj"), .. PolyProcess.IsolatedRunSwitches, "--", hostDll!]) {
             Env = PolyProcess.Children.Env(new Dictionary<string, string?> {
                 ["HARNESS_DOTNET"] = PackOracle.LauncherPath(),
             }),

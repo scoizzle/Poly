@@ -11,7 +11,7 @@ namespace Poly.IntegrationTests.Hosting;
 /// even without seeds (#1920), and cross-domain missing targets plus malformed value bodies map
 /// to canonical ProblemDetails (#1921).
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public sealed class ReadinessHostIntegrationTests {
     private static async Task<string> BuildWorkspaceAsync(
         string directory, string output, params (string File, string Source)[] documents) {
@@ -22,7 +22,7 @@ public sealed class ReadinessHostIntegrationTests {
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
 
         var solutionBuild = await PolyProcess.RunAsync(new ChildSpec("build",
-            [Path.Combine(output, "PolyWorkspace.slnx"), "-c", "Release", "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            [Path.Combine(output, "PolyWorkspace.slnx"), "-c", "Release", "-warnaserror", .. PolyProcess.IsolatedBuildSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });
@@ -55,8 +55,10 @@ public sealed class ReadinessHostIntegrationTests {
             """);
         await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), programSource);
 
+        // Release, as the workspace was built: the harness's Host reference is then already up to date instead of
+        // a second, Debug build of every generated project.
         var run = await PolyProcess.RunAsync(new ChildSpec("run",
-            ["--project", Path.Combine(harness, "Harness.csproj"), "--", hostDll]) {
+            ["--project", Path.Combine(harness, "Harness.csproj"), "-c", "Release", .. PolyProcess.IsolatedRunSwitches, "--", hostDll]) {
             Env = PolyProcess.Children.Env(new Dictionary<string, string?> {
                 ["HARNESS_DOTNET"] = PackOracle.LauncherPath(),
             }),

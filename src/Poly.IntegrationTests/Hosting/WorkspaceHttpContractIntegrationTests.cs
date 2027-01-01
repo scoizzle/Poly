@@ -10,7 +10,7 @@ namespace Poly.IntegrationTests.Hosting;
 /// End-to-end <c>poly build --verify-compile</c> of a directory workspace with a non-HTTP sibling domain and
 /// an HTTP + SQLite domain using it: contract files, client project, solution entry and verified compilation.
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public class WorkspaceHttpContractIntegrationTests {
     private const string Billing = """
         domain Billing

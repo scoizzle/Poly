@@ -385,7 +385,7 @@ public sealed class NavigationDirectionIntegrationTests {
         """;
 
     [Test]
-    [NotInParallel]
+    [ParallelLimiter<ChildProcessTestLimit>]
     public async Task NestedChildAction_UsesForeignKeyMembership_AndRejectsNonMemberChild() {
         var fixture = new PackOracleDomain("NestedRoute", NestedActionFixture, "/api/parents");
         await using var oracle = await PackOracle.BootAsync(fixture);

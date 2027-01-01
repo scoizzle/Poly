@@ -7,7 +7,7 @@ namespace Poly.IntegrationTests.Hosting;
 /// A modeled realtime hub is generated into the composition Host. A raw SignalR client connects,
 /// a committed composition write pushes the modeled notice, and a rolled-back write pushes nothing.
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public sealed class CompositionHubHostIntegrationTests {
     private const string Authoring = """
         domain Authoring
@@ -92,7 +92,7 @@ public sealed class CompositionHubHostIntegrationTests {
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
 
         var solutionBuild = await PolyProcess.RunAsync(new ChildSpec("build",
-            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", .. PolyProcess.IsolatedBuildSwitches]) {
             Env = PolyProcess.Children.Env(null),
             Timeout = TimeSpan.FromMinutes(4),
         });
@@ -123,7 +123,7 @@ public sealed class CompositionHubHostIntegrationTests {
         await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), ProgramSource);
 
         var run = await PolyProcess.RunAsync(new ChildSpec("run",
-            ["--project", Path.Combine(harness, "Harness.csproj"), "--", hostDll!]) {
+            ["--project", Path.Combine(harness, "Harness.csproj"), .. PolyProcess.IsolatedRunSwitches, "--", hostDll!]) {
             Env = PolyProcess.Children.Env(new Dictionary<string, string?> {
                 ["HARNESS_DOTNET"] = PackOracle.LauncherPath(),
             }),

@@ -6,7 +6,7 @@ using Poly.Tests.Hosting;
 namespace Poly.IntegrationTests.Hosting;
 
 /// <summary>The review commands as the built <c>poly</c> host: outline, refs, graph, dead and eval.</summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public class PolyReviewProcessTests {
     private static Task<ProcessResult> Review(params string[] args) =>
         PolyProcess.RunAsync(new ChildSpec(PolyProcess.HostFiles("Poly").Dll, args));

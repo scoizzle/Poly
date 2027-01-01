@@ -9,7 +9,7 @@ namespace Poly.IntegrationTests.DomainModeling;
 /// The HTTP boundary of an unanchored pattern matches the domain search semantics:
 /// a substring match is accepted and a missing match is a typed Pattern failure.
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
+[ParallelLimiter<ChildProcessTestLimit>]
 public sealed class PatternBoundaryIntegrationTests {
     private const string Fixture = """
         domain PatternBoundary

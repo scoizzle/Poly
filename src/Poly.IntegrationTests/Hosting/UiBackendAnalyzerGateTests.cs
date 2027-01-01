@@ -9,7 +9,7 @@ namespace Poly.IntegrationTests.Hosting;
 /// #1591: the ui-backend workspace under the #1582 analyzer gate and the idiom invariants the
 /// issue names. The model files are the poly-platform ui-backend snapshot at 54f704c.
 /// </summary>
-[NotInParallel]
+[ParallelLimiter<ChildProcessTestLimit>]
 public class UiBackendAnalyzerGateTests {
     private const string AnalyzerConfig = """
         root = true
@@ -60,8 +60,7 @@ public class UiBackendAnalyzerGateTests {
         var analyzer = await PolyProcess.RunAsync(new ChildSpec("build", [
             Path.Combine(output, "PolyWorkspace.slnx"),
             "-warnaserror",
-            "-nodeReuse:false",
-            "-p:UseSharedCompilation=false",
+            .. PolyProcess.IsolatedBuildSwitches,
             "-p:EnforceCodeStyleInBuild=true",
             "-p:AnalysisLevel=latest",
             "-p:GenerateDocumentationFile=true",

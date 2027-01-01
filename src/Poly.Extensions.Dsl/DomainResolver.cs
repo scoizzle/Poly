@@ -42,6 +42,7 @@ public sealed partial class DomainResolver : DslCursor {
     // The document's declared type names, known before any body is parsed (IndexDeclaredTypeNames), so
     // whether `Name: Type` is a property or a navigation never depends on declaration order.
     private readonly HashSet<string> _entityNames = new(StringComparer.Ordinal);
+    private HashSet<string>? _actorNames;
     private readonly HashSet<string> _enumTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _valueTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _namedTypeNames = new(StringComparer.Ordinal);
@@ -75,13 +76,15 @@ public sealed partial class DomainResolver : DslCursor {
         DslToken At,
         DomainExpression? InlineExpression = null,
         List<Property>? Parameters = null,
-        bool HasAuthoredName = false);
+        bool HasAuthoredName = false,
+        string? QualifiedEntity = null);
 
     private readonly record struct PendingStageRequire(
         string StageName,
         string PolicyName,
         bool Negated,
-        DslToken At);
+        DslToken At,
+        string? QualifiedEntity = null);
 
     private readonly record struct PendingNav(
         string SourceEntityName,
@@ -297,9 +300,12 @@ public sealed partial class DomainResolver : DslCursor {
                 if (i + 3 >= tokens.Count)
                     continue;
                 var marked = tokens[i + 3];
-                if (marked.Kind == TokenKind.Entity
-                    || (marked.Kind == TokenKind.Identifier && marked.TextEquals("actor")))
+                if (marked.Kind == TokenKind.Entity)
                     _entityNames.Add(head.Name());
+                else if (marked.Kind == TokenKind.Identifier && marked.TextEquals("actor")) {
+                    _entityNames.Add(head.Name());
+                    (_actorNames ??= new HashSet<string>(StringComparer.Ordinal)).Add(head.Name());
+                }
                 else if (marked.Kind == TokenKind.Enum)
                     _enumTypeNames.Add(head.Name());
                 else if (marked.Kind == TokenKind.Identifier && marked.TextEquals("value")
@@ -315,9 +321,12 @@ public sealed partial class DomainResolver : DslCursor {
                 continue;
             }
             if (head.Kind == TokenKind.Identifier && second.Kind == TokenKind.Colon) {
-                if (third.Kind == TokenKind.Entity
-                    || (third.Kind == TokenKind.Identifier && third.TextEquals("actor")))
+                if (third.Kind == TokenKind.Entity)
                     _entityNames.Add(head.Name());
+                else if (third.Kind == TokenKind.Identifier && third.TextEquals("actor")) {
+                    _entityNames.Add(head.Name());
+                    (_actorNames ??= new HashSet<string>(StringComparer.Ordinal)).Add(head.Name());
+                }
                 else if (third.Kind == TokenKind.Enum)
                     _enumTypeNames.Add(head.Name());
                 else if (third.Kind == TokenKind.Identifier && third.TextEquals("value")
@@ -417,9 +426,22 @@ public sealed partial class DomainResolver : DslCursor {
         Expect(TokenKind.RParen);
     }
 
+    /// <summary>
+    /// Parses a comma list of identifiers and qualified references (<c>Policy</c> or <c>Actor.Policy</c>,
+    /// #1504 slice 5). The dotted continuation recurses through this same method, keeping the two
+    /// existing resolver error sites for the frozen diagnostics baseline.
+    /// </summary>
     private List<string> ParseIdentifierList() {
         var list = new List<string>();
         list.Add(ExpectIdentifier(TokenKind.Identifier, "identifier"));
+        if (Current.Kind == TokenKind.Dot) {
+            Advance(); // '.'
+            var tail = ParseIdentifierList();
+            list[0] = list[0] + "." + tail[0];
+            for (var i = 1; i < tail.Count; i++)
+                list.Add(tail[i]);
+            return list;
+        }
         while (Current.Kind == TokenKind.Comma) {
             Advance();
             list.Add(ExpectIdentifier(TokenKind.Identifier, "identifier"));

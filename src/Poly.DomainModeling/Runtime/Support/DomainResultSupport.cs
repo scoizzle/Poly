@@ -111,9 +111,9 @@ internal static class DomainResultSupport {
                 elementPath,
                 guard,
                 new Coalesce(code, new Constant(kindName)),
-                Cast(Null, Optional(StrType)),
-                Cast(Null, Optional(StrType)),
-                Cast(Null, Optional(FailureMessageSupport.ArgumentsType))))), isStatic: true);
+                Null,
+                Null,
+                Null))), isStatic: true);
     }
 
     /// <summary>

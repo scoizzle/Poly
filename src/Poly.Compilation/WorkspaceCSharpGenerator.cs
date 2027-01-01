@@ -111,7 +111,7 @@ public static class WorkspaceCSharpGenerator {
         var contracts = new StringBuilder();
         EmitContractsCore(contracts);
         files.Add(new WorkspaceGeneratedFile("Poly.Runtime/Poly.Runtime.cs", CSharpEmit.RuntimeSource(includeCrossDomainReadCache)));
-        files.Add(new WorkspaceGeneratedFile("Poly.Runtime/Poly.Runtime.Http.cs", DomainFailureStatusSupport.StatusSource()));
+        files.Add(new WorkspaceGeneratedFile("Poly.Runtime/Poly.Runtime.Http.cs", DomainFailureStatusSupport.Source()));
         files.Add(new WorkspaceGeneratedFile("Poly.Runtime/Poly.Runtime.csproj", RuntimeProject()));
         files.Add(new WorkspaceGeneratedFile("Contracts/Contracts.cs", contracts.ToString()));
         files.Add(new WorkspaceGeneratedFile("Contracts/Contracts.csproj", ContractsProject()));

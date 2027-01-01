@@ -118,59 +118,48 @@ internal static class FailureMessageSupport {
                     new BreakStatement())),
                 Set(j, Plus(j, Int(1)))));
 
-        var loop = new WhileLoop(new LessThan(i, Prop(template, "Length")), B(
-            Set(open, Call(template, "IndexOf", Str("{"), i, TypeMember(TypeReference.To(typeof(StringComparison)), "Ordinal"))),
-            Set(close, Call(template, "IndexOf", Str("}"), i, TypeMember(TypeReference.To(typeof(StringComparison)), "Ordinal"))),
+        var loop = new WhileLoop(new LessThan(i, Prop(template, "Length")), new Block([
+            SetLocal(open, IntType, Call(template, "IndexOf", Str("{"), i, TypeMember(TypeReference.To(typeof(StringComparison)), "Ordinal"))),
+            SetLocal(close, IntType, Call(template, "IndexOf", Str("}"), i, TypeMember(TypeReference.To(typeof(StringComparison)), "Ordinal"))),
             If(AndAlso(new LessThan(open, Int(0)), new LessThan(close, Int(0))), B(
                 Append(Call(template, "Substring", i)),
                 new BreakStatement())),
-            Set(next, Cond(new LessThan(open, Int(0)), close,
+            SetLocal(next, IntType, Cond(new LessThan(open, Int(0)), close,
                 Cond(new LessThan(close, Int(0)), open, Call(TypeReference.To(typeof(Math)), "Min", open, close)))),
             Append(Call(template, "Substring", i, Minus(next, i))),
             If(Eq(next, close), B(
                 If(PairAt(template, next, "}}"), B(Append(Str("}")), Set(i, Plus(next, Int(2))), new ContinueStatement())),
                 Ret(Null))),
             If(PairAt(template, next, "{{"), B(Append(Str("{")), Set(i, Plus(next, Int(2))), new ContinueStatement())),
-            Set(end, Call(template, "IndexOf", Str("}"), Plus(next, Int(1)), TypeMember(TypeReference.To(typeof(StringComparison)), "Ordinal"))),
+            SetLocal(end, IntType, Call(template, "IndexOf", Str("}"), Plus(next, Int(1)), TypeMember(TypeReference.To(typeof(StringComparison)), "Ordinal"))),
             If(new LessThan(end, Int(0)), Ret(Null)),
-            Set(body, Call(template, "Substring", Plus(next, Int(1)), Minus(Minus(end, next), Int(1)))),
-            Set(colon, Call(body, "IndexOf", Str(":"), TypeMember(TypeReference.To(typeof(StringComparison)), "Ordinal"))),
-            Set(name, Cond(new LessThan(colon, Int(0)),
+            SetLocal(body, StrType, Call(template, "Substring", Plus(next, Int(1)), Minus(Minus(end, next), Int(1)))),
+            SetLocal(colon, IntType, Call(body, "IndexOf", Str(":"), TypeMember(TypeReference.To(typeof(StringComparison)), "Ordinal"))),
+            SetLocal(name, StrType, Cond(new LessThan(colon, Int(0)),
                 Call(body, "Trim"),
                 Call(Call(body, "Substring", Int(0), colon), "Trim"))),
-            Set(format, Cond(new LessThan(colon, Int(0)),
-                Cast(Null, Optional(StrType)),
+            SetLocal(format, Optional(StrType), Cond(new LessThan(colon, Int(0)),
+                Null,
                 Call(Call(body, "Substring", Plus(colon, Int(1))), "Trim"))),
-            Set(found, False),
-            Set(value, Cast(Null, Optional(ObjType))),
-            Set(j, Int(0)),
+            SetLocal(found, BoolType, False),
+            SetLocal(value, Optional(ObjType), Cast(Null, Optional(ObjType))),
+            SetLocal(j, IntType, Int(0)),
             If(IsNotNull(arguments), lookup),
             If(new Poly.AbstractSyntax.Nodes.Not(found), Ret(Null)),
-            Set(text, Call(N("FailureMessageFormat"), "FormatValue", value, format, provider)),
+            SetLocal(text, Optional(StrType), Call(N("FailureMessageFormat"), "FormatValue", value, format, provider)),
             If(IsNull(text), Ret(Null)),
             Append(text),
-            Set(i, Plus(end, Int(1)))));
+            Set(i, Plus(end, Int(1))),
+        ], [open, close, next, end, body, colon, name, format, found, value, j, text]));
 
         return Method("Format", Optional(StrType), [template, arguments, provider], new Block([
             RequireNotNull(template, "template"),
             RequireNotNull(provider, "provider"),
             SetLocal(builder, builderType, new New(builderType)),
             SetLocal(i, IntType, Int(0)),
-            SetLocal(open, IntType, Int(0)),
-            SetLocal(close, IntType, Int(0)),
-            SetLocal(next, IntType, Int(0)),
-            SetLocal(end, IntType, Int(0)),
-            SetLocal(body, StrType, Str("")),
-            SetLocal(colon, IntType, Int(0)),
-            SetLocal(name, StrType, Str("")),
-            SetLocal(format, Optional(StrType), Cast(Null, Optional(StrType))),
-            SetLocal(found, BoolType, False),
-            SetLocal(value, Optional(ObjType), Cast(Null, Optional(ObjType))),
-            SetLocal(j, IntType, Int(0)),
-            SetLocal(text, Optional(StrType), Cast(Null, Optional(StrType))),
             loop,
             Ret(Call(builder, "ToString")),
-        ], [builder, i, open, close, next, end, body, colon, name, format, found, value, j, text]), isStatic: true);
+        ], [builder, i]), isStatic: true);
     }
 
     private static MethodDefinitionNode FormatValueMethod() {

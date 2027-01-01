@@ -14,23 +14,20 @@ namespace Poly.Extensions.Product;
 public static class DomainFailureStatusSupport {
     internal const string FileName = "Poly.Runtime.Http.cs";
 
-    /// <summary>The emitted HTTP status table as one block-named compilation unit.</summary>
-    internal static CompilationUnitNode Unit() =>
-        new([], "Poly.Runtime", [Definition(), FailureProblemDefinition("Poly.Runtime")], null);
+    /// <summary>The emitted HTTP status table as one block-named compilation unit; it needs no ASP.NET Core.</summary>
+    internal static CompilationUnitNode Unit() => new([], "Poly.Runtime", [Definition()], null);
 
-    /// <summary>The single-project host's unit: the status table and <c>FailureProblem</c>.</summary>
     public static string Source() => new CSharpWriter(name => name, "Poly.Runtime").Write(Unit());
 
-    /// <summary>The status table alone, for a runtime library with no ASP.NET Core reference (a workspace).</summary>
-    public static string StatusSource() =>
-        new CSharpWriter(name => name, "Poly.Runtime").Write(new CompilationUnitNode([], "Poly.Runtime", [Definition()], null));
-
-    /// <summary>The file name of <see cref="ProblemSource"/> in a workspace web project.</summary>
+    /// <summary>The file name of <see cref="ProblemSource"/>: the host's ASP.NET Core failure transport, apart from
+    /// the status table so a domain compiled without ASP.NET Core still builds.</summary>
     public const string ProblemFileName = "Poly.Runtime.Problem.cs";
 
-    /// <summary><c>FailureProblem</c> alone in <paramref name="ns"/>, for a web project apart from the runtime library.</summary>
-    public static string ProblemSource(string ns) =>
-        new CSharpWriter(name => name, ns).Write(new CompilationUnitNode([], ns, [FailureProblemDefinition(ns)], null));
+    /// <summary><c>FailureProblem</c> alone in <paramref name="ns"/> as a compilation unit.</summary>
+    internal static CompilationUnitNode ProblemUnit(string ns) => new([], ns, [FailureProblemDefinition(ns)], null);
+
+    /// <summary><c>FailureProblem</c> alone in <paramref name="ns"/>.</summary>
+    public static string ProblemSource(string ns) => new CSharpWriter(name => name, ns).Write(ProblemUnit(ns));
 
     private static readonly IReadOnlyList<(FailureKind Kind, int Status)> Rows = [
         (FailureKind.Link, 409),

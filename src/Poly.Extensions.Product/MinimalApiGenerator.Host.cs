@@ -319,9 +319,8 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
         AddUnit(units.Projections, $"{domain.Name}Projections.cs");
         // The HTTP status table belongs to HTTP domains only; a storage-only domain never prints it.
         if (http is not null) {
-            var httpUnit = DomainFailureStatusSupport.Unit();
             var httpTree = GeneratedTree.Create(
-                domain, DomainFailureStatusSupport.FileName, httpUnit, nameof(MinimalApiHostArtifactContributor));
+                domain, DomainFailureStatusSupport.FileName, DomainFailureStatusSupport.Unit(), nameof(MinimalApiHostArtifactContributor));
             artifacts.Add(httpTree);
             artifacts.Add(ContributedFile.Create(
                 domain,
@@ -329,6 +328,16 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
                 DomainFailureStatusSupport.Source(),
                 nameof(MinimalApiHostArtifactContributor),
                 [httpTree.Descriptor.Id]));
+            var problemTree = GeneratedTree.Create(
+                domain, DomainFailureStatusSupport.ProblemFileName, DomainFailureStatusSupport.ProblemUnit("Poly.Runtime"),
+                nameof(MinimalApiHostArtifactContributor));
+            artifacts.Add(problemTree);
+            artifacts.Add(ContributedFile.Create(
+                domain,
+                DomainFailureStatusSupport.ProblemFileName,
+                DomainFailureStatusSupport.ProblemSource("Poly.Runtime"),
+                nameof(MinimalApiHostArtifactContributor),
+                [problemTree.Descriptor.Id]));
             catalog.DeclareType(HttpContractModel.ArtifactType, mayPointAt: []);
             artifacts.Add(new Artifact(
                 new ArtifactDescriptor(

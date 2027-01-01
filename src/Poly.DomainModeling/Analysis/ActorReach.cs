@@ -12,7 +12,8 @@ namespace Poly.DomainModeling.Analysis;
 /// analyzed model. An operation reads the actor through its own guards and effects and through
 /// every body it runs in the same execution: invoked actions, created instances' create bodies,
 /// stage entry and exit effects a transition runs, and the same-domain subscription handlers a
-/// stage entry fires. Lowering threads the principal seam the same way; where the model cannot
+/// stage entry fires, including cross-domain subscribers whose composed hook carries the principal
+/// (<see cref="Compile.SessionOptions.SubscriptionHooks"/>). Lowering threads the principal seam the same way; where the model cannot
 /// say which body runs (which stage a hop leaves, which subscribers a stage entry reaches) the
 /// answer includes every candidate, so it never misses a body lowering threads. Workspace facts
 /// that are decided before any domain is lowered (a contract action's principal, a subscription
@@ -120,6 +121,16 @@ internal sealed class ActorReach {
                     _direct[key] = (_direct.TryGetValue(key, out var prior) && prior) || reads;
                 }
             }
+        }
+
+        // A stage entry that fires a cross-domain hook carrying the principal reads it in that
+        // subscriber's handler. The workspace compiler feeds back the composed hooks until they are stable.
+        var hooks = RuntimeAnalysisCache.BoundSession(_domain)?.Options.SubscriptionHooks ?? [];
+        foreach (var hook in hooks) {
+            if (hook.CarriesPrincipal
+                && string.Equals(hook.ProducerDomainName, _domain.Name, StringComparison.Ordinal)
+                && _entities.ContainsKey(hook.ProducerEntityName))
+                _direct[NotifyKey(hook.ProducerEntityName, hook.ObservableName)] = true;
         }
     }
 

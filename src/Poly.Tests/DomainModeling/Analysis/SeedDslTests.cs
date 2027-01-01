@@ -105,7 +105,7 @@ public sealed class SeedDslTests {
             }
             """;
         var refused = Compile(("producer.poly", Producer(true)), ("consumer.poly", Consumer("assign Note to actor.Id")), ("bff.poly", view));
-        await Assert.That(ErrorCodes(refused, "producer.poly")).Contains(DiagnosticCodes.Refused).Because(Diagnostics(refused));
+        await Assert.That(ErrorCodes(refused, "producer.poly")).Contains(DomainModelDiagnosticCodes.SeedReadsActor).Because(Diagnostics(refused));
         var allowed = Compile(("producer.poly", Producer(true)), ("consumer.poly", Consumer("assign Note to \"x\"")), ("bff.poly", view));
         await Assert.That(ErrorCodes(allowed, "producer.poly")).IsEmpty().Because(Diagnostics(allowed));
     }

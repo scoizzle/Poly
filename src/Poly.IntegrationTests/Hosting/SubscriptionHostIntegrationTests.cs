@@ -466,6 +466,231 @@ public sealed class SubscriptionHostIntegrationTests {
         await Assert.That(await RunProbe(compiled, probe)).IsEqualTo("ok");
     }
 
+    [Test]
+    [Timeout(600_000)]
+    public async Task BuiltHostSubscription_TwoHopChainAndRoundTrip_CarryOriginatingPrincipal(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        const string mid = """
+            domain Mid
+            uses sqlite
+            uses producer
+
+            Mid: internal entity key(Id) {
+              Id: Text
+              run: Run optional
+              Draft: stage {
+                when run Published { transition to Observed }
+              }
+              Observed: stage { }
+            }
+            """;
+        const string leaf = """
+            domain Leaf
+            uses sqlite
+            uses mid
+
+            Employee: actor {
+              Email: Text key
+            }
+
+            Leaf: public entity key(Id) {
+              Id: Text
+              mid: Mid optional
+              ClosedBy: Text optional
+              when mid Observed { assign ClosedBy to actor.Id }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Employee: actor {
+              Email: Text key
+            }
+
+            Desk: public entity key(Id) {
+              Id: Text
+              run: Run
+              Go: public action { invoke run.Publish }
+            }
+
+            Tracker: public entity key(Id) {
+              Id: Text
+              run: Run optional
+              ClosedBy: Text optional
+              when run Published { assign ClosedBy to actor.Id }
+            }
+            """;
+        var twoHop = Compile(("producer.poly", Producer), ("mid.poly", mid), ("leaf.poly", leaf));
+        var twoHopProbe = ProbeUsings + "using Leaf;\nusing Mid;\nusing Producer;\n" + ProbeSupport + """
+            public static class Probe
+            {
+                private static object Adapter(Assembly assembly, string name, params object[] args) =>
+                    Activator.CreateInstance(assembly.GetTypes().Single(type =>
+                        type.Namespace == "Poly.Generated.Host" && type.Name == name), args)!;
+
+                public static async Task<string> Execute()
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>().UseSqlite(connection).Options;
+                    var midOptions = new DbContextOptionsBuilder<MidDbContext>().UseSqlite(connection).Options;
+                    var leafOptions = new DbContextOptionsBuilder<LeafDbContext>().UseSqlite(connection).Options;
+                    using (var setup = new ProducerDbContext(producerOptions))
+                        ProbeSupport.ExecuteScript(connection, setup.Database.GenerateCreateScript());
+                    using (var setup = new MidDbContext(midOptions))
+                        ProbeSupport.ExecuteScript(connection, setup.Database.GenerateCreateScript());
+                    using (var setup = new LeafDbContext(leafOptions))
+                        ProbeSupport.ExecuteScript(connection, setup.Database.GenerateCreateScript());
+
+                    var assembly = typeof(Run).Assembly;
+                    var leafAdapter = Adapter(assembly, "LeafMidObservedSubscriberAdapter", leafOptions);
+                    var midAdapter = ProbeSupport.Construct(assembly.GetTypes().Single(type =>
+                        type.Namespace == "Poly.Generated.Host" && type.Name == "MidDraftRunPublishedSubscriberAdapter"),
+                        midOptions, leafAdapter);
+                    foreach (var (runId, midId, leafId) in new[] { ("r1", "m1", "l1"), ("r2", "m2", "l2") })
+                    {
+                        using (var db = new ProducerDbContext(producerOptions))
+                        {
+                            var run = await ProbeSupport.InvokeTaskAsync(Construct(typeof(RunActions), db), "CreateAsync", runId);
+                            if (!ProbeSupport.Succeeded(run)) return "seed " + runId + ": " + ProbeSupport.ErrorMessage(run);
+                        }
+                        using (var db = new MidDbContext(midOptions))
+                        {
+                            var created = await ProbeSupport.InvokeTaskAsync(Construct(typeof(MidActions), db), "CreateAsync", midId, runId);
+                            if (!ProbeSupport.Succeeded(created)) return "seed " + midId + ": " + ProbeSupport.ErrorMessage(created);
+                        }
+                        using (var db = new LeafDbContext(leafOptions))
+                        {
+                            var created = await ProbeSupport.InvokeTaskAsync(Construct(typeof(LeafActions), db), "CreateAsync", leafId, midId, null);
+                            if (!ProbeSupport.Succeeded(created)) return "seed " + leafId + ": " + ProbeSupport.ErrorMessage(created);
+                        }
+                    }
+
+                    using (var db = new ProducerDbContext(producerOptions))
+                    {
+                        var publish = await ProbeSupport.InvokeTaskAsync(
+                            ProbeSupport.Construct(typeof(RunActions), db, midAdapter), "PublishAsync", "r1", new Principal("alice"));
+                        if (!ProbeSupport.Succeeded(publish))
+                            return "publish r1 failed: " + ProbeSupport.FailureKind(publish) + " " + ProbeSupport.ErrorMessage(publish);
+                    }
+                    using (var db = new ProducerDbContext(producerOptions))
+                    {
+                        var publish = await ProbeSupport.InvokeTaskAsync(
+                            ProbeSupport.Construct(typeof(RunActions), db, midAdapter), "PublishAsync", "r2");
+                        if (ProbeSupport.Succeeded(publish))
+                            return "publish r2 without a principal should have failed";
+                        if (ProbeSupport.FailureKind(publish) != "Unauthenticated")
+                            return "wrong failure kind: " + ProbeSupport.FailureKind(publish);
+                    }
+                    using (var producer = new ProducerDbContext(producerOptions))
+                    using (var midDb = new MidDbContext(midOptions))
+                    using (var leafDb = new LeafDbContext(leafOptions))
+                    {
+                        if (leafDb.Leafs.Single(row => row.Id == "l1").ClosedBy != "alice")
+                            return "second-hop subscriber did not read the originating principal";
+                        if (midDb.Mids.Single(row => row.Id == "m1").CurrentStage.ToString() != "Observed")
+                            return "first hop r1 not committed";
+                        if (leafDb.Leafs.Single(row => row.Id == "l2").ClosedBy is not null
+                            || midDb.Mids.Single(row => row.Id == "m2").CurrentStage.ToString() != "Draft"
+                            || producer.Runs.Single(row => row.Id == "r2").CurrentStage.ToString() != "Draft")
+                            return "unauthenticated chain was not rolled back";
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        await Assert.That(await RunProbe(twoHop, twoHopProbe)).IsEqualTo("ok");
+
+        var roundTrip = Compile(("producer.poly", Producer), ("consumer.poly", consumer));
+        var roundTripProbe = ProbeUsings + "using Consumer;\nusing Producer;\n" + ProbeSupport + """
+            public static class Probe
+            {
+                private static object Adapter(Assembly assembly, string name, params object[] args) =>
+                    Activator.CreateInstance(assembly.GetTypes().Single(type =>
+                        type.Namespace == "Poly.Generated.Host" && type.Name == name), args)!;
+
+                public static async Task<string> Execute()
+                {
+                    var directory = System.IO.Path.Combine(
+                        System.IO.Path.GetTempPath(), "poly_sub_actor_" + Guid.NewGuid().ToString("N"));
+                    System.IO.Directory.CreateDirectory(directory);
+                    try
+                    {
+                        var connectionString = "Data Source=" + System.IO.Path.Combine(directory, "shared.sqlite");
+                        var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>().UseSqlite(connectionString).Options;
+                        var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(connectionString).Options;
+                        using (var setupConnection = new SqliteConnection(connectionString))
+                        {
+                            setupConnection.Open();
+                            using (var setup = new ProducerDbContext(producerOptions))
+                                ProbeSupport.ExecuteScript(setupConnection, setup.Database.GenerateCreateScript());
+                            using (var setup = new ConsumerDbContext(consumerOptions))
+                                ProbeSupport.ExecuteScript(setupConnection, setup.Database.GenerateCreateScript());
+                        }
+
+                        var assembly = typeof(Run).Assembly;
+                        var trackerAdapter = Adapter(assembly, "TrackerRunPublishedSubscriberAdapter", consumerOptions);
+                        var runAccess = ProbeSupport.Construct(assembly.GetTypes().Single(type =>
+                            type.Namespace == "Poly.Generated.Host" && type.Name == "ProducerRunAccessAdapter"),
+                            producerOptions, trackerAdapter);
+                        foreach (var (runId, deskId, trackerId) in new[] { ("r1", "d1", "t1"), ("r2", "d2", "t2") })
+                        {
+                            using (var db = new ProducerDbContext(producerOptions))
+                            {
+                                var run = await ProbeSupport.InvokeTaskAsync(Construct(typeof(RunActions), db), "CreateAsync", runId);
+                                if (!ProbeSupport.Succeeded(run)) return "seed " + runId + ": " + ProbeSupport.ErrorMessage(run);
+                            }
+                            using (var db = new ConsumerDbContext(consumerOptions))
+                            {
+                                var desk = await ProbeSupport.InvokeTaskAsync(Construct(typeof(DeskActions), db, runAccess), "CreateAsync", deskId, runId);
+                                if (!ProbeSupport.Succeeded(desk)) return "seed " + deskId + ": " + ProbeSupport.ErrorMessage(desk);
+                                var tracker = await ProbeSupport.InvokeTaskAsync(Construct(typeof(TrackerActions), db), "CreateAsync", trackerId, runId, null);
+                                if (!ProbeSupport.Succeeded(tracker)) return "seed " + trackerId + ": " + ProbeSupport.ErrorMessage(tracker);
+                            }
+                        }
+
+                        using (var db = new ConsumerDbContext(consumerOptions))
+                        {
+                            var go = await ProbeSupport.InvokeTaskAsync(
+                                ProbeSupport.Construct(typeof(DeskActions), db, runAccess), "GoAsync", "d1", new Principal("alice"));
+                            if (!ProbeSupport.Succeeded(go))
+                                return "go d1 failed: " + ProbeSupport.FailureKind(go) + " " + ProbeSupport.ErrorMessage(go);
+                        }
+                        using (var db = new ConsumerDbContext(consumerOptions))
+                        {
+                            var go = await ProbeSupport.InvokeTaskAsync(
+                                ProbeSupport.Construct(typeof(DeskActions), db, runAccess), "GoAsync", "d2");
+                            if (ProbeSupport.Succeeded(go))
+                                return "go d2 without a principal should have failed";
+                            if (ProbeSupport.FailureKind(go) != "Unauthenticated")
+                                return "wrong failure kind: " + ProbeSupport.FailureKind(go);
+                        }
+                        using (var producer = new ProducerDbContext(producerOptions))
+                        using (var consumerDb = new ConsumerDbContext(consumerOptions))
+                        {
+                            if (consumerDb.Trackers.Single(row => row.Id == "t1").ClosedBy != "alice")
+                                return "round-trip subscriber did not read the originating principal";
+                            if (producer.Runs.Single(row => row.Id == "r1").CurrentStage.ToString() != "Published")
+                                return "producer r1 not committed";
+                            if (consumerDb.Trackers.Single(row => row.Id == "t2").ClosedBy is not null
+                                || producer.Runs.Single(row => row.Id == "r2").CurrentStage.ToString() != "Draft")
+                                return "unauthenticated round trip was not rolled back";
+                        }
+                        return "ok";
+                    }
+                    finally
+                    {
+                        try { System.IO.Directory.Delete(directory, recursive: true); }
+                        catch (System.IO.IOException) { }
+                    }
+                }
+            }
+            """;
+        await Assert.That(await RunProbe(roundTrip, roundTripProbe)).IsEqualTo("ok");
+    }
+
     private sealed class AltStoreLibrary : IDomainLibrary, IStoreVendorLibrary, ILibrarySelectionRuleProvider {
         public string Id => "altstore";
         public string StoreVendorId => "altstore";

@@ -303,6 +303,106 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(simulator.FindInstance("consumer", tracker.InstanceId!)!.Properties["ClosedBy"]).IsEqualTo("alice");
     }
 
+    private const string TwoHopMid = """
+        domain Mid
+        uses sqlite
+        uses producer
+
+        Mid: internal entity key(Id) {
+          Id: Text
+          run: Run optional
+          Draft: stage {
+            when run Published { transition to Observed }
+          }
+          Observed: stage { }
+        }
+        """;
+
+    private const string TwoHopLeaf = """
+        domain Leaf
+        uses sqlite
+        uses mid
+
+        Employee: actor {
+          Email: Text key
+        }
+
+        Leaf: entity key(Id) {
+          Id: Text
+          mid: Mid optional
+          ClosedBy: Text optional
+          when mid Observed { assign ClosedBy to actor.Id }
+        }
+        """;
+
+    [Test]
+    public async Task Simulator_TwoHopSubscriptionReadsActor_UsesOriginatingPrincipal() {
+        var compiled = CompileDocs(("producer.poly", StagedProducer), ("mid.poly", TwoHopMid), ("leaf.poly", TwoHopLeaf));
+        await Assert.That(compiled.Documents.All(result => result.Succeeded)).IsTrue()
+            .Because(string.Join("\n", compiled.Documents.SelectMany(result => result.Diagnostics).Select(d => d.ToString())));
+        var simulator = new WorkspaceSimulator(compiled);
+        var run = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "r1" });
+        var mid = simulator.Create("mid", "Mid", new Dictionary<string, object?> { ["Id"] = "m1", ["runId"] = "r1" });
+        var leaf = simulator.Create("leaf", "Leaf", new Dictionary<string, object?> { ["Id"] = "l1", ["midId"] = "m1" });
+        await Assert.That(run.Succeeded && mid.Succeeded && leaf.Succeeded).IsTrue()
+            .Because($"{run.Message} | {mid.Message} | {leaf.Message}");
+
+        var denied = simulator.Invoke("producer", run.InstanceId!, "Publish");
+        await Assert.That(denied.Failure?.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Unauthenticated);
+        await Assert.That(simulator.FindInstance("producer", run.InstanceId!)!.Stage).IsEqualTo("Draft");
+        await Assert.That(simulator.FindInstance("mid", mid.InstanceId!)!.Stage).IsEqualTo("Draft");
+
+        var publish = simulator.Invoke("producer", run.InstanceId!, "Publish", principal: new Poly.DomainModeling.Runtime.Principal("alice"));
+        await Assert.That(publish.Succeeded).IsTrue().Because(publish.Message ?? "");
+        await Assert.That(simulator.FindInstance("mid", mid.InstanceId!)!.Stage).IsEqualTo("Observed");
+        await Assert.That(simulator.FindInstance("leaf", leaf.InstanceId!)!.Properties["ClosedBy"]).IsEqualTo("alice");
+    }
+
+    private const string RoundTripConsumer = """
+        domain Consumer
+        uses sqlite
+        uses producer
+
+        Employee: actor {
+          Email: Text key
+        }
+
+        Desk: entity key(Id) {
+          Id: Text
+          run: Run
+          Go: action { invoke run.Publish }
+        }
+
+        Tracker: entity key(Id) {
+          Id: Text
+          run: Run optional
+          ClosedBy: Text optional
+          when run Published { assign ClosedBy to actor.Id }
+        }
+        """;
+
+    [Test]
+    public async Task Simulator_RoundTripSubscriptionReadsActor_UsesOriginatingPrincipal() {
+        var compiled = CompileDocs(("producer.poly", StagedProducer), ("consumer.poly", RoundTripConsumer));
+        await Assert.That(compiled.Documents.All(result => result.Succeeded)).IsTrue()
+            .Because(string.Join("\n", compiled.Documents.SelectMany(result => result.Diagnostics).Select(d => d.ToString())));
+        var simulator = new WorkspaceSimulator(compiled);
+        var run = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "r1" });
+        var desk = simulator.Create("consumer", "Desk", new Dictionary<string, object?> { ["Id"] = "d1", ["runId"] = "r1" });
+        var tracker = simulator.Create("consumer", "Tracker", new Dictionary<string, object?> { ["Id"] = "t1", ["runId"] = "r1" });
+        await Assert.That(run.Succeeded && desk.Succeeded && tracker.Succeeded).IsTrue()
+            .Because($"{run.Message} | {desk.Message} | {tracker.Message}");
+
+        var denied = simulator.Invoke("consumer", desk.InstanceId!, "Go");
+        await Assert.That(denied.Failure?.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Unauthenticated);
+        await Assert.That(simulator.FindInstance("producer", run.InstanceId!)!.Stage).IsEqualTo("Draft");
+
+        var go = simulator.Invoke("consumer", desk.InstanceId!, "Go", principal: new Poly.DomainModeling.Runtime.Principal("alice"));
+        await Assert.That(go.Succeeded).IsTrue().Because(go.Message ?? "");
+        await Assert.That(simulator.FindInstance("producer", run.InstanceId!)!.Stage).IsEqualTo("Published");
+        await Assert.That(simulator.FindInstance("consumer", tracker.InstanceId!)!.Properties["ClosedBy"]).IsEqualTo("alice");
+    }
+
     private const string StagedProducer = """
         domain Producer
         uses sqlite

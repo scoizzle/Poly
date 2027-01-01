@@ -88,6 +88,11 @@ public sealed partial class DomainResolver {
         }
     }
 
+    /// <summary>A retired leading-<c>internal</c> member; same guidance as <see cref="LeadingPublicMemberError"/>.</summary>
+    /// <remarks>Not inlined: keeps the internal guard's throw a distinct call site in optimized builds so an exception's stack attributes it to that guard, not the public one.</remarks>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private Exception LeadingInternalMemberError() => LeadingPublicMemberError();
+
     /// <summary>A retired leading-<c>public</c> member; properties take no visibility, actions do.</summary>
     private Exception LeadingPublicMemberError() {
         if (Peek(1).Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.Colon) {

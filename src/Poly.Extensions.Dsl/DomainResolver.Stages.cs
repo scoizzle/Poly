@@ -50,7 +50,7 @@ public sealed partial class DomainResolver {
                 throw LeadingPublicMemberError();
             if (Current.Kind == TokenKind.Identifier && Current.TextEquals("internal")
                 && !PeekIs(TokenKind.Colon) && !PeekIs(TokenKind.LParen))
-                throw LeadingPublicMemberError();
+                throw LeadingInternalMemberError();
             var match = MatchRule("stage-body");
             if (match is not null) {
                 switch (match.PatternName) {

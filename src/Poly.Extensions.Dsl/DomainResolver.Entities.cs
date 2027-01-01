@@ -131,7 +131,7 @@ public sealed partial class DomainResolver {
                 throw LeadingPublicMemberError();
             if (Current.Kind == TokenKind.Identifier && Current.TextEquals("internal")
                 && !PeekIs(TokenKind.Colon) && !PeekIs(TokenKind.LParen))
-                throw LeadingPublicMemberError();
+                throw LeadingInternalMemberError();
             if (Current.Kind == TokenKind.Relationship) {
                 throw N2RelationshipNotSupported();
             }

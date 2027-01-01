@@ -195,16 +195,19 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
     );
 
     /// <summary>The one typed failure projection MCP runtime tools expose: kind, element path,
-    /// guard and message from the module outcome or a host-input refusal.</summary>
+    /// guard and message from the module outcome or a host-input refusal, plus the authored
+    /// message's catalog key and default template (#1982) when the failure has one.</summary>
     internal sealed record FailureData(
         [property: JsonPropertyName("kind")] string Kind,
         [property: JsonPropertyName("elementPath")] string? ElementPath,
         [property: JsonPropertyName("guard")] string? Guard,
         [property: JsonPropertyName("message")] string Message,
-        [property: JsonPropertyName("code")] string Code = ""
+        [property: JsonPropertyName("code")] string Code = "",
+        [property: JsonPropertyName("messageKey")] string? MessageKey = null,
+        [property: JsonPropertyName("messageTemplate")] string? MessageTemplate = null
     ) {
         public static FailureData From(ModuleFailure failure) =>
-            new(failure.Kind.ToString(), failure.ElementPath, failure.Guard, failure.Message, failure.Code);
+            new(failure.Kind.ToString(), failure.ElementPath, failure.Guard, failure.Message, failure.Code, failure.MessageKey, failure.MessageTemplate);
 
         public static FailureData Argument(string? elementPath, string message) =>
             new(nameof(FailureKind.Argument), elementPath, null, message, nameof(FailureKind.Argument));
